@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { cityNet } from '../../../../scripts/sim/city';
 import { checkUpload, ENGINE_VERSION, migrate, newGame, settle, type Ctx, type GameState, type LedgerEntry } from '../engine';
-import { CITIES, homeOf, kindTier, modesFor, tierIn, unlocked } from '../meta';
+import { CITIES, cityPack, homeOf, kindTier, modesFor, tierIn, unlocked } from '../meta';
 import { buildGraph } from '../routing';
 import { BOSTON } from './boston';
 import type { CityPack } from './pack';
@@ -110,5 +110,18 @@ describe('saves', () => {
 		expect(() => checkUpload({ ...newGame(T0), offices: { atlantis: { tier: 0, openedAt: 0 } } }, T0)).toThrow(/unknown city/);
 		expect(() => checkUpload({ ...newGame(T0), offices: { testville: { tier: 9, openedAt: 0 } } }, T0)).toThrow(/Testville charter/);
 		expect(checkUpload({ ...newGame(T0), offices: { testville: { tier: 1, openedAt: 0 } } }, T0).offices.testville.tier).toBe(1);
+	});
+});
+describe('New York’s Harbor charter', () => {
+	it('sits after Railroads, and older saves keep their New York charters by name', () => {
+		const ny = cityPack('nyc');
+		expect(ny.ladder.map((t) => t.id)).toEqual(['cartage', 'heavy', 'perishables', 'trunk', 'harbor', 'mail', 'rules', 'rescue']);
+		const old = { ...newGame(Date.parse('2026-12-17T15:00:00Z'), 'nyc'), v: 8, tier: 5 } as GameState; // Rules, before Harbor
+		const home = migrate(old, Date.parse('2026-12-17T15:00:00Z'));
+		expect(ny.ladder[home.tier].id).toBe('rules');
+		const boston = { ...newGame(Date.parse('2026-12-17T15:00:00Z')), v: 8, tier: 5, offices: { nyc: { tier: 4, openedAt: 0 } } } as unknown as GameState;
+		const moved = migrate(boston, Date.parse('2026-12-17T15:00:00Z'));
+		expect(moved.tier).toBe(5);
+		expect(ny.ladder[moved.offices.nyc.tier].id).toBe('mail');
 	});
 });

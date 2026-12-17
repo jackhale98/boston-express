@@ -50,6 +50,19 @@ jobs:
               || curl -fsSL --retry 3 -o .gtfs/$r.zip http://web.mta.info/developers/data/$r/google_transit.zip \
               && unzip -o -q .gtfs/$r.zip -d .gtfs/$r && ls .gtfs/$r
           done
+      - name: Fetch the NYC Ferry and Staten Island Ferry GTFS
+        # The harbor. If either fails, the network is built without that ferry this time.
+        continue-on-error: true
+        run: |
+          mkdir -p .gtfs/nycferry .gtfs/siferry
+          curl -fsSL --retry 3 -o .gtfs/nycferry.zip http://nycferry.connexionz.net/rtt/public/resource/gtfs.zip \
+            && unzip -o -q .gtfs/nycferry.zip -d .gtfs/nycferry && ls .gtfs/nycferry || true
+          curl -fsSL --retry 3 -o .gtfs/siferry.zip 'https://data.cityofnewyork.us/download/b57i-ri22/application/x-zip-compressed' \
+            && unzip -o -q .gtfs/siferry.zip -d .gtfs/siferry && ls .gtfs/siferry || true
+          # Some feeds zip a folder: bring its files up a level.
+          for d in nycferry siferry; do
+            if [ ! -f .gtfs/$d/stops.txt ]; then f=$(find .gtfs/$d -name stops.txt | head -1); [ -n "$f" ] && mv "$(dirname "$f")"/* .gtfs/$d/ || true; fi
+          done
       - name: Fetch New York's neighbourhood boundaries
         # The city's 2020 Neighborhood Tabulation Areas. If this fails, the last build's areas are kept.
         continue-on-error: true
@@ -63,11 +76,18 @@ jobs:
           [ -f static/data/cities/nyc/network.json ] && cp static/data/cities/nyc/network.json .gtfs/nyc-previous.json || true
           # Both or neither: the builder takes the LIRR's directory before Metro-North's.
           if [ -f .gtfs/lirr/stops.txt ] && [ -f .gtfs/mnr/stops.txt ]; then RAIL=".gtfs/lirr .gtfs/mnr"; else RAIL=""; fi
-          node scripts/cities/nyc-network.ts .gtfs/nyc $RAIL > static/data/cities/nyc/network.json.new
+          FERRY=""
+          [ -f .gtfs/nycferry/stops.txt ] && FERRY="$FERRY --nycferry=.gtfs/nycferry"
+          [ -f .gtfs/siferry/stops.txt ] && FERRY="$FERRY --siferry=.gtfs/siferry"
+          node scripts/cities/nyc-network.ts .gtfs/nyc $RAIL $FERRY > static/data/cities/nyc/network.json.new
           node scripts/cities/areas.ts static/data/cities/nyc/network.json.new .gtfs/nyc-areas.geojson .gtfs/nyc-previous.json ntaname boroname
           mv static/data/cities/nyc/network.json.new static/data/cities/nyc/network.json
           # Metro-North's positions name trains by number only: the server matches them through this.
           if [ -f .gtfs/mnr/trips.txt ]; then node scripts/cities/train-numbers.ts .gtfs/mnr > static/data/cities/nyc/mnr-trains.json; fi
+          # Ferry timetables, for boats that report no live position (the Staten Island Ferry never does).
+          [ -f .gtfs/siferry/stop_times.txt ] && node scripts/cities/timetable.ts .gtfs/siferry SF > static/data/cities/nyc/sf-timetable.json
+          [ -f .gtfs/nycferry/stop_times.txt ] && node scripts/cities/timetable.ts .gtfs/nycferry NF > static/data/cities/nyc/nf-timetable.json
+          true
           ls -la static/data/cities/nyc
       - name: Commit if anything changed
         id: commit
@@ -76,6 +96,8 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add static/data/cities/nyc/network.json
           [ -f static/data/cities/nyc/mnr-trains.json ] && git add static/data/cities/nyc/mnr-trains.json
+          for f in sf-timetable nf-timetable; do [ -f static/data/cities/nyc/$f.json ] && git add static/data/cities/nyc/$f.json; done
+          true
           # The file carries the schedule's own date, so an unchanged feed builds an identical file.
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"

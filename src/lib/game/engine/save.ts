@@ -6,7 +6,7 @@ import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 8;
+export const ENGINE_VERSION = 9;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -127,6 +127,14 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// Version 8: the ledger keeps its recent lines; older ones are folded into lifetime totals as play goes on.
 	7: (s) => {
 		s.totals = {};
+		return s;
+	},
+	// Version 9: New York gained a Harbor charter after Railroads (its fifth rung). A New York charter at or
+	// past Mail routes moves up one, so it keeps the same charter by name.
+	8: (s) => {
+		const HARBOR = 4;
+		if (s.city === 'nyc' && s.tier >= HARBOR) s.tier++;
+		if (s.offices?.nyc && s.offices.nyc.tier >= HARBOR) s.offices.nyc.tier++;
 		return s;
 	}
 };

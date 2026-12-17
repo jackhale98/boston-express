@@ -2,7 +2,23 @@
 // alerts from the MTA's GTFS-realtime feeds, which need no key. Boston's feed lives in dispatcher.ts;
 // this is the same job for the second city, kept apart so each city's failures stay its own.
 import type { Alert, LiveSnapshot, Vehicle } from '../../src/lib/feed';
-import { decodeFeed, NYC_ALERTS_URL, NYC_FEEDS, NYC_RAIL_FEEDS, nycAlerts, nycDepartures, nycFeedUrl, nycVehicles, railIds, type Departure } from '../../src/lib/gtfsrt';
+import {
+	decodeFeed,
+	ferryIds,
+	NYC_ALERTS_URL,
+	NYC_FEEDS,
+	NYC_FERRY_FEEDS,
+	NYC_RAIL_FEEDS,
+	nycAlerts,
+	nycDepartures,
+	nycFeedUrl,
+	nycVehicles,
+	railIds,
+	timetableEntities,
+	type Departure,
+	type RtEntity,
+	type Timetable
+} from '../../src/lib/gtfsrt';
 import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
@@ -11,6 +27,8 @@ import { OfferBook } from '../../src/lib/game/offers';
 const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
 /** Metro-North's train numbers -> the timetable's route id (scripts/cities/train-numbers.ts). */
 const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
+/** Ferry timetables (scripts/cities/timetable.ts): the Staten Island Ferry's only source, NYC Ferry's fallback. */
+const TIMETABLE_URL = (key: string) => `https://standclear.org/data/cities/nyc/${key.toLowerCase()}-timetable.json`;
 const NETWORK_MAX_AGE = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
 const VEHICLE_EVERY = 30_000;
@@ -112,8 +130,14 @@ export class NewYork implements CityLive {
 							});
 						Object.assign(fresh, got);
 					}
+					const boats = await this.ferryBoats(now).catch((e) => {
+						console.warn('ferries failed', e);
+						return { vehicles: {}, deps: {} as Record<string, Departure[]> };
+					});
+					Object.assign(fresh, boats.vehicles);
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
 					const deps = nycDepartures(ok, this.net, now);
+					for (const [st, list] of Object.entries(boats.deps)) deps[st] = [...(deps[st] ?? []), ...list].sort((a, b) => a.at - b.at).slice(0, 40);
 					for (const r of railOk) {
 						for (const [st, list] of Object.entries(nycDepartures([r.feed], this.net, now, undefined, undefined, railIds(r.key))))
 							deps[st] = [...(deps[st] ?? []), ...list].sort((a, b) => a.at - b.at).slice(0, 40);
@@ -155,6 +179,42 @@ export class NewYork implements CityLive {
 
 	/** Metro-North's train number -> route id, fetched with the network (empty until it arrives). */
 	private mnrTrains: Record<string, string> = {};
+	/** Ferry timetables by key, fetched with the network. */
+	private timetables: Partial<Record<'NF' | 'SF', Timetable>> = {};
+	/** What each ferry gave last time, for /health. */
+	ferries: Record<string, { source: 'live' | 'timetable' | 'none'; boats: number; error?: string }> = {};
+
+	/** The boats on the water now: NYC Ferry from its live feeds (its timetable if they fail), the Staten Island Ferry from its timetable. */
+	private async ferryBoats(now: number): Promise<{ vehicles: Record<string, Vehicle>; deps: Record<string, Departure[]> }> {
+		const vehicles: Record<string, Vehicle> = {};
+		const deps: Record<string, Departure[]> = {};
+		this.ferries = {};
+		for (const key of ['NF', 'SF'] as const) {
+			if (!this.net!.routes.some((r) => r.id.startsWith(`nyc:${key}-`))) continue;
+			const ids = ferryIds(key);
+			let entities: RtEntity[] = [];
+			let source: 'live' | 'timetable' | 'none' = 'none';
+			let error: string | undefined;
+			if (key === 'NF') {
+				const got = await Promise.allSettled(NYC_FERRY_FEEDS.map((u) => bytes(u).then(decodeFeed)));
+				entities = got.flatMap((g) => (g.status === 'fulfilled' ? g.value.entities : []));
+				const bad = got.find((g) => g.status === 'rejected') as PromiseRejectedResult | undefined;
+				if (bad) error = String(bad.reason?.message ?? bad.reason).slice(0, 120);
+				if (entities.length) source = 'live';
+			}
+			let boats = entities.length ? nycVehicles([{ entities }], this.net!, this.vehicles, now, ids) : {};
+			if (!Object.keys(boats).length && this.timetables[key]) {
+				entities = timetableEntities(this.timetables[key]!, now);
+				boats = nycVehicles([{ entities }], this.net!, this.vehicles, now, ids);
+				for (const v of Object.values(boats)) v.source = 'timetable';
+				source = 'timetable';
+			}
+			Object.assign(vehicles, boats);
+			for (const [st, list] of Object.entries(nycDepartures([{ entities }], this.net!, now, undefined, undefined, ids))) deps[st] = [...(deps[st] ?? []), ...list];
+			this.ferries[key] = { source, boats: Object.keys(boats).length, ...(error ? { error } : {}) };
+		}
+		return { vehicles, deps };
+	}
 	private idsFor(key: 'LI' | 'MN') {
 		const ids = railIds(key);
 		return key === 'MN' ? { ...ids, routeOfTrain: (train: string) => this.mnrTrains[train] } : ids;
@@ -174,6 +234,15 @@ export class NewYork implements CityLive {
 			if (!this.net || text !== this.store.get('network:nyc')) {
 				this.setNetwork(net);
 				this.store.put('network:nyc', text);
+			}
+			for (const key of ['NF', 'SF'] as const) {
+				if (!net.routes.some((r) => r.id.startsWith(`nyc:${key}-`))) continue;
+				try {
+					const t = await fetch(TIMETABLE_URL(key), { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+					if (t.ok) this.timetables[key] = (await t.json()) as Timetable;
+				} catch (e) {
+					console.warn(`${key} timetable unavailable`, e);
+				}
 			}
 			try {
 				const t = await fetch(MNR_TRAINS_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
@@ -195,6 +264,7 @@ export class NewYork implements CityLive {
 			lines: this.net?.routes.length ?? 0,
 			railFeeds: this.railFeeds,
 			mnrTrainNumbers: Object.keys(this.mnrTrains).length,
+			ferries: this.ferries,
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
 			network: this.net?.fetchedAt ?? 0,

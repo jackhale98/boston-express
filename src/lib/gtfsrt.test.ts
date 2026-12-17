@@ -1,7 +1,7 @@
 // The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../static/data/cities/nyc/network.json';
-import { decodeFeed, fields, nycAlerts, nycDepartures, nycVehicles, railIds } from './gtfsrt';
+import { decodeFeed, ferryIds, fields, nycAlerts, nycDepartures, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
 import type { Network } from './netbuild';
 
 const net = nycNet as unknown as Network;
@@ -160,5 +160,52 @@ describe('the railroads from GTFS-realtime', () => {
 		const stray = [...sfield(1, 'u3'), ...sfield(3, [...sfield(1, plain('X', '')), ...sfield(2, stu('999', NOW + 60))])];
 		const vs = [...sfield(1, 'v3'), ...sfield(4, [...sfield(1, plain('X', '')), ...vfield(5, NOW - 10)])];
 		expect(Object.keys(nycVehicles([decodeFeed(feed(stray, vs))], rail, {}, NOW * 1000, ids))).toEqual([]);
+	});
+});
+
+describe('ferries from a timetable', () => {
+	// A tiny Staten Island Ferry: Whitehall and St. George, one boat each way in the morning, weekdays.
+	const tt: Timetable = {
+		key: 'SF',
+		services: { WKD: { days: '1111100', start: '20260101', end: '20271231', add: [], drop: ['20261225'] } },
+		trips: [
+			{ id: 'f1', route: 'SIF', service: 'WKD', stops: [['1', 8 * 3600], ['2', 8 * 3600 + 25 * 60]] },
+			{ id: 'f2', route: 'SIF', service: 'WKD', stops: [['2', 8 * 3600 + 30 * 60], ['1', 8 * 3600 + 55 * 60]] }
+		]
+	};
+	const st = (id: string, name: string, lat: number) => ({ id, name, lat, lon: -74.02, routes: ['nyc:SF-SIF'] });
+	const harbor = {
+		city: 'nyc',
+		version: 5,
+		fetchedAt: 0,
+		routes: [{ id: 'nyc:SF-SIF', name: 'Staten Island Ferry', short: 'SIF', color: '#D86018', textColor: '#FFFFFF', type: 4, mode: 'ferry', directionNames: ['Outbound', 'Inbound'], directionDestinations: ['St. George', 'Whitehall'], sort: 200 }],
+		stations: { 'nyc:SF1': st('nyc:SF1', 'Whitehall Terminal', 40.701), 'nyc:SF2': st('nyc:SF2', 'St. George Terminal', 40.644) },
+		patterns: [
+			{ id: 'a', routeId: 'nyc:SF-SIF', direction: 0, headsign: 'St. George', stops: ['nyc:SF1', 'nyc:SF2'] },
+			{ id: 'b', routeId: 'nyc:SF-SIF', direction: 1, headsign: 'Whitehall', stops: ['nyc:SF2', 'nyc:SF1'] }
+		],
+		childToParent: {},
+		shapes: {}
+	} as unknown as Network;
+	// Thursday December 17, 2026, 8:10 am in New York.
+	const at = Date.parse('2026-12-17T13:10:00Z');
+
+	it('knows which days a service runs', () => {
+		expect(serviceRuns(tt.services.WKD, '2026-12-17')).toBe(true);
+		expect(serviceRuns(tt.services.WKD, '2026-12-19')).toBe(false); // Saturday
+		expect(serviceRuns(tt.services.WKD, '2026-12-25')).toBe(false); // dropped for Christmas
+		expect(nyMidnight('2026-12-17')).toBe(Date.parse('2026-12-17T05:00:00Z') / 1000);
+		expect(nyMidnight('2026-07-14')).toBe(Date.parse('2026-07-14T04:00:00Z') / 1000);
+	});
+
+	it('puts the boat that is sailing on the water, heading for St. George; the 8:30 back is not out yet', () => {
+		const entities = timetableEntities(tt, at);
+		expect(entities.map((e) => e.trip!.trip.tripId)).toEqual(['f1@2026-12-17']);
+		const boats = nycVehicles([{ entities }], harbor, {}, at, ferryIds('SF'));
+		expect(boats['nyc:SFf1@2026-12-17']).toMatchObject({ routeId: 'nyc:SF-SIF', stop: 'nyc:SF2', prevStop: 'nyc:SF1', status: 'IN_TRANSIT_TO', headsign: 'St. George Terminal' });
+		// Ten minutes before its 8:30 sailing the next boat is waiting at St. George.
+		const later = nycVehicles([{ entities: timetableEntities(tt, at + 10 * 60_000) }], harbor, {}, at + 10 * 60_000, ferryIds('SF'));
+		expect(later['nyc:SFf2@2026-12-17']).toMatchObject({ stop: 'nyc:SF2' });
+		expect(timetableEntities(tt, Date.parse('2026-12-19T13:10:00Z'))).toEqual([]);
 	});
 });

@@ -10,8 +10,10 @@ const network = JSON.parse(readFileSync(new URL('../../static/data/cities/nyc/ne
 };
 
 describe('New York station art table', () => {
-	it('covers every station on the New York network, and nothing else', () => {
-		expect(Object.keys(STATION_ART_NYC).sort()).toEqual(Object.keys(network.stations).sort());
+	// Ferry landings ("nyc:NF…", "nyc:SF…") came later: they use the name rules until their cards are written.
+	it('covers every subway and railroad station on the New York network, and nothing else', () => {
+		const stations = Object.keys(network.stations).filter((id) => !/^nyc:(NF|SF)/.test(id));
+		expect(Object.keys(STATION_ART_NYC).sort()).toEqual(stations.sort());
 		expect(entries.length).toBe(728);
 	});
 

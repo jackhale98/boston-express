@@ -94,7 +94,8 @@ export function reliability(routeId: string): number {
 	return reliabilityTable[routeId] ?? defaultReliability(routeId);
 }
 /** MBTA ferry ids start "Boat-"; bus ids are route numbers (the Silver Line too: 741, 742 and so on). */
-export const isBoatRoute = (routeId: string) => routeId.startsWith('Boat-');
+/** Boston's ferries are "Boat-F1"; New York's "nyc:NF-ER" (NYC Ferry) and "nyc:SF-…" (Staten Island Ferry). */
+export const isBoatRoute = (routeId: string) => /^(?:Boat-|nyc:(?:NF|SF)-)/.test(routeId);
 export const isBusRoute = (routeId: string) => /^\d+$/.test(routeId);
 
 /** Boats keep good time unless the weather turns; buses share the street with everyone else. */

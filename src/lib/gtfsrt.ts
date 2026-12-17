@@ -183,6 +183,65 @@ export interface RtIds {
 	routeOfTrain?: (train: string) => string | undefined;
 }
 export const SUBWAY_IDS: RtIds = { route: (id) => `nyc:${id}`, stop: (id) => `nyc:${id}`, trip: (id) => `nyc:${id}` };
+/** The ferries' ids: lines "nyc:NF-ER" (never "CR-", which marks a railroad), landings "nyc:NF87". */
+export const ferryIds = (key: 'NF' | 'SF'): RtIds => ({ route: (id) => `nyc:${key}-${id}`, stop: (id) => `nyc:${key}${id}`, trip: (id) => `nyc:${key}${id}` });
+/** NYC Ferry's realtime feeds: positions and trip updates, no key. The Staten Island Ferry publishes none. */
+export const NYC_FERRY_FEEDS = [
+	'http://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/vehicleposition',
+	'http://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/tripupdate'
+];
+
+/** A ferry timetable from scripts/cities/timetable.ts. */
+export interface Timetable {
+	key: string;
+	services: Record<string, { days: string; start: string; end: string; add: string[]; drop: string[] }>;
+	trips: { id: string; route: string; service: string; stops: [string, number][] }[];
+}
+
+/** Does a timetable's service run on this service day ("2026-12-17")? */
+export function serviceRuns(svc: Timetable['services'][string] | undefined, day: string): boolean {
+	if (!svc) return false;
+	const d = day.replaceAll('-', '');
+	if (svc.drop.includes(d)) return false;
+	if (svc.add.includes(d)) return true;
+	if (d < svc.start || d > svc.end) return false;
+	const weekday = (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday first
+	return svc.days[weekday] === '1';
+}
+
+const hms = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:00`;
+
+/** Midnight in New York at the start of a service day, as epoch seconds. */
+export function nyMidnight(day: string): number {
+	const noonUtc = Date.parse(`${day}T12:00:00Z`);
+	const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(new Date(noonUtc)));
+	return Math.round(Date.parse(`${day}T00:00:00Z`) / 1000) + (12 - hour) * 3600;
+}
+
+/**
+ * The timetable's trips running around `now`, as trip updates the realtime readers take: boats are then
+ * placed from their times like any train whose position is missing. Today's trips and last night's late ones.
+ */
+export function timetableEntities(tt: Timetable, nowMs: number): RtEntity[] {
+	const nowS = nowMs / 1000;
+	const out: RtEntity[] = [];
+	for (const back of [0, 1]) {
+		const day = new Date(nowMs - back * 86_400_000 - 3 * 3600_000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+		const base = nyMidnight(day);
+		for (const t of tt.trips) {
+			const first = base + t.stops[0][1],
+				last = base + t.stops[t.stops.length - 1][1];
+			if (first - nowS > 15 * 60 || last < nowS - 60) continue;
+			if (!serviceRuns(tt.services[t.service], day)) continue;
+			out.push({
+				id: `tt:${day}:${t.id}`,
+				trip: { trip: { tripId: `${t.id}@${day}`, routeId: t.route, startTime: hms(t.stops[0][1]) }, stops: t.stops.map(([stopId, s]) => ({ stopId, arrival: base + s, departure: base + s })) }
+			});
+		}
+	}
+	return out;
+}
+
 export const railIds = (key: 'LI' | 'MN'): RtIds => ({ route: (id) => `nyc:CR-${key}${id}`, stop: (id) => `nyc:${key}${id}`, trip: (id) => `nyc:${key}${id}` });
 /** The Long Island Rail Road and Metro-North: same endpoint, same format, no key. */
 export const NYC_RAIL_FEEDS: { key: 'LI' | 'MN'; url: string }[] = [

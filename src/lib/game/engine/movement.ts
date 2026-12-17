@@ -2,7 +2,7 @@
 import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
 import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
-import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, makeOption, plan, tariffFor } from '../routing.ts';
+import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf } from './clock.ts';
 import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
@@ -57,7 +57,7 @@ export function weatherOf(now: number, alerts: AlertView[]): Weather {
 
 /** The kind of service a route id belongs to: rapid transit, Commuter Rail, ferry or bus. */
 export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | 'bus' | null {
-	if (routeId.startsWith('Boat-')) return 'ferry';
+	if (isBoatRoute(routeId)) return 'ferry';
 	if (isCommuterId(routeId)) return 'commuter';
 	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
 	if (/^\d+$/.test(routeId)) return 'bus'; // MBTA bus ids, the Silver Line's (741...) included

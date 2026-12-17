@@ -13,7 +13,7 @@ export const NEW_YORK: CityPack = {
 	allNight: true,
 	commuterName: 'LIRR and Metro-North',
 	agency: 'MTA',
-	pitch: 'The subway never stops: work around the clock across five boroughs, then reach the suburbs on the LIRR and Metro-North.',
+	pitch: 'The subway never stops: work around the clock across five boroughs, then reach the suburbs on the LIRR and Metro-North and cross the harbor by ferry.',
 	baseModes: ['subway'],
 	baseLines: ['subway'],
 	levelCap: 'rules',
@@ -59,6 +59,15 @@ export const NEW_YORK: CityPack = {
 			modes: ['commuter']
 		},
 		{
+			id: 'harbor',
+			name: 'Harbor',
+			rule: 'NYC Ferry boats up the East River, out to the Rockaways and across to Staten Island, and the Staten Island Ferry from Whitehall. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable; landings no train reaches post harbor freight.',
+			need: { deliveries: 60, lines: 7 },
+			kinds: ['harbor'],
+			upgrades: [],
+			modes: ['ferry']
+		},
+		{
 			id: 'mail',
 			name: 'Mail routes',
 			rule: 'Sign standing routes for the General Post Office that run every few hours, day and night, and pay while you are away.',
@@ -97,7 +106,8 @@ export const NEW_YORK: CityPack = {
 		{ id: 'bleecker', name: 'Bleecker Street Milliners', trade: 'hatters', kinds: ['parcels', 'vip', 'multidrop'] },
 		{ id: 'pearl', name: 'Pearl Street Apothecary', trade: 'chemists', kinds: ['fragile', 'vip', 'multidrop'] },
 		{ id: 'gpo', name: 'General Post Office', trade: 'mail', kinds: ['mail'] },
-		{ id: 'harlemvalley', name: 'Harlem Valley Dairymen', trade: 'dairy', kinds: ['mainline', 'perishables'] }
+		{ id: 'harlemvalley', name: 'Harlem Valley Dairymen', trade: 'dairy', kinds: ['mainline', 'perishables'] },
+		{ id: 'southstreet', name: 'South Street Shipping Agents', trade: 'shipping agents', kinds: ['harbor', 'bulk'] }
 	],
 	objectives: [
 		{ id: 'ontime2', text: 'Deliver two contracts on time', reward: 40 },
@@ -108,6 +118,7 @@ export const NEW_YORK: CityPack = {
 		{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, after: 'heavy' },
 		{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, after: 'perishables' },
 		{ id: 'commuter', text: 'Send something on the LIRR or Metro-North', reward: 70, after: 'trunk' },
+		{ id: 'boat', text: 'Deliver something that crossed the water by boat', reward: 65, after: 'harbor' },
 		{ id: 'rescue', text: 'Complete a rescue job', reward: 80 },
 		{ id: 'event', text: 'Seize a live job', reward: 60, after: 'heavy' },
 		{ id: 'branch', text: 'Deliver a job posted by one of your branches', reward: 70, after: 'perishables' }

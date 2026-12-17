@@ -11,15 +11,19 @@ import { join } from 'node:path';
 import { haversineKm, thin, type LngLat } from '../../src/lib/geo.ts';
 import { NETWORK_VERSION, type Network, type Pattern, type Route, type Station } from '../../src/lib/netbuild.ts';
 
-const [SUBWAY, LIRR, MNR] = process.argv.slice(2);
-if (!SUBWAY) throw new Error('usage: nyc-network.ts <subway gtfs dir> [lirr dir] [mnr dir]');
+// Ferries come as flags so the railroads keep their places: --nycferry=<dir> --siferry=<dir>.
+const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) || undefined;
+const [SUBWAY, LIRR, MNR] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const NYC_FERRY = flag('nycferry');
+const SI_FERRY = flag('siferry');
+if (!SUBWAY) throw new Error('usage: nyc-network.ts <subway gtfs dir> [lirr dir] [mnr dir] [--nycferry=dir] [--siferry=dir]');
 
 /** One system's feed: where it is, how its ids are prefixed, how its lines are named. */
 interface System {
 	dir: string;
-	/** "" for the subway, "LI" and "MN" for the railroads. */
+	/** "" for the subway, "LI" and "MN" for the railroads, "NF" for NYC Ferry and "SF" for the Staten Island Ferry. */
 	key: string;
-	mode: 'subway' | 'commuter';
+	mode: 'subway' | 'commuter' | 'ferry';
 }
 
 /** A small CSV reader: GTFS quotes fields that hold commas. */
@@ -57,13 +61,27 @@ function csv(dir: string, file: string): Record<string, string>[] {
 /** One system's routes, stations, patterns, shapes and passages, with its ids prefixed. */
 function build(sys: System) {
 	// Stations and patterns: "nyc:" + key + id. Lines: the subway's "nyc:A"; the railroads' "nyc:CR-LI1".
+	// Ferry lines are "nyc:NF-ER": never "CR-", which marks a line as a railroad.
+	const ferry = sys.mode === 'ferry';
 	const P = (id: string, what: 'stop' | 'route' | 'pattern' = 'stop') =>
-		what === 'route' && sys.key ? `nyc:CR-${sys.key}${id}` : what === 'pattern' && sys.key ? `nyc:${sys.key}-${id}` : `nyc:${sys.key}${id}`;
+		what === 'route' && sys.key
+			? ferry
+				? `nyc:${sys.key}-${id}`
+				: `nyc:CR-${sys.key}${id}`
+			: what === 'pattern' && sys.key
+				? `nyc:${sys.key}${ferry ? 'p' : ''}-${id}`
+				: `nyc:${sys.key}${id}`;
 	const stops = csv(sys.dir, 'stops.txt');
 	const routesTxt = csv(sys.dir, 'routes.txt');
 	const trips = csv(sys.dir, 'trips.txt');
 	const stopTimes = csv(sys.dir, 'stop_times.txt');
-	const shapesTxt = csv(sys.dir, 'shapes.txt');
+	// Shapes are optional (the ferries' feeds may have none): a line without them is drawn stop to stop.
+	let shapesTxt: Record<string, string>[] = [];
+	try {
+		shapesTxt = csv(sys.dir, 'shapes.txt');
+	} catch {
+		/* no shapes */
+	}
 	let transfers: Record<string, string>[] = [];
 	try {
 		transfers = csv(sys.dir, 'transfers.txt');
@@ -168,6 +186,26 @@ function build(sys: System) {
 					desc: name
 				} satisfies Route;
 			}
+			if (ferry) {
+				// "East River ferry", "Staten Island Ferry"; short marks from the feed or the name's initials.
+				const long = (r.route_long_name || r.route_short_name || r.route_id).replace(/\s+route$/i, '').trim();
+				const name = /ferry/i.test(long) ? long : `${long} ferry`;
+				const words = long.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w));
+				const mark = sys.key === 'SF' ? 'SIF' : (r.route_short_name || words.map((w) => w[0]).join('')).toUpperCase().slice(0, 3);
+				return {
+					id: P(r.route_id, 'route'),
+					name,
+					short: mark,
+					color: `#${r.route_color || (sys.key === 'SF' ? 'D86018' : '1F5F8B')}`,
+					textColor: `#${r.route_text_color || 'FFFFFF'}`,
+					type: 4,
+					mode: 'ferry',
+					directionNames: ['Outbound', 'Inbound'],
+					directionDestinations: dirs,
+					sort: 200 + (sys.key === 'SF' ? 0 : 10) + Number(r.route_sort_order || i),
+					desc: name
+				} satisfies Route;
+			}
 			const short = r.route_short_name || r.route_id;
 			const shuttle = short === 'S';
 			return {
@@ -265,7 +303,9 @@ function issuedOf(dir: string): number {
 const parts = [
 	build({ dir: SUBWAY, key: '', mode: 'subway' }),
 	...(LIRR ? [build({ dir: LIRR, key: 'LI', mode: 'commuter' })] : []),
-	...(MNR ? [build({ dir: MNR, key: 'MN', mode: 'commuter' })] : [])
+	...(MNR ? [build({ dir: MNR, key: 'MN', mode: 'commuter' })] : []),
+	...(SI_FERRY ? [build({ dir: SI_FERRY, key: 'SF', mode: 'ferry' })] : []),
+	...(NYC_FERRY ? [build({ dir: NYC_FERRY, key: 'NF', mode: 'ferry' })] : [])
 ];
 const stations = Object.assign({}, ...parts.map((p) => p.stations)) as Record<string, Station>;
 const passages = parts.flatMap((p) => p.passages);
@@ -283,6 +323,21 @@ for (const r of rail) {
 		if (linked.has(key)) continue;
 		linked.add(key);
 		passages.push([r.id, s.id, Math.max(4, Math.round(3 + km * 15)), 'the concourse']);
+	}
+}
+
+// A ferry landing a short walk along the wharf from a station (or another ferry's landing) is linked to it:
+// the landing stays its own place, so the boats still have landings no train reaches.
+const landings = Object.values(stations).filter((s) => /^nyc:(NF|SF)/.test(s.id));
+for (const f of landings) {
+	for (const s of Object.values(stations)) {
+		if (s.id === f.id || s.id.slice(0, 6) === f.id.slice(0, 6)) continue;
+		const km = haversineKm(f.lat, f.lon, s.lat, s.lon);
+		if (km > 0.45) continue;
+		const key = [f.id, s.id].sort().join('|');
+		if (linked.has(key)) continue;
+		linked.add(key);
+		passages.push([f.id, s.id, Math.max(4, Math.round(3 + km * 15)), 'the wharf']);
 	}
 }
 
