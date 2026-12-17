@@ -1,7 +1,7 @@
 {
 	"name": "Boston Express Co.",
 	"short_name": "Express Co.",
-	"description": "Live MBTA rail board, station statistics, a station passport and a freight game played on the real trains. Unofficial.",
+	"description": "A freight game played on Boston’s real trains, with a live board, a station ticket book and an almanac of the MBTA. Unofficial.",
 	"start_url": "./",
 	"scope": "./",
 	"display": "standalone",

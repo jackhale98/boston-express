@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Boston Express Co. — a freight game on Boston’s real trains</title>
+<meta name="description" content="Run a small express company whose crates ride the real MBTA trains, live. Choose routes, work around broken elevators and suspended lines, and grow from parcels to mainline freight." />
+<meta property="og:title" content="Boston Express Co." />
+<meta property="og:description" content="A slow freight game played on Boston’s real trains, with a live board, a station ticket book and an almanac of the MBTA." />
+<meta property="og:image" content="../icon-512.png" />
+<meta name="theme-color" content="#2f3b3f" />
+<link rel="icon" href="../icon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet" />
+<style>
+	:root {
+		--paper: #dfe6d3;
+		--paper-2: #cfd9c2;
+		--rule: #9fb09a;
+		--ink: #1d2a23;
+		--ink-2: #4a5a50;
+		--slate: #2f3b3f;
+		--lamp: #f0dc9c;
+		--brass: #a8822f;
+		--oxblood: #7d2121;
+		--display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+		--body: 'Source Serif 4', Georgia, serif;
+		color-scheme: light;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root {
+			--paper: #1b2427;
+			--paper-2: #243034;
+			--rule: #3f4f53;
+			--ink: #eee3c0;
+			--ink-2: #b7ae93;
+			--slate: #121a1c;
+			--brass: #d5ab52;
+			--oxblood: #e0766a;
+			color-scheme: dark;
+		}
+	}
+	* { box-sizing: border-box; }
+	html { -webkit-text-size-adjust: 100%; }
+	body {
+		margin: 0;
+		background: var(--paper);
+		color: var(--ink);
+		font: 18px/1.6 var(--body);
+		font-variant-numeric: tabular-nums;
+	}
+	a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+	a:focus-visible, button:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+	.wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+	h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1; margin: 0; letter-spacing: 0.005em; }
+	p { margin: 0 0 1em; max-width: 36em; }
+
+	/* The office door: the herald, the name, the way in. */
+	.top { background: var(--slate); color: var(--lamp); }
+	.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 68px; }
+	.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 800 1.45rem/1 var(--display); letter-spacing: 0.01em; }
+	.brand svg { width: 52px; height: 41px; flex: none; }
+	.door {
+		font: 700 1.05rem/1 var(--display);
+		color: var(--slate);
+		background: var(--lamp);
+		border-radius: 3px;
+		padding: 11px 16px;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	/* Hero: the claim on the left, a real train on the right. */
+	.hero { padding: 52px 0 64px; border-bottom: 2px solid var(--ink); }
+	.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 56px; align-items: start; }
+	.hero h1 { font-size: clamp(3rem, 7.4vw, 5.6rem); font-weight: 900; line-height: 0.9; margin-bottom: 26px; }
+	.lede { font-size: 1.15rem; line-height: 1.6; }
+	.go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 30px; }
+	.btn {
+		display: inline-block;
+		font: 800 1.35rem/1 var(--display);
+		letter-spacing: 0.01em;
+		background: var(--ink);
+		color: var(--paper);
+		padding: 17px 26px 16px;
+		border-radius: 3px;
+		text-decoration: none;
+		box-shadow: 4px 4px 0 var(--brass);
+	}
+	.btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--brass); }
+	.go a.quiet { font-size: 1rem; }
+
+	/* The way-bill: a printed form, filled in from the live feed. */
+	.bill {
+		background: var(--paper-2);
+		border: 2px solid var(--ink);
+		padding: 18px 20px 16px;
+		position: relative;
+		transform: rotate(-1.2deg);
+		margin-top: 8px;
+	}
+	.bill::before {
+		content: '';
+		position: absolute;
+		inset: 5px;
+		border: 1px solid var(--ink);
+		pointer-events: none;
+	}
+	.bill header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px double var(--ink); padding-bottom: 8px; margin-bottom: 6px; }
+	.bill h2 { font-size: 2.1rem; }
+	.bill .no { font: 700 1.05rem/1 var(--display); color: var(--oxblood); }
+	.bill dl { margin: 0; }
+	.bill .f { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px dotted var(--ink-2); }
+	.bill dt { font: 700 0.98rem/1.2 var(--display); color: var(--ink-2); white-space: nowrap; flex: none; width: 6.4em; }
+	.bill dd { margin: 0; line-height: 1.35; min-width: 0; }
+	.chip {
+		display: inline-block;
+		font: 800 0.8rem/1 var(--display);
+		color: #fff;
+		padding: 3px 7px 2px;
+		border-radius: 999px;
+		margin-right: 6px;
+		vertical-align: 2px;
+	}
+	.lamp {
+		display: inline-block;
+		width: 11px;
+		height: 11px;
+		border-radius: 50%;
+		background: var(--lamp);
+		border: 2px solid var(--slate);
+		margin-right: 7px;
+		vertical-align: 0;
+	}
+	.lamp.tick { animation: tick 1.2s ease-out; }
+	@keyframes tick { 0% { background: var(--brass); } 100% { background: var(--lamp); } }
+	.bill .small { font-size: 0.85rem; color: var(--ink-2); margin: 12px 0 0; font-style: italic; }
+	.bill .sig { display: flex; justify-content: space-between; align-items: end; margin-top: 14px; gap: 12px; }
+	.bill .sig span { font: italic 0.85rem/1.3 var(--body); color: var(--ink-2); }
+	.bill .stampmark { color: var(--oxblood); transform: rotate(-9deg); flex: none; }
+
+	/* Sections share one rhythm: a heading in the margin, the matter beside it. */
+	section.part { padding: 64px 0; border-bottom: 2px solid var(--ink); }
+	section.part .wrap { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; }
+	section.part h2 { font-size: 2.5rem; }
+	.aside { font-size: 0.95rem; color: var(--ink-2); margin-top: 12px; }
+
+	/* One job, start to finish, set as a timetable. */
+	.tt { width: 100%; border-collapse: collapse; }
+	.tt th { font: 800 1.15rem/1 var(--display); text-align: left; vertical-align: top; padding: 14px 18px 14px 0; width: 4.2em; white-space: nowrap; }
+	.tt td { padding: 12px 0; border-top: 1px solid var(--rule); }
+	.tt tr:first-child td { border-top: 0; }
+	.tt th { border-top: 1px solid var(--rule); }
+	.tt tr:first-child th { border-top: 0; }
+	.tt b { font-weight: 600; }
+
+	/* Growing the company, drawn as a line with stations. */
+	.route { list-style: none; margin: 0; padding: 0; position: relative; }
+	.route::before { content: ''; position: absolute; left: 9px; top: 12px; bottom: 12px; width: 6px; background: var(--brass); border-radius: 3px; }
+	.route li { position: relative; padding: 0 0 22px 44px; }
+	.route li:last-child { padding-bottom: 0; }
+	.route li::before {
+		content: '';
+		position: absolute;
+		left: 2px;
+		top: 4px;
+		width: 14px;
+		height: 14px;
+		border-radius: 50%;
+		background: var(--paper);
+		border: 3px solid var(--ink);
+	}
+	.route li:first-child::before, .route li:last-child::before { width: 20px; height: 20px; left: -1px; top: 1px; background: var(--ink); }
+	.route h3 { font-size: 1.45rem; margin-bottom: 4px; }
+	.route .when { font: 600 0.95rem/1.2 var(--display); color: var(--oxblood); margin-left: 8px; letter-spacing: 0.01em; }
+	.route p { margin: 0; font-size: 0.98rem; }
+
+	/* The rest of the office, as a ledger. */
+	.ledger { margin: 0; }
+	.ledger > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 22px 0; border-top: 1px solid var(--rule); align-items: center; }
+	.ledger > div:first-child { border-top: 0; padding-top: 0; }
+	.ledger h3 { font-size: 1.6rem; margin-bottom: 6px; }
+	.ledger p { margin: 0; }
+	.survey {
+		width: 220px;
+		height: 150px;
+		border: 2px solid var(--ink);
+		background: var(--paper-2) url('../data/oldmap/z0.jpg') 46% 40% / 520px auto no-repeat;
+		filter: grayscale(1) sepia(0.45) contrast(0.9);
+		position: relative;
+	}
+	.stamps { display: flex; gap: 4px; align-items: center; }
+	.stamps svg { width: 82px; height: 82px; }
+	.stamps .real { color: var(--oxblood); transform: rotate(-4deg); width: 96px; height: 96px; }
+	.stamps .ghost { color: var(--ink-2); opacity: 0.45; }
+
+	/* On your phone. */
+	.phone p { margin-bottom: 0.7em; }
+	.phone b { font-weight: 600; }
+
+	footer { padding: 36px 0 60px; font-size: 0.88rem; color: var(--ink-2); }
+	footer p { max-width: 52em; }
+
+	@media (max-width: 860px) {
+		.hero { padding: 34px 0 48px; }
+		.hero .wrap { grid-template-columns: 1fr; gap: 34px; }
+		section.part { padding: 46px 0; }
+		section.part .wrap { grid-template-columns: 1fr; gap: 22px; }
+		section.part h2 { font-size: 2.2rem; }
+		.ledger > div { grid-template-columns: 1fr; gap: 14px; }
+		.survey { width: 100%; height: 170px; background-size: 760px auto; }
+	}
+	@media (max-width: 420px) {
+		body { font-size: 17px; }
+		.brand span { font-size: 1.25rem; }
+		.door { padding: 10px 12px; font-size: 0.98rem; }
+		.bill { padding: 16px 15px 14px; }
+		.bill dt { width: 5.6em; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.lamp.tick { animation: none; }
+		.btn:active { transform: none; }
+	}
+</style>
+</head>
+<body>
+<header class="top">
+	<div class="wrap">
+		<a class="brand" href="../">
+			<svg viewBox="20 72 472 368" aria-hidden="true"><rect x="28" y="226" width="456" height="60" fill="#a8822f"/><rect x="28" y="238" width="456" height="4" fill="#2f3b3f" opacity=".35"/><rect x="28" y="270" width="456" height="4" fill="#2f3b3f" opacity=".35"/><circle cx="256" cy="256" r="176" fill="#2f3b3f" stroke="#f0dc9c" stroke-width="18"/><circle cx="256" cy="256" r="150" fill="none" stroke="#a8822f" stroke-width="5"/><path d="M167.2545 333.0V155.4H204.66150000000002Q227.08350000000002 155.4 237.40650000000002 164.613Q247.72950000000003 173.826 247.84050000000002 195.027Q247.84050000000002 200.133 247.84050000000002 204.4065Q247.84050000000002 208.68 247.6185 212.78699999999998Q246.95250000000001 224.10899999999998 242.67900000000003 230.8245Q238.40550000000002 237.54 229.3035 240.53699999999998V245.643Q238.73850000000002 248.64 243.0675 255.411Q247.3965 262.182 247.84050000000002 273.948Q248.0625 279.165 248.0625 283.605Q248.0625 288.045 247.84050000000002 293.373Q246.95250000000001 314.463 237.07350000000002 323.7315Q227.1945 333.0 204.7725 333.0ZM196.00350000000003 307.692H204.7725Q211.76550000000003 307.692 215.48400000000004 303.9735Q219.20250000000001 300.255 219.20250000000001 293.04Q219.31350000000003 288.378 219.31350000000003 284.10450000000003Q219.31350000000003 279.831 219.20250000000001 275.28Q219.20250000000001 264.51300000000003 215.70600000000002 260.01750000000004Q212.20950000000002 255.522 204.5505 255.522H196.00350000000003ZM196.00350000000003 230.214H204.66150000000002Q211.76550000000003 230.214 215.42850000000004 225.552Q219.09150000000002 220.89 219.20250000000001 212.01Q219.20250000000001 207.237 219.20250000000001 202.7415Q219.20250000000001 198.246 219.20250000000001 193.584Q219.09150000000002 187.257 215.42850000000004 183.98250000000002Q211.76550000000003 180.708 204.66150000000002 180.708H196.00350000000003Z M260.8295 333.0 286.5815 241.09199999999998 261.4955 155.4H289.5785L300.2345 197.025L303.8975 229.659H308.3375L312.0005 197.025L322.32349999999997 155.4H350.4065L326.4305 242.091L351.0725 333.0H323.1005L312.1115 289.266L308.3375 254.96699999999998H303.8975L300.2345 289.266L288.9125 333.0Z" fill="#f0dc9c"/></svg>
+			<span>Boston Express Co.</span>
+		</a>
+		<a class="door" href="../">Open the office</a>
+	</div>
+</header>
+
+<main>
+	<section class="hero">
+		<div class="wrap">
+			<div>
+				<h1>Ship freight on Boston’s real trains.</h1>
+				<p class="lede">Boston Express Co. is a slow game played against the live MBTA. Take a job, choose a route, and your crates ride the train that is actually running right now.</p>
+				<p class="lede">When an elevator breaks at Park Street or the Blue Line is replaced by buses, your cargo is stuck too. Plan around it, reroute, and keep your customers.</p>
+				<div class="go">
+					<a class="btn" href="../">Open the office</a>
+					<a class="quiet" href="#phone">Put it on your phone</a>
+				</div>
+			</div>
+
+			<article class="bill" aria-live="polite" aria-label="A sample job on a train running now">
+				<header>
+					<h2>Way-bill</h2>
+					<span class="no" id="b-no">No. 1468</span>
+				</header>
+				<dl>
+					<div class="f"><dt>Carried by</dt><dd id="b-train"><span class="chip" style="background:#ed8b00">OL</span>Orange Line, car 1468</dd></div>
+					<div class="f"><dt>Bound for</dt><dd id="b-dest">Oak Grove</dd></div>
+					<div class="f"><dt>Right now</dt><dd id="b-now"><span class="lamp"></span>pulling into Haymarket</dd></div>
+					<div class="f"><dt>Goods</dt><dd id="b-goods">4 crates of oysters</dd></div>
+					<div class="f"><dt>Consignee</dt><dd id="b-to">Hollis and Daughters, fishmongers</dd></div>
+				</dl>
+				<div class="sig">
+					<span id="b-note">An example. The live version of this form fills in from the MBTA as the page loads.</span>
+					<svg class="stampmark" width="74" height="74" viewBox="0 0 200 200" aria-hidden="true">
+						<circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="6"/>
+						<circle cx="100" cy="100" r="80" fill="none" stroke="currentColor" stroke-width="2"/>
+						<text x="100" y="92" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="34" fill="currentColor">RECEIVED</text>
+						<text x="100" y="128" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="22" fill="currentColor" id="b-date">BOSTON</text>
+					</svg>
+				</div>
+				<p class="small" id="b-count"></p>
+			</article>
+		</div>
+	</section>
+
+	<section class="part">
+		<div class="wrap">
+			<div>
+				<h2>One job, start to finish</h2>
+				<p class="aside">A typical morning delivery. The times move with the real trains, so no two runs go the same way.</p>
+			</div>
+			<table class="tt">
+				<tbody>
+					<tr><th scope="row">8:02</th><td><b>Take the job.</b> Five hat boxes from Government Center to Babcock Street for Beacon Hill Milliners. Full pay if they arrive within 44 minutes.</td></tr>
+					<tr><th scope="row">8:03</th><td><b>Choose a route.</b> The Green Line B branch goes straight there for $13. Two other routes look quicker on paper, but each needs a change of trains, and every change is a chance to miss a connection.</td></tr>
+					<tr><th scope="row">8:07</th><td><b>Load the crates.</b> They go aboard the next B branch train, car 3687. You can follow it on the map, stop by stop.</td></tr>
+					<tr><th scope="row">8:24</th><td><b>Watch the clock.</b> Trains are bunched at Kenmore. Your telegraph office says you’re cutting it close, about four minutes to spare.</td></tr>
+					<tr><th scope="row">8:43</th><td><b>Get paid.</b> Delivered with three minutes in hand: $42, and the milliners trust you a little more next time.</td></tr>
+				</tbody>
+			</table>
+		</div>
+	</section>
+
+	<section class="part">
+		<div class="wrap">
+			<div>
+				<h2>From parcels to the mainline</h2>
+				<p class="aside">Each step adds a new kind of freight and a new rule to learn, not just bigger numbers. Along the way you buy porters, a bigger depot, a telegraph office, insurance, wagons, a freight hoist, cold storage and a charter on your favourite line.</p>
+			</div>
+			<ol class="route">
+				<li><h3>City cartage</h3><p>Parcels on the subway, morning newspapers before ten and theatre programmes before curtain.</p></li>
+				<li><h3>Heavy freight <span class="when">after 8 deliveries</span></h3><p>Stove castings need a working elevator wherever they change trains. Glass cracks a little at every change.</p></li>
+				<li><h3>Perishables <span class="when">after 22</span></h3><p>Oysters and flowers lose value fast once late. Express jobs pay double for a tight window.</p></li>
+				<li><h3>Mainline <span class="when">after 38</span></h3><p>Long hauls by Commuter Rail: fast once moving, but the trains are hours apart.</p></li>
+				<li><h3>Mail routes <span class="when">after 56</span></h3><p>Standing contracts that run every few hours and pay while you’re away.</p></li>
+				<li><h3>Dispatcher rules <span class="when">after 76</span></h3><p>Rules your office applies on its own: go around suspensions, avoid broken elevators, skip packed trains.</p></li>
+				<li><h3>Rescue division <span class="when">after 98</span></h3><p>First call when a line breaks down, at more than twice the usual rate.</p></li>
+			</ol>
+		</div>
+	</section>
+
+	<section class="part">
+		<div class="wrap">
+			<div>
+				<h2>Also in the office</h2>
+				<p class="aside">Useful even if you never ship a crate.</p>
+			</div>
+			<div class="ledger">
+				<div>
+					<div>
+						<h3>The board</h3>
+						<p>Every subway and Commuter Rail train on a map drawn over the 1903 survey of Boston, each line as a timetable strip, and the alerts that matter, without escalator notices.</p>
+					</div>
+					<div class="survey" role="img" aria-label="A corner of the 1903 U.S. Geological Survey map of Boston"></div>
+				</div>
+				<div>
+					<div>
+						<h3>The ticket book</h3>
+						<p>Check in at a station to stamp your book. Each of the 256 stations has its own stamp, drawn for the place, and you won’t see it until you’ve been there. Turn a stamp over for when the station opened and a few things worth knowing.</p>
+					</div>
+					<div class="stamps" aria-label="One collected stamp and two not yet collected">
+						<svg class="real" viewBox="0 0 200 200" role="img" aria-label="South Station stamp">
+							<defs><path id="arc" d="M 34 100 A 66 66 0 0 1 166 100"/></defs>
+							<circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/>
+							<circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/>
+							<circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/>
+							<text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#arc" startOffset="50%" text-anchor="middle">SOUTH STATION</textPath></text>
+							<g transform="translate(68 68)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M22 58 V24 L32 10 L42 24 V58 Z M18 58 H46"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="3.2"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M32 28 V32 L35 34 M28 46 H36 V58 H28 Z"/></g>
+						</svg>
+						<svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg>
+						<svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg>
+					</div>
+				</div>
+				<div>
+					<div>
+						<h3>The almanac</h3>
+						<p>Ninety days of the MBTA’s own train records, refreshed every night: when the network runs best and worst, its busiest stations, its slowest stretches of track and the elevators that stay broken longest.</p>
+					</div>
+				</div>
+				<div>
+					<div>
+						<h3>Timetables</h3>
+						<p>The next departures from any station, with predictions when the MBTA has them and the day’s service by the hour.</p>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<section class="part phone" id="phone">
+		<div class="wrap">
+			<div>
+				<h2>On your phone</h2>
+			</div>
+			<div>
+				<p>It’s a web app, so there’s nothing to download from a store. Add it to your Home Screen and it opens full screen like any other app.</p>
+				<p><b>iPhone:</b> open the office in Safari, tap the Share button, then Add to Home Screen.</p>
+				<p><b>Android:</b> open the office in Chrome, tap the menu, then Install app.</p>
+				<p>Once it’s on your Home Screen, the office can send a notification when cargo is held up or delivered, even with the app closed. On iPhone, notifications only reach apps added to the Home Screen.</p>
+				<div class="go"><a class="btn" href="../">Open the office</a></div>
+			</div>
+		</div>
+	</section>
+</main>
+
+<footer>
+	<div class="wrap">
+		<p>Boston Express Co. is an unofficial, open-source app. It isn’t affiliated with or endorsed by the MBTA. Train positions and alerts come from the MBTA V3 API and may lag or be wrong, so check official sources before you travel. The base map is from the U.S. Geological Survey’s topographic sheets of 1893–1903. Water and shoreline © OpenStreetMap contributors. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>.</p>
+	</div>
+</footer>
+
+<script>
+	// Fill the way-bill from a train that is running right now.
+	(() => {
+		try { localStorage.setItem('bx.welcomed', '1'); } catch {}
+		const LIVE = 'https://boston-express.fonur.workers.dev/live';
+		const ROUTES = {
+			Red: ['RL', 'Red Line', '#da291c'],
+			Mattapan: ['M', 'Mattapan Line', '#da291c'],
+			Orange: ['OL', 'Orange Line', '#ed8b00'],
+			Blue: ['BL', 'Blue Line', '#003da5'],
+			'Green-B': ['B', 'Green Line B', '#00843d'],
+			'Green-C': ['C', 'Green Line C', '#00843d'],
+			'Green-D': ['D', 'Green Line D', '#00843d'],
+			'Green-E': ['E', 'Green Line E', '#00843d']
+		};
+		const JOBS = [
+			['4 crates of oysters', 'Hollis and Daughters, fishmongers'],
+			['5 hat boxes', 'Beacon Hill Milliners'],
+			['8 bundles of the morning paper', 'The Evening Transcript'],
+			['3 stove castings', 'Atlantic Stove Foundry'],
+			['6 cases of glassware', 'Copley Glassworks'],
+			['5 boxes of theatre programmes', 'Tremont Street Theatre'],
+			['4 chests of medicines', 'Scollay Apothecary'],
+			['6 barrels of flour', 'Faneuil Provisions']
+		];
+		const $ = (id) => document.getElementById(id);
+		let names = {};
+		let current = null;
+		let job = JOBS[Math.floor(Math.random() * JOBS.length)];
+
+		const where = (v) => {
+			const s = names[v.stop] || 'the next stop';
+			if (v.status === 'STOPPED_AT') return `standing at ${s}`;
+			if (v.status === 'INCOMING_AT') return `pulling into ${s}`;
+			return `on the way to ${s}`;
+		};
+		const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+		function fill(v, all) {
+			const r = ROUTES[v.routeId];
+			const car = String(v.label || v.id).split('-')[0];
+			$('b-no').textContent = `No. ${car}`;
+			$('b-train').innerHTML = `<span class="chip" style="background:${r[2]}">${r[0]}</span>${esc(r[1])}, car ${esc(car)}`;
+			$('b-dest').textContent = v.headsign || 'the end of the line';
+			$('b-now').innerHTML = `<span class="lamp tick"></span>${esc(where(v))}`;
+			$('b-goods').textContent = job[0];
+			$('b-to').textContent = job[1];
+			const secs = Math.max(0, Math.round((Date.now() - v.updatedAt) / 1000));
+			$('b-note').textContent = `This train is real. It reported its position ${secs < 90 ? `${secs} seconds` : `${Math.round(secs / 60)} minutes`} ago, and this form refreshes every 15 seconds.`;
+			const subway = all.filter((x) => ROUTES[x.routeId]).length;
+			const cr = all.length - subway;
+			$('b-count').textContent = `${subway} subway and ${cr} Commuter Rail trains are running right now. Any of them could carry your next job.`;
+			$('b-date').textContent = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }).toUpperCase();
+		}
+
+		function night() {
+			$('b-note').textContent = 'The trains have stopped for the night, so this is an example. Live trains fill this form again from about 5 am.';
+			$('b-count').textContent = '';
+		}
+
+		async function refresh() {
+			try {
+				const res = await fetch(LIVE, { cache: 'no-cache' });
+				if (!res.ok) throw new Error(res.status);
+				const snap = await res.json();
+				const all = snap.vehicles || [];
+				const fresh = all.filter((v) => ROUTES[v.routeId] && v.stop && Date.now() - v.updatedAt < 5 * 60_000);
+				let v = current && fresh.find((x) => x.id === current);
+				if (!v) {
+					const moving = fresh.filter((x) => x.status !== 'STOPPED_AT' && names[x.stop]);
+					const pool = moving.length ? moving : fresh.filter((x) => names[x.stop]);
+					v = pool[Math.floor(Math.random() * pool.length)];
+				}
+				if (!v) return night();
+				current = v.id;
+				fill(v, all);
+			} catch {
+				/* Leave the printed example in place. */
+			}
+		}
+
+		fetch('stations.json')
+			.then((r) => r.json())
+			.then((n) => { names = n; })
+			.catch(() => {})
+			.finally(() => {
+				refresh();
+				setInterval(() => { if (!document.hidden) refresh(); }, 15_000);
+			});
+	})();
+</script>
+</body>
+</html>
