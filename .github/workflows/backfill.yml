@@ -1,7 +1,7 @@
 name: Backfill the monthly Almanac
 
 # Walks the month-by-month record back to the start of the MBTA's LAMP archive in one sitting,
-# committing after every chunk so a long run never loses its work. Runs once when this file
+# committing after every chunk, so a long run never loses its work. Runs once when this file
 # changes, and on demand from the Actions tab. The nightly data job keeps it current afterwards.
 on:
   push:
