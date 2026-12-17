@@ -65,6 +65,8 @@ export interface CityPack {
 	oldMap?: string;
 	/** What riders call the city's Commuter Rail, for headings and filters. */
 	commuterName?: string;
+	/** The transit agency, as riders call it ("MTA"): the Almanac quotes its published records. */
+	agency?: string;
 	/** Trains run all night (New York): no night pause, no last call. */
 	allNight?: boolean;
 	/** Stations some jobs start or end at: where the newspapers are printed, where the theatres are. */

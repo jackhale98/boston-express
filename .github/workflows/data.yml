@@ -17,7 +17,7 @@ on:
       - '!scripts/etl/requirements-oldmap.txt'
       - '!scripts/etl/tests/test_oldmap.py'
   schedule:
-    - cron: '17 9 * * *' # 4:17 or 5:17 am in Boston, after LAMP publishes the previous day
+    - cron: '17 9 * * *' # 4:17 or 5:17 am in Boston and New York, after LAMP publishes the previous day
   workflow_dispatch:
     inputs:
       days:
@@ -60,6 +60,10 @@ jobs:
 
       - name: Build history and water layer
         run: python scripts/etl/build_history.py --days "${{ github.event.inputs.days || '90' }}" --out static/data --cache .etl-cache
+
+      - name: New York's almanac (MTA records from data.ny.gov)
+        # The portal is sometimes slow or down: keep last night's files rather than fail Boston's refresh.
+        run: python scripts/etl/nyc_history.py --out static/data/cities/nyc/history || echo "::warning::New York's almanac was not refreshed"
 
       - name: Drop cached days older than the window
         run: |

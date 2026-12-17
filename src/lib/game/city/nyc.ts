@@ -12,6 +12,7 @@ export const NEW_YORK: CityPack = {
 	oldMap: 'data/cities/nyc/oldmap',
 	allNight: true,
 	commuterName: 'LIRR and Metro-North',
+	agency: 'MTA',
 	baseModes: ['subway'],
 	baseLines: ['subway'],
 	levelCap: 'rules',

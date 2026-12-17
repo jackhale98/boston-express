@@ -1,0 +1,278 @@
+"""New York's almanac: the MTA's own published records, summarised into a few small files.
+
+Source: the MTA's datasets on New York State's open data portal (data.ny.gov), read through its query
+API so the portal does the totalling and only summaries come down:
+
+  f6rf-2a3t  MTA Subway Terminal On-Time Performance: Beginning 2015   (line, month, weekday/weekend)
+  r7qk-6tcy  MTA Subway Customer Journey-Focused Metrics: Beginning 2015  (line, month, peak/off-peak)
+  sp9g-mzjh  MTA Subway End-to-End Running Times: Beginning 2019       (line, path, month, time of day)
+  5wq4-mkjj  MTA Subway Hourly Ridership: Beginning 2025               (station complex, hour)
+
+Output (static/data/cities/nyc/history/):
+  lines.json     every line, month by month: share on time at the terminal (weekdays), extra minutes on the
+                 platform and on the train, and the share of riders more than five minutes late.
+  runtimes.json  the latest month's end-to-end times for each line's busiest path, by time of day.
+  riders.json    the last 90 days' riders: the system day by day, and each station complex's total and its
+                 average weekday hour by hour.
+  manifest.json  when it was built and what went in.
+
+Run:  python scripts/etl/nyc_history.py --out static/data/cities/nyc/history
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+PORTAL = "https://data.ny.gov/resource/"
+OTP = "f6rf-2a3t"
+JOURNEY = "r7qk-6tcy"
+RUNTIMES = "sp9g-mzjh"
+RIDERS = "5wq4-mkjj"
+
+# The MTA's line labels in these datasets, as the network's line ids (scripts/cities/nyc-network.ts).
+LINE_ROUTES = {
+    "JZ": ["J", "Z"],
+    "NW": ["N", "W"],
+    "S 42nd": ["GS"],
+    "S Rock": ["H"],
+    "S Fkln": ["FS"],
+    "GS": ["GS"],
+    "FS": ["FS"],
+    "H": ["H"],
+    "SI": ["SI"],
+}
+
+
+# ---------------------------------------------------------------- pure helpers (tested)
+
+
+def routes_for(label: str) -> list[str]:
+    """The network's line ids for an MTA line label: "JZ" is the J and Z, "S 42nd" the Times Square shuttle."""
+    label = (label or "").strip()
+    ids = LINE_ROUTES.get(label)
+    if ids is None:
+        ids = [label] if label and len(label) <= 2 and label.isalnum() else []
+    return [f"nyc:{i}" for i in ids]
+
+
+def nice_name(raw: str) -> str:
+    """"168TH STREET-8AV" -> "168th Street-8av": capitals only at the start of words that begin with a letter."""
+    return re.sub(r"\b[a-z][a-z']*", lambda m: m.group(0).capitalize(), raw.lower()) if raw.isupper() else raw
+
+
+def num(x) -> float | None:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v else None  # NaN
+
+
+def month_of(ts: str) -> str:
+    """"2026-11-01T00:00:00.000" -> "2026-11"."""
+    return (ts or "")[:7]
+
+
+def build_lines(otp_rows: list[dict], journey_rows: list[dict]) -> dict:
+    """Month by month for each line: weekday on-time share, and rider-weighted waits across peak and off-peak."""
+    by: dict[str, dict[str, dict]] = defaultdict(dict)
+    for r in otp_rows:
+        if str(r.get("day_type")) != "1":  # weekdays
+            continue
+        m, line = month_of(r.get("month", "")), r.get("line", "")
+        on, sched = num(r.get("num_on_time_trips")), num(r.get("num_sched_trips"))
+        share = on / sched if on is not None and sched else num(r.get("terminal_on_time_performance"))
+        if not m or not line or share is None:
+            continue
+        row = by[line].setdefault(m, {})
+        row["onTime"] = round(share, 4)
+        if sched:
+            row["trips"] = int(sched)
+    acc: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
+    for r in journey_rows:
+        m, line = month_of(r.get("month", "")), r.get("line", "")
+        n = num(r.get("num_passengers"))
+        apt, att, late = num(r.get("additional_platform_time")), num(r.get("additional_train_time")), num(r.get("over_five_mins_perc"))
+        if not m or not line or not n or apt is None or att is None:
+            continue
+        a = acc[(line, m)]
+        a[0] += n
+        a[1] += apt * n
+        a[2] += att * n
+        a[3] += (late or 0) * n
+    for (line, m), (n, apt, att, late) in acc.items():
+        if n:
+            row = by[line].setdefault(m, {})
+            row["platform"] = round(apt / n, 2)
+            row["train"] = round(att / n, 2)
+            row["late5"] = round(late / n, 4)
+    out = {}
+    for line, months in sorted(by.items()):
+        out[line] = {"routes": routes_for(line), "months": [{"month": m, **v} for m, v in sorted(months.items())]}
+    return out
+
+
+def build_runtimes(rows: list[dict]) -> dict:
+    """For each line and direction, the path most trains ran in the latest month, by time of day (weekdays)."""
+    if not rows:
+        return {"month": None, "lines": {}}
+    latest = max(month_of(r.get("month", "")) for r in rows)
+    trains: dict[tuple, float] = defaultdict(float)
+    for r in rows:
+        if month_of(r.get("month", "")) == latest and r.get("schedule_day_type") == "Weekday":
+            trains[(r.get("line"), r.get("direction"), r.get("stop_path_id"))] += num(r.get("actual_trains")) or 0
+    best: dict[tuple, str] = {}
+    for (line, d, path), n in trains.items():
+        k = (line, d)
+        if k not in best or n > trains[(line, d, best[k])]:
+            best[k] = path
+    lines: dict[str, dict] = {}
+    for r in rows:
+        if month_of(r.get("month", "")) != latest or r.get("schedule_day_type") != "Weekday":
+            continue
+        k = (r.get("line"), r.get("direction"))
+        if best.get(k) != r.get("stop_path_id"):
+            continue
+        entry = lines.setdefault(r["line"], {"routes": routes_for(r["line"]), "directions": {}})
+        d = entry["directions"].setdefault(
+            r["direction"],
+            {
+                "from": nice_name(r.get("origin_station_name") or ""),
+                "to": nice_name(r.get("destination_station_name") or ""),
+                "fromId": f"nyc:{r.get('origin_station_id')}",
+                "toId": f"nyc:{r.get('destination_station_id')}",
+                "stops": int(num(r.get("number_of_stops")) or 0),
+                "miles": num(r.get("distance")),
+                "periods": {},
+            },
+        )
+        d["periods"][r.get("time_period", "")] = {
+            "p25": num(r.get("_25th_percentile_runtime")),
+            "p50": num(r.get("_50th_percentile_runtime")),
+            "p75": num(r.get("_75th_percentile_runtime")),
+            "scheduled": num(r.get("average_scheduled_runtime")),
+            "trains": int(num(r.get("actual_trains")) or 0),
+        }
+    return {"month": latest, "lines": dict(sorted(lines.items()))}
+
+
+def build_riders(daily: list[dict], stations: list[dict], hourly: list[dict], weekdays: int) -> dict:
+    """The system day by day; each complex's total, place, and average weekday riders hour by hour."""
+    system = sorted((r["day"][:10], round(num(r.get("riders")) or 0)) for r in daily if r.get("day"))
+    hours: dict[str, list[float]] = defaultdict(lambda: [0.0] * 24)
+    for r in hourly:
+        h = int(num(r.get("hour")) or 0)
+        if 0 <= h < 24:
+            hours[r["station_complex_id"]][h] += (num(r.get("riders")) or 0) / max(1, weekdays)
+    out = []
+    for r in stations:
+        cid = r.get("station_complex_id")
+        if not cid:
+            continue
+        out.append(
+            {
+                "id": cid,
+                "name": r.get("station_complex", ""),
+                "borough": r.get("borough", ""),
+                "lat": num(r.get("lat")),
+                "lon": num(r.get("lon")),
+                "riders": round(num(r.get("riders")) or 0),
+                "hours": [round(x) for x in hours.get(cid, [0.0] * 24)],
+            }
+        )
+    out.sort(key=lambda s: -s["riders"])
+    return {"from": system[0][0] if system else None, "to": system[-1][0] if system else None, "days": len(system), "weekdays": weekdays, "system": system, "stations": out}
+
+
+# ---------------------------------------------------------------- fetching
+
+
+def query(dataset: str, params: dict, page: int = 50000) -> list[dict]:
+    """All rows of a query, page by page."""
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        p = {**params, "$limit": str(page), "$offset": str(offset)}
+        url = PORTAL + dataset + ".json?" + urllib.parse.urlencode(p)
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=180) as res:
+                    batch = json.load(res)
+                break
+            except Exception as err:  # noqa: BLE001 - the portal is sometimes slow; try again, then give up
+                if attempt == 3:
+                    raise
+                print(f"  retrying {dataset}: {err}", flush=True)
+                time.sleep(10 * (attempt + 1))
+        rows += batch
+        if len(batch) < page:
+            return rows
+        offset += page
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", type=Path, default=Path("static/data/cities/nyc/history"))
+    ap.add_argument("--days", type=int, default=90, help="days of ridership to summarise")
+    a = ap.parse_args(argv)
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    since_month = "2019-01-01T00:00:00"
+    print("Timekeeping and waits", flush=True)
+    otp = query(OTP, {"$where": f"month >= '{since_month}'"})
+    journey = query(JOURNEY, {"$where": f"month >= '{since_month}'"})
+    lines = build_lines(otp, journey)
+
+    print("Trip times", flush=True)
+    latest = query(RUNTIMES, {"$select": "max(month) as m"})[0]["m"]
+    runtimes = build_runtimes(query(RUNTIMES, {"$where": f"month = '{latest}' AND schedule_day_type = 'Weekday'"}))
+
+    print("Riders", flush=True)
+    last = query(RIDERS, {"$select": "max(transit_timestamp) as t"})[0]["t"][:10]
+    end = date.fromisoformat(last)
+    start = end - timedelta(days=a.days - 1)
+    span = f"transit_timestamp >= '{start}T00:00:00' AND transit_timestamp < '{end + timedelta(days=1)}T00:00:00'"
+    daily = query(RIDERS, {"$select": "date_trunc_ymd(transit_timestamp) as day, sum(ridership) as riders", "$where": span, "$group": "day"})
+    stations = query(
+        RIDERS,
+        {
+            "$select": "station_complex_id, station_complex, borough, avg(latitude) as lat, avg(longitude) as lon, sum(ridership) as riders",
+            "$where": span,
+            "$group": "station_complex_id, station_complex, borough",
+        },
+    )
+    weekday_span = span + " AND date_extract_dow(transit_timestamp) between 1 and 5"
+    hourly = query(
+        RIDERS,
+        {"$select": "station_complex_id, date_extract_hh(transit_timestamp) as hour, sum(ridership) as riders", "$where": weekday_span, "$group": "station_complex_id, hour"},
+    )
+    weekdays = sum(1 for i in range(a.days) if (start + timedelta(days=i)).weekday() < 5)
+    riders = build_riders(daily, stations, hourly, weekdays)
+
+    files = {"lines.json": lines, "runtimes.json": runtimes, "riders.json": riders}
+    for name, data in files.items():
+        (a.out / name).write_text(json.dumps(data, separators=(",", ":")))
+    manifest = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source": "MTA, via data.ny.gov",
+        "lines": len(lines),
+        "runtimesMonth": runtimes["month"],
+        "riders": {"from": riders["from"], "to": riders["to"], "stations": len(riders["stations"])},
+        "files": {n: (a.out / n).stat().st_size for n in files},
+    }
+    (a.out / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")))
+    print(json.dumps(manifest), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
