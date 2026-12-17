@@ -3,7 +3,8 @@ name: Backfill the monthly Almanac
 # Walks the monthly record back to the start of the MBTA's LAMP archive in one sitting,
 # committing after every chunk, so a long run never loses its work. Runs once when this file
 # changes, and on demand from the Actions tab. The nightly data job keeps it current afterwards.
-# Restarted 2026-12-17 after the fix for older days that name no line.
+# Restarted 2026-12-17 after the fix for older days that name no line, and again with each chunk
+# starting from main (the first restart collided with the nightly job).
 on:
   push:
     branches: [main]
@@ -45,12 +46,18 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           for i in $(seq 1 "${{ github.event.inputs.chunks || '12' }}"); do
             echo "::group::Chunk $i"
+            # Start each chunk from what's on main, so a nightly run that wrote the same files meanwhile
+            # can't leave this one stuck in a conflict.
+            git fetch -q origin main && git reset -q --hard origin/main
             python scripts/etl/build_history.py --backfill-only --backfill 120 --out static/data --cache .etl-cache
             echo "::endgroup::"
             git add data/almanac-state static/data/history/months.json
             if ! git diff --cached --quiet; then
-              git commit -m "Almanac backfill, chunk $i"
-              for t in 1 2 3; do git pull --rebase --autostash origin main && git push && break; sleep 5; done
+              git commit -q -m "Almanac backfill, chunk $i"
+              if ! git push -q origin HEAD:main; then
+                echo "::warning::Chunk $i lost a race with another push; it will be folded in again next chunk."
+                continue
+              fi
             fi
             if grep -q '"archive_start"' data/almanac-state/meta.json 2>/dev/null; then
               echo "Reached the start of the archive."
