@@ -1,5 +1,6 @@
 <script lang="ts">
 	import FoundCompany from '#lib/components/FoundCompany.svelte';
+	import Fanfare from '#lib/components/Fanfare.svelte';
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -106,6 +107,8 @@
 		<p class="pad small muted">The MBTA is rate-limiting this app, so updates are slower for a minute.</p>
 	{/if}
 </main>
+
+{#if game.state && !game.founding}<Fanfare />{/if}
 
 <nav class="tabs" aria-label="Main">
 	{#each tabs as t (t.href)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SOUND_KEY, soundOn } from '#lib/components/Fanfare.svelte';
 	import { apiKey } from '#lib/api.svelte.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -162,6 +163,15 @@
 			/* ignore */
 		}
 	}
+	let sound = $state(soundOn());
+	function setSound(on: boolean) {
+		sound = on;
+		try {
+			localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
+		} catch {
+			/* ignore */
+		}
+	}
 	let confirmReset = $state(false);
 	/** Where a new company is founded: the city on screen unless the player picks another. */
 	let newHome = $state(city.id);
@@ -191,6 +201,11 @@
 			{#each [['auto', 'Match my device'], ['day', 'Day shift'], ['night', 'Night shift']] as [v, l] (v)}
 				<button role="radio" aria-checked={theme === v} onclick={() => setTheme(v)}>{l}</button>
 			{/each}
+		</div>
+		<p>A new charter, a promotion or a medal rings the station bell.</p>
+		<div class="seg" role="radiogroup" aria-label="Station bell">
+			<button role="radio" aria-checked={sound} onclick={() => setSound(true)}>Ring the bell</button>
+			<button role="radio" aria-checked={!sound} onclick={() => setSound(false)}>Quiet</button>
 		</div>
 	</section>
 
