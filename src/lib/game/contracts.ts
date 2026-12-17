@@ -171,7 +171,7 @@ export function starterContract(net: Network, g: Graph, day: string): Contract |
 		const i = p.stops.indexOf(a.id);
 		const j = i + 3 + Math.floor(r() * 2);
 		if (i < 0 || j >= p.stops.length) continue;
-		const c = make(net, g, r, `${day}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'a first consignment of parcels', crates: 4, rate: 6 });
+		const c = make(net, g, r, `${day}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'trial parcels', crates: 4, rate: 6 });
 		if (c) return { ...c, windowMin: Math.round(c.bestMin * 1.5 + 6), client: 'beacon' };
 	}
 	return null;

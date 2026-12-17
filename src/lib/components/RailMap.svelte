@@ -279,6 +279,28 @@
 	const near = $derived(view.w < 36); // close enough to show every station
 	const close = $derived(view.w < 16); // close enough to name every station
 	const markOf = $derived(new Map(marks.map((m) => [m.station, m.kind])));
+	// Station names are placed most important first and skipped where they'd overlap one already placed.
+	const labelled = $derived.by(() => {
+		const want = stations
+			.map((s) => {
+				const m = markOf.get(s.id);
+				const key = s.hub || terminals.has(s.id);
+				const rank =
+					selected === s.id ? 0 : m ? 1 : routeStops.has(s.id) ? 2 : !quiet && near && key ? 3 : !quiet && close ? 4 : -1;
+				return { s, rank, size: m ? 12.5 : 11.5 };
+			})
+			.filter((c) => c.rank >= 0)
+			.sort((a, b) => a.rank - b.rank);
+		const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+		const out = new Set<string>();
+		for (const { s, size } of want) {
+			const b = { x0: s.x + 7 * upp, y0: s.y - 8 * upp, x1: s.x + (11 + s.name.length * size * 0.56) * upp, y1: s.y + 6 * upp };
+			if (placed.some((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0)) continue;
+			placed.push(b);
+			out.add(s.id);
+		}
+		return out;
+	});
 </script>
 
 <div class="wrap" style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
@@ -332,7 +354,7 @@
 					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(key ? 1.5 : 1.1) * upp} />
 					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
 					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} />{/if}
-					{#if m || selected === s.id || routeStops.has(s.id) || (!quiet && ((near && key) || close))}
+					{#if labelled.has(s.id)}
 						<text x={s.x + 9 * upp} y={s.y + 4 * upp} font-size={(m ? 12.5 : 11.5) * upp} stroke-width={3 * upp} class="name" class:strong={m}>{s.name}</text>
 					{/if}
 				</g>

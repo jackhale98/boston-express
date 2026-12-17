@@ -122,6 +122,10 @@
 		const f = (x: number) => (x === 0 ? 'midnight' : x < 12 ? `${x} am` : x === 12 ? 'noon' : `${x - 12} pm`);
 		return `${f(h[0])} to ${f(h[1])}`;
 	}
+	function dayWords(d: string | undefined) {
+		if (!d) return 'today';
+		return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+	}
 	function trustWords(t: number) {
 		return t >= 6 ? 'Trusted: 20% premium and roomier windows' : t >= 3 ? 'Regular: 10% premium' : t > 0 ? 'Getting to know you' : 'New';
 	}
@@ -205,7 +209,7 @@
 				</ul>
 			{/if}
 		{:else if tab === 'contracts'}
-			<p class="small muted">The same board for every company today, {game.day}. Pay shown is the most you can earn, on time.</p>
+			<p class="small muted">Every company sees the same board for {dayWords(game.day)}. Pay shown is the most you can earn, on time.</p>
 			{#if at}
 				<p class="filter">
 					Jobs at <b>{name(at)}</b>.
@@ -226,7 +230,7 @@
 						<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
 					</p>
 					{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
-					{#if c.hours}<p class="small">Can only start between {hoursWords(c.hours)}.</p>{/if}
+					{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
 					{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
 					{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
 					{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
