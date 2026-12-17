@@ -1,0 +1,30 @@
+# Reads the Dispatcher's recent error logs from Workers Logs (the last two hours) into this run's log.
+# Runs when this file changes; edit the comment below to run it again.
+# run: 1
+name: Dispatcher logs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/logs.yml']
+permissions:
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query recent errors
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          to=$(( $(date +%s) * 1000 )); from=$(( to - 2 * 3600 * 1000 ))
+          for level in error; do
+          cat > q.json <<JSON
+          {"queryId":"dispatcher-errors","timeframe":{"from":$from,"to":$to},"view":"events","limit":40,
+           "parameters":{"filters":[{"key":"\$metadata.service","operation":"eq","type":"string","value":"boston-express"},
+                                    {"key":"\$metadata.level","operation":"eq","type":"string","value":"$level"}]}}
+          JSON
+          curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/observability/telemetry/query" \
+            -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data @q.json \
+            | jq -r '.success, (.errors // []), (.result.events.events // [] | .[] | [(.timestamp|tostring), (.["$metadata"].message // ""), (.["$metadata"].error // ""), ((.source // {})|tostring|.[0:1500])] | join(" | "))'
+          done
