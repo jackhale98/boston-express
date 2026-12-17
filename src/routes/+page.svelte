@@ -150,9 +150,9 @@
 	let openId = $state<string | null>(null);
 	let sheet = $state<HTMLDialogElement>();
 	const opened = $derived(active.find((x) => x.id === openId) ?? null);
-	const openedRoutes = $derived(
-		opened ? [...new Set(opened.lots.flatMap((l) => l.legs.map((g) => g.routeId)).filter((r) => r !== 'WALK' && net.routes.some((x) => x.id === r)))] : []
-	);
+	// The legs of the lot still travelling (or the last one delivered), each a stretch of its real line.
+	const openedLot = $derived(opened ? (opened.lots.find((l) => l.state !== 'delivered') ?? opened.lots[0]) : null);
+	const openedLegs = $derived(openedLot ? openedLot.legs.map((g, i) => ({ g, i })).filter(({ g }) => g.routeId !== 'WALK' && net.routes.some((x) => x.id === g.routeId)) : []);
 	$effect(() => {
 		if (!sheet) return;
 		if (opened && !sheet.open) sheet.showModal();
@@ -360,9 +360,14 @@
 							showOnMap(f);
 						}}
 					/>
-					{#each openedRoutes as r (r)}
-						<h3 class="sheet-line">{net.routes.find((x) => x.id === r)?.name}</h3>
-						<Strip routeId={r} />
+					{#each openedLegs as { g, i } (i)}
+						<details class="sheet-leg" open={i === openedLot?.leg}>
+							<summary>
+								<span class="leg-mark" style:background={net.routes.find((x) => x.id === g.routeId)?.color}></span>
+								<span><b>{net.routes.find((x) => x.id === g.routeId)?.name}</b> <span class="small muted">{name(g.from)} to {name(g.to)}</span></span>
+							</summary>
+							<Strip routeId={g.routeId} only={g.stops} />
+						</details>
 					{/each}
 				{/if}
 			</dialog>
@@ -1123,7 +1128,21 @@
 		padding: 10px 0;
 		background: var(--paper);
 	}
-	.sheet-line {
-		margin: 20px 0 8px;
+	.sheet-leg {
+		margin-top: 12px;
+		border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+	}
+	.sheet-leg summary {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+		cursor: pointer;
+	}
+	.leg-mark {
+		width: 6px;
+		height: 22px;
+		border-radius: 3px;
+		flex: none;
 	}
 </style>

@@ -5,7 +5,8 @@
 	import { network, routeById, stripFor } from '../network.svelte';
 	import { game } from '../game/store.svelte';
 
-	let { routeId }: { routeId: string } = $props();
+	/** `only`: show just these stations (a stretch being ridden) and one either side. */
+	let { routeId, only }: { routeId: string; only?: string[] } = $props();
 	const ROW = 34;
 
 	const net = $derived(network.net);
@@ -13,13 +14,28 @@
 	const strip = $derived(net ? stripFor(net, routeId) : { main: [], branches: [] });
 
 	type Row = { kind: 'station'; id: string } | { kind: 'branch'; label: string };
-	const rows = $derived.by(() => {
+	const allRows = $derived.by(() => {
 		const out: Row[] = strip.main.map((id) => ({ kind: 'station' as const, id }));
 		for (const b of strip.branches) {
 			out.push({ kind: 'branch', label: `${b.label} branch, from ${net?.stations[b.after]?.name ?? ''}` });
 			for (const id of b.stops) out.push({ kind: 'station', id });
 		}
 		return out;
+	});
+	// A stretch of the line: the stations asked for, one either side, and a branch's label when its stations show.
+	const rows = $derived.by(() => {
+		if (!only?.length) return allRows;
+		const want = new Set(only);
+		const keep = new Set<number>();
+		allRows.forEach((r, i) => {
+			if (r.kind !== 'station' || !want.has(r.id)) return;
+			keep.add(i);
+			for (const j of [i - 1, i + 1]) if (allRows[j]?.kind === 'station') keep.add(j);
+		});
+		allRows.forEach((r, i) => {
+			if (r.kind === 'branch' && keep.has(i + 1)) keep.add(i);
+		});
+		return allRows.filter((_, i) => keep.has(i));
 	});
 	const rowOf = $derived(new Map(rows.flatMap((r, i) => (r.kind === 'station' ? [[r.id, i] as const] : []))));
 
