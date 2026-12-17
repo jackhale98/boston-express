@@ -10,11 +10,10 @@ const network = JSON.parse(readFileSync(new URL('../../static/data/cities/nyc/ne
 };
 
 describe('New York station art table', () => {
-	// Ferry landings ("nyc:NF…", "nyc:SF…") came later: they use the name rules until their cards are written.
-	it('covers every subway and railroad station on the New York network, and nothing else', () => {
-		const stations = Object.keys(network.stations).filter((id) => !/^nyc:(NF|SF)/.test(id));
+	it('covers every station and ferry landing on the New York network, and nothing else', () => {
+		const stations = Object.keys(network.stations);
 		expect(Object.keys(STATION_ART_NYC).sort()).toEqual(stations.sort());
-		expect(entries.length).toBe(728);
+		expect(entries.length).toBe(755);
 	});
 
 	it('groups every station exactly once', () => {
@@ -30,8 +29,9 @@ describe('New York station art table', () => {
 		expect(info.facts.length).toBeGreaterThanOrEqual(1);
 		expect(info.facts.length).toBeLessThanOrEqual(3);
 		for (const f of info.facts) expect(f.trim()).toMatch(/^[A-Z0-9].*\.$/);
-		expect(info.source).toMatch(/^https:\/\/en\.wikipedia\.org\/wiki\//);
-		if (info.seeAlso) expect(info.seeAlso).toMatch(/^https:\/\/en\.wikipedia\.org\/wiki\//);
+		// English Wikipedia, or NYC Parks for the few small waterfront parks Wikipedia doesn't cover.
+		expect(info.source).toMatch(/^https:\/\/(en\.wikipedia\.org\/wiki|www\.nycgovparks\.org\/parks)\//);
+		if (info.seeAlso) expect(info.seeAlso).toMatch(/^https:\/\/(en\.wikipedia\.org\/wiki|www\.nycgovparks\.org\/parks)\//);
 		if (info.opened !== undefined) expect(info.opened).toMatch(/\d{4}/);
 		// Plain sentence case: no middle dots, no shouted words, no dash-spaced fragments.
 		for (const t of [info.note, ...info.facts]) {
