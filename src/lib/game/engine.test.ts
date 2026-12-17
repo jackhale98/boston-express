@@ -188,3 +188,18 @@ describe('planning around disruptions', () => {
 		expect(routeOptionsFor(s, ctx(T0), 's1', 's4', [alert]).length).toBeGreaterThan(0);
 	});
 });
+
+describe('the night pause', () => {
+	// 2026-12-17 in Boston is UTC-5.
+	const at = (h: number, m = 0) => Date.UTC(2026, 11, 17, h + 5, m);
+	it('stops the delivery clock from 1:00 to 5:30 am', async () => {
+		const { activeMinutes, nightMinutes, isNight, afterNight } = await import('./engine');
+		expect(nightMinutes(at(0, 30), at(6))).toBe(270);
+		expect(activeMinutes({ acceptedAt: at(0, 40) }, at(5, 50))).toBe(40);
+		expect(activeMinutes({ acceptedAt: at(9) }, at(9, 25))).toBe(25);
+		expect(isNight(at(1, 27))).toBe(true);
+		expect(isNight(at(5, 31))).toBe(false);
+		expect(afterNight(at(2))).toBe(at(5, 30));
+		expect(nightMinutes(at(0), at(0) + 3 * 86_400_000)).toBe(3 * 270);
+	});
+});

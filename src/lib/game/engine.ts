@@ -458,7 +458,54 @@ function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: number,
 let elevatorOutCache = new Set<string>();
 
 function payout(s: GameState, ctx: Ctx, sh: Shipment, when: number) {
-	return payAt(s, sh, (when - sh.acceptedAt) / 60_000, ctx.stamps);
+	return payAt(s, sh, activeMinutes(sh, when), ctx.stamps);
+}
+
+// ---------- the trains' night off ----------
+// The subway and Commuter Rail stop for a few hours each night. The delivery clock stops with them,
+// so a job taken late is never ruined by the timetable, and goods don't move until morning.
+export const NIGHT_START = 60; // 1:00 am Boston, minutes after midnight
+export const NIGHT_END = 330; // 5:30 am
+/** The last trains may already be gone before the clock pauses. */
+export const LAST_TRAINS = 15; // 12:15 am
+
+const bostonMinute = (t: number) => {
+	const c = bostonClock(t);
+	return c.hour * 60 + c.minute + (t % 60_000) / 60_000;
+};
+
+/** Is the network shut for the night at `t`? */
+export const isNight = (t: number) => {
+	const m = bostonMinute(t);
+	return m >= NIGHT_START && m < NIGHT_END;
+};
+
+/** When the clock restarts, if `t` falls in the night; otherwise `t`. */
+export function afterNight(t: number): number {
+	const m = bostonMinute(t);
+	return m >= NIGHT_START && m < NIGHT_END ? t + (NIGHT_END - m) * 60_000 : t;
+}
+
+/** Minutes of the night pause between two times. */
+export function nightMinutes(a: number, b: number): number {
+	let paused = 0;
+	let t = a;
+	for (let guard = 0; t < b && guard < 400; guard++) {
+		const m = bostonMinute(t);
+		if (m >= NIGHT_START && m < NIGHT_END) {
+			const end = Math.min(b, t + (NIGHT_END - m) * 60_000);
+			paused += (end - t) / 60_000;
+			t = end;
+		} else {
+			t += (((NIGHT_START - m + 1440) % 1440) || 1440) * 60_000;
+		}
+	}
+	return paused;
+}
+
+/** Minutes of the delivery window a shipment has used by `when`: the night pause doesn't count. */
+export function activeMinutes(sh: { acceptedAt: number }, when: number): number {
+	return Math.max(0, (when - sh.acceptedAt) / 60_000 - nightMinutes(sh.acceptedAt, when));
 }
 
 /** What a shipment pays if it is delivered `minutes` after it was accepted. */
@@ -881,7 +928,7 @@ function catchUp(s: GameState, ctx: Ctx) {
 				const leg = lot.legs[lot.leg];
 				let done: number;
 				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
-				else done = t + (WAIT[leg.mode] + leg.minutes) * 60_000;
+				else done = afterNight(t) + (WAIT[leg.mode] + leg.minutes) * 60_000;
 				if (done > ctx.now) break;
 				finishLeg(s, ctx, sh, lot, done, true);
 				t = done + (lot.state === 'handling' ? handling * 60_000 : 0);
@@ -966,7 +1013,7 @@ export function kmBetween(net: Network, a: string, b: string) {
 
 // ---------- on track or not ----------
 
-export type Track = 'ontrack' | 'close' | 'late' | 'stranded';
+export type Track = 'ontrack' | 'close' | 'late' | 'stranded' | 'night';
 
 export interface Projection {
 	status: Track;
@@ -977,6 +1024,8 @@ export interface Projection {
 	pay: number; // projected payout at the central estimate
 	fullPay: number; // what it would pay on time
 	live: boolean; // live train predictions were used
+	/** Set while the trains are stopped for the night: the projection is from the morning restart. */
+	resumesAt?: number;
 }
 
 /** How sure the estimate is: a wide band without a telegraph office, tighter with each level. */
@@ -1023,10 +1072,21 @@ export function projection(
 		legs.slice(1).forEach((l) => (m += handling + WAIT[l.mode] + l.minutes));
 		eta = Math.max(eta, m);
 	}
-	const elapsed = (now - sh.acceptedAt) / 60_000;
+	const elapsed = activeMinutes(sh, now);
 	const spread = etaSpread(s.upgrades.telegraph) * (live ? 0.6 : 1);
 	const spare = sh.window - (elapsed + eta);
-	const status: Track = sh.stranded ? 'stranded' : spare < 0 ? 'late' : spare < 0.1 * sh.window ? 'close' : 'ontrack';
+	// Night: the clock is paused, or about to be and the cargo's next train has stopped running.
+	const m = bostonMinute(now);
+	const waitingOn = new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId));
+	const anyVehicles = Object.keys(vehicles).length > 0;
+	const lastGone =
+		m >= LAST_TRAINS &&
+		m < NIGHT_START &&
+		anyVehicles &&
+		waitingOn.size > 0 &&
+		[...waitingOn].every((r) => r !== WALK && !Object.values(vehicles).some((v) => v.routeId === r));
+	const night = isNight(now) || lastGone;
+	const status: Track = sh.stranded ? 'stranded' : night ? 'night' : spare < 0 ? 'late' : spare < 0.1 * sh.window ? 'close' : 'ontrack';
 	return {
 		status,
 		etaMin: Math.round(eta),
@@ -1035,7 +1095,8 @@ export function projection(
 		spareMin: Math.round(spare),
 		pay: payAt(s, sh, elapsed + eta).pay,
 		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
-		live
+		live,
+		...(night ? { resumesAt: afterNight(isNight(now) ? now : now + (NIGHT_START - m) * 60_000) } : {})
 	};
 }
 
@@ -1044,6 +1105,10 @@ export function trackWords(p: Projection): string {
 	switch (p.status) {
 		case 'stranded':
 			return 'Held up: it will be late unless it moves soon';
+		case 'night': {
+			const then = p.spareMin >= 0 ? `then about ${p.spareMin} min to spare` : `then it runs about ${Math.abs(p.spareMin)} min over, for about $${p.pay}`;
+			return `The trains have stopped for the night. The delivery clock is paused until 5:30 am; ${then}`;
+		}
 		case 'late':
 			return `Running late, about ${Math.abs(p.spareMin)} min over: pay drops to about $${p.pay}`;
 		case 'close':
@@ -1058,6 +1123,10 @@ function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<strin
 	const p = projection(s, sh, ctx.now, vehicles);
 	const was = sh.track;
 	sh.track = p.status;
+	if (p.status === 'night' && was !== 'night') {
+		log(s, ctx, 'info', `${cap(sh.contract.goods)} for ${name(ctx, sh.contract.to)} is held overnight. The delivery clock pauses until 5:30 am.`, sh.id);
+		return;
+	}
 	if (p.status !== 'late' || was === 'late') return;
 	let tip = '';
 	const lot = sh.lots.find((l) => l.state === 'waiting' || l.state === 'handling');

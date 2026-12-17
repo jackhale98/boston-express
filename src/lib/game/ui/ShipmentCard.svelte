@@ -3,7 +3,7 @@
 	import { live } from '../../live.svelte';
 	import { network } from '../../network.svelte';
 	import { game } from '../store.svelte';
-	import { CARGO, trackWords, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, CARGO, trackWords, whereIs, type Shipment } from '../engine';
 	import { clientById } from '../meta';
 
 	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
@@ -21,7 +21,7 @@
 	});
 	const route = $derived(lots[0]?.w.stations ?? []);
 	const client = $derived(sh.contract.client ? clientById(sh.contract.client) : undefined);
-	const elapsed = $derived(Math.max(0, Math.round((now - sh.acceptedAt) / 60_000)));
+	const elapsed = $derived(Math.round(activeMinutes(sh, now)));
 	const strandedRoutes = $derived([...new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId))]);
 	const statusClass = $derived(p ? p.status : 'ontrack');
 </script>
@@ -40,7 +40,9 @@
 		<p class="track {p.status}" role="status">
 			<span class="flag" aria-hidden="true"></span>
 			<b>{trackWords(p)}.</b>
-			{#if p.status !== 'stranded'}
+			{#if p.status === 'night'}
+				<span class="small">Once the first trains run, it needs {p.lowMin === p.highMin ? `about ${p.etaMin}` : `${p.lowMin} to ${p.highMin}`} min. {elapsed} of {sh.window} min used.</span>
+			{:else if p.status !== 'stranded'}
 				<span class="small">
 					Arrives in {p.lowMin === p.highMin ? `about ${p.etaMin}` : `${p.lowMin} to ${p.highMin}`} min{p.live ? ', from live predictions' : ''}.
 					{elapsed} of {sh.window} min used.
@@ -138,6 +140,10 @@
 	.track.close .flag {
 		background: var(--caution);
 		border-radius: 1px;
+	}
+	.track.night .flag {
+		background: var(--slate);
+		border-radius: 50% 50% 50% 0;
 	}
 	.track.late,
 	.track.stranded {
