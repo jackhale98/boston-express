@@ -3,6 +3,7 @@
 	import HBars, { type BarRow } from '#lib/components/HBars.svelte';
 	import RangeChart, { type RangeRow } from '#lib/components/RangeChart.svelte';
 	import Sparkline from '#lib/components/Sparkline.svelte';
+	import StationPicker, { type PickerLine } from '#lib/components/StationPicker.svelte';
 	import TimeSeries, { type SeriesPoint } from '#lib/components/TimeSeries.svelte';
 	import WeekGrid from '#lib/components/WeekGrid.svelte';
 	import { live } from '#lib/live.svelte.ts';
@@ -51,42 +52,71 @@
 	// ---------- the whole network ----------
 	let netw = $state<NetworkSummary | null>(null);
 	const PENDING = 'This appears after tonight’s data run.';
-	const longDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+	const longDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+	const dayYear = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-	const ledger = $derived.by(() => {
+	type LedgerRow = { k: string; v: string; note?: string; spark?: (number | null)[]; sparkLabel?: string };
+	// The whole record, or a slice of it: every year on file, and the past twelve months.
+	let period = $state<string>('all');
+	const recordYears = $derived.by(() => [...new Set((months?.months ?? []).map((m) => m.month.slice(0, 4)))]);
+	const periodMonths = $derived.by(() => {
+		const ms = (months?.months ?? []).filter((m) => m.days > 0);
+		if (period === 'all') return ms;
+		if (period === '12m') return ms.slice(-12);
+		return ms.filter((m) => m.month.startsWith(period));
+	});
+	const periodRecord = $derived(recordTotals(periodMonths));
+	const periodWords = $derived(
+		period === 'all'
+			? periodRecord
+				? `Since ${monthName(periodRecord.since)}`
+				: ''
+			: period === '12m'
+				? 'The past 12 months'
+				: `In ${period}`
+	);
+	const ledgerRecord = $derived.by((): LedgerRow[] => {
+		const r = periodRecord;
+		if (!r) return [];
+		const ms = periodMonths;
+		const spark = ms.length >= 3;
+		const rows: LedgerRow[] = [
+			{ k: 'Trips run', v: thousands(r.trips), note: `about ${thousands(Math.round(r.trips / r.days))} a day`, spark: spark ? ms.map((m) => m.trips / m.days) : undefined, sparkLabel: 'Trips a day, month by month' },
+			{ k: 'Stops made at stations', v: thousands(r.stops) }
+		];
+		if (r.share !== null) rows.push({ k: 'Departures on schedule', v: pct(r.share), spark: spark ? ms.map((m) => m.share) : undefined, sparkLabel: 'Share on schedule, month by month' });
+		if (r.best && r.worst && r.best !== r.worst) {
+			rows.push({ k: 'Best month for timekeeping', v: pct(r.best.share as number), note: monthName(r.best.month) });
+			rows.push({ k: 'Worst month', v: pct(r.worst.share as number), note: monthName(r.worst.month) });
+		}
+		if (r.busiestMonth && ms.length > 1) rows.push({ k: 'Busiest month', v: thousands(Math.round(r.busiestMonth.trips / r.busiestMonth.days)), note: `trips a day in ${monthName(r.busiestMonth.month)}` });
+		if (r.busiestStation) rows.push({ k: 'Busiest station', v: name(r.busiestStation[0]), note: `about ${thousands(Math.round(r.busiestStation[1]))} departures a day` });
+		return rows;
+	});
+	// Single days and hours: only the last 90 days are kept day by day.
+	const recent = $derived.by(() => {
+		if (!netw?.days.length) return null;
+		const ds = [...netw.days].map((d) => d[0]).sort();
+		return { from: ds[0], to: ds.at(-1)! };
+	});
+	const ledger90 = $derived.by((): LedgerRow[] => {
 		if (!netw) return [];
 		const t = netw.totals;
 		const days = [...netw.days].sort((a, b) => b[1] - a[1]);
 		const busy = days[0],
 			quiet = days.at(-1);
 		const h = netw.hours.reduce((best, v, i, a) => (v > a[best] ? i : best), 0);
-		const ms = months?.months ?? [];
-		const sparkTrips = ms.length >= 3 ? ms.map((m) => (m.days ? m.trips / m.days : null)) : undefined;
-		const sparkShare = ms.length >= 3 ? ms.map((m) => m.share) : undefined;
-		const r = record;
-		const rows: { k: string; v: string; note?: string; spark?: (number | null)[]; sparkLabel?: string }[] = [];
-		if (r && r.months >= 2) {
-			// The whole record, back to the start of the archive.
-			rows.push({ k: 'Trips run', v: thousands(r.trips), note: `about ${thousands(Math.round(r.trips / r.days))} a day`, spark: sparkTrips, sparkLabel: 'Trips a day, month by month' });
-			rows.push({ k: 'Stops made at stations', v: thousands(r.stops) });
-			if (r.share !== null) rows.push({ k: 'Departures on schedule', v: pct(r.share), spark: sparkShare, sparkLabel: 'Share on schedule, month by month' });
-			if (r.best) rows.push({ k: 'Best month for timekeeping', v: pct(r.best.share as number), note: monthName(r.best.month) });
-			if (r.worst) rows.push({ k: 'Worst month', v: pct(r.worst.share as number), note: monthName(r.worst.month) });
-			if (r.busiestMonth) rows.push({ k: 'Busiest month', v: thousands(Math.round(r.busiestMonth.trips / r.busiestMonth.days)), note: `trips a day in ${monthName(r.busiestMonth.month)}` });
-			if (r.busiestStation) rows.push({ k: 'Busiest station', v: name(r.busiestStation[0]), note: `about ${thousands(Math.round(r.busiestStation[1]))} departures a day` });
-		} else {
-			const weighted = netw.days.filter((d) => d[2] !== null);
-			const wsum = weighted.reduce((s, d) => s + d[1], 0);
-			const share = wsum ? weighted.reduce((s, d) => s + d[1] * (d[2] as number), 0) / wsum : null;
+		const rows: LedgerRow[] = [];
+		if (!periodRecord) {
+			// No monthly record yet: the recent days are all there is.
 			rows.push({ k: 'Trips run', v: thousands(t.trips), note: `about ${thousands(Math.round(t.trips / t.days))} a day` });
 			rows.push({ k: 'Stops made at stations', v: thousands(t.stops) });
-			if (share !== null) rows.push({ k: 'Departures on schedule', v: pct(share) });
 		}
-		rows.push({ k: 'Stations served', v: thousands(t.stations) });
-		if (t.cars !== null) rows.push({ k: 'Cars in service', v: thousands(t.cars), note: 'seen in the last 90 days' });
 		if (busy) rows.push({ k: 'Busiest day', v: thousands(busy[1]), note: `trips on ${longDate(busy[0])}` });
 		if (quiet && quiet !== busy) rows.push({ k: 'Quietest day', v: thousands(quiet[1]), note: `trips on ${longDate(quiet[0])}` });
 		if (netw.hours[h] > 0) rows.push({ k: 'Busiest hour', v: hourWords(h), note: `about ${thousands(Math.round(netw.hours[h]))} stops a day` });
+		if (t.cars !== null) rows.push({ k: 'Cars in service', v: thousands(t.cars) });
+		rows.push({ k: 'Stations served', v: thousands(t.stations) });
 		return rows;
 	});
 	const netShare = $derived.by(() => {
@@ -186,7 +216,6 @@
 
 	// ---------- month by month ----------
 	let months = $state<MonthsFile | null>(null);
-	const record = $derived(recordTotals(months?.months ?? []));
 	const ms = $derived(months?.months ?? []);
 	const cmp = $derived(compareMonths(ms));
 	const cmpText = $derived.by(() => {
@@ -327,13 +356,15 @@
 	}
 
 	// ---------- waits ----------
-	let waitLine = $state('Red');
 	let waitStation = $state('place-pktrm');
+	let waitLine = $state('Red');
+	let waitDir = $state<string>('');
 	let weekend = $state(new Date().getDay() % 6 === 0);
 	let waits = $state<Waits | null>(null);
+	const waitLines = $derived(stationLines(waitStation));
+	// The station leads: keep the line to one that stops there.
 	$effect(() => {
-		const st = stationsOf(net, waitLine);
-		if (!st.includes(waitStation)) waitStation = st[Math.floor(st.length / 2)] ?? '';
+		if (waitLines.length && !waitLines.includes(waitLine)) waitLine = waitLines[0];
 	});
 	$effect(() => {
 		waits = null;
@@ -342,19 +373,56 @@
 			if (waitLine === t) waits = w;
 		});
 	});
+	// Inbound is the way that heads toward downtown (Park Street and Downtown Crossing).
+	const DOWNTOWN = { lat: 42.3555, lon: -71.0605 };
+	function inbound(trunk: string, station: string, dir: number): boolean | null {
+		const st = net.stations[station];
+		if (!st) return null;
+		const routes = new Set(routesOf(net, trunk));
+		for (const p of net.patterns) {
+			if (!routes.has(p.routeId) || p.direction !== dir) continue;
+			const i = p.stops.indexOf(station);
+			if (i < 0 || i === p.stops.length - 1) continue;
+			const next = net.stations[p.stops[i + 1]];
+			if (!next) continue;
+			const here = haversineKm(st.lat, st.lon, DOWNTOWN.lat, DOWNTOWN.lon);
+			// Downtown stations themselves: every way out is outbound, so name them by destination instead.
+			if (here < 0.5) return null;
+			return haversineKm(next.lat, next.lon, DOWNTOWN.lat, DOWNTOWN.lon) < here;
+		}
+		return null;
+	}
 	const waitDirs = $derived.by(() => {
 		const entry = waits?.[waitStation];
 		if (!entry) return [];
 		const r = routeById(net, firstRoute(waitLine));
-		return Object.entries(entry).map(([dir, v]) => {
+		const out = Object.entries(entry).map(([dir, v]) => {
 			const hours = (weekend ? v.we : v.wd) ?? [];
 			const rows: (RangeRow | null)[] = HOURS.map((h) => {
 				const p = hours[h];
 				return p ? { label: hourLabel(h), mid: p[0] / 60, hi: p[1] / 60 } : null;
 			});
-			return { dir, toward: r?.directionDestinations[Number(dir)] ?? '', rows, now: hours[nowHour] };
+			const toward = r?.directionDestinations[Number(dir)] ?? '';
+			const ib = inbound(waitLine, waitStation, Number(dir));
+			return { dir, toward, ib, rows, now: hours[nowHour], word: '' };
 		});
+		// Inbound and outbound only when the two ways really differ; otherwise name each by where it goes.
+		const clear = out.length === 2 && out[0].ib !== null && out[1].ib !== null && out[0].ib !== out[1].ib;
+		for (const w of out) w.word = clear ? (w.ib ? 'Inbound' : 'Outbound') : `To ${w.toward}`;
+		return clear ? out.sort((a, b) => Number(b.ib) - Number(a.ib)) : out;
 	});
+	const shownDir = $derived(waitDirs.some((w) => w.dir === waitDir) ? waitDir : (waitDirs[0]?.dir ?? ''));
+
+	// ---------- station pickers ----------
+	const pickerLines = $derived(
+		TRUNKS.filter((t) => routesOf(net, t).length).map(
+			(t): PickerLine => ({ id: t, short: t === 'Green' ? 'GL' : t === 'Mattapan' ? 'M' : (routeById(net, firstRoute(t) ?? '')?.short ?? t), name: trunkName(t), color: trunkColor(t) })
+		)
+	);
+	function stationLines(id: string): string[] {
+		const rs = net?.stations[id]?.routes ?? [];
+		return TRUNKS.filter((t) => rs.some((r) => trunkOf(r) === t));
+	}
 
 	// ---------- lines ----------
 	const ranking = $derived(
@@ -472,6 +540,21 @@
 	let sectionBody = $state<HTMLElement>();
 </script>
 
+{#snippet ledgerList(rows: LedgerRow[])}
+	<dl class="ledger">
+		{#each rows as r (r.k)}
+			<div class="entry">
+				<dt>{r.k}</dt>
+				<span class="leader" aria-hidden="true"></span>
+				<dd>
+					{#if r.spark}<span class="spark"><Sparkline values={r.spark} label={r.sparkLabel ?? r.k} /></span>{/if}
+					<b class="num">{r.v}</b>{#if r.note}<span class="note muted small">{r.note}</span>{/if}
+				</dd>
+			</div>
+		{/each}
+	</dl>
+{/snippet}
+
 <section class="pad">
 	<h1>The Almanac</h1>
 	{#if manifest === undefined}
@@ -498,24 +581,25 @@
 	<div bind:this={sectionBody}>
 	{#if part === 'network'}
 	<h2>The network in numbers</h2>
-	{#if netw && record && record.months >= 2}
-		<p class="small muted">Since {monthName(record.since)}, {record.months} months of the MBTA’s records. Single days and hours are from the last 90 days.</p>
-	{/if}
 	{#if !netw}
 		<p class="muted">The busiest stations, when trains keep time, where they lose it and the fleet appear after tonight’s data run.</p>
 	{:else}
-		<dl class="ledger">
-			{#each ledger as r (r.k)}
-				<div class="entry">
-					<dt>{r.k}</dt>
-					<span class="leader" aria-hidden="true"></span>
-					<dd>
-						{#if r.spark}<span class="spark"><Sparkline values={r.spark} label={r.sparkLabel ?? r.k} /></span>{/if}
-						<b class="num">{r.v}</b>{#if r.note}<span class="note muted small">{r.note}</span>{/if}
-					</dd>
+		{#if ledgerRecord.length}
+			<div class="ledger-head">
+				<h3>{periodWords}</h3>
+				<div class="chips" role="radiogroup" aria-label="Period">
+					<button role="radio" aria-checked={period === 'all'} onclick={() => (period = 'all')}>All</button>
+					{#each recordYears as y (y)}<button role="radio" aria-checked={period === y} onclick={() => (period = y)}>{y}</button>{/each}
+					<button role="radio" aria-checked={period === '12m'} onclick={() => (period = '12m')}>Past 12 months</button>
 				</div>
-			{/each}
-		</dl>
+			</div>
+			{@render ledgerList(ledgerRecord)}
+			{#if periodRecord && periodRecord.months < 12 && period !== '12m' && period !== 'all'}
+				<p class="small muted">{periodRecord.months} month{periodRecord.months === 1 ? '' : 's'} on record for {period}.</p>
+			{/if}
+		{/if}
+		<h3>{recent ? `The last 90 days, ${shortDate(recent.from)} to ${dayYear(recent.to)}` : 'The last 90 days'}</h3>
+		{@render ledgerList(ledger90)}
 	{/if}
 
 	<h2>Month by month</h2>
@@ -675,15 +759,9 @@
 
 	<h3>How long a trip takes</h3>
 	<div class="controls">
-		<label>
-			<span class="small muted">From</span>
-			<select bind:value={from}>{#each allStations as st (st)}<option value={st}>{name(st)}</option>{/each}</select>
-		</label>
+		<StationPicker label="From" bind:value={from} stations={allStations} lines={pickerLines} linesOf={stationLines} {name} />
 		<button class="btn small swap" onclick={swap} aria-label="Swap from and to">Swap</button>
-		<label>
-			<span class="small muted">To</span>
-			<select bind:value={to}>{#each allStations as st (st)}<option value={st}>{name(st)}</option>{/each}</select>
-		</label>
+		<StationPicker label="To" bind:value={to} stations={allStations} lines={pickerLines} linesOf={stationLines} {name} />
 	</div>
 	{#if from === to}
 		<p class="muted">Pick two different stations.</p>
@@ -710,17 +788,20 @@
 	{/if}
 
 	<h3>How long you’ll wait</h3>
-	<div class="controls">
-		<label>
-			<span class="small muted">Line</span>
-			<select bind:value={waitLine}>{#each trunks as t (t)}<option value={t}>{trunkName(t)}</option>{/each}</select>
-		</label>
-		<label>
-			<span class="small muted">Station</span>
-			<select bind:value={waitStation}>
-				{#each stationsOf(net, waitLine) as s (s)}<option value={s}>{name(s)}</option>{/each}
-			</select>
-		</label>
+	<div class="controls wait-controls">
+		<StationPicker label="Station" bind:value={waitStation} stations={allStations} lines={pickerLines} linesOf={stationLines} {name} />
+		{#if waitLines.length > 1}
+			<div class="seg" role="radiogroup" aria-label="Line">
+				{#each waitLines as t (t)}<button role="radio" aria-checked={waitLine === t} onclick={() => (waitLine = t)}>{trunkName(t)}</button>{/each}
+			</div>
+		{/if}
+		{#if waitDirs.length > 1}
+			<div class="seg" role="radiogroup" aria-label="Direction">
+				{#each waitDirs as w (w.dir)}
+					<button role="radio" aria-checked={shownDir === w.dir} onclick={() => (waitDir = w.dir)}>{w.word}</button>
+				{/each}
+			</div>
+		{/if}
 		<div class="seg" role="radiogroup" aria-label="Day of the week">
 			<button role="radio" aria-checked={!weekend} onclick={() => (weekend = false)}>Weekdays</button>
 			<button role="radio" aria-checked={weekend} onclick={() => (weekend = true)}>Weekends</button>
@@ -731,8 +812,8 @@
 	{:else if !waitDirs.length}
 		<p class="muted">No recorded departures from {name(waitStation)} on this line yet.</p>
 	{:else}
-		{#each waitDirs as w (w.dir)}
-			<h4>Toward {w.toward}</h4>
+		{#each waitDirs.filter((w) => w.dir === shownDir) as w (w.dir)}
+			<h4>{w.word === 'Inbound' || w.word === 'Outbound' ? `${w.word}, toward ${w.toward}` : `Toward ${w.toward}`}</h4>
 			{#if w.now}
 				<p class="lead">
 					At this hour trains leave about every <b class="num">{minutes(w.now[0])} min</b>. One time in ten the gap
@@ -770,22 +851,27 @@
 		gap: 10px;
 		margin-bottom: 10px;
 	}
-	label {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		flex: 1 1 140px;
+	/* From, swap, To on one row when there's room; each picker takes the rest of the width. */
+	.controls > :global(.picker) {
+		flex: 1 1 150px;
 	}
-	select {
-		padding: 8px;
-		border: 2px solid var(--ink);
-		background: var(--paper);
-		border-radius: 3px;
-		min-width: 0;
+	.wait-controls > :global(.picker) {
+		flex-basis: 100%;
 	}
 	.swap {
 		flex: none;
-		height: 40px;
+		height: 44px;
+	}
+	.ledger-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px 16px;
+		margin-top: 8px;
+	}
+	.ledger-head h3 {
+		margin: 0;
 	}
 	.seg {
 		display: inline-flex;
