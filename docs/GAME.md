@@ -47,17 +47,17 @@ Nine tiers, each adding a kind of freight and a rule, not just bigger numbers:
 | --- | --- | --- |
 | City cartage | | Parcels, morning newspapers (5–10 am), theatre programmes (4–8 pm) |
 | Heavy freight | 8 deliveries | Heavy goods (need working elevators), fragile glass (cracks a little at each change), bulk |
-| Street routes | 16 deliveries, 8 on time | The Silver Line and the MBTA's frequent bus routes, stopping at stations and major terminals only. Cheap, small loads, the most exposed to traffic, detours and snow; cargo can ride shuttle buses past closed track. Street parcels from terminals no train reaches |
-| Perishables | 26 deliveries, 16 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
-| Mainline | 42 deliveries, 26 reputation | Commuter Rail long hauls |
-| Harbor | 52 deliveries, 5 lines used | MBTA ferries: a long wait, the cheapest tariff, 2.5 times a train's load. Harbor freight (salt cod, granite, cranberries, coal) from landings with a sailing that day; seasonal routes only in season; a cancelled day of sailings holds cargo |
-| Mail routes | 64 deliveries, 6 lines used | Standing routes that run every few hours and pay while you're away |
-| Dispatcher rules | 84 deliveries, 8 mail runs | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
-| Rescue division | 106 deliveries, 3 rescue jobs | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
+| Street routes | 20 deliveries, 12 on time | The Silver Line and the MBTA's frequent bus routes, stopping at stations and major terminals only. Cheap, small loads, the most exposed to traffic, detours and snow; cargo can ride shuttle buses past closed track. Street parcels from terminals no train reaches |
+| Perishables | 40 deliveries, 28 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
+| Mainline | 70 deliveries, 40 reputation | Commuter Rail long hauls |
+| Harbor | 105 deliveries, 6 lines used | MBTA ferries: a long wait, the cheapest tariff, 2.5 times a train's load; about three rail jobs' pay for one boat job. Harbor freight (salt cod, granite, cranberries, coal) from landings with a sailing that day; seasonal routes only in season; a cancelled day of sailings holds cargo |
+| Mail routes | 150 deliveries, 8 lines used | Standing routes that run every few hours and pay while you're away |
+| Dispatcher rules | 200 deliveries, 12 mail runs | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
+| Rescue division | 260 deliveries, 3 rescue jobs | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
 
 Buses and boats can only be booked once the company holds that tier. Ferries are placed from the day's timetable when they don't report live positions, and are shown as "by the timetable". Saves from before these tiers (engine 4) move onto the new ladder and are told what came with them.
 
-Upgrades cost base × 1.15^level × (1 + level):
+Upgrades cost base × 1.25^level × (1 + level). The first two levels of each come with its own charter, and each later pair with the charter two steps on (never later than Dispatcher rules), so the company's power grows with what it may carry:
 
 | Upgrade | Base | Levels | Effect |
 | --- | --- | --- | --- |
@@ -73,10 +73,11 @@ Upgrades cost base × 1.15^level × (1 + level):
 ## The long game
 
 - **Branch offices** at real stations, from the Perishables tier.
-  - The first costs $400 and each next one 1.4× the last.
+  - The n-th costs (400 + 250n) × 1.12^n, rounded: $400, $730, $1,130, $1,610, $2,200, then rising more slowly than before so they never stop arriving.
   - Rent is $12 a day for the first, plus $4 for each one after.
   - Each branch posts two jobs a day.
   - Work through a branch pays 15% more and changes there take a minute.
+  - Rent is due only for days the company does business (takes a job, buys, signs or opens something). Days away cost nothing, so a week off never closes an office.
   - If rent can't be paid, the newest branch closes and returns 40% of its cost, so cash can never lock the game.
 - **Line medals:** serve every station on a line, subway or Commuter Rail. A medal pays a bonus and adds 5% to jobs that ride that line, up to 20% across all your medals.
 - **Company history:** 34 dated milestones, ending with "every station on the network".
@@ -92,7 +93,18 @@ Upgrades cost base × 1.15^level × (1 + level):
   | Late Commuter Rail | | 1.3× |
 - **Daily objectives** (three a day, seeded) and a **weekly rank** from Clerk to President.
 
-In a 60-day simulation, money goes into branches instead of piling up, and something new arrives about every 3.5 days.
+## Tuning principles
+
+The numbers follow a few rules, checked with the simulator rather than by feel:
+
+- **No dominant route or play style.** The fastest, cheapest, safest and value-seeking bots end within about 7% of each other in profit; the cheapest option is never also the fastest.
+- **Power grows with content.** Upgrade levels open with the charters, so the first month brings something new every day or two and no stretch is a grind.
+- **Late is a soft loss.** Pay falls gradually past the window (an OpenTTD-style time factor) with an insurance floor, because players feel a loss about twice as strongly as an equal gain.
+- **Absence is never punished.** Mail pays while you're away and rent pauses, so coming back after a week is a reward, not a repair job.
+- **Sources and sinks.** Late-game income goes into branches and their rent (about a fifth of profit), so cash doesn't pile up with nothing to buy.
+- **Challenge stays.** Windows assume quick changes, so a fully upgraded company still runs about 88% on time on rail; buses pay well but run late a quarter of the time.
+
+In a 30-day simulation of an engaged player (two 40-minute sessions a day), the seventh charter arrives around day 15, upgrades are spread over the first two weeks, and after day 10 something new arrives every two to five days.
 
 ## Balance simulator
 
