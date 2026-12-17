@@ -131,7 +131,17 @@ def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
         if not data:
             raise RuntimeError("alerts archive unavailable")
         path.write_bytes(data)
-    return pl.scan_parquet(path).select(ALERT_COLUMNS).filter(filt).collect()
+    lf = pl.scan_parquet(path)
+    try:
+        # Diagnostics while the archive's encoding is being confirmed against real data.
+        log(f"  archive schema: {dict(lf.collect_schema())}")
+        effects = lf.select(pl.col("effect").value_counts(sort=True)).head(12).collect()
+        log(f"  effects: {effects.to_series().to_list()}")
+    except Exception as e:  # diagnostics must never break the build
+        log(f"  could not describe the archive: {e}")
+    out = lf.select(ALERT_COLUMNS).filter(filt).collect()
+    log(f"  elevator rows in window: {out.height}")
+    return out
 
 
 def write(path: Path, obj) -> int:
