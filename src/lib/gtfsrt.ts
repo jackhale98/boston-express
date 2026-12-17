@@ -152,6 +152,42 @@ export const NYC_FEEDS = ['gtfs-ace', 'gtfs-bdfm', 'gtfs-g', 'gtfs-jz', 'gtfs-nq
 export const nycFeedUrl = (feed: string) => `https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2F${feed}`;
 export const NYC_ALERTS_URL = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts';
 
+/** How one system's feed ids become the network's: the subway's "A" is "nyc:A"; the LIRR's line "1" is "nyc:CR-LI1". */
+export interface RtIds {
+	route: (id: string) => string;
+	stop: (id: string) => string;
+	trip: (id: string) => string;
+}
+export const SUBWAY_IDS: RtIds = { route: (id) => `nyc:${id}`, stop: (id) => `nyc:${id}`, trip: (id) => `nyc:${id}` };
+export const railIds = (key: 'LI' | 'MN'): RtIds => ({ route: (id) => `nyc:CR-${key}${id}`, stop: (id) => `nyc:${key}${id}`, trip: (id) => `nyc:${key}${id}` });
+/** The Long Island Rail Road and Metro-North: same endpoint, same format, no key. */
+export const NYC_RAIL_FEEDS: { key: 'LI' | 'MN'; url: string }[] = [
+	{ key: 'LI', url: 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/lirr%2Fgtfs-lirr' },
+	{ key: 'MN', url: 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/mnr%2Fgtfs-mnr' }
+];
+
+/** A feed stop id as a network station: its parent station, or itself. */
+function stationOf(net: Network, ids: RtIds, raw: string | undefined): string | null {
+	if (!raw) return null;
+	const id = ids.stop(raw);
+	return net.childToParent[id] ?? (net.stations[id] ? id : null);
+}
+
+/**
+ * Which way a train runs, from two of its stops in order, read against the line's patterns: for feeds (the
+ * railroads') that don't say. Null when no pattern holds both.
+ */
+export function directionFromStops(net: Network, routeId: string, a: string, b: string): number | null {
+	for (const p of net.patterns) {
+		if (p.routeId !== routeId) continue;
+		const i = p.stops.indexOf(a),
+			j = p.stops.indexOf(b);
+		if (i < 0 || j < 0 || i === j) continue;
+		return i < j ? p.direction : 1 - p.direction;
+	}
+	return null;
+}
+
 const STATUS = ['INCOMING_AT', 'STOPPED_AT', 'IN_TRANSIT_TO'] as const;
 const P = (id: string) => `nyc:${id}`;
 
@@ -176,7 +212,18 @@ function startWords(t: RtTrip): string {
  * New York's trains from its decoded feeds. Only trains that report a position are counted; the stop
  * is the parent station, and a train between stations is drawn halfway along.
  */
-export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, prev: Record<string, Vehicle>, nowMs: number): Record<string, Vehicle> {
+/** A railroad train's direction: the feed's own if it gives one, else read from its next two stops. */
+function railDirection(net: Network, routeId: string, trip: RtTrip, tu: { stops: RtStopTime[] } | undefined, ids: RtIds): number | null {
+	if (trip.direction === 0 || trip.direction === 1) return trip.direction;
+	const st = (tu?.stops ?? []).map((x) => stationOf(net, ids, x.stopId)).filter((x): x is string => !!x);
+	for (let i = 0; i + 1 < st.length; i++) {
+		const d = directionFromStops(net, routeId, st[i], st[i + 1]);
+		if (d !== null) return d;
+	}
+	return null;
+}
+
+export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, prev: Record<string, Vehicle>, nowMs: number, ids: RtIds = SUBWAY_IDS): Record<string, Vehicle> {
 	const routeIds = new Set(net.routes.map((r) => r.id));
 	const updates = new Map<string, NonNullable<RtEntity['trip']>>();
 	for (const f of feeds) for (const e of f.entities) if (e.trip) updates.set(e.trip.trip.tripId, e.trip);
@@ -186,7 +233,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			const vp = e.vehicle;
 			const trip = vp?.trip;
 			if (!vp || !trip?.tripId) continue;
-			const routeId = P(trip.routeId);
+			const routeId = ids.route(trip.routeId);
 			if (!routeIds.has(routeId)) continue;
 			const ts = (vp.timestamp ?? 0) * 1000;
 			// A train silent for a quarter of an hour has finished its run or lost its signal.
@@ -195,9 +242,9 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			if (ts && ts - nowMs > 60_000) continue;
 			const tu = updates.get(trip.tripId);
 			const rawStop = vp.stopId ?? tu?.stops[0]?.stopId;
-			const stop = rawStop ? (net.childToParent[P(rawStop)] ?? (net.stations[P(rawStop)] ? P(rawStop) : null)) : null;
+			const stop = stationOf(net, ids, rawStop);
 			if (!stop) continue;
-			const id = P(trip.tripId);
+			const id = ids.trip(trip.tripId);
 			const p = prev[id];
 			const prevStop = p ? (p.stop !== stop ? p.stop : p.prevStop) : null;
 			const status = STATUS[vp.status ?? 2] ?? 'IN_TRANSIT_TO';
@@ -205,19 +252,20 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			const from = prevStop ? net.stations[prevStop] : undefined;
 			const between = status !== 'STOPPED_AT' && from;
 			const lastStop = tu?.stops[tu.stops.length - 1]?.stopId;
-			const last = lastStop ? net.childToParent[P(lastStop)] : undefined;
+			const last = stationOf(net, ids, lastStop) ?? undefined;
+			const direction = ids === SUBWAY_IDS ? directionOf(trip) : (railDirection(net, routeId, trip, tu, ids) ?? p?.direction ?? 0);
 			next[id] = {
 				id,
 				label: startWords(trip),
 				routeId,
-				direction: directionOf(trip),
+				direction,
 				lat: between ? (here.lat + from.lat) / 2 : here.lat,
 				lon: between ? (here.lon + from.lon) / 2 : here.lon,
 				bearing: 0,
 				status,
 				stop,
 				prevStop,
-				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[directionOf(trip)] || '',
+				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[direction] || '',
 				tripId: trip.tripId,
 				updatedAt: ts || nowMs,
 				carriages: [],
@@ -283,7 +331,8 @@ export function nycDepartures(
 	net: Network,
 	nowMs: number,
 	ahead = 2 * 3600_000,
-	perStation = 40
+	perStation = 40,
+	ids: RtIds = SUBWAY_IDS
 ): Record<string, Departure[]> {
 	const routeIds = new Set(net.routes.map((r) => r.id));
 	const by: Record<string, Departure[]> = {};
@@ -291,21 +340,21 @@ export function nycDepartures(
 		for (const e of f.entities) {
 			const tu = e.trip;
 			if (!tu || !tu.stops.length) continue;
-			const routeId = P(tu.trip.routeId);
+			const routeId = ids.route(tu.trip.routeId);
 			if (!routeIds.has(routeId)) continue;
 			const lastRaw = tu.stops[tu.stops.length - 1].stopId;
-			const last = net.childToParent[P(lastRaw)] ?? P(lastRaw);
+			const last = stationOf(net, ids, lastRaw) ?? ids.stop(lastRaw);
 			const headsign = net.stations[last]?.name ?? '';
-			const direction = directionOf(tu.trip);
+			const direction = ids === SUBWAY_IDS ? directionOf(tu.trip) : (railDirection(net, routeId, tu.trip, tu, ids) ?? 0);
 			const seen = new Set<string>();
 			for (let i = 0; i < tu.stops.length - 1; i++) {
 				const st = tu.stops[i];
 				const t = (st.departure ?? st.arrival ?? 0) * 1000;
 				if (!t || t < nowMs - 60_000 || t > nowMs + ahead) continue;
-				const station = net.childToParent[P(st.stopId)] ?? (net.stations[P(st.stopId)] ? P(st.stopId) : null);
+				const station = stationOf(net, ids, st.stopId);
 				if (!station || station === last || seen.has(station)) continue;
 				seen.add(station);
-				(by[station] ??= []).push({ trip: P(tu.trip.tripId), routeId, direction, headsign, at: t });
+				(by[station] ??= []).push({ trip: ids.trip(tu.trip.tripId), routeId, direction, headsign, at: t });
 			}
 		}
 	}

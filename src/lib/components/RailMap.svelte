@@ -4,6 +4,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { live } from '../live.svelte';
 	import { isCityRail, network } from '../network.svelte';
+	import { isCommuterId } from '../netbuild';
 	import { game } from '../game/store.svelte';
 	import { cityPack } from '../game/meta';
 	import type { Leg } from '../game/routing';
@@ -58,6 +59,8 @@
 		LON0 = cityPack(here).center.lon,
 		K = 1000,
 		COS = Math.cos((LAT0 * Math.PI) / 180);
+	// As far out as the map zooms: wide enough for the farthest Commuter Rail (Montauk is 190 km from Penn Station).
+	const MAX_W = 2000;
 	const px = (lon: number) => (lon - LON0) * COS * K;
 	const py = (lat: number) => (LAT0 - lat) * K;
 
@@ -104,7 +107,7 @@
 						x: px(s.lon),
 						y: py(s.lat),
 						hub: s.routes.length > 1,
-						commuter: s.routes.every((r) => r.startsWith('CR-')),
+						commuter: s.routes.every((r) => isCommuterId(r)),
 						city: s.routes.some((r) => isCityRail(modeOf.get(r) ?? 'bus')),
 						// Only a bus stops here: shown when buses are shown and the map is zoomed in.
 						busOnly: s.routes.every((r) => modeOf.get(r) === 'bus' && !silverIds.has(r))
@@ -302,7 +305,7 @@
 	}
 	function zoomAt(cx: number, cy: number, factor: number) {
 		const p = toMap(cx, cy);
-		const w = Math.min(600, Math.max(4, view.w * factor));
+		const w = Math.min(MAX_W, Math.max(4, view.w * factor));
 		const k = w / view.w;
 		view = { x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k, w };
 	}
@@ -355,7 +358,7 @@
 			view = { ...view, x: view.x - (mx - pinch.mx) * upp, y: view.y - (my - pinch.my) * upp };
 			pinch.mx = mx;
 			pinch.my = my;
-			const target = Math.min(600, Math.max(4, (pinch.w * pinch.d) / d));
+			const target = Math.min(MAX_W, Math.max(4, (pinch.w * pinch.d) / d));
 			zoomAt(mx, my, target / view.w);
 		}
 	}

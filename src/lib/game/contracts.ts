@@ -5,6 +5,7 @@ import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
+import { isCommuterId } from '../netbuild.ts';
 
 /** Bumped with the Street routes and Harbor charters: the board's stations changed shape. */
 export const BOARD_VERSION = 3;
@@ -55,7 +56,10 @@ const pick = <T>(r: () => number, xs: T[]) => xs[Math.floor(r() * xs.length)];
 const between = (r: () => number, [lo, hi]: [number, number]) => lo + Math.floor(r() * (hi - lo + 1));
 
 /** The city's own places (presses, theatres, mainline hubs), from its pack. */
-const placesOf = (net: Network, which: 'presses' | 'theatres' | 'hubs'): string[] => cityPack(net.city).places?.[which] ?? [];
+const placesOf = (net: Network, which: 'presses' | 'theatres' | 'hubs'): string[] => [
+	...(cityPack(net.city).places?.[which] ?? []),
+	...(which === 'hubs' ? (net.places?.hubs ?? []) : [])
+];
 
 interface Slot {
 	kind: CargoKind;
@@ -162,11 +166,11 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 		}
 	}
 	// One Commuter Rail mainline contract from a downtown hub.
-	const hubs = placesOf(net, 'hubs').filter((h) => net.stations[h]?.routes.some((rt) => rt.startsWith('CR-')));
+	const hubs = placesOf(net, 'hubs').filter((h) => net.stations[h]?.routes.some((rt) => isCommuterId(rt)));
 	const hubList = hubs.length
 		? hubs
 		: Object.values(net.stations)
-				.filter((s) => s.routes.some((rt) => rt.startsWith('CR-')) && isCity(s))
+				.filter((s) => s.routes.some((rt) => isCommuterId(rt)) && isCity(s))
 				.map((s) => s.id);
 	for (let tries = 0; tries < 80 && hubList.length && crOnly.length; tries++) {
 		const a = pick(r, hubList),
@@ -485,8 +489,8 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	}
 
 	// A late Commuter Rail train: a shipper needs space on the next one.
-	for (const a of current.filter((x) => x.effect === 'DELAY' && x.routes.some((rt) => rt.startsWith('CR-'))).slice(0, 1)) {
-		const line = a.routes.find((rt) => rt.startsWith('CR-'))!;
+	for (const a of current.filter((x) => x.effect === 'DELAY' && x.routes.some((rt) => isCommuterId(rt))).slice(0, 1)) {
+		const line = a.routes.find((rt) => isCommuterId(rt))!;
 		const on = Object.values(net.stations).filter((x) => x.routes.includes(line));
 		const hub = on.find((x) => placesOf(net, 'hubs').includes(x.id)) ?? on[0];
 		if (!hub) continue;

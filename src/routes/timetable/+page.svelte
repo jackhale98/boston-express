@@ -2,6 +2,7 @@
 	import Chip from '#lib/components/Chip.svelte';
 	import { network } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
+	import { cityPack } from '#lib/game/meta.ts';
 
 	const net = $derived(network.net!);
 	let q = $state('');
@@ -9,6 +10,7 @@
 	let mode = $state('all');
 	const GROUPS = ['all', 'city', 'commuter', 'ferry', 'bus'];
 	const cityRoutes = $derived(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light'));
+	const crName = $derived(cityPack(net.city).commuterName ?? 'Commuter Rail');
 	const crRoutes = $derived(net.routes.filter((r) => r.mode === 'commuter'));
 	const boatRoutes = $derived(net.routes.filter((r) => r.mode === 'ferry'));
 	const busRoutes = $derived(net.routes.filter((r) => r.mode === 'bus'));
@@ -39,14 +41,14 @@
 		<select bind:value={mode} aria-label="Which stations">
 			<option value="all">All lines</option>
 			<option value="city">Subway and light rail</option>
-			{#if crRoutes.length}<option value="commuter">Commuter Rail</option>{/if}
+			{#if crRoutes.length}<option value="commuter">{crName}</option>{/if}
 			<optgroup label="Subway and light rail">
 				{#each cityRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 			</optgroup>
 			{#if boatRoutes.length}<option value="ferry">Ferries</option>{/if}
 			{#if busRoutes.length}<option value="bus">Silver Line and frequent buses</option>{/if}
 			{#if crRoutes.length}
-				<optgroup label="Commuter Rail">
+				<optgroup label={crName}>
 					{#each crRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 				</optgroup>
 			{/if}

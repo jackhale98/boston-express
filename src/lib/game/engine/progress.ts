@@ -6,12 +6,13 @@ import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
 import type { Ctx, GameState, LedgerEntry, Totals } from './types.ts';
+import { isCommuterId } from '../../netbuild.ts';
 
 /** How many service days of jobs the ledger keeps line by line. */
 export const LEDGER_KEEP_DAYS = 60;
 
 const NO_TOTALS = (): Totals => ({ deliveries: 0, onTime: 0, onTimeBoard: 0, mailRuns: 0, rescues: 0, events: 0, crates: 0, commuterRuns: 0, lines: [], stations: [] });
-const isCommuter = (l: LedgerEntry) => l.routes.some((r) => r.startsWith('CR-'));
+const isCommuter = (l: LedgerEntry) => l.routes.some((r) => isCommuterId(r));
 
 /**
  * Fold ledger lines older than the kept window into the company's lifetime totals, so a save stays small
@@ -237,7 +238,7 @@ export function objectiveMet(s: GameState, id: string, day: string, city?: strin
 		case 'fresh':
 			return today.some((l) => l.kind === 'perishables' && l.onTime);
 		case 'commuter':
-			return today.some((l) => l.routes.some((r) => r.startsWith('CR-')));
+			return today.some((l) => l.routes.some((r) => isCommuterId(r)));
 		case 'rescue':
 			return today.some((l) => l.rescue);
 		case 'event':

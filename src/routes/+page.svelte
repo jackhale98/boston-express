@@ -425,7 +425,7 @@
 					{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
 					{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
 					{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
-					{#if c.kind === 'mainline'}<p class="small muted">Commuter Rail runs hours apart. Check the departures before you commit.</p>{/if}
+					{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
 					{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
 					{#if c.needs && s.upgrades[c.needs.upgrade] < c.needs.level}
 						<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
@@ -616,7 +616,7 @@
 			</ul>
 			{#if lineModesFor(city, tier).includes('commuter')}
 				<details class="locked">
-					<summary>Commuter Rail medals</summary>
+					<summary>{city.commuterName ?? 'Commuter Rail'} medals</summary>
 					<ul class="medals">
 						{#each medalRows.filter((l) => l.commuter) as l (l.id)}
 							<li class:won={l.won}>

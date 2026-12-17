@@ -10,6 +10,7 @@ export const NEW_YORK: CityPack = {
 	center: { lat: 40.735, lon: -73.97 },
 	feeds: { kind: 'server', network: 'data/cities/nyc/network.json' },
 	allNight: true,
+	commuterName: 'LIRR and Metro-North',
 	baseModes: ['subway'],
 	baseLines: ['subway'],
 	levelCap: 'rules',
@@ -47,11 +48,12 @@ export const NEW_YORK: CityPack = {
 		},
 		{
 			id: 'trunk',
-			name: 'Trunk lines',
-			rule: 'Take a charter on one line and its tariff drops. Express trains skip stops: quicker, but a missed stop means riding back.',
+			name: 'Railroads',
+			rule: 'The Long Island Rail Road and Metro-North take your freight out to the suburbs: long hauls from Penn Station, Grand Central and Jamaica, fast once moving but with trains far apart. And take a charter on one line and its tariff drops.',
 			need: { deliveries: 45, repTotal: 30 },
-			kinds: [],
-			upgrades: ['charters']
+			kinds: ['mainline'],
+			upgrades: ['charters'],
+			modes: ['commuter']
 		},
 		{
 			id: 'mail',
@@ -91,7 +93,8 @@ export const NEW_YORK: CityPack = {
 		{ id: 'washington', name: 'Washington Market Provisions', trade: 'grocers', kinds: ['bulk', 'perishables'] },
 		{ id: 'bleecker', name: 'Bleecker Street Milliners', trade: 'hatters', kinds: ['parcels', 'vip', 'multidrop'] },
 		{ id: 'pearl', name: 'Pearl Street Apothecary', trade: 'chemists', kinds: ['fragile', 'vip', 'multidrop'] },
-		{ id: 'gpo', name: 'General Post Office', trade: 'mail', kinds: ['mail'] }
+		{ id: 'gpo', name: 'General Post Office', trade: 'mail', kinds: ['mail'] },
+		{ id: 'harlemvalley', name: 'Harlem Valley Dairymen', trade: 'dairy', kinds: ['mainline', 'perishables'] }
 	],
 	objectives: [
 		{ id: 'ontime2', text: 'Deliver two contracts on time', reward: 40 },
@@ -101,6 +104,7 @@ export const NEW_YORK: CityPack = {
 		{ id: 'newstation', text: 'Deliver to a station you have never served', reward: 35 },
 		{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, after: 'heavy' },
 		{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, after: 'perishables' },
+		{ id: 'commuter', text: 'Send something on the LIRR or Metro-North', reward: 70, after: 'trunk' },
 		{ id: 'rescue', text: 'Complete a rescue job', reward: 80 },
 		{ id: 'event', text: 'Seize a live job', reward: 60, after: 'heavy' },
 		{ id: 'branch', text: 'Deliver a job posted by one of your branches', reward: 70, after: 'perishables' }

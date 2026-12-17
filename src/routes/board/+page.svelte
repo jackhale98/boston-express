@@ -4,12 +4,13 @@
 	import Strip from '#lib/components/Strip.svelte';
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
-	import { bostonClock } from '#lib/game/meta.ts';
+	import { bostonClock, cityPack } from '#lib/game/meta.ts';
 	import { clockWords } from '#lib/feed.ts';
 	import { revealSection } from '#lib/tabs.ts';
 
 	const net = $derived(network.net!);
 	const city = $derived(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light'));
+	const crName = $derived(cityPack(net.city).commuterName ?? 'Commuter Rail');
 	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
 	const boats = $derived(net.routes.filter((r) => r.mode === 'ferry'));
 	const buses = $derived(net.routes.filter((r) => r.mode === 'bus'));
@@ -27,7 +28,7 @@
 			return 'lines';
 		}
 	})());
-	// A section this city doesn't have (New York has no Commuter Rail here) falls back to the subway.
+	// A section this city doesn't have falls back to the subway.
 	$effect(() => {
 		if ((section === 'commuter' && !commuter.length) || (section === 'street' && !boats.length && !buses.length)) section = 'lines';
 	});
@@ -84,7 +85,7 @@
 	<button role="tab" aria-selected={section === 'lines'} onclick={() => show('lines')}>Subway</button>
 	{#if commuter.length}
 		<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
-			Commuter Rail{#if crTrouble}<span class="badge" title="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions" aria-label="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions">{crTrouble}</span>{/if}
+			{crName}{#if crTrouble}<span class="badge" title="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions" aria-label="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions">{crTrouble}</span>{/if}
 		</button>
 	{/if}
 	{#if boats.length || buses.length}

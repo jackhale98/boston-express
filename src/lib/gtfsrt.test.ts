@@ -1,7 +1,7 @@
 // The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../static/data/cities/nyc/network.json';
-import { decodeFeed, fields, nycAlerts, nycDepartures, nycVehicles } from './gtfsrt';
+import { decodeFeed, fields, nycAlerts, nycDepartures, nycVehicles, railIds } from './gtfsrt';
 import type { Network } from './netbuild';
 
 const net = nycNet as unknown as Network;
@@ -94,5 +94,31 @@ describe('New York from GTFS-realtime', () => {
 		expect(a.map((x) => x.effect)).toEqual(['SUSPENSION', 'DELAY', 'ELEVATOR_CLOSURE']);
 		expect(a[0].routes).toEqual(['nyc:A']);
 		expect(a[2].stops).toEqual(['nyc:127']);
+	});
+});
+
+describe('the railroads from GTFS-realtime', () => {
+	// A tiny Long Island Rail Road: Penn Station, Jamaica, Babylon.
+	const st = (id: string, name: string, lat: number) => ({ id, name, lat, lon: -73.9, routes: ['nyc:CR-LI1'] });
+	const rail = {
+		city: 'nyc',
+		version: 5,
+		fetchedAt: 0,
+		routes: [{ id: 'nyc:CR-LI1', name: 'LIRR Babylon Branch', short: 'BAB', color: '#00985F', textColor: '#FFFFFF', type: 2, mode: 'commuter', directionNames: ['Outbound', 'Inbound'], directionDestinations: ['Babylon', 'Penn Station'], sort: 100 }],
+		stations: { 'nyc:LI237': st('nyc:LI237', 'Penn Station', 40.75), 'nyc:LI102': st('nyc:LI102', 'Jamaica', 40.7), 'nyc:LI27': st('nyc:LI27', 'Babylon', 40.6) },
+		patterns: [{ id: 'nyc:LI-1-0-0', routeId: 'nyc:CR-LI1', direction: 0, headsign: 'Babylon', stops: ['nyc:LI237', 'nyc:LI102', 'nyc:LI27'] }],
+		childToParent: {},
+		shapes: {}
+	} as unknown as Network;
+	const plain = (id: string, route: string) => [...sfield(1, id), ...sfield(5, route)];
+	const ids = railIds('LI');
+
+	it('reads a train with the railroad’s ids, and its direction from where it goes next', () => {
+		const tuIn = [...sfield(1, 'u1'), ...sfield(3, [...sfield(1, plain('l9', '1')), ...sfield(2, stu('102', NOW + 60)), ...sfield(2, stu('237', NOW + 1200))])];
+		const vpIn = [...sfield(1, 'v1'), ...sfield(4, [...sfield(1, plain('l9', '1')), ...vfield(4, 1), ...vfield(5, NOW - 20), ...sfield(7, '102')])];
+		const v = nycVehicles([decodeFeed(feed(tuIn, vpIn))], rail, {}, NOW * 1000, ids);
+		expect(v['nyc:LIl9']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102', direction: 1, headsign: 'Penn Station' });
+		const d = nycDepartures([decodeFeed(feed(tuIn))], rail, NOW * 1000, undefined, undefined, ids);
+		expect(d['nyc:LI102']?.[0]).toMatchObject({ routeId: 'nyc:CR-LI1', direction: 1, headsign: 'Penn Station' });
 	});
 });

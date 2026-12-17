@@ -7,6 +7,8 @@ export type Mode = 'subway' | 'light' | 'commuter' | 'ferry' | 'bus';
 export const RAIL_MODES: Mode[] = ['subway', 'light', 'commuter'];
 export const isRail = (m: Mode | string) => m === 'subway' || m === 'light' || m === 'commuter';
 /** Subway and streetcar: the city lines every company starts on. */
+/** Commuter Rail route ids: Boston's "CR-Lowell", and other cities' with their prefix ("nyc:CR-LI1"). */
+export const isCommuterId = (id: string) => /^(?:[a-z]+:)?CR-/.test(id);
 export const isCityRail = (m: Mode | string) => m === 'subway' || m === 'light';
 
 export interface Route {
@@ -48,6 +50,8 @@ export interface Pattern {
 export interface Network {
 	/** The city pack this network belongs to; Boston's when absent (networks built before cities). */
 	city?: string;
+	/** Places found when the network was built (New York's railroad terminals), added to the pack's own. */
+	places?: { hubs?: string[] };
 	version: number;
 	fetchedAt: number;
 	routes: Route[];

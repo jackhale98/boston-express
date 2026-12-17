@@ -10,6 +10,7 @@ import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
 import { CARGO, capacity, handlingMinutes, hoistMinutes, walkRadius } from './tuning.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
+import { isCommuterId } from '../../netbuild.ts';
 
 /** Minutes to change trains for this shipment: priority loading and your own branch are quickest. */
 export function changeMinutes(s: GameState, sh: { service?: Service }, station?: string): number {
@@ -57,7 +58,7 @@ export function weatherOf(now: number, alerts: AlertView[]): Weather {
 /** The kind of service a route id belongs to: rapid transit, Commuter Rail, ferry or bus. */
 export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | 'bus' | null {
 	if (routeId.startsWith('Boat-')) return 'ferry';
-	if (routeId.startsWith('CR-')) return 'commuter';
+	if (isCommuterId(routeId)) return 'commuter';
 	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
 	if (/^\d+$/.test(routeId)) return 'bus'; // MBTA bus ids, the Silver Line's (741...) included
 	return null;

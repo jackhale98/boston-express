@@ -2,7 +2,7 @@
 // alerts from the MTA's GTFS-realtime feeds, which need no key. Boston's feed lives in dispatcher.ts;
 // this is the same job for the second city, kept apart so each city's failures stay its own.
 import type { Alert, LiveSnapshot, Vehicle } from '../../src/lib/feed';
-import { decodeFeed, NYC_ALERTS_URL, NYC_FEEDS, nycAlerts, nycDepartures, nycFeedUrl, nycVehicles, type Departure } from '../../src/lib/gtfsrt';
+import { decodeFeed, NYC_ALERTS_URL, NYC_FEEDS, NYC_RAIL_FEEDS, nycAlerts, nycDepartures, nycFeedUrl, nycVehicles, railIds, type Departure } from '../../src/lib/gtfsrt';
 import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
@@ -75,21 +75,35 @@ export class NewYork implements CityLive {
 			if (!this.net) return;
 			let changed = false;
 			if (now - this.at >= VEHICLE_EVERY - 1000) {
-				const feeds = await Promise.allSettled(NYC_FEEDS.map((f) => bytes(nycFeedUrl(f)).then(decodeFeed)));
+				const [feeds, rails] = await Promise.all([
+					Promise.allSettled(NYC_FEEDS.map((f) => bytes(nycFeedUrl(f)).then(decodeFeed))),
+					// The railroads only once the network has their lines.
+					Promise.allSettled(
+						NYC_RAIL_FEEDS.filter((f) => this.net!.routes.some((r) => r.id.startsWith(`nyc:CR-${f.key}`))).map((f) =>
+							bytes(f.url).then((b) => ({ key: f.key, feed: decodeFeed(b) }))
+						)
+					)
+				]);
 				const ok = feeds.filter((f): f is PromiseFulfilledResult<ReturnType<typeof decodeFeed>> => f.status === 'fulfilled').map((f) => f.value);
-				if (ok.length) {
+				const railOk = rails.filter((f): f is PromiseFulfilledResult<{ key: 'LI' | 'MN'; feed: ReturnType<typeof decodeFeed> }> => f.status === 'fulfilled').map((f) => f.value);
+				if (ok.length || railOk.length) {
 					// A feed that failed this time keeps its trains from last time rather than losing them.
-					const failedRoutes = feeds.length - ok.length;
-					const fresh = nycVehicles(ok, this.net, this.vehicles, now);
+					const failedRoutes = feeds.length - ok.length + rails.length - railOk.length;
+					const fresh = { ...nycVehicles(ok, this.net, this.vehicles, now) };
+					for (const r of railOk) Object.assign(fresh, nycVehicles([r.feed], this.net, this.vehicles, now, railIds(r.key)));
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
 					const deps = nycDepartures(ok, this.net, now);
+					for (const r of railOk) {
+						for (const [st, list] of Object.entries(nycDepartures([r.feed], this.net, now, undefined, undefined, railIds(r.key))))
+							deps[st] = [...(deps[st] ?? []), ...list].sort((a, b) => a.at - b.at).slice(0, 40);
+					}
 					// A feed that failed keeps its lines' departures out until it answers again; the rest are fresh.
 					this.departures = failedRoutes ? { ...this.departures, ...deps } : deps;
 					this.departuresAt = now;
 					this.at = now;
 					changed = true;
 				}
-				const bad = feeds.find((f) => f.status === 'rejected') as PromiseRejectedResult | undefined;
+				const bad = [...feeds, ...rails].find((f) => f.status === 'rejected') as PromiseRejectedResult | undefined;
 				this.lastError = bad ? String(bad.reason?.message ?? bad.reason).slice(0, 200) : '';
 			}
 			if (now - this.alertsAt >= ALERT_EVERY - 1000) {
@@ -143,6 +157,7 @@ export class NewYork implements CityLive {
 			at: this.at,
 			alertsAt: this.alertsAt,
 			vehicles: Object.keys(this.vehicles).length,
+			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
 			network: this.net?.fetchedAt ?? 0,
 			lastError: this.lastError

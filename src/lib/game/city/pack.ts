@@ -61,6 +61,8 @@ export interface CityPack {
 	 * served from this path under the app.
 	 */
 	feeds: { kind: 'mbta' } | { kind: 'server'; network: string };
+	/** What riders call the city's Commuter Rail, for headings and filters. */
+	commuterName?: string;
 	/** Trains run all night (New York): no night pause, no last call. */
 	allNight?: boolean;
 	/** Stations some jobs start or end at: where the newspapers are printed, where the theatres are. */

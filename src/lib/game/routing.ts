@@ -2,6 +2,7 @@
 // so the browser, the Cloudflare Dispatcher and the balance simulator all run the same code.
 import { haversineKm } from '../geo.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
+import { isCommuterId } from '../netbuild.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -98,7 +99,7 @@ export const isBusRoute = (routeId: string) => /^\d+$/.test(routeId);
 
 /** Boats keep good time unless the weather turns; buses share the street with everyone else. */
 function defaultReliability(routeId: string): number {
-	if (routeId.startsWith('CR-')) return 0.86;
+	if (isCommuterId(routeId)) return 0.86;
 	if (isBoatRoute(routeId)) return 0.9;
 	if (isBusRoute(routeId)) return 0.74;
 	return 0.88;
@@ -168,7 +169,7 @@ function addPassages(net: Network, g: Graph) {
 
 /** Street links between stations that are a short cart ride apart and share no line. */
 export function walkLinks(net: Network, radiusM: number): { a: string; b: string; km: number }[] {
-	const list = Object.values(net.stations).filter((s) => !s.routes.every((r) => r.startsWith('CR-')));
+	const list = Object.values(net.stations).filter((s) => !s.routes.every((r) => isCommuterId(r)));
 	const out: { a: string; b: string; km: number }[] = [];
 	for (let i = 0; i < list.length; i++) {
 		for (let j = i + 1; j < list.length; j++) {
