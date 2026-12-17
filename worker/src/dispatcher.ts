@@ -94,6 +94,9 @@ export class Dispatcher extends DurableObject<Env> {
 	private alertsAt = 0;
 	private liveJson = '';
 	private trips = new Map<string, OpenTrip>();
+	/** New York's trips in progress, kept apart so each city's checkpoint stays small. */
+	private nycTrips = new Map<string, OpenTrip>();
+	private nycTripsSavedAt = 0;
 	private tripsSavedAt = 0;
 	private sweptDay = '';
 	private swept: { day: string; trips: number } | null = null;
@@ -141,6 +144,8 @@ export class Dispatcher extends DurableObject<Env> {
 			if (tt) this.timetable = JSON.parse(tt) as Timetable;
 			const trips = get('trips');
 			if (trips) this.trips = new Map((JSON.parse(trips) as OpenTrip[]).map((t) => [t.tripId, t]));
+			const nycTrips = get('trips:nyc');
+			if (nycTrips) this.nycTrips = new Map((JSON.parse(nycTrips) as OpenTrip[]).map((t) => [t.tripId, t]));
 			this.sweptDay = get('swept') ?? '';
 		});
 	}
@@ -189,6 +194,7 @@ export class Dispatcher extends DurableObject<Env> {
 		try {
 			await this.refresh(now);
 			await this.nyc.refresh(now);
+			await this.recordNycTrips(now);
 			await this.settlePlayers(now);
 			await this.sweep(now);
 			if (this.net && this.graph && this.players.size) this.offers.observe(this.net, this.graph, now, this.alerts, Object.values(this.vehicles));
@@ -248,6 +254,17 @@ export class Dispatcher extends DurableObject<Env> {
 		if (now - this.tripsSavedAt > CHECKPOINT_MS) {
 			this.put('trips', JSON.stringify([...this.trips.values()]));
 			this.tripsSavedAt = now;
+		}
+	}
+
+	/** New York's finished trips go into the same table as Boston's (their ids carry "nyc:"), swept on the same schedule. */
+	private async recordNycTrips(now: number) {
+		if (!this.nyc.net) return;
+		const finished = advanceTrips(this.nycTrips, Object.values(this.nyc.vehicles), now);
+		if (finished.length) await this.writeTrips(finished);
+		if (now - this.nycTripsSavedAt > CHECKPOINT_MS) {
+			this.put('trips:nyc', JSON.stringify([...this.nycTrips.values()]));
+			this.nycTripsSavedAt = now;
 		}
 	}
 
@@ -330,7 +347,7 @@ export class Dispatcher extends DurableObject<Env> {
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
 			network: this.net ? this.net.fetchedAt : 0,
 			swept: this.swept,
-			nyc: this.nyc.status()
+			nyc: { ...this.nyc.status(), openTrips: this.nycTrips.size }
 		};
 	}
 
