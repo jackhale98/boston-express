@@ -8,6 +8,17 @@ export { Dispatcher } from './dispatcher';
 const LIVE_MAX_AGE_S = 5;
 let liveCache: { body: string; until: number } | null = null; // per-isolate, a few seconds
 const signups = new Map<string, { n: number; reset: number }>(); // per-isolate abuse brake
+const redeems = new Map<string, { n: number; reset: number }>();
+
+/** Allow `max` requests per address per hour (per isolate). */
+function brake(map: Map<string, { n: number; reset: number }>, req: Request, max: number): boolean {
+	const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
+	const now = Date.now();
+	const s = map.get(ip);
+	if (s && s.reset > now && s.n >= max) return false;
+	map.set(ip, s && s.reset > now ? { n: s.n + 1, reset: s.reset } : { n: 1, reset: now + 3600_000 });
+	return true;
+}
 
 function cors(req: Request, env: Env): Record<string, string> {
 	const origin = req.headers.get('origin') ?? '';
@@ -44,6 +55,12 @@ export default {
 			} catch {
 				return {};
 			}
+		};
+
+		const origin = req.headers.get('origin');
+		const rpc = async (op: Parameters<ReturnType<typeof dispatcher>['handle']>[0]) => {
+			const r = await dispatcher(env).handle(op, auth, req.method === 'GET' ? undefined : await body(), origin);
+			return json(r.json, r.status, h);
 		};
 
 		try {
@@ -87,6 +104,23 @@ export default {
 				case 'DELETE /push/subscribe': {
 					const r = await dispatcher(env).handle('unsubscribe', auth, await body());
 					return json(r.json, r.status, h);
+				}
+				case 'GET /account':
+					return rpc('account');
+				case 'POST /passkeys/register/options':
+					return rpc('passkeyRegisterOptions');
+				case 'POST /passkeys/register/verify':
+					return rpc('passkeyRegisterVerify');
+				case 'POST /passkeys/login/options':
+					return rpc('passkeyLoginOptions');
+				case 'POST /passkeys/login/verify':
+					return rpc('passkeyLoginVerify');
+				case 'POST /link':
+					return rpc('linkCode');
+				case 'POST /link/redeem': {
+					// Codes are guessable only by brute force; cap tries per address.
+					if (!brake(redeems, req, 20)) return json({ error: 'Too many tries from here; wait an hour.' }, 429, h);
+					return rpc('linkRedeem');
 				}
 				default:
 					return json({ error: 'Not found' }, 404, h);

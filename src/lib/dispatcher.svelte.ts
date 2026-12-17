@@ -1,5 +1,7 @@
 // Client for the Boston Express Dispatcher (Cloudflare Worker). Everything here is optional:
 // with no VITE_SERVER_URL the app runs entirely on the device, as before.
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import type { Book } from './book';
 import type { LiveSnapshot } from './feed';
 
 export const SERVER_URL = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').replace(/\/$/, '');
@@ -40,7 +42,16 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	if (server.player) headers.set('authorization', `Bearer ${server.player.id}.${server.player.secret}`);
 	if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
 	const res = await fetch(`${SERVER_URL}${path}`, { ...init, headers });
-	if (!res.ok && res.status !== 409) throw new Error(`Dispatcher ${res.status}: ${await res.text().catch(() => '')}`);
+	if (!res.ok && res.status !== 409) {
+		const text = await res.text().catch(() => '');
+		let msg = text;
+		try {
+			msg = JSON.parse(text).error ?? text;
+		} catch {
+			/* not JSON */
+		}
+		throw new Error(res.status >= 500 ? `The Dispatcher couldn’t answer (${res.status}). Try again in a minute.` : msg || `Dispatcher ${res.status}`);
+	}
 	return res.json() as Promise<T>;
 }
 
@@ -56,15 +67,23 @@ export async function ensurePlayer(): Promise<Player> {
 export interface SaveResponse<S> {
 	rev: number;
 	state: S | null;
+	book?: Book;
 	conflict?: boolean;
 }
 
+/** Use credentials for an existing company (from a passkey or a link code) on this device. */
+export function setPlayer(p: Player) {
+	localStorage.setItem(PLAYER_KEY, JSON.stringify(p));
+	server.player = p;
+	server.rev = 0;
+}
+
 /** Upload the whole save. With `baseRev` the server refuses (409) if its copy moved on meanwhile. */
-export async function putSave<S>(state: S, stamps: string[], baseRev: number | null): Promise<SaveResponse<S>> {
+export async function putSave<S>(state: S, stamps: string[], baseRev: number | null, book?: Book): Promise<SaveResponse<S>> {
 	await ensurePlayer();
 	const r = await call<SaveResponse<S>>('/save', {
 		method: 'PUT',
-		body: JSON.stringify({ state, stamps, baseRev })
+		body: JSON.stringify({ state, stamps, book, baseRev })
 	});
 	server.rev = r.rev;
 	return r;
@@ -77,11 +96,11 @@ export async function getSave<S>(): Promise<SaveResponse<S>> {
 }
 
 /** Apply player actions on the server copy (it is authoritative while the company is synced). */
-export async function postEvents<S, E>(events: E[], stamps: string[]): Promise<SaveResponse<S> & { errors?: string[] }> {
+export async function postEvents<S, E>(events: E[], stamps: string[], book?: Book): Promise<SaveResponse<S> & { errors?: string[] }> {
 	await ensurePlayer();
 	const r = await call<SaveResponse<S> & { errors?: string[] }>('/events', {
 		method: 'POST',
-		body: JSON.stringify({ events, stamps })
+		body: JSON.stringify({ events, stamps, book })
 	});
 	server.rev = r.rev;
 	return r;
@@ -128,4 +147,41 @@ export async function refreshPushState(): Promise<void> {
 	} catch {
 		server.pushOn = false;
 	}
+}
+
+// ---------- the company on more than one device ----------
+
+export interface AccountSummary {
+	passkeys: number;
+	devices: number;
+}
+
+export const passkeysSupported = () => typeof window !== 'undefined' && 'PublicKeyCredential' in window;
+
+export async function accountSummary(): Promise<AccountSummary> {
+	return call<AccountSummary>('/account');
+}
+
+/** Save a passkey for this company in the device's password manager (call from a tap). */
+export async function addPasskey(): Promise<AccountSummary & { synced: boolean }> {
+	await ensurePlayer();
+	const optionsJSON = await call<Parameters<typeof startRegistration>[0]['optionsJSON']>('/passkeys/register/options', { method: 'POST', body: '{}' });
+	const response = await startRegistration({ optionsJSON });
+	return call('/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response }) });
+}
+
+/** Sign in with a passkey saved on another device; returns this device's own credentials. */
+export async function passkeySignIn(): Promise<Player> {
+	const optionsJSON = await call<Parameters<typeof startAuthentication>[0]['optionsJSON']>('/passkeys/login/options', { method: 'POST', body: '{}' });
+	const response = await startAuthentication({ optionsJSON });
+	return call<Player>('/passkeys/login/verify', { method: 'POST', body: JSON.stringify({ response }) });
+}
+
+export async function makeLinkCode(): Promise<{ code: string; expires: number }> {
+	await ensurePlayer();
+	return call('/link', { method: 'POST', body: '{}' });
+}
+
+export async function redeemLinkCode(code: string): Promise<Player> {
+	return call<Player>('/link/redeem', { method: 'POST', body: JSON.stringify({ code }) });
 }

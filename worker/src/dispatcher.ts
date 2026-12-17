@@ -7,7 +7,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { ALERT_PARAMS, normalizeAlerts, normalizeVehicles, VEHICLE_PARAMS, type Alert, type LiveSnapshot, type Vehicle } from '../../src/lib/feed';
 import { ENGINE_VERSION, GameError, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
+import { mergeBooks, type Book } from '../../src/lib/book';
 import type { Network } from '../../src/lib/network.svelte';
+import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { fetchNetwork, mbtaGet, setMbtaBase } from './network';
@@ -25,6 +27,8 @@ interface PlayerDoc {
 	rev: number;
 	state: GameState;
 	stamps: string[];
+	/** The ticket book (full stamps), shared by the company's devices. */
+	book: Book;
 	/** JSON of the state with lastTick blanked, to skip writes when only the clock moved. */
 	key: string;
 	savedAt: number;
@@ -63,13 +67,28 @@ export class Dispatcher extends DurableObject<Env> {
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
 	private activeLoaded = false;
-	private secrets = new Map<string, string>(); // player id -> secret hash
+	private secrets = new Map<string, Set<string>>(); // player id -> secret hashes known good
+	private accounts!: Accounts;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		setMbtaBase(env.MBTA_BASE);
 		ctx.blockConcurrencyWhile(async () => {
 			this.sql('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+			this.sql('CREATE TABLE IF NOT EXISTS pending (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER NOT NULL)');
+			const pending: Pending = {
+				put: (k, v, ttl) => {
+					this.sql('DELETE FROM pending WHERE exp < ?', Date.now());
+					this.sql('INSERT OR REPLACE INTO pending (k, v, exp) VALUES (?, ?, ?)', k, v, Date.now() + ttl);
+				},
+				take: (k) => {
+					const row = this.sql('SELECT v, exp FROM pending WHERE k = ?', k).toArray()[0] as { v: string; exp: number } | undefined;
+					if (!row) return null;
+					this.sql('DELETE FROM pending WHERE k = ?', k);
+					return row.exp >= Date.now() ? row.v : null;
+				}
+			};
+			this.accounts = new Accounts(env.DB, pending, env.ALLOWED_ORIGINS.split(',').map((x) => x.trim()));
 			const get = (k: string) => this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]?.v;
 			const net = get('network');
 			if (net) this.setNetwork(JSON.parse(net));
@@ -196,7 +215,25 @@ export class Dispatcher extends DurableObject<Env> {
 
 	// ---------- RPC entry for player requests (errors become status codes, not thrown across RPC) ----------
 
-	async handle(op: 'players' | 'getSave' | 'putSave' | 'events' | 'subscribe' | 'unsubscribe', auth: string | null, body?: any): Promise<{ status: number; json: string }> {
+	async handle(
+		op:
+			| 'players'
+			| 'getSave'
+			| 'putSave'
+			| 'events'
+			| 'subscribe'
+			| 'unsubscribe'
+			| 'account'
+			| 'passkeyRegisterOptions'
+			| 'passkeyRegisterVerify'
+			| 'passkeyLoginOptions'
+			| 'passkeyLoginVerify'
+			| 'linkCode'
+			| 'linkRedeem',
+		auth: string | null,
+		body?: any,
+		origin: string | null = null
+	): Promise<{ status: number; json: string }> {
 		const out = (status: number, b: unknown) => ({ status, json: JSON.stringify(b) });
 		try {
 			switch (op) {
@@ -212,9 +249,24 @@ export class Dispatcher extends DurableObject<Env> {
 					return out(201, await this.subscribe(auth, body));
 				case 'unsubscribe':
 					return out(200, await this.unsubscribe(auth, body));
+				case 'account':
+					return out(200, await this.accounts.summary(await this.auth(auth)));
+				case 'passkeyRegisterOptions':
+					return out(200, await this.accounts.registerOptions(await this.auth(auth), origin));
+				case 'passkeyRegisterVerify':
+					return out(200, await this.accounts.registerVerify(await this.auth(auth), origin, body?.response));
+				case 'passkeyLoginOptions':
+					return out(200, await this.accounts.loginOptions(origin));
+				case 'passkeyLoginVerify':
+					return out(200, await this.accounts.loginVerify(origin, body?.response));
+				case 'linkCode':
+					return out(200, await this.accounts.linkCode(await this.auth(auth)));
+				case 'linkRedeem':
+					return out(200, await this.accounts.redeem(body?.code));
 			}
 		} catch (e) {
 			if (e instanceof HttpError) return out(e.status, e.body ?? { error: e.message });
+			if (e instanceof AccountError) return out(e.status, { error: e.message });
 			console.error(op, e);
 			return out(500, { error: 'Dispatcher error' });
 		}
@@ -228,7 +280,7 @@ export class Dispatcher extends DurableObject<Env> {
 		const hash = await sha256Hex(secret);
 		const now = Date.now();
 		await this.env.DB.prepare('INSERT INTO players (id, secret_hash, created_at, last_seen) VALUES (?, ?, ?, ?)').bind(id, hash, now, now).run();
-		this.secrets.set(id, hash);
+		this.secrets.set(id, new Set([hash]));
 		return { id, secret };
 	}
 
@@ -236,14 +288,15 @@ export class Dispatcher extends DurableObject<Env> {
 		const m = /^Bearer ([0-9a-f]{32})\.([0-9a-f]{48})$/.exec(header ?? '');
 		if (!m) throw new HttpError(401, 'Missing or malformed credentials');
 		const [, id, secret] = m;
-		let hash = this.secrets.get(id);
-		if (!hash) {
-			const row = await this.env.DB.prepare('SELECT secret_hash FROM players WHERE id = ?').bind(id).first<{ secret_hash: string }>();
-			if (!row) throw new HttpError(401, 'Unknown player');
-			hash = row.secret_hash;
-			this.secrets.set(id, hash);
-		}
-		if (hash !== (await sha256Hex(secret))) throw new HttpError(401, 'Wrong credentials');
+		const hash = await sha256Hex(secret);
+		let known = this.secrets.get(id);
+		if (known?.has(hash)) return id;
+		// First device's secret lives on the player row; devices joined later have a session each.
+		const row = await this.env.DB.prepare('SELECT secret_hash FROM players WHERE id = ?').bind(id).first<{ secret_hash: string }>();
+		if (!row) throw new HttpError(401, 'Unknown player');
+		if (row.secret_hash !== hash && !(await this.accounts.hasSession(id, secret))) throw new HttpError(401, 'Wrong credentials');
+		if (!known) this.secrets.set(id, (known = new Set()));
+		known.add(hash);
 		return id;
 	}
 
@@ -252,14 +305,14 @@ export class Dispatcher extends DurableObject<Env> {
 		if (cached) return cached;
 		const row = await this.env.DB.prepare('SELECT rev, state FROM saves WHERE player_id = ?').bind(id).first<{ rev: number; state: unknown }>();
 		if (!row) return null;
-		const { state, stamps } = await gunzipJson<{ state: GameState; stamps: string[] }>(blobBytes(row.state));
-		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], key: stableKey(state), savedAt: Date.now() };
+		const { state, stamps, book } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book }>(blobBytes(row.state));
+		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], book: book ?? {}, key: stableKey(state), savedAt: Date.now() };
 		this.players.set(id, doc);
 		return doc;
 	}
 
 	private async storePlayer(id: string, doc: PlayerDoc) {
-		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps });
+		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps, book: doc.book });
 		const now = Date.now();
 		await this.env.DB.batch([
 			this.env.DB.prepare(
@@ -277,22 +330,29 @@ export class Dispatcher extends DurableObject<Env> {
 	async getSave(authHeader: string | null) {
 		const id = await this.auth(authHeader);
 		const doc = await this.loadPlayer(id);
-		return { rev: doc?.rev ?? 0, state: doc?.state ?? null };
+		return { rev: doc?.rev ?? 0, state: doc?.state ?? null, book: doc?.book ?? {} };
 	}
 
-	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; baseRev: number | null }) {
+	/** Stamps from every device count: union of ids, and of the books. */
+	private stampsFrom(doc: PlayerDoc | null, body: { stamps?: unknown; book?: unknown }) {
+		const book = mergeBooks(doc?.book, body.book && typeof body.book === 'object' ? (body.book as Book) : {});
+		const ids = new Set([...(doc?.stamps ?? []), ...(Array.isArray(body.stamps) ? body.stamps.filter((x) => typeof x === 'string') : []), ...Object.keys(book)]);
+		return { book, stamps: [...ids] };
+	}
+
+	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
 		const id = await this.auth(authHeader);
 		if (!body?.state || typeof body.state !== 'object' || !Array.isArray(body.state.shipments)) throw new HttpError(400, 'Missing state');
 		const doc = await this.loadPlayer(id);
 		if (doc && body.baseRev !== doc.rev) {
 			// The server copy moved on (the alarm settled cargo, or another device played). Send it back.
-			throw new HttpError(409, 'Save is out of date', { conflict: true, rev: doc.rev, state: doc.state });
+			throw new HttpError(409, 'Save is out of date', { conflict: true, rev: doc.rev, state: doc.state, book: doc.book });
 		}
 		// A save that never ticked would make the engine "catch up" from 1970; start its clock now.
 		if (!(body.state.lastTick > 0)) body.state.lastTick = Date.now();
-		const next: PlayerDoc = { rev: (doc?.rev ?? 0) + 1, state: body.state, stamps: body.stamps ?? doc?.stamps ?? [], key: '', savedAt: 0 };
+		const next: PlayerDoc = { rev: (doc?.rev ?? 0) + 1, state: body.state, ...this.stampsFrom(doc, body), key: '', savedAt: 0 };
 		await this.storePlayer(id, next);
-		return { rev: next.rev, state: next.state };
+		return { rev: next.rev, state: next.state, book: next.book };
 	}
 
 	private ctxFor(stamps: string[], now: number): Ctx {
@@ -300,12 +360,12 @@ export class Dispatcher extends DurableObject<Env> {
 		return { net: this.net, graph: this.graph, now, stamps: new Set(stamps) };
 	}
 
-	async events(authHeader: string | null, body: { events: GameEvent[]; stamps?: string[] }) {
+	async events(authHeader: string | null, body: { events: GameEvent[]; stamps?: string[]; book?: Book }) {
 		const id = await this.auth(authHeader);
 		const doc = await this.loadPlayer(id);
 		if (!doc) throw new HttpError(404, 'Upload your company first');
 		if (!this.net) await this.refresh(Date.now());
-		if (body.stamps) doc.stamps = body.stamps;
+		Object.assign(doc, this.stampsFrom(doc, body));
 		const errors: string[] = [];
 		let state = doc.state;
 		if (!(state.lastTick > 0)) state = { ...state, lastTick: Date.now() };
@@ -323,7 +383,7 @@ export class Dispatcher extends DurableObject<Env> {
 		}
 		const next: PlayerDoc = { ...doc, rev: doc.rev + 1, state };
 		await this.storePlayer(id, next);
-		return { rev: next.rev, state: next.state, errors };
+		return { rev: next.rev, state: next.state, book: next.book, errors };
 	}
 
 	// ---------- push ----------

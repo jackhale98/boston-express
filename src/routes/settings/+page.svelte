@@ -3,8 +3,22 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
-	import { disablePush, enablePush, refreshPushState, server, SERVER_URL } from '#lib/dispatcher.svelte.ts';
-	import { disableSync, enableSync, sync, syncWanted } from '#lib/sync.svelte.ts';
+	import {
+		accountSummary,
+		addPasskey,
+		disablePush,
+		enablePush,
+		makeLinkCode,
+		passkeySignIn,
+		passkeysSupported,
+		redeemLinkCode,
+		refreshPushState,
+		server,
+		SERVER_URL,
+		type AccountSummary,
+		type Player
+	} from '#lib/dispatcher.svelte.ts';
+	import { disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
 	import { onMount } from 'svelte';
 
 	let syncBusy = $state(false);
@@ -35,6 +49,57 @@
 			syncNote = (e as Error).message;
 		} finally {
 			syncBusy = false;
+		}
+	}
+
+	// ---- the company on other devices ----
+	let acct = $state<AccountSummary | null>(null);
+	let devBusy = $state(false);
+	let devNote = $state('');
+	let link = $state<{ code: string; expires: number } | null>(null);
+	let codeIn = $state('');
+	const hasProgress = $derived(Boolean(game.state && (game.state.ledger.length || game.state.shipments.length)));
+	$effect(() => {
+		if (SERVER_URL && sync.on && server.player) accountSummary().then((a) => (acct = a)).catch(() => {});
+	});
+	async function savePasskey() {
+		devBusy = true;
+		devNote = '';
+		try {
+			const r = await addPasskey();
+			acct = r;
+			devNote = r.synced
+				? 'Saved to your password manager. On another device, open Settings and choose Sign in with a passkey.'
+				: 'Saved, but only on this device. To use it elsewhere, save passkeys to iCloud Keychain, Google Password Manager or another synced password manager.';
+		} catch (e) {
+			devNote = (e as Error).name === 'NotAllowedError' ? 'No passkey was saved.' : (e as Error).message;
+		} finally {
+			devBusy = false;
+		}
+	}
+	async function showCode() {
+		devBusy = true;
+		devNote = '';
+		try {
+			link = await makeLinkCode();
+		} catch (e) {
+			devNote = (e as Error).message;
+		} finally {
+			devBusy = false;
+		}
+	}
+	async function join(get: () => Promise<Player>) {
+		devBusy = true;
+		devNote = '';
+		try {
+			await joinCompany(await get());
+			codeIn = '';
+			acct = await accountSummary().catch(() => null);
+			devNote = 'Signed in. This device now runs the same company.';
+		} catch (e) {
+			devNote = (e as Error).name === 'NotAllowedError' ? 'Sign-in was cancelled.' : (e as Error).message;
+		} finally {
+			devBusy = false;
 		}
 	}
 
@@ -121,6 +186,41 @@
 		{/if}
 		{#if syncNote}<p class="small">{syncNote}</p>{/if}
 		{#if sync.error}<p class="small muted">Last problem: {sync.error}</p>{/if}
+
+		<h2>Your company on other devices</h2>
+		{#if sync.on}
+			{#if acct}
+				<p class="small">
+					This company is on {acct.devices} device{acct.devices === 1 ? '' : 's'}{acct.passkeys ? `, with ${acct.passkeys} passkey${acct.passkeys === 1 ? '' : 's'}` : ''}.
+				</p>
+			{/if}
+			{#if passkeysSupported()}
+				<p>Save a passkey, and any device that shares your password manager can sign in to this company. No password or email.</p>
+				<button class="btn small" disabled={devBusy} onclick={savePasskey}>Save a passkey</button>
+			{/if}
+			<p class="small">Or link one device directly with a code it can use once.</p>
+			<button class="btn small" disabled={devBusy} onclick={showCode}>Show a link code</button>
+			{#if link}
+				<p class="code num" aria-live="polite">{link.code}</p>
+				<p class="small muted">
+					On the other device, open Settings and enter this code before {new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.
+				</p>
+			{/if}
+		{/if}
+
+		<h3>Use a company from another device</h3>
+		{#if hasProgress}
+			<p class="small">This replaces the company on this device with that one. Stamps in your ticket book are kept from both.</p>
+		{/if}
+		{#if passkeysSupported()}
+			<button class="btn small" disabled={devBusy} onclick={() => join(passkeySignIn)}>Sign in with a passkey</button>
+		{/if}
+		<form class="row" onsubmit={(e) => (e.preventDefault(), codeIn.trim() && join(() => redeemLinkCode(codeIn)))}>
+			<label class="sr-only" for="linkcode">Link code</label>
+			<input id="linkcode" bind:value={codeIn} placeholder="Link code, like K7MP-3QXR" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+			<button class="btn small" disabled={devBusy || !codeIn.trim()}>Use code</button>
+		</form>
+		{#if devNote}<p class="small" role="status">{devNote}</p>{/if}
 	{/if}
 
 	<h2>Your company</h2>
@@ -173,6 +273,13 @@
 		background: var(--paper);
 		border-radius: 3px;
 		min-width: 0;
+	}
+	.code {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 2.2rem;
+		letter-spacing: 0.08em;
+		margin: 8px 0 0;
 	}
 	.danger {
 		border-color: var(--oxblood);

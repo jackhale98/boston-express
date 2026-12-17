@@ -54,3 +54,26 @@ CREATE TABLE IF NOT EXISTS day_results (
   PRIMARY KEY (service_day, player_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS day_results_rank ON day_results(service_day, profit DESC);
+
+-- More than one device per company: each signed-in device holds its own secret.
+CREATE TABLE IF NOT EXISTS sessions (
+  hash       TEXT PRIMARY KEY,               -- SHA-256 of the device-held secret, hex
+  player_id  TEXT NOT NULL REFERENCES players(id),
+  how        TEXT NOT NULL,                  -- 'passkey' or 'code'
+  created_at INTEGER NOT NULL,
+  last_used  INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player_id);
+
+-- Passkeys (WebAuthn credentials) that sign in to a company.
+CREATE TABLE IF NOT EXISTS passkeys (
+  id          TEXT PRIMARY KEY,              -- credential id, base64url
+  player_id   TEXT NOT NULL REFERENCES players(id),
+  public_key  BLOB NOT NULL,                 -- COSE public key
+  counter     INTEGER NOT NULL,
+  transports  TEXT,                          -- JSON array
+  synced      INTEGER NOT NULL DEFAULT 0,    -- 1 if the passkey is backed up / multi-device
+  created_at  INTEGER NOT NULL,
+  last_used   INTEGER
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS passkeys_player ON passkeys(player_id);

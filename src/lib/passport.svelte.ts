@@ -3,18 +3,16 @@
 import { haversineKm } from './geo';
 import type { Network } from './network.svelte';
 
-export interface Stamp {
-	station: string;
-	firstAt: number;
-	visits: number;
-	trains: { label: string; routeId: string; at: number }[];
-}
+import { mergeBooks, type Book, type Stamp } from './book';
+export type { Stamp };
 
 const KEY = 'bx.passport';
 export const CHECKIN_RADIUS_KM = 0.15;
 
 class Passport {
 	stamps = $state<Record<string, Stamp>>({});
+	/** Set by sync, to send new stamps to the company's other devices. */
+	onstamp: (() => void) | null = null;
 
 	constructor() {
 		try {
@@ -55,6 +53,14 @@ class Passport {
 		s.visits++;
 		if (train) s.trains = [{ ...train, at: now }, ...s.trains].slice(0, 20);
 		this.stamps = { ...this.stamps, [station]: s };
+		this.save();
+		this.onstamp?.();
+	}
+
+	/** Fold in stamps collected on the company's other devices. */
+	merge(book: Book | null | undefined) {
+		if (!book || !Object.keys(book).length) return;
+		this.stamps = mergeBooks(this.stamps, book);
 		this.save();
 	}
 

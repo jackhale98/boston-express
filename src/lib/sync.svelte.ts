@@ -4,7 +4,8 @@
 import { game } from './game/store.svelte';
 import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
-import { getSave, postEvents, putSave, server, SERVER_URL } from './dispatcher.svelte';
+import { getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Player } from './dispatcher.svelte';
+import type { Book } from './book';
 
 const SYNC_KEY = 'bx.sync';
 const PLAYER_EVENTS = new Set(['accept', 'buy', 'reroute']);
@@ -26,7 +27,10 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 const stamps = () => Object.keys(passport.stamps);
 
-function adopt(rev: number, state: GameState | null) {
+const book = () => passport.stamps;
+
+function adopt(rev: number, state: GameState | null, remoteBook?: Book) {
+	passport.merge(remoteBook);
 	if (!state) return;
 	server.rev = rev;
 	game.state = state;
@@ -34,13 +38,16 @@ function adopt(rev: number, state: GameState | null) {
 	sync.at = Date.now();
 }
 
+let flushPending = false;
+
 async function flush() {
-	if (flushing || !queue.length) return;
+	if (flushing || (!queue.length && !flushPending)) return;
+	flushPending = false;
 	flushing = true;
 	const events = queue.splice(0);
 	try {
-		const r = await postEvents<GameState, GameEvent>(events, stamps());
-		adopt(r.rev, r.state);
+		const r = await postEvents<GameState, GameEvent>(events, stamps(), book());
+		adopt(r.rev, r.state, r.book);
 		sync.error = r.errors?.length ? r.errors.join(' ') : '';
 	} catch (e) {
 		queue.unshift(...events);
@@ -54,7 +61,7 @@ async function pull() {
 	if (flushing || queue.length || document.hidden) return;
 	try {
 		const r = await getSave<GameState>();
-		if (r.state && r.rev !== server.rev) adopt(r.rev, r.state);
+		if (r.state && r.rev !== server.rev) adopt(r.rev, r.state, r.book);
 		sync.error = '';
 	} catch (e) {
 		sync.error = (e as Error).message;
@@ -83,14 +90,21 @@ export async function startSync(): Promise<void> {
 	try {
 		const remote = await getSave<GameState>();
 		if (!remote.state) {
-			const r = await putSave(game.state, stamps(), null);
+			const r = await putSave(game.state, stamps(), null, book());
 			server.rev = r.rev;
 		} else {
-			adopt(remote.rev, remote.state);
+			adopt(remote.rev, remote.state, remote.book);
 		}
 	} catch (e) {
 		sync.error = (e as Error).message;
 	}
+
+	// A stamp collected here goes up with the next sync, so the other devices see it.
+	passport.onstamp = () => {
+		if (flushTimer) clearTimeout(flushTimer);
+		flushTimer = setTimeout(flush, 300);
+		flushPending = true;
+	};
 
 	setInterval(pull, 60_000);
 	document.addEventListener('visibilitychange', () => !document.hidden && pull());
@@ -106,4 +120,19 @@ export function disableSync(): void {
 	localStorage.removeItem(SYNC_KEY);
 	sync.on = false;
 	queue = [];
+}
+
+/**
+ * Join an existing company on this device (after a passkey sign-in or a link code).
+ * The company on this device is replaced by the joined one; ticket-book stamps from both are kept.
+ */
+export async function joinCompany(p: Player): Promise<void> {
+	setPlayer(p);
+	localStorage.setItem(SYNC_KEY, '1');
+	const remote = await getSave<GameState>();
+	if (remote.state) adopt(remote.rev, remote.state, remote.book);
+	await startSync();
+	// Send this device's stamps up so the other devices get them too.
+	flushPending = true;
+	await flush();
 }
