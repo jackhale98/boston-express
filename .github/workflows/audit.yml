@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/audit/**'
+      - 'src/lib/components/RailMap.svelte'
+      - 'src/lib/components/Strip.svelte'
+      - 'src/routes/line/**'
       - 'src/lib/netbuild.ts'
       - 'static/data/cities/*/network.json'
       - '.github/workflows/audit.yml'
@@ -29,3 +32,30 @@ jobs:
         env:
           MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
         run: node scripts/audit/maps.ts
+
+  # Every line page in every city, in a real browser: the line drawn, in view, its stations on the map.
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Check every line page
+        run: |
+          npx vite preview --port 4173 &
+          sleep 4
+          status=0
+          for c in boston nyc; do CITY=$c node scripts/audit/pages.mjs || status=1; done
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: line-pages
+          path: audit-shots
+          retention-days: 7
