@@ -525,8 +525,8 @@
 				d={r.d}
 				class="line"
 				stroke={r.color}
-				stroke-width={(r.walk ? 2.4 : r.mode === 'bus' ? 3.6 : 5) * upp}
-				opacity={r.faded ? 0.35 : 1}
+				stroke-width={(r.walk ? 2.4 : r.mode === 'bus' ? 3.6 : 5) * (r.faded ? 0.5 : 1) * upp}
+				opacity={r.faded ? 0.45 : 1}
 				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : r.mode === 'ferry' ? `${8 * upp} ${4 * upp}` : undefined}
 			/>
 		{/each}
@@ -545,7 +545,10 @@
 					{/if}
 					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(key ? 1.5 : 1.1) * upp} />
 					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
-					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} />{/if}
+					<!-- Each mark has its own shape, not just its own colour: a plain ring where goods are picked up,
+					     a double ring where they are going, a broken ring where they wait. -->
+					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} stroke-dasharray={m === 'cargo' || m === 'stranded' ? `${4 * upp} ${2.6 * upp}` : undefined} />{/if}
+					{#if m === 'dest'}<circle cx={s.x} cy={s.y} r={13 * upp} class="mark dest" stroke-width={1.6 * upp} />{/if}
 					{#if labelled.has(s.id)}
 						<text x={s.x + 9 * upp} y={s.y + 4 * upp} font-size={(m ? 12.5 : 11.5) * upp} stroke-width={3 * upp} class="name" class:strong={m}>{s.name}</text>
 					{/if}
