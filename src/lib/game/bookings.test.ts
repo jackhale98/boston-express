@@ -33,7 +33,7 @@ describe('long contracts', () => {
 		}
 	});
 
-	it('are signed, post their loads two at a time, and pay the bonus when the last is in', () => {
+	it('are signed, post their loads one at a time, and pay the bonus when the last is in', () => {
 		const o = offers[0];
 		let s = settle(company(), { type: 'sign-booking', offer: o }, ctx());
 		expect(s.bookings).toHaveLength(1);
@@ -45,6 +45,10 @@ describe('long contracts', () => {
 		expect(() => settle(one, { type: 'sign-booking', offer: offers[1] }, ctx())).toThrow(/Finish your long contract/);
 		const jobs = bookingJobs(s, 'nyc', '2026-12-17');
 		expect(jobs.map((c) => c.id)).toEqual([`${o.id}#load1`]);
+		// While a load rides, the next isn't posted.
+		s.bookings![0].taken = 1;
+		expect(bookingJobs(s, 'nyc', '2026-12-17')).toEqual([]);
+		s.bookings![0].taken = 0;
 		// Take and deliver every load (delivery is counted the way movement.ts does on arrival).
 		const b = s.bookings![0];
 		b.taken = o.loads;

@@ -5,8 +5,8 @@ import { GameError } from './errors.ts';
 import { log, name } from './text.ts';
 import type { Booking, BookingOffer, Contract, Ctx, GameState, Shipment } from './types.ts';
 
-/** How many loads of one long contract may ride at once. */
-export const LOADS_AT_ONCE = 2;
+/** How many loads of one long contract may ride at once: one, so a contract is paced through its days. */
+export const LOADS_AT_ONCE = 1;
 /** Long contracts a company may hold at once: one, and a second from the Dispatcher rules charter. */
 export const bookingSlots = (rules: boolean) => (rules ? 2 : 1);
 

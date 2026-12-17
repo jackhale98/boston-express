@@ -553,7 +553,7 @@
 				<details class="explain">
 					<summary>How long contracts work</summary>
 					<p>
-						A client books a run of loads between two stations. Each load is an ordinary job that pays as usual, and up to two can ride at once.
+						A client books a run of loads between two stations. Each load is an ordinary job that pays as usual, one at a time: the next is posted once the last is delivered.
 						Deliver them all within the contract’s days for a bonus on top; it’s halved if fewer than three in four were on time.
 					</p>
 					<p>
@@ -594,7 +594,7 @@
 						<details class="explain">
 							<summary>For {clientName(o.client) ?? 'a client'}, {o.purpose}</summary>
 							<p class="small">
-								Take the loads one or two at a time from {name(o.from)} to {name(o.to)}. Each pays as a job. Finish all {o.loads} within {o.days} days of
+								Take the loads one at a time from {name(o.from)} to {name(o.to)}. Each pays as a job. Finish all {o.loads} within {o.days} days of
 								signing and {clientName(o.client) ?? 'the client'} adds <span class="num">${o.bonus}</span>.
 							</p>
 						</details>
