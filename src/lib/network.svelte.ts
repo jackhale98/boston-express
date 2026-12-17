@@ -112,7 +112,9 @@ export function nearestStation(net: Network, lat: number, lon: number, routeId?:
 
 /** One vertical "timetable" strip per route: the longest pattern plus branches that leave it. */
 export function stripFor(net: Network, routeId: string): Strip {
-	const pats = net.patterns.filter((p) => p.routeId === routeId && p.direction === 0);
+	let pats = net.patterns.filter((p) => p.routeId === routeId && p.direction === 0);
+	// A route listed only inbound (a seasonal boat out of season): its stops read the other way round.
+	if (!pats.length) pats = net.patterns.filter((p) => p.routeId === routeId).map((p) => ({ ...p, stops: [...p.stops].reverse() }));
 	if (!pats.length) return { main: [], branches: [] };
 	const sorted = [...pats].sort((a, b) => b.stops.length - a.stops.length);
 	const main = sorted[0].stops;

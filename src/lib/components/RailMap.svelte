@@ -492,7 +492,7 @@
 			{@const back = route.length > 0 || (!!line && !l.own)}
 			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} opacity="0.85" />{/if}
 			{#if l.silver}
-				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : quiet ? 0.38 : 0.9} />
+				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
 			{:else if l.mode === 'bus'}
 				<!-- Other buses only when zoomed in, and never in the quiet game view unless on the planned route. -->
 				{#if l.own}
