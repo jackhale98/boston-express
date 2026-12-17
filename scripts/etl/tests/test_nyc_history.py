@@ -68,6 +68,24 @@ def test_months_counting_a_single_day_are_left_out():
     assert months["2023-01"]["onTime"] == 0.8
 
 
+def test_thin_months_are_filled_from_delays_over_scheduled_trips():
+    def otp(month, on, sched):
+        return {"line": "A", "month": f"{month}-01T00:00:00.000", "day_type": "1", "num_on_time_trips": str(on), "num_sched_trips": str(sched)}
+    def delays(month, cause, n, day="1"):
+        return {"line": "A", "month": f"{month}-01T00:00:00.000", "day_type": day, "reporting_category": cause, "delays": str(n)}
+    def sched(month, n, day="1"):
+        return {"line": "A", "month": f"{month}-01T00:00:00.000", "day_type": day, "scheduled_trips": str(n)}
+    o = [otp("2019-01", 6000, 8000), otp("2021-02", 110, 375), otp("2023-02", 5251, 7285)]
+    d = [delays("2021-02", "Police & Medical", 1000), delays("2021-02", "Crew Availability", 562), delays("2021-02", "x", 999, day="2"),
+         delays("2023-02", "a", 1500), delays("2023-02", "b", 534)]
+    s = [sched("2021-02", 7155), sched("2021-02", 2529, day="2"), sched("2023-02", 7285)]
+    months = {m["month"]: m for m in N.build_lines(o, [], d, s)["A"]["months"]}
+    assert months["2021-02"] == {"month": "2021-02", "onTime": round(1 - 1562 / 7155, 4), "trips": 7155, "derived": True}
+    # A month the on-time file has in full keeps its published share.
+    assert months["2023-02"]["onTime"] == round(5251 / 7285, 4) and "derived" not in months["2023-02"]
+    assert N.check_derived(o, d, s) == (1, 0.0, 0.0)
+
+
 def test_crowding_shares_entries_among_lines_and_peaks_at_the_busiest():
     riders = {
         "system": [["2026-11-02", 100], ["2026-11-07", 60]],  # a Monday and a Saturday

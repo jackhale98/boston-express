@@ -17,6 +17,8 @@
 		platform?: number;
 		train?: number;
 		late5?: number;
+		/** Worked out from the delay counts, where the on-time file is thin (2020 to 2022). */
+		derived?: boolean;
 	}
 	type LinesFile = Record<string, { routes: string[]; months: Month[] }>;
 	interface Period {
@@ -192,6 +194,7 @@
 
 	let pickedLine = $state<string>('');
 	const shownLine = $derived(lineKeys.includes(pickedLine) ? pickedLine : (lineRows[0]?.key ?? ''));
+	const filled = $derived(!!lines && Object.values(lines).some((l) => l.months.some((m) => m.derived)));
 	const lineHistory = $derived.by(() => {
 		const got = new Map((shownLine && lines ? lines[shownLine].months : []).map((m) => [m.month, m]));
 		return months.map((month) => got.get(month) ?? { month });
@@ -368,8 +371,10 @@
 					<TimeSeries points={systemByMonth} label="Share of weekday subway trains reaching the last stop on time, month by month" format={pct} valueName="on time" />
 					<p class="small muted">
 						Every line together, weekdays. The {agency} counts a train on time when it reaches the end of its run no more than five minutes
-						late. The gap is 2020 to 2022: for those years the {agency}’s published file has no figures or only one a month, about a single day’s worth of trains, so
-						those months are left out.
+						late. {#if filled}For 2020 to 2022 the {agency}’s on-time file holds only one day a month, so those months are worked out from its
+							counts of trains delayed at the end of their runs against the trains scheduled, which match the published figures in the years
+							both exist.{:else}The gap is 2020 to 2022: for those years the {agency}’s published file has no figures or only one a month, about a
+							single day’s worth of trains, so those months are left out.{/if}
 					</p>
 
 					<h2>The lines, side by side</h2>

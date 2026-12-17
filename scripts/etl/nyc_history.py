@@ -4,6 +4,8 @@ Source: the MTA's datasets on New York State's open data portal (data.ny.gov), r
 API so the portal does the totalling and only summaries come down:
 
   f6rf-2a3t  MTA Subway Terminal On-Time Performance: Beginning 2015   (line, month, weekday/weekend)
+  9zbp-wz3y  MTA Subway Trains Delayed: Beginning 2020                (line, month, weekday/weekend, cause)
+  x7nj-r656  MTA Subway 4 to 5 Minute Late Arriving Trains: Beginning 2019  (its scheduled trips)
   r7qk-6tcy  MTA Subway Customer Journey-Focused Metrics: Beginning 2015  (line, month, peak/off-peak)
   sp9g-mzjh  MTA Subway End-to-End Running Times: Beginning 2019       (line, path, month, time of day)
   5wq4-mkjj  MTA Subway Hourly Ridership: Beginning 2025               (station complex, hour)
@@ -34,6 +36,8 @@ from pathlib import Path
 
 PORTAL = "https://data.ny.gov/resource/"
 OTP = "f6rf-2a3t"
+DELAYED = "9zbp-wz3y"
+LATE45 = "x7nj-r656"
 JOURNEY = "r7qk-6tcy"
 RUNTIMES = "sp9g-mzjh"
 RIDERS = "5wq4-mkjj"
@@ -82,8 +86,12 @@ def month_of(ts: str) -> str:
     return (ts or "")[:7]
 
 
-def build_lines(otp_rows: list[dict], journey_rows: list[dict]) -> dict:
-    """Month by month for each line: weekday on-time share, and rider-weighted waits across peak and off-peak."""
+def build_lines(otp_rows: list[dict], journey_rows: list[dict], delay_rows: list[dict] | None = None, sched_rows: list[dict] | None = None) -> dict:
+    """Month by month for each line: weekday on-time share, and rider-weighted waits across peak and off-peak.
+
+    `delay_rows` (trains delayed, summed by line, month and day type) and `sched_rows` (scheduled trips, from the
+    4-to-5-minute file) fill the months the on-time file is thin: a train is on time unless it is counted as
+    delayed at its terminal, so the share is 1 - delayed / scheduled. Those months carry `derived: True`."""
     by: dict[str, dict[str, dict]] = defaultdict(dict)
     for r in otp_rows:
         if str(r.get("day_type")) != "1":  # weekdays
@@ -107,6 +115,13 @@ def build_lines(otp_rows: list[dict], journey_rows: list[dict]) -> dict:
             if usual and row.get("trips", usual) < usual / 4:
                 row.pop("onTime", None)
                 row.pop("trips", None)
+    for line, m, share, sched in derived_shares(delay_rows or [], sched_rows or []):
+        row = by[line].setdefault(m, {})
+        if "onTime" in row:
+            continue
+        row["onTime"] = round(share, 4)
+        row["trips"] = int(sched)
+        row["derived"] = True
     acc: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     for r in journey_rows:
         m, line = month_of(r.get("month", "")), r.get("line", "")
@@ -129,6 +144,43 @@ def build_lines(otp_rows: list[dict], journey_rows: list[dict]) -> dict:
     for line, months in sorted(by.items()):
         out[line] = {"routes": routes_for(line), "months": [{"month": m, **v} for m, v in sorted(months.items())]}
     return out
+
+
+def derived_shares(delay_rows: list[dict], sched_rows: list[dict]) -> list[tuple[str, str, float, float]]:
+    """Weekday on-time share for each line and month, as 1 - trains delayed / trips scheduled."""
+    delayed: dict[tuple, float] = defaultdict(float)
+    for r in delay_rows:
+        if str(r.get("day_type")) != "1":
+            continue
+        d = num(r.get("delays"))
+        if d is not None:
+            delayed[(r.get("line", ""), month_of(r.get("month", "")))] += d
+    out = []
+    for r in sched_rows:
+        if str(r.get("day_type")) != "1":
+            continue
+        key = (r.get("line", ""), month_of(r.get("month", "")))
+        sched = num(r.get("scheduled_trips"))
+        if not key[0] or not key[1] or not sched or key not in delayed:
+            continue
+        out.append((key[0], key[1], max(0.0, min(1.0, 1 - delayed[key] / sched)), sched))
+    return out
+
+
+def check_derived(otp_rows: list[dict], delay_rows: list[dict], sched_rows: list[dict]) -> tuple[int, float, float]:
+    """How well the derived share matches the published one, over months that have both in full:
+    (months compared, median and largest difference in percentage points)."""
+    real = {}
+    for r in otp_rows:
+        if str(r.get("day_type")) != "1":
+            continue
+        on, sched = num(r.get("num_on_time_trips")), num(r.get("num_sched_trips"))
+        if on is not None and sched and sched > 1000:
+            real[(r.get("line", ""), month_of(r.get("month", "")))] = on / sched
+    diffs = sorted(abs(share - real[(line, m)]) * 100 for line, m, share, _ in derived_shares(delay_rows, sched_rows) if (line, m) in real)
+    if not diffs:
+        return 0, 0.0, 0.0
+    return len(diffs), round(diffs[len(diffs) // 2], 2), round(diffs[-1], 2)
 
 
 def build_runtimes(rows: list[dict]) -> dict:
@@ -286,7 +338,19 @@ def main(argv=None) -> int:
         print("Timekeeping and waits", flush=True)
         otp = query(OTP, {"$where": f"month >= '{since_month}'"})
         journey = query(JOURNEY, {"$where": f"month >= '{since_month}'"})
-        lines = build_lines(otp, journey)
+        # The on-time file is thin from 2020 to 2022; terminal delays over scheduled trips fill it.
+        try:
+            delays = query(DELAYED, {"$select": "month, line, day_type, sum(delays) as delays", "$group": "month, line, day_type"})
+            sched = query(LATE45, {"$select": "month, line, day_type, scheduled_trips"})
+            n, med, worst = check_derived(otp, delays, sched)
+            print(f"  derived on-time share vs published, {n} line-months: median {med} points apart, at most {worst}", flush=True)
+            if not n or med > 1.5:
+                print("::warning::derived on-time shares don't match the published ones; leaving the gap", flush=True)
+                delays = sched = []
+        except Exception as err:  # noqa: BLE001
+            print(f"::warning::no delay counts for the gap years: {err}", flush=True)
+            delays = sched = []
+        lines = build_lines(otp, journey, delays, sched)
         save("lines.json", lines)
     except Exception as err:  # noqa: BLE001
         print(f"::warning::timekeeping not refreshed: {err}", flush=True)
