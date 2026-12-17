@@ -51,14 +51,14 @@
 			<circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<text class="name" font-size={fs}><textPath href="#{uid}-top" startOffset="50%" text-anchor="middle">{upper}</textPath></text>
 			<text class="small"><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{when || 'BOSTON EXPRESS CO.'}</textPath></text>
-			<g transform="translate(68 68)">{@html ICONS[d.icon]}</g>
+			<g transform="translate(62 62) scale(1.19)">{@html ICONS[d.icon]}</g>
 		{:else if d.shape === 'octagon'}
 			<path d="M62 8 H138 L192 62 V138 L138 192 H62 L8 138 V62 Z" fill="none" stroke="currentColor" stroke-width="5" />
 			<path d="M66 18 H134 L182 66 V134 L134 182 H66 L18 134 V66 Z" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<text x="100" y="52" text-anchor="middle" class="name" font-size={Math.min(20, fs)}>{upper}</text>
 			<line x1="40" x2="160" y1="62" y2="62" stroke="currentColor" stroke-width="1.6" />
 			<line x1="40" x2="160" y1="142" y2="142" stroke="currentColor" stroke-width="1.6" />
-			<g transform="translate(70 72)">{@html ICONS[d.icon]}</g>
+			<g transform="translate(64 66) scale(1.15)">{@html ICONS[d.icon]}</g>
 			<text x="100" y="162" text-anchor="middle" class="small">{when || `NO. ${d.serial}`}</text>
 		{:else}
 			<path d="M14 40 H186 V84 A16 16 0 0 0 186 116 V160 H14 V116 A16 16 0 0 0 14 84 Z" fill="none" stroke="currentColor" stroke-width="5" />

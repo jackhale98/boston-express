@@ -36,11 +36,26 @@ export const ICONS: Record<string, string> = {
 	semaphore: `<path ${S} d="M28 58 V8 M20 58 H36 M28 14 L54 6 V14 L28 20 Z"/><circle cx="28" cy="34" r="5" ${S}/>`,
 	crossing: `<path ${S} d="M10 14 L54 38 M54 14 L10 38 M32 26 V58 M24 58 H40"/><circle cx="24" cy="46" r="3.5" ${S}/><circle cx="40" cy="46" r="3.5" ${S}/>`,
 	lantern: `<path ${S} d="M24 14 H40 M26 14 C22 4 42 4 38 14 M22 18 H42 L40 48 H24 Z M20 52 H44 M32 26 C28 32 28 38 32 40 C36 38 36 32 32 26 Z"/>`,
+	trunk: `<path ${S} d="M10 24 H54 V52 H10 Z M10 34 H54 M24 24 V18 H40 V24 M20 24 V52 M44 24 V52"/><rect x="29" y="31" width="6" height="7" ${S}/>`,
+	horseshoe: `<path ${S} d="M18 10 V30 C18 46 24 54 32 54 C40 54 46 46 46 30 V10 M12 10 H24 M40 10 H52"/><circle cx="18" cy="20" r="1.6" ${F}/><circle cx="18" cy="32" r="1.6" ${F}/><circle cx="46" cy="20" r="1.6" ${F}/><circle cx="46" cy="32" r="1.6" ${F}/>`,
+	palette: `<path ${S} d="M32 8 C14 8 6 22 8 34 C10 46 22 50 26 44 C30 38 22 34 30 32 C40 30 56 36 56 24 C56 14 46 8 32 8 Z"/><circle cx="20" cy="22" r="3" ${S}/><circle cx="32" cy="17" r="3" ${S}/><circle cx="44" cy="21" r="3" ${S}/><path ${S} d="M40 58 L52 40"/>`,
+	book: `<path ${S} d="M32 16 C24 10 14 10 8 12 V50 C14 48 24 48 32 54 C40 48 50 48 56 50 V12 C50 10 40 10 32 16 Z M32 16 V54 M14 22 C18 21 22 21 26 22 M14 30 C18 29 22 29 26 30 M38 22 C42 21 46 21 50 22 M38 30 C42 29 46 29 50 30"/>`,
+	skyscraper: `<path ${S} d="M22 58 V20 H42 V58 M28 20 V10 H36 V20 M32 10 V4 M16 58 H48 M27 28 H37 M27 36 H37 M27 44 H37"/>`,
+	masks: `<path ${S} d="M8 14 C16 10 26 10 32 14 V30 C32 42 24 48 20 48 C16 48 8 42 8 30 Z M14 24 H18 M22 24 H26 M14 36 C18 32 22 32 26 36 M36 24 C42 20 52 20 58 24 V38 C58 50 50 56 46 56 C42 56 36 50 36 40 M42 32 H46 M50 32 H54 M42 46 C46 42 50 42 54 46"/>`,
 	ticket: `<path ${S} d="M8 18 H56 V28 A4 4 0 0 0 56 36 V46 H8 V36 A4 4 0 0 0 8 28 Z M20 18 V46"/><circle cx="38" cy="32" r="5" ${S}/>`
 };
 
 const RULES: [RegExp, string][] = [
 	[/airport/i, 'plane'],
+	[/alewife/i, 'fish'],
+	[/porter/i, 'trunk'],
+	[/braintree/i, 'tree'],
+	[/downs/i, 'horseshoe'],
+	[/museum|fine arts/i, 'palette'],
+	[/copley|library/i, 'book'],
+	[/prudential|tower/i, 'skyscraper'],
+	[/broadway|theat/i, 'masks'],
+	[/shawmut|ashmont|mont$/i, 'hills'],
 	[/aquarium/i, 'fish'],
 	[/science/i, 'atom'],
 	[/college|university|harvard|mit\b|tufts|northeastern|campus|school/i, 'mortarboard'],
