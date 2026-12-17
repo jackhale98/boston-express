@@ -8,6 +8,7 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
 	import { buildGraph, plan } from '#lib/game/routing.ts';
+	import { revealSection } from '#lib/tabs.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import {
 		byWeek,
@@ -447,8 +448,10 @@
 		} catch {
 			/* storage blocked */
 		}
-		document.querySelector('.sections')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		revealSection(sectionsAnchor, sectionBody);
 	}
+	let sectionsAnchor = $state<HTMLElement>();
+	let sectionBody = $state<HTMLElement>();
 </script>
 
 <section class="pad">
@@ -467,12 +470,14 @@
 		</p>
 	{/if}
 
+	<div bind:this={sectionsAnchor} aria-hidden="true"></div>
 	<div class="sections" role="tablist" aria-label="Almanac sections">
 		{#each SECTIONS as [id, label] (id)}
 			<button role="tab" aria-selected={part === id} onclick={() => pick(id)}>{label}</button>
 		{/each}
 	</div>
 
+	<div bind:this={sectionBody}>
 	{#if part === 'network'}
 	<h2>The network in numbers</h2>
 	{#if !netw}
@@ -727,6 +732,7 @@
 	<p class="small muted">Estimated from the trains reporting this minute and a typical end-to-end run. Shorter is better.</p>
 	<HBars rows={spacingRows} label="Estimated minutes between trains on each line right now" columns={['Line', 'About every', 'Trains']} />
 	{/if}
+	</div>
 </section>
 
 <style>

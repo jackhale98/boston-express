@@ -5,13 +5,17 @@
 
 	const net = $derived(network.net!);
 	let q = $state('');
-	let mode = $state<'all' | 'city' | 'commuter'>('all');
+	// 'all', 'city', 'commuter', or one route id.
+	let mode = $state('all');
+	const cityRoutes = $derived(net.routes.filter((r) => r.mode !== 'commuter'));
+	const crRoutes = $derived(net.routes.filter((r) => r.mode === 'commuter'));
 	const list = $derived(
 		Object.values(net.stations)
 			.filter((s) => {
 				const cr = s.routes.every((r) => r.startsWith('CR-'));
 				if (mode === 'city' && cr) return false;
 				if (mode === 'commuter' && !s.routes.some((r) => r.startsWith('CR-'))) return false;
+				if (mode !== 'all' && mode !== 'city' && mode !== 'commuter' && !s.routes.includes(mode)) return false;
 				return !q || s.name.toLowerCase().includes(q.toLowerCase());
 			})
 			.sort((a, b) => a.name.localeCompare(b.name))
@@ -27,6 +31,12 @@
 			<option value="all">All lines</option>
 			<option value="city">Subway and light rail</option>
 			<option value="commuter">Commuter Rail</option>
+			<optgroup label="Subway and light rail">
+				{#each cityRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+			</optgroup>
+			<optgroup label="Commuter Rail">
+				{#each crRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+			</optgroup>
 		</select>
 	</div>
 	<p class="small muted">{list.length} stations</p>

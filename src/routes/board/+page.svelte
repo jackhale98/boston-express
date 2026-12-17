@@ -5,6 +5,7 @@
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { bostonClock } from '#lib/game/meta.ts';
+	import { revealSection } from '#lib/tabs.ts';
 
 	const net = $derived(network.net!);
 	const city = $derived(net.routes.filter((r) => r.mode !== 'commuter'));
@@ -19,8 +20,11 @@
 			return 'lines';
 		}
 	})());
+	let sectionsAnchor = $state<HTMLElement>();
+	let sectionBody = $state<HTMLElement>();
 	function show(s: Section) {
 		section = s;
+		revealSection(sectionsAnchor, sectionBody);
 		try {
 			sessionStorage.setItem('bx.board', s);
 		} catch {
@@ -49,6 +53,7 @@
 
 <RailMap />
 
+<div bind:this={sectionsAnchor} aria-hidden="true"></div>
 <div class="sections" role="tablist" aria-label="Board sections">
 	<button role="tab" aria-selected={section === 'lines'} onclick={() => show('lines')}>Subway</button>
 	<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
@@ -59,7 +64,7 @@
 	</button>
 </div>
 
-<section class="pad">
+<section class="pad" bind:this={sectionBody}>
 	{#if section === 'lines'}
 		<ul class="health">
 			{#each city as r (r.id)}
