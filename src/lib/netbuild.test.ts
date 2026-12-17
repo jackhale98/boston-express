@@ -112,6 +112,13 @@ describe('the network with boats and buses', () => {
 		expect(net.routes.find((r) => r.id === 'Boat-F1')!.seasonal).toBeUndefined();
 	});
 
+	it('draws every route, straight between its stations when the feed has no track for it', () => {
+		const drawn = buildNetwork(routesFrom(routesDoc as any), railDoc, otherDoc, { shapes: true, now: 1 });
+		for (const r of drawn.routes) if (drawn.patterns.some((p) => p.routeId === r.id)) expect(drawn.shapes[r.id]?.[0]?.length, r.id).toBeGreaterThanOrEqual(2);
+		const f1 = drawn.shapes['Boat-F1'][0];
+		expect(f1[0]).toEqual([drawn.stations['Boat-Hingham'].lon, drawn.stations['Boat-Hingham'].lat]);
+	});
+
 	it('lands a ferry at a station beside the wharf, and keeps far landings as stops of their own', () => {
 		const f1 = net.patterns.find((p) => p.routeId === 'Boat-F1')!;
 		expect(f1.stops).toEqual(['Boat-Hingham', 'place-aqu']);

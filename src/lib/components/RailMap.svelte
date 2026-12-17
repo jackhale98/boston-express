@@ -24,6 +24,7 @@
 		withCommuter = false,
 		withBoats = true,
 		withBuses = false,
+		line = null,
 		quiet = false,
 		follow = null,
 		cargo: cargoLabels = [],
@@ -42,6 +43,8 @@
 		withBoats?: boolean;
 		/** Start with the Silver Line and frequent buses shown (drawn only when zoomed in). */
 		withBuses?: boolean;
+		/** The line this map is about (a line page): always drawn, whatever layers are on, with the rest faded behind it. */
+		line?: string | null;
 		/** Game view: the network fades back; only marked stations, the planned route and your cargo stand out. */
 		quiet?: boolean;
 		/** Keep the view centred on a moving train, or on a station. */
@@ -80,16 +83,22 @@
 	// The Silver Line is drawn with the subway, as the MBTA's own map does; other buses are a layer.
 	const isSilver = (r: { mode: string; short: string }) => r.mode === 'bus' && /^SL/i.test(r.short);
 	const routes = $derived(
-		net?.routes.filter((r) => (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn || isSilver(r) : true)) ?? []
+		net?.routes.filter(
+			(r) => r.id === line || (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn || isSilver(r) : true)
+		) ?? []
 	);
 	const modeOf = $derived(new Map(net?.routes.map((r) => [r.id, r.mode]) ?? []));
+	const shownIds = $derived(new Set(routes.map((r) => r.id)));
 	const silverIds = $derived(new Set(net?.routes.filter(isSilver).map((r) => r.id) ?? []));
 	const terminals = $derived(new Set((net?.patterns ?? []).flatMap((p) => [p.stops[0], p.stops[p.stops.length - 1]])));
 	const routeStops = $derived(new Set(route.flatMap((l) => [l.from, l.to])));
+	// The page's own line goes on top of the rest.
+	const ordered = $derived(line ? [...routes.filter((r) => r.id !== line), ...routes.filter((r) => r.id === line)] : routes);
 	const lines = $derived(
-		routes.flatMap((r) =>
+		ordered.flatMap((r) =>
 			(net?.shapes[r.id] ?? []).map((pts) => ({
 				id: r.id,
+				own: r.id === line,
 				color: r.mode === 'ferry' ? 'var(--harbor)' : r.color,
 				commuter: r.mode === 'commuter',
 				silver: isSilver(r),
@@ -101,13 +110,20 @@
 	const stations = $derived(
 		net
 			? Object.values(net.stations)
-					.filter((s) => s.routes.some((r) => routes.some((x) => x.id === r)))
+					.filter(
+						(s) =>
+							s.routes.some((r) => shownIds.has(r)) ||
+							routeStops.has(s.id) ||
+							marks.some((m) => m.station === s.id) ||
+							selected === s.id
+					)
 					.map((s) => ({
 						...s,
 						x: px(s.lon),
 						y: py(s.lat),
 						hub: s.routes.length > 1,
 						commuter: s.routes.every((r) => isCommuterId(r)),
+						own: !!line && s.routes.includes(line),
 						city: s.routes.some((r) => isCityRail(modeOf.get(r) ?? 'bus')),
 						// Only a bus stops here: shown when buses are shown and the map is zoomed in.
 						busOnly: s.routes.every((r) => modeOf.get(r) === 'bus' && !silverIds.has(r))
@@ -398,17 +414,35 @@
 				const m = markOf.get(s.id) ?? (branchAt.has(s.id) ? 'branch' : undefined);
 				const key = s.hub || terminals.has(s.id);
 				const rank =
-					selected === s.id ? 0 : m ? 1 : routeStops.has(s.id) ? 2 : !quiet && near && key ? 3 : !quiet && close ? 4 : -1;
+					selected === s.id
+						? 0
+						: m
+							? 1
+							: routeStops.has(s.id)
+								? 2
+								: s.own && key
+									? 3
+									: line && !s.own
+										? !quiet && close ? 6 : -1
+										: !quiet && near && key
+											? 4
+											: s.own || (!quiet && close)
+												? 5
+												: -1;
 				return { s, rank, size: m ? 12.5 : 11.5 };
 			})
 			.filter((c) => c.rank >= 0)
 			.sort((a, b) => a.rank - b.rank);
 		const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
 		const out = new Set<string>();
+		const named: { name: string; x: number; y: number }[] = [];
 		for (const { s, size } of want) {
+			// Stations that share a name and a street corner (Times Sq-42 St, one per line) are named once.
+			if (named.some((n) => n.name === s.name && Math.hypot(n.x - s.x, n.y - s.y) < 2.5)) continue;
 			const b = { x0: s.x + 7 * upp, y0: s.y - 8 * upp, x1: s.x + (11 + s.name.length * size * 0.56) * upp, y1: s.y + 6 * upp };
 			if (placed.some((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0)) continue;
 			placed.push(b);
+			named.push({ name: s.name, x: s.x, y: s.y });
 			out.add(s.id);
 		}
 		return out;
@@ -454,30 +488,35 @@
 		{/if}
 
 		{#each lines as l, i (i)}
+			<!-- Behind a planned route, or behind the line a line page is about, the rest of the network fades back. -->
+			{@const back = route.length > 0 || (!!line && !l.own)}
+			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} opacity="0.85" />{/if}
 			{#if l.silver}
-				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={route.length ? 0.22 : quiet ? 0.38 : 0.9} />
+				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : quiet ? 0.38 : 0.9} />
 			{:else if l.mode === 'bus'}
 				<!-- Other buses only when zoomed in, and never in the quiet game view unless on the planned route. -->
-				{#if near && !quiet}
-					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={route.length ? 0.22 : 0.7} />
+				{#if l.own}
+					<path d={l.d} class="line" stroke={l.color} stroke-width={2.2 * upp} />
+				{:else if near && !quiet}
+					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={back ? 0.22 : 0.7} />
 				{/if}
 			{:else if l.mode === 'ferry'}
 				<path
 					d={l.d}
 					class="line"
 					stroke={l.color}
-					stroke-width={(quiet ? 1.4 : 1.8) * upp}
+					stroke-width={(l.own ? 2.4 : quiet ? 1.4 : 1.8) * upp}
 					stroke-dasharray={`${7 * upp} ${5 * upp}`}
-					opacity={route.length ? 0.22 : quiet ? 0.3 : 0.85}
+					opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.3 : 0.85}
 				/>
 			{:else}
 				<path
 					d={l.d}
 					class="line"
 					stroke={l.color}
-					stroke-width={(l.commuter ? 1.4 : quiet ? 2.2 : 3) * upp}
+					stroke-width={(l.commuter ? (l.own ? 2.4 : 1.4) : quiet ? 2.2 : 3) * upp}
 					stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
-					opacity={route.length ? 0.22 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
+					opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
 				/>
 			{/if}
 		{/each}
@@ -496,9 +535,11 @@
 			{@const m = markOf.get(s.id)}
 			{@const branch = branchAt.has(s.id)}
 			{@const key = s.hub || terminals.has(s.id)}
-			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || (!quiet && (s.busOnly ? near : key || near))}
+			<!-- On a line page, the other lines' stations step back and wait until the map is zoomed in. -->
+			{@const dim = !!line && !s.own && !m && !branch && selected !== s.id}
+			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || s.own || (!quiet && (dim || s.busOnly ? near : key || near))}
 			{#if shown}
-				<g data-station={s.id} class="stn" class:sel={selected === s.id}>
+				<g data-station={s.id} class="stn" class:sel={selected === s.id} opacity={dim ? 0.4 : undefined}>
 					{#if branch}
 						<rect x={s.x - 7.5 * upp} y={s.y - 7.5 * upp} width={15 * upp} height={15 * upp} class="mark branch" stroke-width={2 * upp} />
 					{/if}
@@ -516,7 +557,7 @@
 		{/each}
 
 		{#each trains as t (t.v.id)}
-			{#if t.cargo || (!quiet && (!t.bus || near))}
+			{#if t.cargo || (!quiet && (!t.bus || near || t.v.routeId === line))}
 				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)">
 					<circle
 						r={(t.cargo ? 5 : t.bus ? 2.4 : view.w > 80 ? 2.6 : 3.6) * upp}

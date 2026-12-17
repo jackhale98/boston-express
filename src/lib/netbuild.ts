@@ -200,6 +200,8 @@ export function buildNetwork(routes: Route[], rail: Doc, other: Doc | null, o: {
 	const acc: Record<string, Acc> = {};
 	const patterns: Pattern[] = [];
 	const shapes: Record<string, LngLat[][]> = {};
+	// The other direction's track, for a route whose outbound trips carry none (some ferries).
+	const backShapes: Record<string, LngLat[][]> = {};
 	const passThrough: Record<string, string> = {};
 
 	const station = (id: string, name: string) => (acc[id] ??= { name, lat: 0, lon: 0, n: 0, routes: new Set() });
@@ -224,7 +226,9 @@ export function buildNetwork(routes: Route[], rail: Doc, other: Doc | null, o: {
 	};
 	const addShape = (p: Res, routeId: string, trip: Res) => {
 		const shape = included.get(`shape:${rel(trip, 'shape')}`);
-		if (o.shapes && shape && p.attributes.direction_id === 0) (shapes[routeId] ??= []).push(thin(decodePolyline(shape.attributes.polyline)));
+		if (!o.shapes || !shape) return;
+		const into = p.attributes.direction_id === 0 ? shapes : backShapes;
+		(into[routeId] ??= []).push(thin(decodePolyline(shape.attributes.polyline)));
 	};
 
 	// Rail first: its stations are what boats and buses connect to.
@@ -328,6 +332,19 @@ export function buildNetwork(routes: Route[], rail: Doc, other: Doc | null, o: {
 	}
 	// Drop routes that ended up with no pattern (a bus whose stops all fell away, say).
 	const withPatterns = new Set(patterns.map((p) => p.routeId));
+	// Every route the map lists gets a track: the outbound shape, else the inbound one, else straight hops
+	// between the stations of its longest pattern.
+	if (o.shapes)
+		for (const id of withPatterns) {
+			if (shapes[id]?.length) continue;
+			if (backShapes[id]?.length) {
+				shapes[id] = backShapes[id];
+				continue;
+			}
+			const longest = patterns.filter((p) => p.routeId === id).sort((a, b) => b.stops.length - a.stops.length)[0];
+			const pts = longest.stops.map((sid) => stations[sid]).filter(Boolean).map((st): LngLat => [st.lon, st.lat]);
+			if (pts.length >= 2) shapes[id] = [pts];
+		}
 	return {
 		version: NETWORK_VERSION,
 		fetchedAt: o.now,

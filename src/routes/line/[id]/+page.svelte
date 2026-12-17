@@ -19,7 +19,7 @@
 {#if !route}
 	<section class="pad"><h1>Unknown line</h1></section>
 {:else}
-	{#key id}<RailMap height="34vh" focus={stations} />{/key}
+	{#key id}<RailMap height="34vh" focus={stations} line={id} />{/key}
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
 		<h1>{route.name}</h1>
