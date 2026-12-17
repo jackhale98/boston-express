@@ -197,11 +197,16 @@
 		why = opts.length ? null : game.noRoute(c);
 		choice = 0;
 	}
+	// Taking a job keeps you where you are on the list: a note says it's on its way, with a way to follow it.
+	let tookNote = $state<{ id: string; text: string } | null>(null);
+	let tookTimer: ReturnType<typeof setTimeout> | undefined;
 	function take(c: Contract) {
 		const o = opts[choice];
 		if (o && game.accept(c, o)) {
 			open = null;
-			tab = 'transit';
+			tookNote = { id: c.id, text: `${c.crates} ${c.goods} taken, on its way from ${name(c.from)}.` };
+			clearTimeout(tookTimer);
+			tookTimer = setTimeout(() => (tookNote = null), 6000);
 		}
 	}
 
@@ -746,6 +751,12 @@
 					</article>
 				{/each}
 			</div>
+			{#if tookNote}
+				<div class="took" role="status">
+					<span>{tookNote.text}</span>
+					<button class="btn small" onclick={() => ((tab = 'transit'), (tookNote = null))}>Follow it</button>
+				</div>
+			{/if}
 			{#if locked.length}
 				<details class="locked">
 					<summary>{office ? `${locked.length} more jobs need a higher charter` : `${locked.length} jobs on today’s board`}</summary>
@@ -1113,6 +1124,26 @@
 		gap: 8px;
 	}
 	/* ---- the job list ---- */
+	.took {
+		position: fixed;
+		left: 50%;
+		bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));
+		z-index: 30;
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		width: max-content;
+		max-width: min(92vw, 460px);
+		padding: 10px 12px 10px 14px;
+		background: var(--slate);
+		color: var(--lamp);
+		border-left: 4px solid var(--signal);
+		box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+	}
+	.took .btn {
+		flex: none;
+	}
 	.sorter {
 		display: flex;
 		gap: 10px;
