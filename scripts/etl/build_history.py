@@ -215,10 +215,19 @@ def fold_days(states: dict[str, dict], aggs: dict[str, dict]) -> int:
     return added
 
 
+def _no_null_keys(o):
+    """Older archive days have rows with no station or line; their totals can't be filed under anything."""
+    if isinstance(o, dict):
+        return {k: _no_null_keys(v) for k, v in o.items() if k is not None}
+    if isinstance(o, list):
+        return [_no_null_keys(v) for v in o]
+    return o
+
+
 def save_states(state_dir: Path, states: dict[str, dict]) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     for m, st in states.items():
-        (state_dir / f"{m}.json").write_text(json.dumps(H.month_trim(st), separators=(",", ":"), sort_keys=True))
+        (state_dir / f"{m}.json").write_text(json.dumps(_no_null_keys(H.month_trim(st)), separators=(",", ":"), sort_keys=True))
 
 
 def backfill(states: dict[str, dict], meta: dict, days: int, cache: Path) -> int:
@@ -299,7 +308,7 @@ def backfill_only(args, hist: Path, cache: Path) -> None:
 
 def write(path: Path, obj) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(obj, separators=(",", ":"), sort_keys=True)
+    text = json.dumps(_no_null_keys(obj), separators=(",", ":"), sort_keys=True)
     path.write_text(text)
     return len(text)
 
