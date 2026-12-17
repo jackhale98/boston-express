@@ -5,6 +5,7 @@
 	import { game } from '../store.svelte';
 	import { activeMinutes, CARGO, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
 	import { clientById } from '../meta';
+	import MarginChart from './MarginChart.svelte';
 
 	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
 
@@ -50,6 +51,8 @@
 			{/if}
 		</p>
 	{/if}
+
+	<MarginChart points={sh.margin ?? []} size="card" />
 
 	<!-- The route as a row of stations, with each lot marked where it is. -->
 	{#if route.length > 1}

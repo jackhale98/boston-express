@@ -137,6 +137,8 @@ export interface Shipment {
 	service?: Service;
 	track?: Track; // last on-track status, so a slip to late is announced once
 	cracks?: number; // fragile goods: transfers survived
+	/** Minutes to spare over the trip, one point a minute: [minutes since it was taken, minutes to spare]. */
+	margin?: [number, number][];
 	payout?: number;
 	deliveredAt?: number;
 	onTime?: boolean;
@@ -1539,11 +1541,24 @@ export function trackWords(p: Projection): string {
 	}
 }
 
+/** Note the minutes to spare once a minute, so the waybill can chart whether the trip ran ahead or behind. */
+export function recordMargin(sh: Shipment, now: number, p: Pick<Projection, 'status' | 'spareMin'>) {
+	if (p.status === 'night') return; // the trains are stopped; nothing is gained or lost but the clock
+	const at = Math.max(0, Math.floor((now - sh.acceptedAt) / 60_000));
+	const m = (sh.margin ??= []);
+	const last = m.at(-1);
+	if (last && at - last[0] < 1) return;
+	m.push([at, Math.round(p.spareMin)]);
+	// Keep it small: past 120 points, every other older point goes.
+	if (m.length > 120) sh.margin = m.filter((_, i) => i % 2 === 0 || i >= m.length - 20);
+}
+
 function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<string, VehicleView>, alerts: AlertView[]) {
 	if (sh.status !== 'active') return;
 	const p = projection(s, sh, ctx.now, vehicles);
 	const was = sh.track;
 	sh.track = p.status;
+	recordMargin(sh, ctx.now, p);
 	if (p.status === 'night' && was !== 'night') {
 		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
 		log(s, ctx, 'warn', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around 5:30 am, ${how}.`, sh.id);

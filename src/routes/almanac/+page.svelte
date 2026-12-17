@@ -561,8 +561,7 @@
 		<p class="muted">Opening the records…</p>
 	{:else if ready && manifest?.coverage?.days}
 		<p>
-			Measured from {manifest.coverage.days} days of the MBTA’s own train records, {fmtDate(manifest.coverage.first)} to
-			{fmtDate(manifest.coverage.last)}. Updated every night.
+			From the MBTA’s own train records{months?.months.length ? `: month by month since ${monthName(months.months[0].month)}, and day by day from ${fmtDate(manifest.coverage.first)} to ${fmtDate(manifest.coverage.last)}` : `, ${fmtDate(manifest.coverage.first)} to ${fmtDate(manifest.coverage.last)}`}. Updated every night.
 		</p>
 	{:else}
 		<p>

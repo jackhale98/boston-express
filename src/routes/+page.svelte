@@ -6,6 +6,8 @@
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
+	import MarginChart from '#lib/game/ui/MarginChart.svelte';
+	import Strip from '#lib/components/Strip.svelte';
 	import {
 		basePay,
 		CARGO,
@@ -131,6 +133,31 @@
 			sh.lots.filter((l) => l.state === 'riding' && l.vehicleId && l.vehicleId !== 'cart').map((l) => ({ vehicle: l.vehicleId!, label: `${l.crates} ${sh.contract.goods}` }))
 		)
 	);	const anyAboard = $derived(cargo.length > 0);
+
+	// In transit: a short list; a tap opens the full waybill with the real lines it rides.
+	const projections = $derived.by(() => {
+		void now;
+		void live.updatedAt;
+		return new Map(active.map((sh) => [sh.id, game.projection(sh)]));
+	});
+	function spareWords(sh: (typeof active)[number]) {
+		const p = projections.get(sh.id);
+		if (!p) return '';
+		if (p.status === 'stranded') return 'Held';
+		if (p.status === 'night') return 'Overnight';
+		return p.spareMin >= 0 ? `${p.spareMin} min to spare` : `${-p.spareMin} min over`;
+	}
+	let openId = $state<string | null>(null);
+	let sheet = $state<HTMLDialogElement>();
+	const opened = $derived(active.find((x) => x.id === openId) ?? null);
+	const openedRoutes = $derived(
+		opened ? [...new Set(opened.lots.flatMap((l) => l.legs.map((g) => g.routeId)).filter((r) => r !== 'WALK' && net.routes.some((x) => x.id === r)))] : []
+	);
+	$effect(() => {
+		if (!sheet) return;
+		if (opened && !sheet.open) sheet.showModal();
+		if (!opened && sheet.open) sheet.close();
+	});
 
 	// RailMap's newest props (quiet, withCommuter, follow, cargo) are passed through here.
 	function showOnMap(f: { vehicle?: string; station?: string }) {
@@ -300,9 +327,45 @@
 				<p class="muted">Nothing on the rails. Take a contract and your goods ride the next real train.</p>
 				<button class="btn" onclick={() => (tab = 'contracts')}>See today’s contracts</button>
 			{/if}
-			{#each active as sh (sh.id)}
-				<ShipmentCard {sh} {now} onfollow={showOnMap} />
-			{/each}
+			{#if active.length}
+				<ul class="transit">
+					{#each active as sh (sh.id)}
+						{@const p = projections.get(sh.id)}
+						<li>
+							<button class="transit-row {p?.status ?? 'ontrack'}" onclick={() => (openId = sh.id)} aria-haspopup="dialog">
+								<span class="flag" aria-hidden="true"></span>
+								<span class="what">
+									<b>{sh.contract.crates} {sh.contract.goods}</b>
+									<span class="small muted">{name(sh.contract.from)} to {name(sh.contract.to)}</span>
+								</span>
+								<span class="side">
+									<span class="spare small num">{spareWords(sh)}</span>
+									<span class="spark"><MarginChart points={sh.margin ?? []} /></span>
+								</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<dialog bind:this={sheet} class="sheet" onclose={() => (openId = null)} aria-label={opened ? `${opened.contract.crates} ${opened.contract.goods}` : 'Shipment'}>
+				{#if opened}
+					<div class="sheet-bar">
+						<button class="btn small" onclick={() => (openId = null)}>Close</button>
+					</div>
+					<ShipmentCard
+						sh={opened}
+						{now}
+						onfollow={(f) => {
+							openId = null;
+							showOnMap(f);
+						}}
+					/>
+					{#each openedRoutes as r (r)}
+						<h3 class="sheet-line">{net.routes.find((x) => x.id === r)?.name}</h3>
+						<Strip routeId={r} />
+					{/each}
+				{/if}
+			</dialog>
 			{#if done.length}
 				<h2>Recently delivered</h2>
 				<ul class="done">
@@ -978,5 +1041,89 @@
 		fill: var(--paper);
 		stroke: var(--ink);
 		stroke-width: 2;
+	}
+	.transit {
+		list-style: none;
+		margin: 0 0 16px;
+		padding: 0;
+		border-top: 2px solid var(--ink);
+	}
+	.transit-row {
+		display: grid;
+		grid-template-columns: 10px minmax(0, 1fr) minmax(96px, 34%);
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding: 12px 2px;
+		border: 0;
+		border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+		background: transparent;
+		color: var(--ink);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.transit-row .flag {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		background: var(--signal);
+	}
+	.transit-row.close .flag,
+	.transit-row.lastcall .flag {
+		background: var(--caution);
+	}
+	.transit-row.late .flag,
+	.transit-row.stranded .flag {
+		background: var(--oxblood);
+	}
+	.transit-row.night .flag {
+		background: var(--slate);
+	}
+	.transit-row .what {
+		display: grid;
+		min-width: 0;
+	}
+	.transit-row .what b,
+	.transit-row .what span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.transit-row .side {
+		display: grid;
+		gap: 2px;
+		justify-items: end;
+	}
+	.transit-row .spark {
+		width: 100%;
+	}
+	.sheet {
+		width: min(100vw, 640px);
+		max-width: 100vw;
+		max-height: 92vh;
+		margin: auto auto 0;
+		padding: 0 16px 24px;
+		border: 0;
+		border-top: 3px solid var(--ink);
+		border-radius: 8px 8px 0 0;
+		background: var(--paper);
+		color: var(--ink);
+		overflow-y: auto;
+	}
+	.sheet::backdrop {
+		background: color-mix(in srgb, var(--ink) 55%, transparent);
+	}
+	.sheet-bar {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: flex;
+		justify-content: flex-end;
+		padding: 10px 0;
+		background: var(--paper);
+	}
+	.sheet-line {
+		margin: 20px 0 8px;
 	}
 </style>

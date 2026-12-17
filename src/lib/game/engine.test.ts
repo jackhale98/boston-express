@@ -231,3 +231,18 @@ describe('boarding the right kind of vehicle', () => {
 		expect(legAccepts(leg).map((a) => a.routeId)).toEqual(['Green-B']);
 	});
 });
+
+import { recordMargin } from './engine';
+describe('the margin over a trip', () => {
+	it('notes minutes to spare once a minute and stays small', () => {
+		const sh = { acceptedAt: 0 } as any;
+		recordMargin(sh, 10_000, { status: 'ontrack', spareMin: 20 });
+		recordMargin(sh, 30_000, { status: 'ontrack', spareMin: 19 }); // same minute: skipped
+		recordMargin(sh, 60_000, { status: 'close', spareMin: 4.4 });
+		recordMargin(sh, 120_000, { status: 'night', spareMin: -50 }); // trains stopped: skipped
+		expect(sh.margin).toEqual([[0, 20], [1, 4]]);
+		for (let i = 2; i < 400; i++) recordMargin(sh, i * 60_000, { status: 'ontrack', spareMin: i });
+		expect(sh.margin.length).toBeLessThanOrEqual(121);
+		expect(sh.margin.at(-1)).toEqual([399, 399]);
+	});
+});
