@@ -282,8 +282,8 @@
 
 	<section class="group">
 		<h2>About</h2>
-		<p>Boston Express Co. is an unofficial, open-source app, not affiliated with or endorsed by the MBTA or the MTA. Boston’s data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and New York’s from the MTA’s open data feeds. Either may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 sheets, in the public domain.</p>
-		<p class="links"><a href="welcome/">About Boston Express Co.</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
+		<p>Stand Clear is an unofficial, open-source app, not affiliated with or endorsed by the MBTA or the MTA. Boston’s data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and New York’s from the MTA’s open data feeds. Either may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 sheets, in the public domain.</p>
+		<p class="links"><a href="welcome/">About Stand Clear</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
 	</section>
 </section>
 

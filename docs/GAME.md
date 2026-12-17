@@ -1,4 +1,4 @@
-# The game: Boston Express Co.
+# The game: Stand Clear
 
 A slow freight game played against the live MBTA. You run an express company in the 1890s style; your crates ride the real trains that are running now, so a broken elevator, a shuttle-bus diversion or a packed rush-hour train is your problem too. It is played in real time, a few minutes at a time, and it keeps running while you're away when the company is synced to the Dispatcher.
 

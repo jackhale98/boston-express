@@ -1,4 +1,4 @@
-// Boston Express Co. Dispatcher: HTTP front door. Every route forwards to the single Dispatcher
+// Stand Clear's Dispatcher: HTTP front door. Every route forwards to the single Dispatcher
 // Durable Object, so the live feed, player saves and the server-side game never race each other.
 import './shim';
 import type { Env } from './env';

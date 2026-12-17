@@ -577,7 +577,7 @@ export class Dispatcher extends DurableObject<Env> {
 		const vapid = { publicKey: this.env.VAPID_PUBLIC_KEY!, privateKey: this.env.VAPID_PRIVATE_KEY!, subject: this.env.VAPID_SUBJECT };
 		for (const device of results ?? []) {
 			for (const m of messages) {
-				const r = await sendPush(device, { title: 'Boston Express Co.', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag });
+				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag });
 				this.push.lastAt = Date.now();
 				this.push.lastStatus = r.status;
 				if (r.status >= 200 && r.status < 300) {

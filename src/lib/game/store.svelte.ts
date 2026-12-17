@@ -242,7 +242,7 @@ class Game {
 		for (const m of logSince(this.state, after)) {
 			if (notifies(m)) {
 				navigator.serviceWorker?.ready
-					.then((r) => r.showNotification('Boston Express Co.', { body: m.text, tag: m.shipment ?? 'bx' }))
+					.then((r) => r.showNotification('Stand Clear', { body: m.text, tag: m.shipment ?? 'bx' }))
 					.catch(() => {});
 			}
 		}

@@ -1,7 +1,7 @@
 {
-	"name": "Boston Express Co.",
-	"short_name": "Express Co.",
-	"description": "A freight game played on Boston’s real trains, with a live board, a station ticket book and an almanac of the MBTA. Unofficial.",
+	"name": "Stand Clear",
+	"short_name": "Stand Clear",
+	"description": "A freight game played on the real trains of Boston and New York, with a live board, a station ticket book and an almanac. Unofficial.",
 	"start_url": "./",
 	"scope": "./",
 	"display": "standalone",

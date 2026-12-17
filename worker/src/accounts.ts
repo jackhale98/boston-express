@@ -88,11 +88,11 @@ export class Accounts {
 			.bind(playerId)
 			.all<{ id: string; transports: string | null }>();
 		const options = await generateRegistrationOptions({
-			rpName: 'Boston Express Co.',
+			rpName: 'Stand Clear',
 			rpID,
 			userID: new TextEncoder().encode(playerId),
 			userName: `Company ${playerId.slice(0, 6).toUpperCase()}`,
-			userDisplayName: 'Boston Express Co.',
+			userDisplayName: 'Stand Clear',
 			attestationType: 'none',
 			excludeCredentials: (existing.results ?? []).map((r) => ({ id: r.id, transports: r.transports ? JSON.parse(r.transports) : undefined })),
 			authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' }

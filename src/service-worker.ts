@@ -98,7 +98,7 @@ sw.addEventListener('push', (event) => {
 		d = { body: event.data?.text() };
 	}
 	event.waitUntil(
-		sw.registration.showNotification(d.title ?? 'Boston Express Co.', {
+		sw.registration.showNotification(d.title ?? 'Stand Clear', {
 			body: d.body ?? '',
 			tag: d.tag ?? 'bx',
 			icon: 'icon-192.png',

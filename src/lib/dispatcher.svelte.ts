@@ -1,4 +1,4 @@
-// Client for the Boston Express Dispatcher (Cloudflare Worker). Everything here is optional:
+// Client for Stand Clear's Dispatcher (Cloudflare Worker). Everything here is optional:
 // with no VITE_SERVER_URL the app runs entirely on the device, as before.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { Book } from './book';

@@ -8,7 +8,7 @@ import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
 export const ENGINE_VERSION = 8;
 
-const OPENING = 'Boston Express Co. opens for business. Take a contract from the board.';
+const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
 export function newGame(now: number, city: string = DEFAULT_CITY): GameState {
 	return {

@@ -1,4 +1,4 @@
-// Boston Express Co. game engine. Pure and deterministic: settle(state, event, ctx) -> state.
+// Stand Clear's game engine. Pure and deterministic: settle(state, event, ctx) -> state.
 // The browser runs it now; the Cloudflare Dispatcher and the balance simulator run the same code.
 // The code lives in ./engine/, one file per concern; this file is the public face, so imports stay put.
 

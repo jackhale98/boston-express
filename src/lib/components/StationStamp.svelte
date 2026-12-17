@@ -169,7 +169,7 @@
 			<circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<text class="name" font-size={fs} use:fit={{ max: 184, size: fs, text: upper }}><textPath href="#{uid}-top" startOffset="50%" text-anchor="middle">{upper}</textPath></text>
-			<text class="small" use:fit={{ max: 150, size: 12, text: areaText || when }}><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{areaText || when || 'BOSTON EXPRESS CO.'}</textPath></text>
+			<text class="small" use:fit={{ max: 150, size: 12, text: areaText || when }}><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{areaText || when || 'STAND CLEAR'}</textPath></text>
 			<g bind:this={iconG} transform={place('circle', ext)}>{@html ICONS[d.icon]}</g>
 		{:else if d.shape === 'octagon'}
 			<path d="M62 8 H138 L192 62 V138 L138 192 H62 L8 138 V62 Z" fill="none" stroke="currentColor" stroke-width="5" />

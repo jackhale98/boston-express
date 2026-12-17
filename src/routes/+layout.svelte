@@ -55,7 +55,7 @@
 <header class="mast">
 	<a class="brand" class:with-city={cities.length > 1 || city.id !== (game.state?.city ?? city.id)} href="#/">
 		<Logo size={40} />
-		<span class="name">Boston Express Co.</span>
+		<span class="name">Stand Clear</span>
 	</a>
 	{#if cities.length > 1 || city.id !== (game.state?.city ?? city.id)}
 		<label class="city">

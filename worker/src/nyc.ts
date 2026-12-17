@@ -8,7 +8,7 @@ import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 
 /** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
-const NETWORK_URL = 'https://jackhale98.github.io/boston-express/data/cities/nyc/network.json';
+const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
 const NETWORK_MAX_AGE = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
 const VEHICLE_EVERY = 30_000;
