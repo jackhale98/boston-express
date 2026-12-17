@@ -8,7 +8,7 @@
 	import WeekGrid from '#lib/components/WeekGrid.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { isCityRail, legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
-	import { buildGraph, plan } from '#lib/game/routing.ts';
+	import { buildGraph, passageBetween, PASSAGES, plan, WALK } from '#lib/game/routing.ts';
 	import { revealSection } from '#lib/tabs.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import {
@@ -285,6 +285,11 @@
 		if (!legs) return null;
 		const out: TripLeg[] = [];
 		for (const l of legs) {
+			// A passage between two stations: a few minutes on foot, no train to wait for.
+			if (l.routeId === WALK) {
+				out.push({ trunk: WALK, routeId: WALK, dir: 0, stops: [l.from, l.to] });
+				continue;
+			}
 			const trunk = trunkOf(l.routeId);
 			const p = pathBetween(subwayNet, trunk, l.from, l.to);
 			if (!p) return null;
@@ -293,7 +298,7 @@
 		return out;
 	});
 	$effect(() => {
-		for (const t of new Set((tripLegs ?? []).map((l) => l.trunk))) {
+		for (const t of new Set((tripLegs ?? []).filter((l) => l.trunk !== WALK).map((l) => l.trunk))) {
 			if (!(t in segCache)) {
 				segCache[t] = null;
 				loadHistory<Segments>(`segments/${t}.json`).then((x) => (segCache[t] = x));
@@ -304,7 +309,7 @@
 			}
 		}
 	});
-	const tripLoaded = $derived(!!tripLegs && tripLegs.every((l) => segCache[l.trunk]));
+	const tripLoaded = $derived(!!tripLegs && tripLegs.every((l) => l.trunk === WALK || segCache[l.trunk]));
 	const tripWeekend = new Date().getDay() % 6 === 0;
 	/** Riding time for every leg, plus half the typical gap (and up to the one-in-ten gap) at each change. */
 	function tripAt(h: number) {
@@ -314,6 +319,13 @@
 			hi = 0;
 		for (let i = 0; i < tripLegs.length; i++) {
 			const l = tripLegs[i];
+			if (l.trunk === WALK) {
+				const m = (PASSAGES.find(([a, b]) => [a, b].includes(l.stops[0]) && [a, b].includes(l.stops[1]))?.[2] ?? 4) * 60;
+				lo += m * 0.75;
+				mid += m;
+				hi += m * 1.5;
+				continue;
+			}
 			const seg = segCache[l.trunk];
 			const r = seg ? tripTime(seg, l.dir, l.stops, h) : null;
 			if (!r) return null;
@@ -345,10 +357,12 @@
 	const tripNow = $derived(tripNowAt === undefined ? null : tripRows[HOURS.indexOf(tripNowAt)]);
 	const legWords = $derived(
 		(tripLegs ?? []).map((l, i) => {
+			if (l.trunk === WALK) return `${i === 0 ? 'Walk' : 'walk'} through ${passageBetween(l.stops[0], l.stops[1]) ?? 'the passage'} to ${name(l.stops[1])}`;
 			const r = routeById(net, l.routeId);
 			const toward = r?.directionDestinations[l.dir] ?? '';
 			const line = r?.name ?? trunkName(l.trunk);
-			return `${i === 0 ? 'Take' : `at ${name(l.stops[0])}, change to`} the ${line}${toward ? ` toward ${toward}` : ''}, ${l.stops.length - 1} stop${l.stops.length === 2 ? '' : 's'} to ${name(l.stops.at(-1)!)}`;
+			const after = tripLegs?.[i - 1]?.trunk === WALK;
+			return `${i === 0 ? 'Take' : after ? 'there take' : `at ${name(l.stops[0])}, change to`} the ${line}${toward ? ` toward ${toward}` : ''}, ${l.stops.length - 1} stop${l.stops.length === 2 ? '' : 's'} to ${name(l.stops.at(-1)!)}`;
 		})
 	);
 	function swap() {

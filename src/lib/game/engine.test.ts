@@ -246,3 +246,29 @@ describe('the margin over a trip', () => {
 		expect(sh.margin.at(-1)).toEqual([399, 399]);
 	});
 });
+
+import { buildGraph as bg, plan as planRoute } from './routing';
+describe('the Winter Street Concourse', () => {
+	it('walks between Downtown Crossing and Park Street instead of riding one stop', () => {
+		const net: any = {
+			routes: [
+				{ id: 'Orange', mode: 'subway' },
+				{ id: 'Red', mode: 'subway' },
+				{ id: 'Green-B', mode: 'light' }
+			],
+			stations: {
+				'place-rcmnl': { id: 'place-rcmnl', lat: 42.331, lon: -71.095, routes: ['Orange'] },
+				'place-dwnxg': { id: 'place-dwnxg', lat: 42.3555, lon: -71.0602, routes: ['Orange', 'Red'] },
+				'place-pktrm': { id: 'place-pktrm', lat: 42.3564, lon: -71.0624, routes: ['Red', 'Green-B'] },
+				'place-chswk': { id: 'place-chswk', lat: 42.3405, lon: -71.1513, routes: ['Green-B'] }
+			},
+			patterns: [
+				{ id: 'o', routeId: 'Orange', direction: 1, headsign: 'Oak Grove', stops: ['place-rcmnl', 'place-dwnxg'] },
+				{ id: 'r', routeId: 'Red', direction: 1, headsign: 'Alewife', stops: ['place-dwnxg', 'place-pktrm'] },
+				{ id: 'g', routeId: 'Green-B', direction: 0, headsign: 'Boston College', stops: ['place-pktrm', 'place-chswk'] }
+			]
+		};
+		const legs = planRoute(net, bg(net), 'place-rcmnl', 'place-chswk')!;
+		expect(legs.map((l) => l.routeId)).toEqual(['Orange', 'WALK', 'Green-B']);
+	});
+});

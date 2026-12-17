@@ -28,7 +28,7 @@
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
 	import { CLIENTS, clientById, kindTier, rankFor, T, TIERS, trustBonus, upgradeTier, levelTier } from '#lib/game/meta.ts';
-	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { passageBetween, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { BRANCH_PAY, BRANCH_TIER, branchCost, branchUpkeep, medalReward, MILESTONES, totalUpkeep } from '#lib/game/company.ts';
 
 	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
@@ -447,7 +447,7 @@
 								<ol class="route small">
 									{#each opts[choice].legs as l, j (j)}
 										<li>
-											{l.routeId === WALK ? 'Porter’s cart' : net.routes.find((r) => r.id === l.routeId)?.name} from {name(l.from)} to {name(l.to)}{l.routeId === WALK ? '' : `, ${l.stops.length - 1} ${l.stops.length === 2 ? 'stop' : 'stops'}`}
+											{l.routeId === WALK ? (passageBetween(l.from, l.to) ? `Hand truck through ${passageBetween(l.from, l.to)}` : 'Porter’s cart') : net.routes.find((r) => r.id === l.routeId)?.name} from {name(l.from)} to {name(l.to)}{l.routeId === WALK ? '' : `, ${l.stops.length - 1} ${l.stops.length === 2 ? 'stop' : 'stops'}`}
 										</li>
 									{/each}
 								</ol>

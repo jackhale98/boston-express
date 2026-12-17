@@ -143,8 +143,25 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: legMinutes(km, mode) });
 		}
 	}
+	addPassages(net, g);
 	if (o.walkRadiusM) addWalkLinks(net, g, o.walkRadiusM);
 	return g;
+}
+
+/**
+ * Passages inside the system, walked with a hand truck and no Wagons needed: [station, station, minutes, name].
+ * The Winter Street Concourse joins Park Street and Downtown Crossing under Winter Street.
+ */
+export const PASSAGES: [string, string, number, string][] = [['place-pktrm', 'place-dwnxg', 4, 'the Winter Street Concourse']];
+export function passageBetween(a: string, b: string): string | null {
+	return PASSAGES.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[3] ?? null;
+}
+function addPassages(net: Network, g: Graph) {
+	for (const [a, b, minutes] of PASSAGES) {
+		if (!net.stations[a] || !net.stations[b] || !g[a] || !g[b]) continue;
+		g[a].push({ to: b, routeId: WALK, mode: 'walk', minutes });
+		g[b].push({ to: a, routeId: WALK, mode: 'walk', minutes });
+	}
 }
 
 /** Street links between stations that are a short cart ride apart and share no line. */
