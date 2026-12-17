@@ -359,6 +359,32 @@
 			})
 		)
 	);
+	// The Almanac reads in parts, like an almanac's chapters, so a phone isn't one long scroll.
+	const SECTIONS = [
+		['network', 'The network'],
+		['stations', 'Stations'],
+		['lines', 'Lines'],
+		['plan', 'Plan a trip']
+	] as const;
+	type Part = (typeof SECTIONS)[number][0];
+	let part = $state<Part>(
+		(() => {
+			try {
+				return (sessionStorage.getItem('bx.almanac') as Part) || 'network';
+			} catch {
+				return 'network';
+			}
+		})()
+	);
+	function pick(id: Part) {
+		part = id;
+		try {
+			sessionStorage.setItem('bx.almanac', id);
+		} catch {
+			/* storage blocked */
+		}
+		document.querySelector('.sections')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
 </script>
 
 <section class="pad">
@@ -377,6 +403,13 @@
 		</p>
 	{/if}
 
+	<div class="sections" role="tablist" aria-label="Almanac sections">
+		{#each SECTIONS as [id, label] (id)}
+			<button role="tab" aria-selected={part === id} onclick={() => pick(id)}>{label}</button>
+		{/each}
+	</div>
+
+	{#if part === 'network'}
 	<h2>The network in numbers</h2>
 	{#if !netw}
 		<p class="muted">The busiest stations, when trains keep time, where they lose it and the fleet appear after tonight’s data run.</p>
@@ -422,96 +455,60 @@
 			<p class="muted">One month on record so far; the charts appear once there are two.</p>
 		{/if}
 	{/if}
+		{#if netw}
+	<h2>When the trains keep time</h2>
+	{#if ext.best && ext.worst}
+		<p class="lead">
+			Trains keep closest to their planned gaps on {WEEKDAYS[ext.best.d]}s around {hourWords(ext.best.h)} ({pct(ext.best.v)} on
+			schedule), and drift furthest on {WEEKDAYS[ext.worst.d]}s around {hourWords(ext.worst.h)} ({pct(ext.worst.v)}).
+		</p>
+	{/if}
+	<WeekGrid week={netw.week} label="Share of departures on schedule across the network, by day of the week and hour" />
+	<p class="small muted">Every line together. A departure counts as on schedule when it came no later than one and a half times the planned gap after the train before it.</p>
 
-	{#if netw}
-		<h2>When the trains keep time</h2>
-		{#if ext.best && ext.worst}
-			<p class="lead">
-				Trains keep closest to their planned gaps on {WEEKDAYS[ext.best.d]}s around {hourWords(ext.best.h)} ({pct(ext.best.v)} on
-				schedule), and drift furthest on {WEEKDAYS[ext.worst.d]}s around {hourWords(ext.worst.h)} ({pct(ext.worst.v)}).
-			</p>
+	<h2>Week by week</h2>
+	{#if weeks.length < 2}
+		<p class="muted">{PENDING}</p>
+	{:else}
+		<p class="small muted">Share of departures on schedule across the network, each week of the window.</p>
+		<TimeSeries points={weeks} label="Network share of departures on schedule, week by week" format={pct} valueName="on schedule" />
+	{/if}
 		{/if}
-		<WeekGrid week={netw.week} label="Share of departures on schedule across the network, by day of the week and hour" />
-		<p class="small muted">Every line together. A departure counts as on schedule when it came no later than one and a half times the planned gap after the train before it.</p>
+	{:else if part === 'stations'}
+		{#if netw}
+	<h2>The busiest stations</h2>
+	<p class="small muted">Trains stopping each day, on average, counting every line that serves the station.</p>
+	<HBars rows={busiestRows} label="Busiest stations by trains stopping a day" columns={['Station', 'Trains a day', 'Lines']} />
 
-		<h2>The busiest stations</h2>
-		<p class="small muted">Trains stopping each day, on average, counting every line that serves the station.</p>
-		<HBars rows={busiestRows} label="Busiest stations by trains stopping a day" columns={['Station', 'Trains a day', 'Lines']} />
-
-		<h2>Where trains lose time</h2>
-		{#if !slowRows.length}
-			<p class="muted">No stretch of track stood out in this edition.</p>
-		{:else}
-			<p class="small muted">
-				Stretches between two stations where trains most often run slower than a good run, added up over every train in the
-				window. Under each bar: a good run, the typical run (dot) and a slow one, in minutes and seconds.
-			</p>
-			<HBars
-				rows={slowRows}
-				label="Stretches of track by hours lost against a good run"
-				columns={['Stretch', 'Hours lost', 'Good run', 'Typical', 'Slow run']}
-				rangeLabel={(r) => `Good run ${minSec(r.lo)}, typical ${minSec(r.mid)}, slow ${minSec(r.hi)}`}
-			/>
-		{/if}
-
-		<h2>Stations that keep time, and those that don’t</h2>
-		{#if netShare !== null && dependable.length}
-			<p class="small muted">
-				Share of departures on schedule at each station, all lines and directions, against the whole network. The most and least
-				dependable stations with at least a few hundred departures in the window.
-			</p>
-			<DotPlot rows={dependable} avg={netShare} format={pct} label="Station on-schedule share against the network average" />
-		{:else}
-			<p class="muted">Not enough departures recorded yet.</p>
-		{/if}
-
-		<h2>The longest waits at rush hour</h2>
-		{#if !waitRows.length}
-			<p class="muted">Not enough rush-hour departures recorded yet.</p>
-		{:else}
-			<p class="small muted">
-				Weekdays 7 to 9 am and 4 to 7 pm. The bar is the typical gap between trains; the line under it runs on to the gap one
-				train in ten leaves behind it.
-			</p>
-			<HBars
-				rows={waitRows}
-				label="Longest typical gaps between trains at rush hour"
-				columns={['Station', 'Typical gap', 'One in ten', 'Line']}
-				max={waitMax}
-				rangeMax={waitMax}
-				rangeLabel={(r) => `One gap in ten reaches ${minutes(r.hi)} min`}
-			/>
-		{/if}
-
-		<h2>Week by week</h2>
-		{#if weeks.length < 2}
-			<p class="muted">{PENDING}</p>
-		{:else}
-			<p class="small muted">Share of departures on schedule across the network, each week of the window.</p>
-			<TimeSeries points={weeks} label="Network share of departures on schedule, week by week" format={pct} valueName="on schedule" />
-		{/if}
+	<h2>Stations that keep time, and those that don’t</h2>
+	{#if netShare !== null && dependable.length}
+		<p class="small muted">
+			Share of departures on schedule at each station, all lines and directions, against the whole network. The most and least
+			dependable stations with at least a few hundred departures in the window.
+		</p>
+		<DotPlot rows={dependable} avg={netShare} format={pct} label="Station on-schedule share against the network average" />
+	{:else}
+		<p class="muted">Not enough departures recorded yet.</p>
 	{/if}
 
-	<h2>The lines, side by side</h2>
-	{#if !rankingRows.length}
-		<p class="muted">{ready ? 'No line records yet.' : 'The ranking appears after the first nightly run.'}</p>
+	<h2>The longest waits at rush hour</h2>
+	{#if !waitRows.length}
+		<p class="muted">Not enough rush-hour departures recorded yet.</p>
 	{:else}
 		<p class="small muted">
-			Last 30 days. The bar is the share of departures no later than one and a half times the planned gap; under it, a typical
-			trip from one end of the line to the other.
+			Weekdays 7 to 9 am and 4 to 7 pm. The bar is the typical gap between trains; the line under it runs on to the gap one
+			train in ten leaves behind it.
 		</p>
-		<HBars rows={rankingRows} label="Lines by share of departures on schedule" max={1} columns={['Line', 'On schedule', 'End to end', 'Slow trip']} />
-		{#if trend.length}
-			<h3>Day by day</h3>
-			<div class="chips" role="radiogroup" aria-label="Line">
-				{#each ranking as x (x.t)}
-					<button role="radio" aria-checked={trendLine === x.t} onclick={() => (trendLine = x.t)}><span class="mark" style:background={trunkColor(x.t)}></span>{trunkName(x.t)}</button>
-				{/each}
-			</div>
-			<p class="small muted">End-to-end trip from {trendEnds}. Dot: typical trip that day. Line up to the slowest one in ten.</p>
-			<RangeChart rows={trend} label="{trunkName(trendLine)} end-to-end trip time by day" midName="typical" hiName="slow" every={7} />
-		{/if}
+		<HBars
+			rows={waitRows}
+			label="Longest typical gaps between trains at rush hour"
+			columns={['Station', 'Typical gap', 'One in ten', 'Line']}
+			max={waitMax}
+			rangeMax={waitMax}
+			rangeLabel={(r) => `One gap in ten reaches ${minutes(r.hi)} min`}
+		/>
 	{/if}
+		{/if}
 
 	<h2>Elevators out the longest</h2>
 	{#if !elevators}
@@ -536,17 +533,53 @@
 			<HBars rows={liftRows} label="Stations by hours with an elevator out" columns={['Station', 'Hours out', 'Outages']} />
 		{/if}
 	{/if}
+	{:else if part === 'lines'}
+	<h2>The lines, side by side</h2>
+	{#if !rankingRows.length}
+		<p class="muted">{ready ? 'No line records yet.' : 'The ranking appears after the first nightly run.'}</p>
+	{:else}
+		<p class="small muted">
+			Last 30 days. The bar is the share of departures no later than one and a half times the planned gap; under it, a typical
+			trip from one end of the line to the other.
+		</p>
+		<HBars rows={rankingRows} label="Lines by share of departures on schedule" max={1} columns={['Line', 'On schedule', 'End to end', 'Slow trip']} />
+		{#if trend.length}
+			<h3>Day by day</h3>
+			<div class="chips" role="radiogroup" aria-label="Line">
+				{#each ranking as x (x.t)}
+					<button role="radio" aria-checked={trendLine === x.t} onclick={() => (trendLine = x.t)}><span class="mark" style:background={trunkColor(x.t)}></span>{trunkName(x.t)}</button>
+				{/each}
+			</div>
+			<p class="small muted">End-to-end trip from {trendEnds}. Dot: typical trip that day. Line up to the slowest one in ten.</p>
+			<RangeChart rows={trend} label="{trunkName(trendLine)} end-to-end trip time by day" midName="typical" hiName="slow" every={7} />
+		{/if}
+	{/if}
+		{#if netw}
+	<h2>Where trains lose time</h2>
+	{#if !slowRows.length}
+		<p class="muted">No stretch of track stood out in this edition.</p>
+	{:else}
+		<p class="small muted">
+			Stretches between two stations where trains most often run slower than a good run, added up over every train in the
+			window. Under each bar: a good run, the typical run (dot) and a slow one, in minutes and seconds.
+		</p>
+		<HBars
+			rows={slowRows}
+			label="Stretches of track by hours lost against a good run"
+			columns={['Stretch', 'Hours lost', 'Good run', 'Typical', 'Slow run']}
+			rangeLabel={(r) => `Good run ${minSec(r.lo)}, typical ${minSec(r.mid)}, slow ${minSec(r.hi)}`}
+		/>
+	{/if}
 
-	{#if netw}
-		<h2>The fleet</h2>
+	<h2>The fleet</h2>
 		{#if !hasFleet}
 			<p class="muted">The records in this edition don’t name the cars, so the fleet count will come later.</p>
 		{:else}
 			<p class="small muted">Cars counted one by one where the records list every car in a train; trains counted by the car at the front.</p>
 			<HBars rows={fleetRows} label="Cars seen on each line" columns={['Line', 'Seen', 'Trains', 'Busiest car']} />
 		{/if}
-	{/if}
-
+		{/if}
+	{:else}
 	<h2 class="plan">Plan a trip</h2>
 	<p>The same records, line by line: how long a ride takes at each hour, and how long you’ll stand on the platform.</p>
 
@@ -631,6 +664,7 @@
 	<h3>Spacing between trains, right now</h3>
 	<p class="small muted">Estimated from the trains reporting this minute and a typical end-to-end run. Shorter is better.</p>
 	<HBars rows={spacingRows} label="Estimated minutes between trains on each line right now" columns={['Line', 'About every', 'Trains']} />
+	{/if}
 </section>
 
 <style>
@@ -774,5 +808,32 @@
 	}
 	h3 {
 		margin-top: 18px;
+	}
+	.sections {
+		position: sticky;
+		top: calc(env(safe-area-inset-top) + 56px);
+		z-index: 10;
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		margin: 12px -16px 8px;
+		background: var(--paper);
+		border-top: 2px solid var(--ink);
+		border-bottom: 2px solid var(--ink);
+	}
+	.sections button {
+		padding: 12px 2px 10px;
+		border: 0;
+		border-bottom: 4px solid transparent;
+		background: transparent;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1.05rem;
+		line-height: 1.1;
+		color: var(--ink-2);
+		cursor: pointer;
+	}
+	.sections button[aria-selected='true'] {
+		color: var(--ink);
+		border-bottom-color: var(--brass);
 	}
 </style>
