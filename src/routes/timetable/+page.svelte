@@ -95,6 +95,9 @@
 		background: var(--paper);
 		border-radius: 3px;
 		flex: 1 1 180px;
+		/* A long line name in the list mustn't widen the page. */
+		min-width: 0;
+		max-width: 100%;
 	}
 	ul {
 		list-style: none;

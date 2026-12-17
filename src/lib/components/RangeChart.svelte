@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { holdToScrub } from '#lib/scrub.ts';
 	// One series of ranges: a dot at the typical value with a whisker from the low to the high
 	// value, per category (hour of day or date). Hover or focus a column for its numbers;
 	// the same numbers are in the table underneath.
@@ -45,11 +46,13 @@
 	const dotR = $derived(Math.max(1.8, Math.min(4.5, bw / 2 - 0.6)));
 	// Label as many columns as fit (about one per 44 px), never closer than the caller asked.
 	const gap = $derived(Math.max(every, Math.ceil(rows.length / Math.max(2, Math.floor((W - left) / 44)))));
-	function pick(e: PointerEvent) {
-		const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-		const i = Math.floor((e.clientX - r.left - left) / bw);
+	let svgEl = $state<SVGSVGElement>();
+	function at(clientX: number) {
+		if (!svgEl) return;
+		const i = Math.floor((clientX - svgEl.getBoundingClientRect().left - left) / bw);
 		hover = i >= 0 && i < rows.length ? i : null;
 	}
+	const pick = (e: PointerEvent) => at(e.clientX);
 
 	function niceStep(m: number) {
 		const raw = m / 4;
@@ -60,7 +63,7 @@
 </script>
 
 <figure bind:clientWidth={W}>
-	<svg width={W} height={H + bottom} viewBox="0 0 {W} {H + bottom}" role="img" aria-label={label} onpointermove={pick} onpointerdown={pick} onpointerleave={() => (hover = null)}>
+	<svg width={W} height={H + bottom} viewBox="0 0 {W} {H + bottom}" role="img" aria-label={label} bind:this={svgEl} use:holdToScrub={at} onpointermove={pick} onpointerdown={pick} onpointerleave={() => (hover = null)} onpointercancel={() => (hover = null)}>
 		{#each ticks as t (t)}
 			<line x1={left} x2={W} y1={y(t)} y2={y(t)} class="grid" />
 			<text x={left - 5} y={y(t) + 4} text-anchor="end" class="ax">{t}</text>
@@ -115,6 +118,9 @@
 	svg {
 		display: block;
 		touch-action: pan-y;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
 	}
 	.grid {
 		stroke: var(--rule);

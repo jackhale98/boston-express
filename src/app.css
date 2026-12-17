@@ -204,3 +204,10 @@ select {
 	clip: rect(0 0 0 0);
 	white-space: nowrap;
 }
+
+/* Charts: a press on a label shouldn't start a text selection or the long-press menu. */
+svg[role='img'] {
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}

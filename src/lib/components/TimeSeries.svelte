@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+	import { holdToScrub } from '#lib/scrub.ts';
 	// One series over time, drawn at the width it's given so the lettering stays a readable size on a
 	// phone. Line for a share or a time, bars for a count. Hover or tap for a crosshair and the numbers;
 	// the table has them all.
@@ -88,17 +89,19 @@
 	);
 
 	let hover = $state<number | null>(null);
-	function move(e: PointerEvent) {
-		const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-		const vx = e.clientX - r.left;
+	let svgEl = $state<SVGSVGElement>();
+	function at(clientX: number) {
+		if (!svgEl) return;
+		const vx = clientX - svgEl.getBoundingClientRect().left;
 		hover = Math.max(0, Math.min(points.length - 1, Math.floor((vx - left) / band)));
 	}
+	const move = (e: PointerEvent) => at(e.clientX);
 	const tipW = 196;
 </script>
 
 {#if vals.length}
 	<figure bind:clientWidth={width}>
-		<svg width={width} height={H} viewBox="0 0 {width} {H}" role="img" aria-label={label} onpointermove={move} onpointerdown={move} onpointerleave={() => (hover = null)}>
+		<svg width={width} height={H} viewBox="0 0 {width} {H}" role="img" aria-label={label} bind:this={svgEl} use:holdToScrub={at} onpointermove={move} onpointerdown={move} onpointerleave={() => (hover = null)} onpointercancel={() => (hover = null)}>
 			{#each scale.ticks as t (t)}
 				<line x1={left} x2={width - right} y1={y(t)} y2={y(t)} class="grid" />
 				<text x={left - 6} y={y(t) + 4} text-anchor="end" class="ax">{format(t)}</text>
@@ -164,6 +167,9 @@
 	svg {
 		display: block;
 		touch-action: pan-y;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
 		overflow: visible;
 	}
 	.grid {
