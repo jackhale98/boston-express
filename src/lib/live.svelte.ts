@@ -1,11 +1,26 @@
 // Live vehicles and alerts. With a Dispatcher server configured (VITE_SERVER_URL) every client reads
 // one shared, edge-cached /live snapshot; without it the app polls the MBTA directly, paused while hidden.
 import { apiKey, get, RateLimited } from './api.svelte';
-import { ALERT_PARAMS, normalizeAlerts, normalizeVehicles, VEHICLE_PARAMS, type Alert, type Vehicle } from './feed';
+import {
+	ALERT_PARAMS,
+	ferryService,
+	normalizeAlerts,
+	normalizeTimetable,
+	normalizeVehicles,
+	serviceDayOf,
+	timetabledRoutes,
+	timetableParams,
+	timetableVehicles,
+	vehicleParams,
+	type Alert,
+	type FerryService,
+	type Timetable,
+	type Vehicle
+} from './feed';
 import { network } from './network.svelte';
 import { fetchLive, SERVER_URL } from './dispatcher.svelte';
 
-export type { Alert, Carriage, Vehicle } from './feed';
+export type { Alert, Carriage, FerryService, Vehicle } from './feed';
 
 /** Effects that stop trains (game: cargo is stranded) vs. ones that slow them. */
 export const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE', 'CANCELLATION']);
@@ -39,7 +54,13 @@ class Live {
 	alerts = $state<Alert[]>([]);
 	updatedAt = $state(0);
 	alertsAt = $state(0);
+	/** Which ferries sail today and until when: from the Dispatcher, or our own timetable request. */
+	ferries = $state<FerryService | null>(null);
 	error = $state('');
+	private timetable: Timetable | null = null;
+	private timetableTriedAt = 0;
+	/** Live vehicles only, without boats placed from the timetable: the next poll's `prev`. */
+	private reported: Record<string, Vehicle> = {};
 	running = false;
 	private vTimer: ReturnType<typeof setTimeout> | null = null;
 	private aTimer: ReturnType<typeof setTimeout> | null = null;
@@ -118,6 +139,7 @@ class Live {
 			this.vehicles = next;
 			this.alerts = snap.alerts;
 			this.alertsAt = snap.alertsAt;
+			this.ferries = snap.ferries ?? null;
 			this.updatedAt = snap.at;
 			this.source = 'server';
 			for (const fn of this.listeners) fn();
@@ -133,10 +155,29 @@ class Live {
 		const net = network.net;
 		if (!net) return;
 		if (await this.fromServer()) return;
-		const doc = await get('/vehicles', VEHICLE_PARAMS);
-		this.vehicles = normalizeVehicles(doc, net, this.vehicles);
-		this.updatedAt = Date.now();
+		const doc = await get('/vehicles', vehicleParams(net));
+		this.reported = normalizeVehicles(doc, net, this.reported);
+		await this.ensureTimetable().catch(() => {});
+		const now = Date.now();
+		const boats = timetableVehicles(this.timetable, net, now, Object.values(this.reported), this.alerts);
+		this.vehicles = { ...this.reported, ...Object.fromEntries(boats.map((v) => [v.id, v])) };
+		this.updatedAt = now;
 		for (const fn of this.listeners) fn();
+	}
+
+	/** Today's ferry timetable, fetched once a service day (the Dispatcher does this when it is in use). */
+	private async ensureTimetable() {
+		const net = network.net;
+		if (!net) return;
+		const routes = timetabledRoutes(net);
+		const now = Date.now();
+		const day = serviceDayOf(now);
+		if (!routes.length || (this.timetable?.day === day && this.timetable.routes.join() === routes.join())) return;
+		if (now - this.timetableTriedAt < 10 * 60_000) return;
+		this.timetableTriedAt = now;
+		const doc = await get('/schedules', timetableParams(routes, day));
+		this.timetable = normalizeTimetable(doc, net, day, routes, now);
+		this.ferries = ferryService(this.timetable);
 	}
 
 	async refreshAlerts() {

@@ -4,7 +4,23 @@
 // something happens. All player reads and writes go through it, so they never race the alarm.
 import './shim';
 import { DurableObject } from 'cloudflare:workers';
-import { ALERT_PARAMS, normalizeAlerts, normalizeVehicles, VEHICLE_PARAMS, type Alert, type LiveSnapshot, type Vehicle } from '../../src/lib/feed';
+import {
+	ALERT_PARAMS,
+	ferriesOff,
+	ferryService,
+	normalizeAlerts,
+	normalizeTimetable,
+	normalizeVehicles,
+	serviceDayOf,
+	timetabledRoutes,
+	timetableParams,
+	timetableVehicles,
+	vehicleParams,
+	type Alert,
+	type LiveSnapshot,
+	type Timetable,
+	type Vehicle
+} from '../../src/lib/feed';
 import { ENGINE_VERSION, GameError, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { mergeBooks, type Book } from '../../src/lib/book';
@@ -12,7 +28,7 @@ import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
-import { fetchNetwork, mbtaGet, setMbtaBase } from './network';
+import { fetchNetwork, mbtaGet, NETWORK_VERSION, setMbtaBase } from './network';
 import { sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, type FinishedTrip, type OpenTrip } from './trips';
 
@@ -58,6 +74,9 @@ export class Dispatcher extends DurableObject<Env> {
 	private net: Network | null = null;
 	private graph: Graph | null = null;
 	private vehicles: Record<string, Vehicle> = {};
+	/** Today's ferry sailings, fetched once a service day; boats without live positions run from it. */
+	private timetable: Timetable | null = null;
+	private timetableTriedAt = 0;
 	private alerts: Alert[] = [];
 	private at = 0;
 	private alertsAt = 0;
@@ -101,6 +120,8 @@ export class Dispatcher extends DurableObject<Env> {
 				this.vehicles = Object.fromEntries(s.vehicles.map((v) => [v.id, v]));
 				this.liveJson = snap;
 			}
+			const tt = get('timetable');
+			if (tt) this.timetable = JSON.parse(tt) as Timetable;
 			const trips = get('trips');
 			if (trips) this.trips = new Map((JSON.parse(trips) as OpenTrip[]).map((t) => [t.tripId, t]));
 		});
@@ -149,14 +170,16 @@ export class Dispatcher extends DurableObject<Env> {
 
 	private async refresh(now: number) {
 		const key = this.env.MBTA_API_KEY ?? '';
-		if (!this.net || now - this.net.fetchedAt > NETWORK_MAX_AGE) {
+		if (!this.net || this.net.version !== NETWORK_VERSION || now - this.net.fetchedAt > NETWORK_MAX_AGE) {
 			const net = await fetchNetwork(key);
 			this.setNetwork(net);
 			this.put('network', JSON.stringify(net));
 		}
 		const net = this.net!;
-		const vdoc = await mbtaGet('/vehicles', VEHICLE_PARAMS, key);
-		this.vehicles = normalizeVehicles(vdoc, net, this.vehicles);
+		const vdoc = await mbtaGet('/vehicles', vehicleParams(net), key);
+		// Only reported vehicles carry over: boats placed from the timetable are worked out afresh each time.
+		const reported = Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => !v.source));
+		this.vehicles = normalizeVehicles(vdoc, net, reported);
 		this.at = now;
 		if (now - this.alertsAt >= 55_000) {
 			try {
@@ -166,18 +189,43 @@ export class Dispatcher extends DurableObject<Env> {
 				console.warn('alerts refresh failed', e);
 			}
 		}
-		const snap: LiveSnapshot = { at: this.at, alertsAt: this.alertsAt, vehicles: Object.values(this.vehicles), alerts: this.alerts };
+		await this.ensureTimetable(net, now, key);
+		const live = Object.values(this.vehicles);
+		const boats = timetableVehicles(this.timetable, net, now, live, this.alerts);
+		for (const b of boats) this.vehicles[b.id] = b;
+		const snap: LiveSnapshot = {
+			at: this.at,
+			alertsAt: this.alertsAt,
+			vehicles: Object.values(this.vehicles),
+			alerts: this.alerts,
+			ferries: ferryService(this.timetable)
+		};
 		this.liveJson = JSON.stringify(snap);
 		if (now - this.snapshotSavedAt > SNAPSHOT_PERSIST_MS) {
 			this.put('snapshot', this.liveJson);
 			this.snapshotSavedAt = now;
 		}
 
-		const finished = advanceTrips(this.trips, snap.vehicles, now);
+		// Recorded trips need real positions: boats placed from the timetable are left out.
+		const finished = advanceTrips(this.trips, live, now);
 		if (finished.length) await this.writeTrips(finished);
 		if (now - this.tripsSavedAt > CHECKPOINT_MS) {
 			this.put('trips', JSON.stringify([...this.trips.values()]));
 			this.tripsSavedAt = now;
+		}
+	}
+
+	private async ensureTimetable(net: Network, now: number, key: string) {
+		const routes = timetabledRoutes(net);
+		const day = serviceDayOf(now);
+		if (!routes.length || (this.timetable?.day === day && this.timetable.routes.join() === routes.join())) return;
+		if (now - this.timetableTriedAt < 10 * 60_000) return;
+		this.timetableTriedAt = now;
+		try {
+			this.timetable = normalizeTimetable(await mbtaGet('/schedules', timetableParams(routes, day), key), net, day, routes, now);
+			this.put('timetable', JSON.stringify(this.timetable));
+		} catch (e) {
+			console.warn('ferry timetable refresh failed', e);
 		}
 	}
 
@@ -355,7 +403,7 @@ export class Dispatcher extends DurableObject<Env> {
 
 	private ctxFor(stamps: string[], now: number): Ctx {
 		if (!this.net || !this.graph) throw new HttpError(503, 'The Dispatcher is still loading the network');
-		return { net: this.net, graph: this.graph, now, stamps: new Set(stamps) };
+		return { net: this.net, graph: this.graph, now, stamps: new Set(stamps), offRoutes: ferriesOff(this.net, ferryService(this.timetable), now) };
 	}
 
 	async events(authHeader: string | null, body: { events: GameEvent[]; stamps?: string[]; book?: Book }) {
