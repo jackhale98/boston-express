@@ -1,0 +1,28 @@
+name: Front page map data
+
+# Fetches the subway, Silver Line and ferry drawings for the front page's hero map and keeps them as
+# a build artifact. Run by hand when the lines change; scripts/welcome/hero.py draws the picture.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch the lines
+        env:
+          MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
+        run: node scripts/welcome/fetch-lines.mjs > lines.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: welcome-lines
+          path: lines.json
