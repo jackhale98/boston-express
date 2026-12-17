@@ -131,86 +131,93 @@
 <section class="pad">
 	<h1>Settings</h1>
 
-	<h2>Appearance</h2>
-	<div class="seg" role="radiogroup" aria-label="Theme">
-		{#each [['auto', 'Match my device'], ['day', 'Day shift'], ['night', 'Night shift']] as [v, l] (v)}
-			<button role="radio" aria-checked={theme === v} onclick={() => setTheme(v)}>{l}</button>
-		{/each}
-	</div>
-
-	<h2>Timetable data</h2>
-	<p class="small">Live trains refresh every {live.interval / 1000} seconds{apiKey() ? ', through the Dispatcher' : ', straight from the MBTA'}.</p>
-	<p class="small">Network fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString() : 'never'}.</p>
-	<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
+	<section class="group">
+		<h2>Appearance</h2>
+		<div class="seg" role="radiogroup" aria-label="Theme">
+			{#each [['auto', 'Match my device'], ['day', 'Day shift'], ['night', 'Night shift']] as [v, l] (v)}
+				<button role="radio" aria-checked={theme === v} onclick={() => setTheme(v)}>{l}</button>
+			{/each}
+		</div>
+	</section>
 
 	{#if SERVER_URL}
-		<h2>Keep my company running while the app is closed</h2>
-		<p>
-			The Dispatcher watches the trains for you, moves your cargo while your phone is locked, and sends a notification when
-			a shipment is held or delivered.
-		</p>
-		<p class="small muted">On iPhone, add the app to your Home Screen first; notifications only reach installed web apps there.</p>
-		{#if sync.on || syncWanted()}
-			<p class="small">
-				Running on the Dispatcher{server.pushOn ? ', with notifications on this device' : ''}.
-				{#if sync.at}Last synced {new Date(sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}.{/if}
-			</p>
-			<button class="btn small" disabled={syncBusy} onclick={turnOff}>Stop running it on the Dispatcher</button>
-		{:else}
-			<button class="btn small" disabled={syncBusy} onclick={turnOn}>{syncBusy ? 'Connecting…' : 'Keep it running'}</button>
-		{/if}
-		{#if syncNote}<p class="small">{syncNote}</p>{/if}
-		{#if sync.error}<p class="small muted">Last problem: {sync.error}</p>{/if}
-
-		<h2>Your company on other devices</h2>
-		{#if sync.on}
-			{#if acct}
-				<p class="small">
-					This company is on {acct.devices} device{acct.devices === 1 ? '' : 's'}{acct.passkeys ? `, with ${acct.passkeys} passkey${acct.passkeys === 1 ? '' : 's'}` : ''}.
+		<section class="group">
+			<h2>Run while the app is closed</h2>
+			<p>The Dispatcher moves your cargo while your phone is locked and tells you when a shipment is held or delivered.</p>
+			<p class="muted">On iPhone, add the app to your Home Screen first; notifications only reach installed web apps there.</p>
+			{#if sync.on || syncWanted()}
+				<p>
+					Running on the Dispatcher{server.pushOn ? ', with notifications on this device' : ''}.
+					{#if sync.at}Last synced {new Date(sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}.{/if}
 				</p>
+				<div class="actions"><button class="btn small" disabled={syncBusy} onclick={turnOff}>Stop running it on the Dispatcher</button></div>
+			{:else}
+				<div class="actions"><button class="btn small" disabled={syncBusy} onclick={turnOn}>{syncBusy ? 'Connecting…' : 'Keep it running'}</button></div>
+			{/if}
+			{#if syncNote}<p class="note">{syncNote}</p>{/if}
+			{#if sync.error}<p class="note muted">Last problem: {sync.error}</p>{/if}
+		</section>
+
+		<section class="group">
+			<h2>Your company on other devices</h2>
+			{#if sync.on}
+				{#if acct}
+					<p>This company is on {acct.devices} device{acct.devices === 1 ? '' : 's'}{acct.passkeys ? `, with ${acct.passkeys} passkey${acct.passkeys === 1 ? '' : 's'}` : ''}.</p>
+				{/if}
+				<p>Save a passkey to sign in on any device that shares your password manager, or show a one-time code to link one device.</p>
+				<div class="actions">
+					{#if passkeysSupported()}<button class="btn small" disabled={devBusy} onclick={savePasskey}>Save a passkey</button>{/if}
+					<button class="btn small" disabled={devBusy} onclick={showCode}>Show a link code</button>
+				</div>
+				{#if link}
+					<p class="code num" aria-live="polite">{link.code}</p>
+					<p class="muted">Enter it in Settings on the other device before {new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.</p>
+				{/if}
+			{/if}
+
+			<h3>Use a company from another device</h3>
+			{#if hasProgress}
+				<p>This replaces the company on this device with that one. Stamps in your ticket book are kept from both.</p>
 			{/if}
 			{#if passkeysSupported()}
-				<p>Save a passkey, and any device that shares your password manager can sign in to this company. No password or email.</p>
-				<button class="btn small" disabled={devBusy} onclick={savePasskey}>Save a passkey</button>
+				<div class="actions"><button class="btn small" disabled={devBusy} onclick={() => join(passkeySignIn)}>Sign in with a passkey</button></div>
 			{/if}
-			<p class="small">Or link one device directly with a code it can use once.</p>
-			<button class="btn small" disabled={devBusy} onclick={showCode}>Show a link code</button>
-			{#if link}
-				<p class="code num" aria-live="polite">{link.code}</p>
-				<p class="small muted">
-					On the other device, open Settings and enter this code before {new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.
-				</p>
-			{/if}
-		{/if}
-
-		<h3>Use a company from another device</h3>
-		{#if hasProgress}
-			<p class="small">This replaces the company on this device with that one. Stamps in your ticket book are kept from both.</p>
-		{/if}
-		{#if passkeysSupported()}
-			<button class="btn small" disabled={devBusy} onclick={() => join(passkeySignIn)}>Sign in with a passkey</button>
-		{/if}
-		<form class="row" onsubmit={(e) => (e.preventDefault(), codeIn.trim() && join(() => redeemLinkCode(codeIn)))}>
-			<label class="sr-only" for="linkcode">Link code</label>
-			<input id="linkcode" bind:value={codeIn} placeholder="Link code, like K7MP-3QXR" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-			<button class="btn small" disabled={devBusy || !codeIn.trim()}>Use code</button>
-		</form>
-		{#if devNote}<p class="small" role="status">{devNote}</p>{/if}
+			<form class="code-row" onsubmit={(e) => (e.preventDefault(), codeIn.trim() && join(() => redeemLinkCode(codeIn)))}>
+				<label class="sr-only" for="linkcode">Link code</label>
+				<input id="linkcode" bind:value={codeIn} placeholder="Link code, like K7MP-3QXR" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+				<button class="btn small" disabled={devBusy || !codeIn.trim()}>Use code</button>
+			</form>
+			{#if devNote}<p class="note" role="status">{devNote}</p>{/if}
+		</section>
 	{/if}
 
-	<h2>Your company</h2>
-	{#if !confirmReset}
-		<button class="btn small" onclick={() => (confirmReset = true)}>Start the company over</button>
-	{:else}
-		<p>This erases your cash, upgrades, shipments and ledger. Your passport stamps stay.</p>
-		<button class="btn small danger" onclick={() => { game.reset(); confirmReset = false; }}>Erase and start over</button>
-		<button class="btn small" onclick={() => (confirmReset = false)}>Keep my company</button>
-	{/if}
+	<section class="group">
+		<h2>Start over</h2>
+		{#if !confirmReset}
+			<p>Erase this company and begin again with a new one.</p>
+			<div class="actions"><button class="btn small" onclick={() => (confirmReset = true)}>Start the company over</button></div>
+		{:else}
+			<p>This erases your cash, upgrades, shipments and ledger. Your passport stamps stay.</p>
+			<div class="actions">
+				<button class="btn small danger" onclick={() => { game.reset(); confirmReset = false; }}>Erase and start over</button>
+				<button class="btn small" onclick={() => (confirmReset = false)}>Keep my company</button>
+			</div>
+		{/if}
+	</section>
 
-	<h2>About</h2>
-	<p class="small"><a href="welcome/">About Boston Express Co.</a></p>
-	<p class="small">Boston Express Co. is an unofficial, open-source app. It isn’t affiliated with or endorsed by the MBTA. Data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 topographic sheets, in the public domain.</p>
-	<p class="small"><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
+	<section class="group">
+		<h2>Train data</h2>
+		<p>Live trains refresh every {live.interval / 1000} seconds{apiKey() ? ', through the Dispatcher' : ', straight from the MBTA'}. The network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
+		<div class="actions">
+			<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
+		</div>
+	</section>
+
+	<section class="group">
+		<h2>About</h2>
+		<p>Boston Express Co. is an unofficial, open-source app, not affiliated with or endorsed by the MBTA. Data comes from the MBTA V3 API under the MassDOT Developers License Agreement and may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 sheets, in the public domain.</p>
+		<p class="links"><a href="welcome/">About Boston Express Co.</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
+	</section>
 </section>
 
 <style>
@@ -238,12 +245,50 @@
 		background: var(--ink);
 		color: var(--paper);
 	}
-	.row {
+	h1 {
+		margin-bottom: 4px;
+	}
+	/* One rhythm for every section: a rule, the heading, a line or two, then its buttons. */
+	.group {
+		margin-top: 24px;
+		padding-top: 20px;
+		border-top: 1px solid var(--rule, color-mix(in srgb, var(--ink) 20%, transparent));
+		max-width: 38rem;
+	}
+	.group h2 {
+		margin: 0 0 10px;
+	}
+	.group h3 {
+		margin: 24px 0 8px;
+	}
+	.group p {
+		margin: 0 0 8px;
+		font-size: 0.95rem;
+		line-height: 1.5;
+	}
+	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
+		margin-top: 12px;
+	}
+	.note {
+		margin-top: 10px !important;
+	}
+	.links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 20px;
+	}
+	.code-row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+		margin-top: 12px;
 	}
 	input {
-		flex: 1;
+		width: 100%;
+		box-sizing: border-box;
 		padding: 8px 10px;
 		border: 2px solid var(--ink);
 		background: var(--paper);
