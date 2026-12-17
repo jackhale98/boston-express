@@ -4,7 +4,7 @@ with one job's route marked, as on the Office map.
     python3 scripts/welcome/hero.py
 
 Reads scripts/welcome/lines.json (from fetch-lines.mjs, run in CI) and the survey sheets in
-static/data/oldmap/ (from scripts/etl/oldmap.py), and writes static/welcome/map.jpg and map-small.jpg.
+static/data/oldmap/ (from scripts/etl/oldmap.py), and writes static/welcome/map-wide.jpg, map.jpg and map-small.jpg.
 Needs Pillow, numpy and cairocffi; the labels use Big Shoulders Display if it is installed.
 """
 
@@ -21,8 +21,11 @@ ROOT = Path(__file__).resolve().parents[2]
 OLD = ROOT / 'static/data/oldmap'
 OUT = ROOT / 'static/welcome'
 
-# The frame: central Boston from Allston to Winthrop, Charlestown to Savin Hill.
+# The frame: central Boston from Allston to Winthrop, Charlestown to Savin Hill. Drawn in 1526 x 775
+# units at SCALE times the pixels, so a wide desktop screen gets a sharp picture; the survey's finest
+# sheets hold about twice that.
 W, H = 1526, 775
+SCALE = 2
 WEST, NORTH = -71.152, 42.388
 PPD_LON = W / 0.222  # pixels per degree of longitude
 PPD_LAT = PPD_LON / math.cos(math.radians(42.345))
@@ -80,12 +83,12 @@ def decode(poly):
 def survey():
 	"""The level-2 survey sheets cut to the frame and toned."""
 	index = json.loads((OLD / 'index.json').read_text())
-	canvas = Image.new('L', (W, H), 255)
+	canvas = Image.new('L', (W * SCALE, H * SCALE), 255)
 	for t in index['images']:
 		if t['level'] != 2 or t['east'] <= WEST or t['west'] >= EAST or t['north'] <= SOUTH or t['south'] >= NORTH:
 			continue
 		img = Image.open(OLD / t['href']).convert('L')
-		x0, x1, y0, y1 = x(t['west']), x(t['east']), y(t['north']), y(t['south'])
+		x0, x1, y0, y1 = x(t['west']) * SCALE, x(t['east']) * SCALE, y(t['north']) * SCALE, y(t['south']) * SCALE
 		size = (max(1, round(x1 - x0)), max(1, round(y1 - y0)))
 		canvas.paste(img.resize(size, Image.LANCZOS), (round(x0), round(y0)))
 	g = np.asarray(canvas, float)[..., None] / 255
@@ -108,8 +111,9 @@ def main():
 	routes = {r['id']: r for r in data['routes']}
 	stations = {s['id']: s for s in data['stations']}
 
-	surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+	surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, W * SCALE, H * SCALE)
 	ctx = cairo.Context(surface)
+	ctx.scale(SCALE, SCALE)
 	ctx.set_line_cap(cairo.LINE_CAP_ROUND)
 	ctx.set_line_join(cairo.LINE_JOIN_ROUND)
 
@@ -178,7 +182,7 @@ def main():
 	ctx.set_line_width(8)
 	ctx.stroke()
 
-	font = 'Big Shoulders Display'
+	font = 'Big Shoulders Display Thin'  # how the static font files name their family; the bold face is the 700 weight
 	for st, colour, words, dx, dy, align in (
 		(a, SIGNAL, 'Pick up', -44, -14, 'center'),
 		(b, BRASS, 'Deliver', 0, 34, 'center')
@@ -205,16 +209,18 @@ def main():
 		ctx.fill()
 
 	surface.flush()
-	buf = np.ndarray((H, W, 4), np.uint8, surface.get_data())
+	buf = np.ndarray((H * SCALE, W * SCALE, 4), np.uint8, surface.get_data())
 	bgra = buf.astype(float) / 255
 	alpha = bgra[..., 3:4]
 	over = bgra[..., [2, 1, 0]]  # premultiplied colour
 	base = survey().astype(float) / 255
 	out = (over + base * (1 - alpha)) * 255
 	img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
-	img.save(OUT / 'map.jpg', quality=82, optimize=True, progressive=True)
-	img.resize((W // 2, round(H / 2)), Image.LANCZOS).save(OUT / 'map-small.jpg', quality=82, optimize=True, progressive=True)
-	print('wrote', OUT / 'map.jpg', os.path.getsize(OUT / 'map.jpg'), OUT / 'map-small.jpg', os.path.getsize(OUT / 'map-small.jpg'))
+	# Three sizes for srcset: wide screens, ordinary ones and phones.
+	for name, width, q in (('map-wide.jpg', W * SCALE, 74), ('map.jpg', W, 80), ('map-small.jpg', W // 2, 80)):
+		out_img = img if width == img.width else img.resize((width, round(width * H / W)), Image.LANCZOS)
+		out_img.save(OUT / name, quality=q, optimize=True, progressive=True)
+		print('wrote', name, out_img.size, os.path.getsize(OUT / name))
 
 
 if __name__ == '__main__':
