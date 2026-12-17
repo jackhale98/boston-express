@@ -76,7 +76,9 @@ function audit(city: string, net: Network): string[] {
 		}
 		const pats = net.patterns.filter((p) => p.routeId === r.id);
 		const dirs = new Set(pats.map((p) => p.direction));
-		if (!dirs.has(0) || (!dirs.has(1) && r.mode !== 'ferry' && r.mode !== 'bus')) problems.push(`${label}: stopping patterns only one way (${[...dirs].join(',')})`);
+		// Boats and buses may list one way only (a loop, or a seasonal boat out of season); trains run both ways.
+		if (!pats.length) problems.push(`${label}: no stopping patterns`);
+		else if ((!dirs.has(0) || !dirs.has(1)) && r.mode !== 'ferry' && r.mode !== 'bus') problems.push(`${label}: stopping patterns only one way (${[...dirs].join(',')})`);
 		const stops = [...new Set(pats.flatMap((p) => p.stops))];
 		// Boats sail open water and buses wind along streets, so their stops sit further from the drawn line.
 		const limit = r.mode === 'ferry' ? 2.5 : r.mode === 'bus' ? 1.5 : r.mode === 'commuter' ? 1.2 : 0.8;
