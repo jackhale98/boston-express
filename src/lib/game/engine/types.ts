@@ -138,6 +138,25 @@ export interface MailRoute {
 	runs: number;
 }
 
+/** What a company did in a city before the ledger's kept window: enough to keep every count that is lifelong. */
+export interface Totals {
+	/** Board jobs delivered (mail runs not counted). */
+	deliveries: number;
+	/** Jobs delivered on time, mail runs included. */
+	onTime: number;
+	/** Board jobs delivered on time. */
+	onTimeBoard: number;
+	mailRuns: number;
+	rescues: number;
+	events: number;
+	crates: number;
+	commuterRuns: number;
+	/** Every line ridden. */
+	lines: string[];
+	/** Every station delivered to. */
+	stations: string[];
+}
+
 export interface GameState {
 	v: number;
 	cash: number;
@@ -156,7 +175,10 @@ export interface GameState {
 	objectivesDone: string[]; // "<day>:<objective id>"
 	taken: string[];
 	shipments: Shipment[];
+	/** The last LEDGER_KEEP_DAYS service days of jobs, line by line. Older lines are folded into totals. */
 	ledger: LedgerEntry[];
+	/** Lifetime counts, city by city, for ledger lines older than the kept window. */
+	totals: Record<string, Totals>;
 	log: LogEntry[];
 	/** The id of the last log entry written. */
 	logSeq: number;

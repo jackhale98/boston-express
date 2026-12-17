@@ -6,7 +6,7 @@ import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 7;
+export const ENGINE_VERSION = 8;
 
 const OPENING = 'Boston Express Co. opens for business. Take a contract from the board.';
 
@@ -27,6 +27,7 @@ export function newGame(now: number, city: string = DEFAULT_CITY): GameState {
 		taken: [],
 		shipments: [],
 		ledger: [],
+		totals: {},
 		log: [{ id: 1, t: now, code: 'opened', kind: 'info', text: OPENING }],
 		logSeq: 1,
 		lastTick: now,
@@ -59,6 +60,7 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 		delete s.logSeq;
 		delete s.city;
 		delete s.offices;
+		delete s.totals;
 		s.cash = old.cash ?? s.cash;
 		s.rep = old.rep ?? {};
 		s.upgrades = { ...NO_UPGRADES, ...(old.upgrades ?? {}) };
@@ -84,6 +86,7 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 		delete s.logSeq;
 		delete s.city;
 		delete s.offices;
+		delete s.totals;
 		s.branches = old.branches ?? [];
 		s.medals = old.medals ?? [];
 		s.milestones = old.milestones ?? [];
@@ -119,6 +122,11 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	6: (s) => {
 		s.city = 'boston';
 		s.offices = {};
+		return s;
+	},
+	// Version 8: the ledger keeps its recent lines; older ones are folded into lifetime totals as play goes on.
+	7: (s) => {
+		s.totals = {};
 		return s;
 	}
 };

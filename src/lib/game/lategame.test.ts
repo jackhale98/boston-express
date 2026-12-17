@@ -8,8 +8,11 @@ import { branchContracts, liveContracts } from './contracts';
 import {
 	ENGINE_VERSION,
 	migrate,
+	milestoneStats,
 	newGame,
+	objectiveMet,
 	optionsForContract,
+	progressOf,
 	settle,
 	type AlertView,
 	type Contract,
@@ -293,5 +296,57 @@ describe('saves', () => {
 		expect(s.rules.reroute).toBe(true);
 		expect(s.branches).toEqual([]);
 		expect(s.served).toContain('a5');
+	});
+});
+
+describe('the ledger keeps recent lines and lifetime totals', () => {
+	const line = (i: number, day: string, extra: Record<string, unknown> = {}) => ({
+		contractId: `x${i}`,
+		day,
+		kind: 'parcels' as const,
+		payout: 40,
+		tariff: 5,
+		minutes: 20,
+		onTime: i % 2 === 0,
+		routes: ['A'],
+		to: `a${(i % 5) + 1}`,
+		crates: 6,
+		...extra
+	});
+
+	it('folds lines older than the window into totals without losing any count', () => {
+		let s = rich(0);
+		s.ledger = [
+			...Array.from({ length: 30 }, (_, i) => line(i, '2026-08-01')),
+			line(30, '2026-08-02', { kind: 'mail', rescue: true, routes: ['CR-X', 'B'] }),
+			...Array.from({ length: 5 }, (_, i) => line(40 + i, '2026-12-14'))
+		];
+		const before = { p: progressOf(structuredClone(s)), m: milestoneStats(structuredClone(s), net) };
+		s = settle(s, { type: 'catchup' }, ctx(T0));
+		expect(s.ledger.every((l) => l.day >= '2026-10-16')).toBe(true);
+		expect(s.ledger).toHaveLength(5);
+		expect(s.totals.boston.deliveries).toBe(30);
+		expect(s.totals.boston.mailRuns).toBe(1);
+		expect(s.totals.boston.lines.sort()).toEqual(['A', 'B', 'CR-X']);
+		expect(progressOf(s)).toEqual(before.p);
+		expect(milestoneStats(s, net)).toEqual({ ...before.m, branches: s.branches.length, medals: s.medals.length, bestWeek: s.bestWeek });
+		// Folding twice changes nothing.
+		const again = settle(s, { type: 'catchup' }, ctx(T0 + 60_000));
+		expect(again.totals).toEqual(s.totals);
+	});
+
+	it('remembers stations delivered to long ago, so they are not new again', () => {
+		let s = rich(0);
+		s.ledger = [line(0, '2026-08-01', { to: 'a5' })];
+		s = settle(s, { type: 'catchup' }, ctx(T0));
+		expect(s.ledger).toHaveLength(0);
+		s.ledger.push(line(1, '2026-12-15', { to: 'a5' }));
+		expect(objectiveMet(s, 'newstation', '2026-12-15')).toBe(false);
+	});
+
+	it('brings a version 7 save forward with empty totals', () => {
+		const old: any = { ...newGame(T0), v: 7 };
+		delete old.totals;
+		expect(migrate(old, T0).totals).toEqual({});
 	});
 });

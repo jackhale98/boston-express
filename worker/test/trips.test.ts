@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '../../src/lib/feed';
-import { advanceTrips, bostonMinutes, serviceDay, TRIP_TIMEOUT_MS, type OpenTrip } from '../src/trips';
+import { advanceTrips, bostonMinutes, serviceDay, tripsCutoff, TRIP_TIMEOUT_MS, type OpenTrip } from '../src/trips';
 
 const T0 = Date.parse('2026-12-17T15:00:00Z'); // 10:00 am Boston
 const v = (over: Partial<Vehicle>): Vehicle => ({
@@ -106,5 +106,14 @@ describe('boats and buses', () => {
 		advanceTrips(open, [boat({ stop: 'hing' })], T0);
 		advanceTrips(open, [boat({ stop: 'a5', prevStop: 'hing', updatedAt: T0 + 1800_000 })], T0 + 1800_000);
 		expect(open.size).toBe(0);
+	});
+});
+
+describe('keeping recorded trips', () => {
+	it('keeps thirty service days and clears what is older', () => {
+		expect(tripsCutoff(T0)).toBe('2026-11-17');
+		expect(tripsCutoff(T0, 7)).toBe('2026-12-10');
+		// Before 3 am the day still belongs to yesterday's service, and so does the cutoff.
+		expect(tripsCutoff(Date.parse('2026-12-17T06:30:00Z'))).toBe('2026-11-16');
 	});
 });

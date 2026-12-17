@@ -5,19 +5,78 @@ import { type CityPack, type Progress, objectiveOpen, tierIn, tierReached, weekO
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
-import type { Ctx, GameState } from './types.ts';
+import type { Ctx, GameState, LedgerEntry, Totals } from './types.ts';
+
+/** How many service days of jobs the ledger keeps line by line. */
+export const LEDGER_KEEP_DAYS = 60;
+
+const NO_TOTALS = (): Totals => ({ deliveries: 0, onTime: 0, onTimeBoard: 0, mailRuns: 0, rescues: 0, events: 0, crates: 0, commuterRuns: 0, lines: [], stations: [] });
+const isCommuter = (l: LedgerEntry) => l.routes.some((r) => r.startsWith('CR-'));
+
+/**
+ * Fold ledger lines older than the kept window into the company's lifetime totals, so a save stays small
+ * however long it is played. Every lifelong count reads the totals as well as the lines.
+ */
+export function foldLedger(s: GameState, now: number) {
+	const cutoff = dayOf(now - LEDGER_KEEP_DAYS * 86_400_000);
+	if (s.ledger.every((l) => l.day >= cutoff)) return;
+	s.totals ??= {};
+	const keep: LedgerEntry[] = [];
+	for (const l of s.ledger) {
+		if (l.day >= cutoff) {
+			keep.push(l);
+			continue;
+		}
+		const t = (s.totals[l.city ?? s.city] ??= NO_TOTALS());
+		const board = l.kind !== 'mail';
+		if (board) t.deliveries++;
+		else t.mailRuns++;
+		if (l.onTime) {
+			t.onTime++;
+			if (board) t.onTimeBoard++;
+		}
+		if (l.rescue) t.rescues++;
+		if (l.event) t.events++;
+		if (isCommuter(l)) t.commuterRuns++;
+		t.crates += l.crates ?? 6;
+		for (const r of l.routes) if (r !== WALK && !t.lines.includes(r)) t.lines.push(r);
+		if (l.to && !t.stations.includes(l.to)) t.stations.push(l.to);
+	}
+	s.ledger = keep;
+}
+
+/** The lifetime totals for a city, or for every city when none is named. */
+export function totalsOf(s: GameState, city?: string): Totals {
+	const all = s.totals ?? {};
+	const parts = city ? (all[city] ? [all[city]] : []) : Object.values(all);
+	const out = NO_TOTALS();
+	for (const t of parts) {
+		out.deliveries += t.deliveries;
+		out.onTime += t.onTime;
+		out.onTimeBoard += t.onTimeBoard;
+		out.mailRuns += t.mailRuns;
+		out.rescues += t.rescues;
+		out.events += t.events;
+		out.crates += t.crates;
+		out.commuterRuns += t.commuterRuns;
+		out.lines = [...new Set([...out.lines, ...t.lines])];
+		out.stations = [...new Set([...out.stations, ...t.stations])];
+	}
+	return out;
+}
 
 /** What the company has done in a city (every city when none is named): the charter ladder's measure. */
 export function progressOf(s: GameState, city?: string): Progress {
 	const ledger = city ? s.ledger.filter((l) => (l.city ?? s.city) === city) : s.ledger;
-	const lines = new Set(ledger.flatMap((l) => l.routes.filter((r) => r !== WALK)));
+	const t = totalsOf(s, city);
+	const lines = new Set([...t.lines, ...ledger.flatMap((l) => l.routes.filter((r) => r !== WALK))]);
 	return {
-		deliveries: ledger.filter((l) => l.kind !== 'mail').length,
-		onTime: ledger.filter((l) => l.onTime).length,
+		deliveries: t.deliveries + ledger.filter((l) => l.kind !== 'mail').length,
+		onTime: t.onTime + ledger.filter((l) => l.onTime).length,
 		repTotal: Object.values(s.rep).reduce((a, b) => a + b, 0),
 		lines: lines.size,
-		mailRuns: ledger.filter((l) => l.kind === 'mail').length,
-		rescues: ledger.filter((l) => l.rescue).length
+		mailRuns: t.mailRuns + ledger.filter((l) => l.kind === 'mail').length,
+		rescues: t.rescues + ledger.filter((l) => l.rescue).length
 	};
 }
 
@@ -29,6 +88,7 @@ function setTierIn(s: GameState, city: CityPack, tier: number) {
 
 
 export function afterChange(s: GameState, ctx: Ctx, changed = true) {
+	foldLedger(s, ctx.now);
 	payUpkeep(s, ctx);
 	if (changed) {
 		awardMedals(s, ctx);
@@ -107,23 +167,24 @@ export function awardMedals(s: GameState, ctx: Ctx) {
 
 export function milestoneStats(s: GameState, net: Network): MilestoneStats {
 	const board = s.ledger.filter((l) => l.kind !== 'mail');
+	const t = totalsOf(s);
 	const lines = linesFor(net);
 	const city = lines.filter((l) => !l.commuter);
 	const won = new Set(s.medals.map((m) => m.routeId));
 	return {
-		deliveries: board.length,
-		crates: s.ledger.reduce((a, l) => a + (l.crates ?? 6), 0),
-		onTime: board.filter((l) => l.onTime).length,
-		mailRuns: s.ledger.length - board.length,
-		rescues: s.ledger.filter((l) => l.rescue).length,
-		events: s.ledger.filter((l) => l.event).length,
+		deliveries: t.deliveries + board.length,
+		crates: t.crates + s.ledger.reduce((a, l) => a + (l.crates ?? 6), 0),
+		onTime: t.onTimeBoard + board.filter((l) => l.onTime).length,
+		mailRuns: t.mailRuns + s.ledger.length - board.length,
+		rescues: t.rescues + s.ledger.filter((l) => l.rescue).length,
+		events: t.events + s.ledger.filter((l) => l.event).length,
 		branches: s.branches.length,
 		medals: s.medals.length,
 		cityMedals: city.filter((l) => won.has(l.id)).length,
 		cityLines: city.length,
 		allLines: lines.length,
-		linesUsed: new Set(s.ledger.flatMap((l) => l.routes.filter((r) => r !== WALK))).size,
-		commuterRuns: s.ledger.filter((l) => l.routes.some((r) => r.startsWith('CR-'))).length,
+		linesUsed: new Set([...t.lines, ...s.ledger.flatMap((l) => l.routes.filter((r) => r !== WALK))]).size,
+		commuterRuns: t.commuterRuns + s.ledger.filter(isCommuter).length,
 		bestWeek: s.bestWeek ?? 0,
 		stationsServed: s.served.length
 	};
@@ -168,7 +229,7 @@ export function objectiveMet(s: GameState, id: string, day: string, city?: strin
 		case 'profit150':
 			return today.reduce((a, l) => a + l.payout - l.tariff, 0) >= 150;
 		case 'newstation': {
-			const before = new Set(mine.filter((l) => l.day < day).map((l) => l.to));
+			const before = new Set([...totalsOf(s, city).stations, ...mine.filter((l) => l.day < day).map((l) => l.to)]);
 			return today.some((l) => l.to && !before.has(l.to));
 		}
 		case 'heavy':

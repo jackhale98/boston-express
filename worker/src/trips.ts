@@ -36,6 +36,14 @@ export function serviceDay(epochMs: number): string {
 	return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+/** How many service days of recorded trips the database keeps. */
+export const TRIPS_KEEP_DAYS = 30;
+
+/** The oldest service day still kept: anything before it is cleared out each night. */
+export function tripsCutoff(epochMs: number, keepDays = TRIPS_KEEP_DAYS): string {
+	return serviceDay(epochMs - keepDays * 86_400_000);
+}
+
 /** Minutes since midnight in Boston, for the overnight back-off. */
 export function bostonMinutes(epochMs: number): number {
 	const parts = new Intl.DateTimeFormat('en-US', {

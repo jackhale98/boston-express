@@ -35,7 +35,7 @@ import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { fetchNetwork, mbtaGet, NETWORK_VERSION, setMbtaBase } from './network';
 import { sendPush, type PushTarget } from './push';
-import { advanceTrips, bostonMinutes, type FinishedTrip, type OpenTrip } from './trips';
+import { advanceTrips, bostonMinutes, tripsCutoff, type FinishedTrip, type OpenTrip } from './trips';
 
 const NIGHT_START = 90; // 1:30 am, minutes after midnight, Boston: slow polling starts
 const NIGHT_END = 285; // 4:45 am
@@ -95,6 +95,8 @@ export class Dispatcher extends DurableObject<Env> {
 	private liveJson = '';
 	private trips = new Map<string, OpenTrip>();
 	private tripsSavedAt = 0;
+	private sweptDay = '';
+	private swept: { day: string; trips: number } | null = null;
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
 	private activeLoaded = false;
@@ -139,6 +141,7 @@ export class Dispatcher extends DurableObject<Env> {
 			if (tt) this.timetable = JSON.parse(tt) as Timetable;
 			const trips = get('trips');
 			if (trips) this.trips = new Map((JSON.parse(trips) as OpenTrip[]).map((t) => [t.tripId, t]));
+			this.sweptDay = get('swept') ?? '';
 		});
 	}
 
@@ -187,6 +190,7 @@ export class Dispatcher extends DurableObject<Env> {
 			await this.refresh(now);
 			await this.nyc.refresh(now);
 			await this.settlePlayers(now);
+			await this.sweep(now);
 			if (this.net && this.graph && this.players.size) this.offers.observe(this.net, this.graph, now, this.alerts, Object.values(this.vehicles));
 			if (this.nyc.net && this.nyc.graph && this.players.size) this.nyc.offers.observe(this.nyc.net, this.nyc.graph, now, this.nyc.alerts, Object.values(this.nyc.vehicles));
 			this.lastError = '';
@@ -261,6 +265,23 @@ export class Dispatcher extends DurableObject<Env> {
 		}
 	}
 
+	/**
+	 * Once a service day, clear recorded trips older than the keeping window. Nothing reads old trips yet,
+	 * and at several thousand a day they are the one table that grows without end.
+	 */
+	private async sweep(now: number) {
+		const day = serviceDayOf(now);
+		if (this.sweptDay === day) return;
+		this.sweptDay = day;
+		this.put('swept', day);
+		try {
+			const r = await this.env.DB.prepare('DELETE FROM trips WHERE service_day < ?').bind(tripsCutoff(now)).run();
+			this.swept = { day, trips: r.meta?.changes ?? 0 };
+		} catch (e) {
+			console.warn('trip sweep failed', e);
+		}
+	}
+
 	private async writeTrips(trips: FinishedTrip[]) {
 		const stmt = this.env.DB.prepare(
 			'INSERT OR REPLACE INTO trips (service_day, trip_id, route_id, direction, vehicle, stops) VALUES (?, ?, ?, ?, ?, ?)'
@@ -297,6 +318,7 @@ export class Dispatcher extends DurableObject<Env> {
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
 			network: this.net ? this.net.fetchedAt : 0,
+			swept: this.swept,
 			nyc: this.nyc.status()
 		};
 	}

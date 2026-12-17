@@ -89,6 +89,14 @@ export function checkUpload(raw: unknown, now: number): GameState {
 	if (s.shipments.some((sh) => !sh || typeof sh.id !== 'string' || !sh.contract || !isArr(sh.lots))) bad('a shipment is damaged');
 	if (s.ledger.some((l) => !l || !isNum(l.payout) || !isNum(l.tariff))) bad('a ledger line is damaged');
 	if (s.log.some((e) => !e || !isNum(e.id) || typeof e.text !== 'string')) bad('the log is damaged');
+	if (s.totals === undefined) s.totals = {};
+	if (!s.totals || typeof s.totals !== 'object' || Array.isArray(s.totals)) bad('its lifetime totals are damaged');
+	for (const [id, t] of Object.entries(s.totals)) {
+		if (!CITIES[id]) bad('it has totals for an unknown city');
+		const counts = [t?.deliveries, t?.onTime, t?.onTimeBoard, t?.mailRuns, t?.rescues, t?.events, t?.crates, t?.commuterRuns];
+		if (counts.some((n) => !Number.isInteger(n) || n < 0 || n > 1e7) || !isArr(t.lines) || !isArr(t.stations)) bad('its lifetime totals are damaged');
+		if (t.onTimeBoard > t.deliveries || t.onTime > t.deliveries + t.mailRuns) bad('its lifetime totals don’t add up');
+	}
 	s.rules = cleanRules(s.rules);
 	s.lastTick = isNum(s.lastTick) && s.lastTick > 0 && s.lastTick <= now ? s.lastTick : now;
 	return s;
