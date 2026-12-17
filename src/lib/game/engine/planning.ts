@@ -1,7 +1,7 @@
 // Route options for the screens that plan a job.
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
-import { type CargoKind, T } from '../meta.ts';
+import { type CargoKind, modesFor } from '../meta.ts';
 import { type PlanOptions, type RouteOption, WAIT, type Weather, choose, estimateMinutes, makeOption, options } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
@@ -24,7 +24,7 @@ export function routeOptionsFor(
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2) continue;
 		if (!['SUSPENSION', 'SHUTTLE', 'DETOUR'].includes(a.effect)) continue;
-		if (a.effect === 'SHUTTLE' && (s.upgrades.wagons > 0 || s.tier >= T.street)) continue; // wagons or shuttle buses bridge the gap
+		if (a.effect === 'SHUTTLE' && (s.upgrades.wagons > 0 || modesFor(s.tier).includes('bus'))) continue; // wagons or shuttle buses bridge the gap
 		if (a.effect === 'DETOUR') {
 			// Detoured buses skip some stops; other lines run as usual.
 			for (const r of a.routes) if (ctx.net.routes.find((x) => x.id === r)?.mode === 'bus') a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));

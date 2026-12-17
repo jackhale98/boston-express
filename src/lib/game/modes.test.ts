@@ -16,7 +16,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNetModes } from './fixtures';
-import { kindTier, T, TIERS } from './meta';
+import { kindTier, tierIndex, TIERS } from './meta';
 import { buildGraph, choose, makeOption, plan, riskFor } from './routing';
 
 const net = fixtureNetModes();
@@ -56,8 +56,8 @@ const standard = <O extends { service?: string }>(os: O[]) => os.find((o) => o.s
 describe('charters for boats and buses', () => {
 	it('sit in the ladder between the old charters', () => {
 		expect(TIERS.map((t) => t.id)).toEqual(['cartage', 'heavy', 'street', 'perishables', 'mainline', 'harbor', 'mail', 'rules', 'rescue']);
-		expect(kindTier('street')).toBe(T.street);
-		expect(kindTier('harbor')).toBe(T.harbor);
+		expect(kindTier('street')).toBe(tierIndex('street'));
+		expect(kindTier('harbor')).toBe(tierIndex('harbor'));
 		// Each tier asks for more deliveries than the last.
 		const need = TIERS.map((t) => t.need.deliveries ?? 0);
 		expect([...need].sort((a, b) => a - b)).toEqual(need);
@@ -65,20 +65,20 @@ describe('charters for boats and buses', () => {
 
 	it('keep buses and boats off the plan until the company holds them', () => {
 		expect(routeOptionsFor(game(0), ctx(), 'nub', 'a3')).toHaveLength(0);
-		const opts = routeOptionsFor(game(T.street), ctx(), 'nub', 'a3');
+		const opts = routeOptionsFor(game(tierIndex('street')), ctx(), 'nub', 'a3');
 		expect(opts.length).toBeGreaterThan(0);
 		expect(opts.every((o) => o.legs[0].mode === 'bus')).toBe(true);
-		expect(routeOptionsFor(game(T.street), ctx(), 'hing', 'a5')).toHaveLength(0);
-		expect(routeOptionsFor(game(T.harbor), ctx(), 'hing', 'a5').length).toBeGreaterThan(0);
+		expect(routeOptionsFor(game(tierIndex('street')), ctx(), 'hing', 'a5')).toHaveLength(0);
+		expect(routeOptionsFor(game(tierIndex('harbor')), ctx(), 'hing', 'a5').length).toBeGreaterThan(0);
 	});
 
 	it('refuse a bus route from a company without the charter', () => {
-		const opt = standard(routeOptionsFor(game(T.street), ctx(), 'nub', 'a3'));
+		const opt = standard(routeOptionsFor(game(tierIndex('street')), ctx(), 'nub', 'a3'));
 		expect(() => settle(game(0), { type: 'accept', contract: job({}), option: opt }, ctx())).toThrow(/Street routes/);
 	});
 
 	it('plan only on boats still sailing today', () => {
-		const s = game(T.harbor);
+		const s = game(tierIndex('harbor'));
 		expect(routeOptionsFor(s, ctx(T0, { offRoutes: ['Boat-F1'] }), 'hing', 'a5')).toHaveLength(0);
 		expect(graphFor(s, ctx(T0, { offRoutes: ['Boat-F1'] }))['hing']).toBeUndefined();
 		expect(graphFor(s, ctx())['hing']?.some((e) => e.routeId === 'Boat-F1')).toBe(true);
@@ -87,7 +87,7 @@ describe('charters for boats and buses', () => {
 
 describe('bus legs', () => {
 	it('run hub to hub on the folded street distance, slower and cheaper than a train', () => {
-		const legs = plan(net, graphFor(game(T.street), ctx()), 'nub', 'a3', { modeWeight: { subway: 5 } })!;
+		const legs = plan(net, graphFor(game(tierIndex('street')), ctx()), 'nub', 'a3', { modeWeight: { subway: 5 } })!;
 		expect(legs).toHaveLength(1);
 		expect(legs[0].stops).toEqual(['nub', 'b5', 'a3']);
 		// 1.6 + 3.6 km of street at bus speed: well over the straight line by train.
@@ -95,7 +95,7 @@ describe('bus legs', () => {
 	});
 
 	it('take only a few crates per bus', () => {
-		let s = game(T.street);
+		let s = game(tierIndex('street'));
 		const opt = standard(routeOptionsFor(s, ctx(), 'nub', 'a3'));
 		s = settle(s, { type: 'accept', contract: job({ kind: 'street', crates: 8 }), option: opt }, ctx());
 		s = settle(s, { type: 'tick', vehicles: [veh('y1', '28', 'nub')], alerts: [] }, ctx(min(1)));
@@ -106,7 +106,7 @@ describe('bus legs', () => {
 	});
 
 	it('skip the stops on a detour', () => {
-		let s = game(T.street);
+		let s = game(tierIndex('street'));
 		const opt = standard(routeOptionsFor(s, ctx(), 'nub', 'a3'));
 		s = settle(s, { type: 'accept', contract: job({}), option: opt }, ctx());
 		const detour = { id: 'dt', effect: 'DETOUR', severity: 3, routes: ['28'], stops: ['nub'], short: 'Route 28 detoured', lifecycle: 'NEW' };
@@ -118,7 +118,7 @@ describe('bus legs', () => {
 	});
 
 	it('suffer most in snow', () => {
-		const g = graphFor(game(T.harbor), ctx());
+		const g = graphFor(game(tierIndex('harbor')), ctx());
 		const bus = plan(net, g, 'nub', 'a3', { modeWeight: { subway: 5 } })!;
 		const train = plan(net, g, 'a1', 'a5')!;
 		const hit = (legs: typeof bus) => riskFor(legs, [], { snow: true }) - riskFor(legs, []);
@@ -129,7 +129,7 @@ describe('bus legs', () => {
 	});
 
 	it('let the Street routes charter put cargo on the shuttle buses', () => {
-		let s = game(T.street);
+		let s = game(tierIndex('street'));
 		const opt = routeOptionsFor(s, ctx(), 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: job({ from: 'a1', to: 'a5' }), option: opt }, ctx());
 		const shuttle = { id: 'sh', effect: 'SHUTTLE', severity: 7, routes: ['A'], stops: ['a3'], short: 'Shuttle buses', lifecycle: 'NEW' };
@@ -142,7 +142,7 @@ describe('boat legs', () => {
 	const harborJob = job({ kind: 'harbor', crates: 20, from: 'hing', to: 'a5', bestMin: 75, windowMin: 100, rate: CARGO.harbor.rate });
 
 	it('carry a big load in one sailing, caught from the timetable', () => {
-		let s = game(T.harbor);
+		let s = game(tierIndex('harbor'));
 		const opt = standard(routeOptionsFor(s, ctx(), 'hing', 'a5'));
 		expect(opt.legs[0].mode).toBe('ferry');
 		s = settle(s, { type: 'accept', contract: harborJob, option: opt }, ctx());
@@ -156,7 +156,7 @@ describe('boat legs', () => {
 	});
 
 	it('wait out a day of cancelled sailings', () => {
-		let s = game(T.harbor);
+		let s = game(tierIndex('harbor'));
 		const opt = standard(routeOptionsFor(s, ctx(), 'hing', 'a5'));
 		s = settle(s, { type: 'accept', contract: harborJob, option: opt }, ctx());
 		const wind = { id: 'w', effect: 'CANCELLATION', severity: 6, routes: ['Boat-F1'], stops: [], short: 'Sailings cancelled: high winds', lifecycle: 'NEW' };
@@ -171,7 +171,7 @@ describe('boat legs', () => {
 });
 
 describe('route options with boats and buses', () => {
-	const s = game(T.harbor);
+	const s = game(tierIndex('harbor'));
 	const pairs: [string, string][] = [
 		['nub', 'a5'],
 		['nub', 'd3'],
@@ -239,12 +239,12 @@ describe('saves from before boats and buses', () => {
 		const old = { ...newGame(T0), v: 4, tier: 2, cash: 900 } as any; // Perishables, in the old ladder
 		const s = migrate(old, T0);
 		expect(s.v).toBe(ENGINE_VERSION);
-		expect(s.tier).toBe(T.perishables);
+		expect(s.tier).toBe(tierIndex('perishables'));
 		expect(s.cash).toBe(900);
 		expect(s.log[0].text).toMatch(/Street routes/);
 		expect(s.log[0].text).not.toMatch(/Harbor/);
 		const late = migrate({ ...newGame(T0), v: 4, tier: 6 } as any, T0);
-		expect(late.tier).toBe(T.rescue);
+		expect(late.tier).toBe(tierIndex('rescue'));
 		expect(late.log[0].text).toMatch(/Street routes and Harbor/);
 		const fresh = migrate({ ...newGame(T0), v: 4, tier: 0 } as any, T0);
 		expect(fresh.tier).toBe(0);
@@ -254,6 +254,6 @@ describe('saves from before boats and buses', () => {
 	it('settle a version 4 save straight into the new ladder', () => {
 		const old = { ...newGame(T0), v: 4, tier: 4 } as any; // Mail routes, in the old ladder
 		const s = settle(old, { type: 'catchup' }, ctx());
-		expect(s.tier).toBe(T.mail);
+		expect(s.tier).toBe(tierIndex('mail'));
 	});
 });

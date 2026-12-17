@@ -1,6 +1,6 @@
 // What a delivery pays.
 import { BRANCH_PAY, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
-import { T, trustBonus } from '../meta.ts';
+import { trustBonus, unlocked } from '../meta.ts';
 import { WALK } from '../routing.ts';
 import { CARGO, crackShare, onTimeBonus, payFloor, refundShare } from './tuning.ts';
 import type { Contract, GameState, Shipment } from './types.ts';
@@ -15,7 +15,7 @@ export function timeFactor(elapsedMin: number, windowMin: number, bonus: number,
 }
 
 export function basePay(c: Contract, tier = 0): number {
-	const rescue = c.rescue ? (tier >= T.rescue ? 2.2 : 1.8) : 1;
+	const rescue = c.rescue ? (unlocked(tier, 'rescue') ? 2.2 : 1.8) : 1;
 	const drop = c.via ? 1.25 : 1;
 	return ((c.rate * c.crates * Math.max(10, c.bestMin)) / 9) * rescue * drop * (c.bonus ?? 1);
 }

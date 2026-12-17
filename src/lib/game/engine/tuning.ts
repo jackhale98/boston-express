@@ -1,5 +1,5 @@
 // The numbers: cargo kinds, upgrades and what each level does. Balance changes live here.
-import { type CargoKind, T, type UpgradeKey } from '../meta.ts';
+import { type CargoKind, type UpgradeKey, unlocked } from '../meta.ts';
 import type { GameState, Upgrades } from './types.ts';
 
 // ---------- tuning ----------
@@ -84,7 +84,7 @@ export const hoistMinutes = (hoist: number) => Math.max(2, 11 - 3 * hoist);
 export const crackShare = (porters: number) => Math.max(0.04, 0.12 - 0.015 * porters);
 /** Each level compounds 25% on the last, times the level number, so late levels are a real goal. */
 export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * 1.25 ** lvl * (1 + lvl));
-export const mailSlots = (s: GameState) => (s.tier >= T.mail ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
+export const mailSlots = (s: GameState) => (unlocked(s.tier, 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
 
 export const NO_UPGRADES: Upgrades = { porters: 0, depot: 0, telegraph: 0, insurance: 0, wagons: 0, hoist: 0, cold: 0, charters: 0 };

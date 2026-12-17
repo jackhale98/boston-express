@@ -21,6 +21,8 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 | `save.ts` | New companies and save migration |
 | `verify.ts` | The server's check on what the app sends |
 
+**City packs.** Everything city-specific that isn't live data lives in a pack under `src/lib/game/city/` (`boston.ts` is the first): the city's time zone, the services a new company may book and see, the charter ladder (each charter's needs, cargo kinds, upgrades, the services it adds and the features it opens: branches, mail, rules, rescue), clients and objectives. Rules ask the ladder by name (`reached(tier, 'harbor')`, `unlocked(tier, 'mail')`, `modesFor(tier)`), never by position, so a city without ferries simply has no Harbor charter. `checkPack()` checks a pack hangs together (every charter reachable, each kind, upgrade, feature and service on exactly one charter, every client's cargo carried) and runs in the tests. For now one pack is in play (`CITY` in `meta.ts`); threading the city through the context and saves is the next step.
+
 **The log.** Each entry has an `id` (counting up per company) and a `code` such as `delivered`, `held` or `running-late`; its colour and whether it is worth a notification follow from the code (`LOG_CODES`, `NOTIFY_CODES`). Code reads codes, never the wording. To add an event, add a code there and log it.
 
 **Saves.** Saves carry `ENGINE_VERSION` (now 6). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.

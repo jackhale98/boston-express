@@ -19,7 +19,7 @@ import {
 	type RouteOption,
 	type VehicleView
 } from '../../src/lib/game/engine.ts';
-import { bostonClock, kindTier, levelTier, T, TIERS, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+import { bostonClock, kindTier, levelTier, tierIndex, TIERS, unlocked, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
 import { isCityRail } from '../../src/lib/netbuild.ts';
 import { buildGraph, legMinutes, WAIT } from '../../src/lib/game/routing.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
@@ -196,7 +196,7 @@ function play(st: Strategy, seed: number): Result {
 			}
 			// Long game: open branch offices once most upgrades are bought.
 			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(k, s.upgrades[k]) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
-			if (s.tier >= BRANCH_TIER && upgradesLeft <= 3) {
+			if (unlocked(s.tier, 'branches') && upgradesLeft <= 3) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalUpkeep(s.branches.length + 1);
 				if (s.cash - cost >= reserve) {
@@ -215,8 +215,8 @@ function play(st: Strategy, seed: number): Result {
 				}
 			}
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: 'Red' }, now);
-			if (s.tier >= T.rules && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
-			if (s.tier >= T.mail) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
+			if (unlocked(s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
+			if (unlocked(s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
 			const rescues = rescueContracts(net, graph, day, live);
 			const free = slots(s.upgrades.depot) - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
 			if (free <= 0) continue;
@@ -327,7 +327,7 @@ function play(st: Strategy, seed: number): Result {
 
 // The same, for a company holding the Street routes and Harbor charters, over the whole board.
 {
-	const s0 = { ...newGame(START), tier: T.harbor };
+	const s0 = { ...newGame(START), tier: tierIndex('harbor') };
 	let n = 0,
 		multi = 0,
 		cheapFast = 0,

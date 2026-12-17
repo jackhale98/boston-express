@@ -1,7 +1,7 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
 import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward, totalUpkeep } from '../company.ts';
-import { OBJECTIVES, type Progress, TIERS, tierReached, weekOf } from '../meta.ts';
+import { OBJECTIVES, type Progress, TIERS, objectiveOpen, tierReached, weekOf } from '../meta.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
@@ -132,7 +132,7 @@ export function awardMilestones(s: GameState, ctx: Ctx) {
 
 /** Three objectives a day, the same for every company at the same tier. */
 export function objectivesFor(day: string, tier: number) {
-	const pool = OBJECTIVES.filter((o) => o.minTier <= tier);
+	const pool = OBJECTIVES.filter((o) => objectiveOpen(o, tier));
 	const out: typeof OBJECTIVES = [];
 	let h = hash(`obj|${day}`);
 	while (out.length < 3 && out.length < pool.length) {

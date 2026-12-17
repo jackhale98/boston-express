@@ -1,7 +1,7 @@
 // Cargo on the move: boarding, changing trains, delivering, rerouting and each tick.
 import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
-import { type Condition, T, bostonClock, clientById, combine, conditions, modesFor } from '../meta.ts';
+import { type Condition, bostonClock, clientById, combine, conditions, modesFor, unlocked } from '../meta.ts';
 import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, makeOption, plan, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf } from './clock.ts';
 import { hasBranch, payAt } from './pay.ts';
@@ -283,8 +283,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	const byIdRecord = Object.fromEntries(byId);
 	const loaded = new Map<string, number>();
 	const conds = combine(conditions(ctx.now, alerts));
-	const rulesOn = s.tier >= T.rules;
-	const shuttles = s.upgrades.wagons > 0 || s.tier >= T.street;
+	const rulesOn = unlocked(s.tier, 'rules');
+	const shuttles = s.upgrades.wagons > 0 || modesFor(s.tier).includes('bus');
 
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active') continue;

@@ -1,5 +1,5 @@
 // A new company, and bringing an older save up to the current engine.
-import { OLD_TIER_TO_NEW, TIERS, tierReached } from '../meta.ts';
+import { TIERS, tierIndex, tierReached } from '../meta.ts';
 import { progressOf } from './progress.ts';
 import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
@@ -86,15 +86,17 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 		s.served = old.served ?? [...new Set(s.ledger.flatMap((l: LedgerEntry) => [l.from, l.to].filter((x): x is string => !!x)))];
 		return s;
 	},
-	// Version 5: Street routes and Harbor joined the charter ladder. Keep every charter held and hand over
+	// Version 5: Street routes and Harbor joined Boston's charter ladder. Keep every charter held and hand over
 	// the new ones it passes.
 	4: (s, st) => {
 		if (st.recount) {
 			s.tier = tierReached(progressOf(s));
 			return s;
 		}
-		const was = Math.max(0, Math.min(OLD_TIER_TO_NEW.length - 1, s.tier ?? 0));
-		s.tier = OLD_TIER_TO_NEW[was];
+		// Boston's ladder before engine 5, mapped to where each charter sits now.
+		const OLD = ['cartage', 'heavy', 'perishables', 'mainline', 'mail', 'rules', 'rescue'].map(tierIndex);
+		const was = Math.max(0, Math.min(OLD.length - 1, s.tier ?? 0));
+		s.tier = OLD[was];
 		const gained = TIERS.filter((t, i) => i <= s.tier && (t.id === 'street' || t.id === 'harbor')).map((t) => t.name);
 		if (gained.length) st.notes.push(`New charters come with it: ${gained.join(' and ')}.`);
 		return s;

@@ -17,7 +17,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNet } from './fixtures';
-import { T } from './meta';
+import { tierIndex } from './meta';
 import { buildGraph, options, tradeoffWords, type RouteOption } from './routing';
 
 const net = fixtureNet();
@@ -52,7 +52,7 @@ const contract = (over: Partial<Contract> = {}): Contract => ({
 	rate: 1.6,
 	...over
 });
-const rich = (tier = T.mainline): GameState => ({ ...newGame(T0), cash: 20_000, tier });
+const rich = (tier = tierIndex('mainline')): GameState => ({ ...newGame(T0), cash: 20_000, tier });
 const dominated = (a: RouteOption, b: RouteOption) =>
 	b.minutes <= a.minutes && b.tariff <= a.tariff && b.risk <= a.risk + 0.005 && (b.minutes < a.minutes || b.tariff < a.tariff || b.risk < a.risk - 0.005);
 

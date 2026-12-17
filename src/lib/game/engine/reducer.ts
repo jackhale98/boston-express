@@ -1,6 +1,6 @@
 // settle(): every player action and tick goes through here.
 import { BRANCH_TIER, branchCost, totalUpkeep } from '../company.ts';
-import { T, TIERS, bostonClock, conditions, kindTier, levelTier, upgradeTier } from '../meta.ts';
+import { TIERS, type PackMode, bostonClock, conditions, featureTier, kindTier, levelTier, modeTier, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
 import { hasBranch } from './pay.ts';
@@ -28,8 +28,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (kindTier(c.kind) > s.tier) throw new GameError(`${CARGO[c.kind].label} needs the ${TIERS[kindTier(c.kind)].name} charter.`);
 			const locked = option.legs.find((l) => !modeAllowed(s, l.mode));
 			if (locked) {
-				const t = locked.mode === 'bus' ? TIERS[T.street] : TIERS[T.harbor];
-				throw new GameError(`${locked.mode === 'bus' ? 'Buses' : 'Boats'} come with the ${t.name} charter.`);
+				const at = modeTier(locked.mode as PackMode);
+				const what = locked.mode === 'bus' ? 'Buses' : locked.mode === 'ferry' ? 'Boats' : 'Those trains';
+				throw new GameError(at > 0 ? `${what} come with the ${TIERS[at].name} charter.` : `${what} don’t run for companies here.`);
 			}
 			if (active >= slots(s.upgrades.depot)) throw new GameError('Your depot is full. Deliver something or expand the depot.');
 			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
@@ -76,13 +77,13 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			log(s, ctx, 'chartered-line', `Chartered space on the ${routeName(ctx.net, ev.routeId)}.`);
 			break;
 		case 'rules':
-			if (s.tier < T.rules) throw new GameError('Dispatcher rules come with the Dispatcher rules charter.');
+			if (!unlocked(s.tier, 'rules')) throw new GameError(`Dispatcher rules come with the ${TIERS[featureTier('rules')]?.name ?? 'Dispatcher rules'} charter.`);
 			s.rules = cleanRules(ev.rules);
 			log(s, ctx, 'rules', 'Dispatcher rules updated.');
 			break;
 		case 'sign-mail': {
 			const offer = authorizeMail(ctx, ev.offer);
-			if (s.mail.length >= mailSlots(s)) throw new GameError(s.tier < T.mail ? 'Mail routes come with the Mail routes charter.' : 'Expand the depot to run more mail routes.');
+			if (s.mail.length >= mailSlots(s)) throw new GameError(!unlocked(s.tier, 'mail') ? `Mail routes come with the ${TIERS[featureTier('mail')]?.name ?? 'Mail routes'} charter.` : 'Expand the depot to run more mail routes.');
 			if (s.mail.some((m) => m.id === offer.id)) throw new GameError('You already run that route.');
 			if (s.cash < MAIL_SIGNING_FEE) throw new GameError(`Signing costs $${MAIL_SIGNING_FEE}.`);
 			s.cash -= MAIL_SIGNING_FEE;
@@ -96,7 +97,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'open-branch': {
 			const st = ctx.net.stations[ev.station];
 			if (!st) throw new GameError('No such station.');
-			if (s.tier < BRANCH_TIER) throw new GameError(`Branch offices come with the ${TIERS[BRANCH_TIER].name} charter.`);
+			if (!unlocked(s.tier, 'branches')) throw new GameError(`Branch offices come with the ${TIERS[BRANCH_TIER]?.name ?? 'branch'} charter.`);
 			if (hasBranch(s, ev.station)) throw new GameError(`You already have a branch at ${st.name}.`);
 			const cost = branchCost(s.branches.length);
 			if (s.cash < cost) throw new GameError(`A branch costs $${cost}.`);
