@@ -230,9 +230,17 @@
 			maxX = Math.max(...xs),
 			minY = Math.min(...ys),
 			maxY = Math.max(...ys);
-		const aspect = pxHeight / Math.max(1, width);
-		const w = Math.max(12, maxX - minX, (maxY - minY) / aspect) * 1.15;
-		view = { x: (minX + maxX) / 2 - w / 2, y: (minY + maxY) / 2 - (w * aspect) / 2, w };
+		// Leave room in screen pixels: the controls on the right, station names (which run rightwards), the credit.
+		const padL = 24,
+			padR = Math.min(130, width * 0.3),
+			padT = 26,
+			padB = 34;
+		const uw = Math.max(60, width - padL - padR),
+			uh = Math.max(60, pxHeight - padT - padB);
+		const dx = maxX - minX,
+			dy = maxY - minY;
+		const scale = Math.max(dx / uw, dy / uh, 12 / Math.max(1, width)); // map units per pixel
+		view = { x: minX - padL * scale - (uw * scale - dx) / 2, y: minY - padT * scale - (uh * scale - dy) / 2, w: scale * width };
 	}
 	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it.
 	$effect(() => {
