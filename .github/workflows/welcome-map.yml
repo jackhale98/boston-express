@@ -1,9 +1,14 @@
 name: Front page map data
 
 # Fetches the subway, Silver Line and ferry drawings for the front page's hero map and keeps them as
-# a build artifact. Run by hand when the lines change; scripts/welcome/hero.py draws the picture.
+# a build artifact. Runs when the fetch script changes, or by hand; scripts/welcome/hero.py draws the picture.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/welcome/fetch-lines.mjs'
+      - '.github/workflows/welcome-map.yml'
   workflow_dispatch:
 
 permissions:
