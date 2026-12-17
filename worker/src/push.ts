@@ -91,13 +91,13 @@ export interface PushTarget {
 	auth: string;
 }
 
-/** Send one notification. Returns the push service status; 404 and 410 mean the subscription is gone. */
+/** Send one notification. Returns the push service's status and, when refused, its reason; 404 and 410 mean the subscription is gone. */
 export async function sendPush(
 	target: PushTarget,
 	message: unknown,
 	vapid: { publicKey: string; privateKey: string; subject: string },
 	opts: { ttl?: number; topic?: string; urgency?: 'low' | 'normal' | 'high' } = {}
-): Promise<number> {
+): Promise<{ status: number; reason: string }> {
 	const body = await encryptPayload(enc.encode(JSON.stringify(message)), fromB64url(target.p256dh), fromB64url(target.auth));
 	const headers: Record<string, string> = {
 		'content-encoding': 'aes128gcm',
@@ -108,7 +108,9 @@ export async function sendPush(
 	};
 	if (opts.topic) headers.topic = opts.topic.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
 	const res = await fetch(target.endpoint, { method: 'POST', headers, body: body as Uint8Array<ArrayBuffer> });
-	return res.status;
+	// Apple and the others explain a refusal in the body (BadJwtToken, VapidPkHashMismatch, ExpiredSubscription...).
+	const reason = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
+	return { status: res.status, reason };
 }
 
 /** Generate a VAPID key pair (base64url public point and private scalar). */

@@ -265,6 +265,7 @@ export class Dispatcher extends DurableObject<Env> {
 		await this.ensureAlarm();
 		return {
 			nextAlarm: await this.ctx.storage.getAlarm(),
+			push: { configured: this.pushConfigured(), ...this.push },
 			lastRun: this.lastRun,
 			lastError: this.lastError,
 			at: this.at,
@@ -293,7 +294,8 @@ export class Dispatcher extends DurableObject<Env> {
 			| 'passkeyLoginOptions'
 			| 'passkeyLoginVerify'
 			| 'linkCode'
-			| 'linkRedeem',
+			| 'linkRedeem'
+			| 'pushTest',
 		auth: string | null,
 		body?: any,
 		origin: string | null = null
@@ -303,6 +305,8 @@ export class Dispatcher extends DurableObject<Env> {
 			switch (op) {
 				case 'players':
 					return out(201, await this.createPlayer());
+				case 'pushTest':
+					return out(200, await this.pushTest(auth));
 				case 'getSave':
 					return out(200, await this.getSave(auth));
 				case 'putSave':
@@ -472,32 +476,64 @@ export class Dispatcher extends DurableObject<Env> {
 		return { ok: true };
 	}
 
-	private async notify(playerId: string, entries: LogEntry[]) {
-		if (!this.env.VAPID_PUBLIC_KEY || !this.env.VAPID_PRIVATE_KEY) return;
-		const important = entries.filter((e) => e.kind === 'bad' || e.kind === 'good').slice(0, 3);
-		if (!important.length) return;
+	/** What happened to pushes since this Durable Object started: shown on /health, never the keys themselves. */
+	private push = { sent: 0, failed: 0, lastStatus: 0, lastError: '', lastAt: 0 };
+	pushConfigured() {
+		return Boolean(this.env.VAPID_PUBLIC_KEY && this.env.VAPID_PRIVATE_KEY);
+	}
+
+	/** Send to every device of a player; returns each push service's answer. */
+	private async pushTo(playerId: string, messages: { body: string; tag: string; urgency: 'normal' | 'high' }[]): Promise<{ status: number; error?: string }[]> {
+		const out: { status: number; error?: string }[] = [];
+		if (!this.pushConfigured()) return out;
 		const { results } = await this.env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM devices WHERE player_id = ?')
 			.bind(playerId)
 			.all<PushTarget & { id: string }>();
-		const vapid = { publicKey: this.env.VAPID_PUBLIC_KEY, privateKey: this.env.VAPID_PRIVATE_KEY, subject: this.env.VAPID_SUBJECT };
+		const vapid = { publicKey: this.env.VAPID_PUBLIC_KEY!, privateKey: this.env.VAPID_PRIVATE_KEY!, subject: this.env.VAPID_SUBJECT };
 		for (const device of results ?? []) {
-			for (const e of important) {
-				try {
-					const status = await sendPush(
-						device,
-						{ title: 'Boston Express Co.', body: e.text, tag: e.shipment ?? 'bx', url: '#/' },
-						vapid,
-						{ urgency: e.kind === 'bad' ? 'high' : 'normal', topic: e.shipment }
-					);
-					if (status === 404 || status === 410) {
-						await this.env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(device.id).run();
-						break;
-					}
-				} catch (err) {
-					console.warn('push failed', err);
+			for (const m of messages) {
+				const r = await sendPush(device, { title: 'Boston Express Co.', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag });
+				this.push.lastAt = Date.now();
+				this.push.lastStatus = r.status;
+				if (r.status >= 200 && r.status < 300) {
+					this.push.sent++;
+					this.push.lastError = '';
+				} else {
+					this.push.failed++;
+					this.push.lastError = `${r.status} ${r.reason}`.slice(0, 200);
+					console.warn('push refused', r.status, r.reason);
+				}
+				out.push({ status: r.status, error: r.status >= 300 ? r.reason : undefined });
+				if (r.status === 404 || r.status === 410) {
+					await this.env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(device.id).run();
+					break;
 				}
 			}
 		}
+		return out;
+	}
+
+	private async notify(playerId: string, entries: LogEntry[]) {
+		const important = entries.filter((e) => e.kind === 'bad' || e.kind === 'good').slice(0, 3);
+		if (!important.length) return;
+		try {
+			await this.pushTo(
+				playerId,
+				important.map((e) => ({ body: e.text, tag: e.shipment ?? 'bx', urgency: e.kind === 'bad' ? 'high' : 'normal' }))
+			);
+		} catch (err) {
+			this.push.failed++;
+			this.push.lastError = String((err as Error)?.message ?? err).slice(0, 200);
+			console.warn('push failed', err);
+		}
+	}
+
+	/** Settings' "Send a test notification": what each of the player's devices' push services said. */
+	async pushTest(authHeader: string | null) {
+		const id = await this.auth(authHeader);
+		if (!this.pushConfigured()) return { configured: false, devices: 0, results: [] };
+		const results = await this.pushTo(id, [{ body: 'Test from the Dispatcher: notifications reach this device.', tag: 'bx-test', urgency: 'high' }]);
+		return { configured: true, devices: results.length, results };
 	}
 
 	// ---------- the game, server side ----------

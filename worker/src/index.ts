@@ -143,6 +143,10 @@ export default {
 					const r = await dispatcher(env).handle('subscribe', auth, await body());
 					return json(r.json, r.status, h);
 				}
+				case 'POST /push/test': {
+					const r = await dispatcher(env).handle('pushTest', auth);
+					return json(r.json, r.status, h);
+				}
 				case 'DELETE /push/subscribe': {
 					const r = await dispatcher(env).handle('unsubscribe', auth, await body());
 					return json(r.json, r.status, h);

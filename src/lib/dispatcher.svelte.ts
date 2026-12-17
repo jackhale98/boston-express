@@ -130,6 +130,11 @@ export async function enablePush(): Promise<void> {
 	server.pushOn = true;
 }
 
+/** Ask the Dispatcher to send a test notification to this company's devices; reports what each push service said. */
+export async function testPush(): Promise<{ configured: boolean; devices: number; results: { status: number; error?: string }[] }> {
+	return call('/push/test', { method: 'POST' });
+}
+
 export async function disablePush(): Promise<void> {
 	const reg = await navigator.serviceWorker.ready;
 	const sub = await reg.pushManager.getSubscription();

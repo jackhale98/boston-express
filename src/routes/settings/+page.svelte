@@ -13,6 +13,7 @@
 		passkeysSupported,
 		redeemLinkCode,
 		refreshPushState,
+		testPush,
 		server,
 		SERVER_URL,
 		type AccountSummary,
@@ -37,6 +38,39 @@
 			syncNote = (e as Error).message;
 		} finally {
 			syncBusy = false;
+		}
+	}
+	let pushNote = $state('');
+	let pushBusy = $state(false);
+	async function sendTest() {
+		pushBusy = true;
+		pushNote = 'Sending…';
+		try {
+			const r = await testPush();
+			const ok = r.results.filter((x) => x.status < 300).length;
+			const bad = r.results.find((x) => x.status >= 300);
+			pushNote = !r.configured
+				? 'The Dispatcher has no notification keys, so it can’t send any. They need setting on the server.'
+				: !r.devices
+					? 'No device is registered for this company. Turn notifications on again.'
+					: ok
+						? `Sent to ${ok} device${ok === 1 ? '' : 's'}. It should arrive within a few seconds.`
+						: `The push service refused it (${bad?.status}${bad?.error ? `: ${bad.error}` : ''}).`;
+		} catch (e) {
+			pushNote = (e as Error).message;
+		} finally {
+			pushBusy = false;
+		}
+	}
+	async function notificationsOn() {
+		pushBusy = true;
+		try {
+			await enablePush();
+			pushNote = 'Notifications are on for this device.';
+		} catch (e) {
+			pushNote = (e as Error).message;
+		} finally {
+			pushBusy = false;
 		}
 	}
 	async function turnOff() {
@@ -150,7 +184,15 @@
 					Running on the Dispatcher{server.pushOn ? ', with notifications on this device' : ''}.
 					{#if sync.at}Last synced {new Date(sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}.{/if}
 				</p>
-				<div class="actions"><button class="btn small" disabled={syncBusy} onclick={turnOff}>Stop running it on the Dispatcher</button></div>
+				<div class="actions">
+					{#if server.pushOn}
+						<button class="btn small" disabled={pushBusy} onclick={sendTest}>Send a test notification</button>
+					{:else}
+						<button class="btn small" disabled={pushBusy} onclick={notificationsOn}>Turn on notifications</button>
+					{/if}
+					<button class="btn small" disabled={syncBusy} onclick={turnOff}>Stop running it on the Dispatcher</button>
+				</div>
+				{#if pushNote}<p class="note" role="status">{pushNote}</p>{/if}
 			{:else}
 				<div class="actions"><button class="btn small" disabled={syncBusy} onclick={turnOn}>{syncBusy ? 'Connecting…' : 'Keep it running'}</button></div>
 			{/if}
