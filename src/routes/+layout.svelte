@@ -48,7 +48,7 @@
 
 <header class="mast">
 	<a class="brand" href="#/">
-		<Logo size={36} />
+		<Logo size={40} />
 		<span class="name">Boston Express Co.</span>
 	</a>
 	<span class="status" class:stale={age !== null && age > 60} title={age !== null && age > 120 && isNight(Date.now()) ? 'The trains have stopped for the night' : 'Time since the last live update'}>
