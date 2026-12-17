@@ -29,6 +29,8 @@ export const ICONS: Record<string, string> = {
 	cart: `<path ${S} d="M8 22 H16 L22 44 H50 L56 26 H18 M26 52 A3 3 0 1 0 26.1 52 M46 52 A3 3 0 1 0 46.1 52"/><circle cx="30" cy="20" r="4" ${S}/><circle cx="40" cy="18" r="4" ${S}/><circle cx="48" cy="21" r="3.5" ${S}/>`,
 	dome: `<path ${S} d="M10 56 H54 M14 56 V36 H50 V56 M22 56 V42 M32 56 V42 M42 56 V42 M18 36 C18 22 46 22 46 36 M32 24 V12 M28 12 H36"/>`,
 	columns: `<path ${S} d="M8 56 H56 M12 50 H52 M10 24 L32 10 L54 24 Z M10 24 H54 M18 28 V48 M28 28 V48 M36 28 V48 M46 28 V48"/>`,
+	// An electric train under its overhead wire, pantograph raised: the New Haven Line and the Acela.
+	electrictrain: `<path ${S} d="M4 10 H60 M26 22 L32 10 L38 22 M6 46 V28 C6 24 10 22 14 22 H48 C55 22 60 30 60 38 V46 Z M12 28 H21 V35 H12 Z M26 28 H35 V35 H26 Z M40 28 H48 V35 H40 Z M2 57 H62"/><circle cx="16" cy="50" r="3.4" ${S}/><circle cx="48" cy="50" r="3.4" ${S}/>`,
 	locomotive: `<path ${S} d="M8 44 V30 H30 V20 H44 V44 Z M44 30 H54 L58 44 H44 M14 30 V22 H20 V30 M6 44 H58"/><circle cx="18" cy="50" r="5" ${S}/><circle cx="34" cy="50" r="5" ${S}/><circle cx="50" cy="50" r="4" ${S}/>`,
 	ferriswheel: `<circle cx="32" cy="28" r="20" ${S}/><path ${S} d="M32 8 V48 M12 28 H52 M18 14 L46 42 M46 14 L18 42 M24 58 L32 30 L40 58 M18 58 H46"/><circle cx="32" cy="28" r="3" ${F}/>`,
 	note: `<path ${S} d="M24 46 V14 L50 8 V40"/><ellipse cx="19" cy="46" rx="6" ry="5" ${S}/><ellipse cx="45" cy="40" rx="6" ry="5" ${S}/><path ${S} d="M24 22 L50 16"/>`,
