@@ -1,6 +1,6 @@
 // What a delivery pays.
 import { BRANCH_PAY, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
-import { trustBonus, unlocked } from '../meta.ts';
+import { type CityPack, cityPack, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { WALK } from '../routing.ts';
 import { CARGO, crackShare, onTimeBonus, payFloor, refundShare } from './tuning.ts';
 import type { Contract, GameState, Shipment } from './types.ts';
@@ -14,8 +14,9 @@ export function timeFactor(elapsedMin: number, windowMin: number, bonus: number,
 	return Math.max(floor, 1 - (1 - floor) * over);
 }
 
-export function basePay(c: Contract, tier = 0): number {
-	const rescue = c.rescue ? (unlocked(tier, 'rescue') ? 2.2 : 1.8) : 1;
+/** What a job pays at full speed. A company with the city's rescue division gets more for rescues. */
+export function basePay(c: Contract, city?: CityPack, tier = 0): number {
+	const rescue = c.rescue ? (city && unlocked(city, tier, 'rescue') ? 2.2 : 1.8) : 1;
 	const drop = c.via ? 1.25 : 1;
 	return ((c.rate * c.crates * Math.max(10, c.bestMin)) / 9) * rescue * drop * (c.bonus ?? 1);
 }
@@ -38,7 +39,8 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const onTime = minutes <= sh.window;
 	const branch = (s.branches ?? []).some((b) => b.station === sh.contract.from || b.station === sh.contract.to) ? BRANCH_PAY : 0;
 	const medals = medalBonus(s, routes);
-	let pay = basePay(sh.contract, s.tier) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals) * sh.payMul * cracks;
+	const city = cityPack(sh.city ?? s.city);
+	let pay = basePay(sh.contract, city, tierIn(s, city)) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals) * sh.payMul * cracks;
 	if (!onTime && s.upgrades.insurance) pay += sh.tariff * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
 }

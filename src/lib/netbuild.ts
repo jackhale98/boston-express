@@ -42,6 +42,8 @@ export interface Pattern {
 	hopKm?: number[];
 }
 export interface Network {
+	/** The city pack this network belongs to; Boston's when absent (networks built before cities). */
+	city?: string;
 	version: number;
 	fetchedAt: number;
 	routes: Route[];

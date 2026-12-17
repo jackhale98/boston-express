@@ -24,6 +24,7 @@ import {
 import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, notifies, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
+import { cityPack } from '../../src/lib/game/meta';
 import { mergeBooks, type Book } from '../../src/lib/book';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
@@ -442,7 +443,7 @@ export class Dispatcher extends DurableObject<Env> {
 
 	private ctxFor(stamps: string[], now: number): Ctx {
 		if (!this.net || !this.graph) throw new HttpError(503, 'The Dispatcher is still loading the network');
-		return { net: this.net, graph: this.graph, now, stamps: new Set(stamps), offRoutes: ferriesOff(this.net, ferryService(this.timetable), now) };
+		return { city: cityPack(this.net.city), net: this.net, graph: this.graph, now, stamps: new Set(stamps), offRoutes: ferriesOff(this.net, ferryService(this.timetable), now) };
 	}
 
 	async events(authHeader: string | null, body: { events: GameEvent[]; stamps?: string[]; book?: Book }) {

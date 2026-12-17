@@ -1,22 +1,25 @@
 // A new company, and bringing an older save up to the current engine.
-import { TIERS, tierIndex, tierReached } from '../meta.ts';
+import { BOSTON } from '../city/boston.ts';
+import { DEFAULT_CITY, tierIndex, tierReached } from '../meta.ts';
 import { progressOf } from './progress.ts';
 import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 6;
+export const ENGINE_VERSION = 7;
 
 const OPENING = 'Boston Express Co. opens for business. Take a contract from the board.';
 
-export function newGame(now: number): GameState {
+export function newGame(now: number, city: string = DEFAULT_CITY): GameState {
 	return {
 		v: ENGINE_VERSION,
 		cash: 60,
 		rep: {},
 		upgrades: { ...NO_UPGRADES },
 		charterLine: null,
+		city,
 		tier: 0,
+		offices: {},
 		rules: { reroute: false, liftOut: false, crowdLimit: null },
 		clients: {},
 		mail: [],
@@ -54,6 +57,8 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	0: (old, st) => {
 		const s: any = newGame(st.now);
 		delete s.logSeq;
+		delete s.city;
+		delete s.offices;
 		s.cash = old.cash ?? s.cash;
 		s.rep = old.rep ?? {};
 		s.upgrades = { ...NO_UPGRADES, ...(old.upgrades ?? {}) };
@@ -77,6 +82,8 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	3: (old, st) => {
 		const s = { ...newGame(st.now), ...old, upgrades: { ...NO_UPGRADES, ...(old.upgrades ?? {}) } };
 		delete s.logSeq;
+		delete s.city;
+		delete s.offices;
 		s.branches = old.branches ?? [];
 		s.medals = old.medals ?? [];
 		s.milestones = old.milestones ?? [];
@@ -90,14 +97,14 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// the new ones it passes.
 	4: (s, st) => {
 		if (st.recount) {
-			s.tier = tierReached(progressOf(s));
+			s.tier = tierReached(BOSTON, progressOf(s));
 			return s;
 		}
 		// Boston's ladder before engine 5, mapped to where each charter sits now.
-		const OLD = ['cartage', 'heavy', 'perishables', 'mainline', 'mail', 'rules', 'rescue'].map(tierIndex);
+		const OLD = ['cartage', 'heavy', 'perishables', 'mainline', 'mail', 'rules', 'rescue'].map((id) => tierIndex(BOSTON, id));
 		const was = Math.max(0, Math.min(OLD.length - 1, s.tier ?? 0));
 		s.tier = OLD[was];
-		const gained = TIERS.filter((t, i) => i <= s.tier && (t.id === 'street' || t.id === 'harbor')).map((t) => t.name);
+		const gained = BOSTON.ladder.filter((t, i) => i <= s.tier && (t.id === 'street' || t.id === 'harbor')).map((t) => t.name);
 		if (gained.length) st.notes.push(`New charters come with it: ${gained.join(' and ')}.`);
 		return s;
 	},
@@ -106,6 +113,12 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 		const log: any[] = s.log ?? [];
 		s.log = log.map((e, i) => ({ ...e, id: log.length - i, code: 'legacy' as LogCode }));
 		s.logSeq = log.length;
+		return s;
+	},
+	// Version 7: companies have a home city (every company so far is Boston's) and may open offices elsewhere.
+	6: (s) => {
+		s.city = 'boston';
+		s.offices = {};
 		return s;
 	}
 };

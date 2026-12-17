@@ -2,13 +2,13 @@
 // and a company history of named milestones. Pure data and functions; the engine applies them.
 import type { Network } from '../network.svelte';
 import { isRail } from '../netbuild.ts';
-import { featureTier } from './meta.ts';
+import { featureTier, type CityPack } from './meta.ts';
 
 // ---------- branch offices ----------
 
 /** Branches open with the Perishables charter, once the company has a little capital. */
-/** The charter that opens branch offices (Perishables in Boston). */
-export const BRANCH_TIER = featureTier('branches');
+/** The charter that opens branch offices in a city (Perishables in Boston), or -1 if it never does. */
+export const branchTier = (city: CityPack) => featureTier(city, 'branches');
 /** Each branch costs more than the last: a long ladder, steep enough to space them out but never a wall. */
 export const branchCost = (owned: number) => Math.round(((400 + 250 * owned) * 1.12 ** owned) / 10) * 10;
 /** Daily upkeep of the n-th branch (0-based): rent, a clerk and a stove. */

@@ -1,6 +1,6 @@
 // settle(): every player action and tick goes through here.
-import { BRANCH_TIER, branchCost, totalUpkeep } from '../company.ts';
-import { TIERS, type PackMode, bostonClock, conditions, featureTier, kindTier, levelTier, modeTier, unlocked, upgradeTier } from '../meta.ts';
+import { branchCost, totalUpkeep } from '../company.ts';
+import { type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
 import { hasBranch } from './pay.ts';
@@ -24,13 +24,18 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 	switch (ev.type) {
 		case 'accept': {
 			const { contract: c, option, alerts } = authorizeAccept(s, ctx, ev);
+			const city = ctx.city;
+			const tier = tierIn(s, city);
+			if (tier < 0) throw new GameError(`Open an office in ${city.name} to take work there.`);
 			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
-			if (kindTier(c.kind) > s.tier) throw new GameError(`${CARGO[c.kind].label} needs the ${TIERS[kindTier(c.kind)].name} charter.`);
-			const locked = option.legs.find((l) => !modeAllowed(s, l.mode));
+			const needs = kindTier(city, c.kind);
+			if (needs < 0) throw new GameError(`No one ships ${CARGO[c.kind].label.toLowerCase()} in ${city.name}.`);
+			if (needs > tier) throw new GameError(`${CARGO[c.kind].label} needs the ${city.ladder[needs].name} charter.`);
+			const locked = option.legs.find((l) => !modeAllowed(s, ctx, l.mode));
 			if (locked) {
-				const at = modeTier(locked.mode as PackMode);
+				const at = modeTier(city, locked.mode as PackMode);
 				const what = locked.mode === 'bus' ? 'Buses' : locked.mode === 'ferry' ? 'Boats' : 'Those trains';
-				throw new GameError(at > 0 ? `${what} come with the ${TIERS[at].name} charter.` : `${what} don’t run for companies here.`);
+				throw new GameError(at > 0 ? `${what} come with the ${city.ladder[at].name} charter.` : `${what} don’t run for companies here.`);
 			}
 			if (active >= slots(s.upgrades.depot)) throw new GameError('Your depot is full. Deliver something or expand the depot.');
 			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
@@ -60,9 +65,14 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const k = ev.upgrade;
 			if (!isUpgrade(k)) throw new GameError('No such improvement.');
 			const lvl = s.upgrades[k];
-			if (upgradeTier(k) > s.tier) throw new GameError(`${UPGRADES[k].name} come with the ${TIERS[upgradeTier(k)].name} charter.`);
+			// Improvements belong to the whole company and come with charters in its home city.
+			const home = homeOf(s);
+			const own = upgradeTier(home, k);
+			if (own < 0) throw new GameError(`${UPGRADES[k].name} aren’t sold in ${home.name}.`);
+			if (own > s.tier) throw new GameError(`${UPGRADES[k].name} come with the ${home.ladder[own].name} charter.`);
 			if (lvl >= UPGRADES[k].max) throw new GameError('Already at the top level.');
-			if (levelTier(k, lvl) > s.tier) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${TIERS[levelTier(k, lvl)].name} charter.`);
+			const next = levelTier(home, k, lvl);
+			if (next > s.tier) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${home.ladder[next].name} charter.`);
 			const cost = upgradeCost(k, lvl);
 			if (s.cash < cost) throw new GameError(`You need $${cost}.`);
 			s.cash -= cost;
@@ -77,13 +87,14 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			log(s, ctx, 'chartered-line', `Chartered space on the ${routeName(ctx.net, ev.routeId)}.`);
 			break;
 		case 'rules':
-			if (!unlocked(s.tier, 'rules')) throw new GameError(`Dispatcher rules come with the ${TIERS[featureTier('rules')]?.name ?? 'Dispatcher rules'} charter.`);
+			if (!unlocked(homeOf(s), s.tier, 'rules')) throw new GameError(needsFeature(homeOf(s), 'rules', 'Dispatcher rules'));
 			s.rules = cleanRules(ev.rules);
 			log(s, ctx, 'rules', 'Dispatcher rules updated.');
 			break;
 		case 'sign-mail': {
 			const offer = authorizeMail(ctx, ev.offer);
-			if (s.mail.length >= mailSlots(s)) throw new GameError(!unlocked(s.tier, 'mail') ? `Mail routes come with the ${TIERS[featureTier('mail')]?.name ?? 'Mail routes'} charter.` : 'Expand the depot to run more mail routes.');
+			if (s.mail.length >= mailSlots(s))
+				throw new GameError(!unlocked(homeOf(s), s.tier, 'mail') ? needsFeature(homeOf(s), 'mail', 'Mail routes') : 'Expand the depot to run more mail routes.');
 			if (s.mail.some((m) => m.id === offer.id)) throw new GameError('You already run that route.');
 			if (s.cash < MAIL_SIGNING_FEE) throw new GameError(`Signing costs $${MAIL_SIGNING_FEE}.`);
 			s.cash -= MAIL_SIGNING_FEE;
@@ -97,7 +108,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'open-branch': {
 			const st = ctx.net.stations[ev.station];
 			if (!st) throw new GameError('No such station.');
-			if (!unlocked(s.tier, 'branches')) throw new GameError(`Branch offices come with the ${TIERS[BRANCH_TIER]?.name ?? 'branch'} charter.`);
+			if (!unlocked(ctx.city, tierIn(s, ctx.city), 'branches')) throw new GameError(needsFeature(ctx.city, 'branches', 'Branch offices'));
 			if (hasBranch(s, ev.station)) throw new GameError(`You already have a branch at ${st.name}.`);
 			const cost = branchCost(s.branches.length);
 			if (s.cash < cost) throw new GameError(`A branch costs $${cost}.`);
@@ -131,6 +142,12 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 	const changed = ev.type !== 'tick' || before !== `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
 	afterChange(s, ctx, changed);
 	return s;
+}
+
+/** "Mail routes come with the Mail routes charter", or that the city never offers them. */
+function needsFeature(city: CityPack, f: Feature, what: string): string {
+	const at = featureTier(city, f);
+	return at < 0 ? `${what} aren’t offered in ${city.name}.` : `${what} come with the ${city.ladder[at].name} charter.`;
 }
 
 export function fmtHour(h: number) {

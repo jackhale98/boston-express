@@ -1,3 +1,4 @@
+import { BOSTON } from './city/boston';
 import { describe, expect, it } from 'vitest';
 import type { Network } from '../network.svelte';
 import { dailyBoard, serviceDay } from './contracts';
@@ -56,7 +57,7 @@ function toyNet(): Network {
 const net = toyNet();
 const graph = buildGraph(net);
 const T0 = Date.parse('2026-12-17T15:00:00Z');
-const ctx = (now: number): Ctx => ({ net, graph, now });
+const ctx = (now: number): Ctx => ({ city: BOSTON, net, graph, now });
 const veh = (id: string, routeId: string, stop: string, extra: Partial<VehicleView> = {}): VehicleView => ({
 	id,
 	label: id,

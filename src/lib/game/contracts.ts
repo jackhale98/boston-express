@@ -3,7 +3,7 @@
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
-import { bostonClock, CLIENTS, kindTier, type CargoKind } from './meta.ts';
+import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 
 /** Bumped with the Street routes and Harbor charters: the board's stations changed shape. */
@@ -79,8 +79,8 @@ const SLOTS: Slot[] = [
 	{ kind: 'multidrop', km: [4, 10] }
 ];
 
-function clientFor(r: () => number, kind: CargoKind) {
-	const fits = CLIENTS.filter((c) => c.kinds.includes(kind));
+function clientFor(net: Network, r: () => number, kind: CargoKind) {
+	const fits = cityPack(net.city).clients.filter((c) => c.kinds.includes(kind));
 	return fits.length ? pick(r, fits).id : undefined;
 }
 
@@ -120,7 +120,7 @@ function make(
 		bestMin: best,
 		windowMin: Math.round(best * (extra.rescue ? 1.8 : spec.window) + 4),
 		rate: spec.rate,
-		client: clientFor(r, kind),
+		client: clientFor(net, r, kind),
 		...extra
 	};
 }
@@ -328,7 +328,8 @@ export function branchContracts(
 ): Contract[] {
 	const out: Contract[] = [];
 	const served = new Set(company.served);
-	const kinds = BRANCH_KINDS.filter((k) => kindTier(k) <= company.tier);
+	const city = cityPack(net.city);
+	const kinds = BRANCH_KINDS.filter((k) => kindTier(city, k) >= 0 && kindTier(city, k) <= company.tier);
 	for (const b of company.branches) {
 		const home = net.stations[b.station];
 		if (!home) continue;

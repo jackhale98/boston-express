@@ -2,7 +2,7 @@
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
 import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, starterContract } from '../../src/lib/game/contracts.ts';
-import { BRANCH_TIER, branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
+import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import {
 	basePay,
 	newGame,
@@ -19,7 +19,11 @@ import {
 	type RouteOption,
 	type VehicleView
 } from '../../src/lib/game/engine.ts';
-import { bostonClock, kindTier, levelTier, tierIndex, TIERS, unlocked, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+import { BOSTON } from '../../src/lib/game/city/boston.ts';
+import { bostonClock, kindTier, levelTier, tierIndex, unlocked, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+
+/** The simulator plays Boston's pack on a synthetic Boston-shaped city. */
+const CITY = BOSTON;
 import { isCityRail } from '../../src/lib/netbuild.ts';
 import { buildGraph, legMinutes, WAIT } from '../../src/lib/game/routing.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
@@ -59,7 +63,7 @@ function pickOption(st: Strategy, opts: RouteOption[], c: Contract): RouteOption
 	if (st === 'fastest') return by((o) => o.minutes);
 	if (st === 'cheapest') return by((o) => o.tariff);
 	if (st === 'safest') return by((o) => o.risk);
-	return by((o) => -(basePay(c) * (o.minutes <= c.windowMin ? 1.2 : 0.7) * (1 - o.risk * 0.6) - o.tariff));
+	return by((o) => -(basePay(c, CITY) * (o.minutes <= c.windowMin ? 1.2 : 0.7) * (1 - o.risk * 0.6) - o.tariff));
 }
 
 interface Result {
@@ -94,12 +98,12 @@ interface Result {
 function play(st: Strategy, seed: number): Result {
 	const r = rng(seed);
 	let s: GameState = newGame(START);
-	const ctx = (now: number): Ctx => ({ net, graph, now });
+	const ctx = (now: number): Ctx => ({ city: CITY, net, graph, now });
 	const res: Result = {
 		strategy: st,
 		firstPayMin: null,
 		firstUpgradeMin: null,
-		tierDays: Array(TIERS.length).fill(null),
+		tierDays: Array(CITY.ladder.length).fill(null),
 		cash: [],
 		deliveries: 0,
 		onTime: 0,
@@ -185,7 +189,7 @@ function play(st: Strategy, seed: number): Result {
 			// Act: reroute anything held, buy upgrades, take work.
 			for (const sh of s.shipments) if (sh.status === 'active' && sh.stranded) apply({ type: 'reroute', shipmentId: sh.id, avoidRoutes: live.flatMap((a) => a.routes) }, now);
 			for (const k of PRIORITY[st]) {
-				if (upgradeTier(k) > s.tier || s.upgrades[k] >= UPGRADES[k].max || levelTier(k, s.upgrades[k]) > s.tier) continue;
+				if (upgradeTier(CITY, k) > s.tier || s.upgrades[k] >= UPGRADES[k].max || levelTier(CITY, k, s.upgrades[k]) > s.tier) continue;
 				const cost = upgradeCost(k, s.upgrades[k]);
 				if (s.cash - cost >= 40 && apply({ type: 'buy', upgrade: k }, now)) {
 					today.upgrades += cost;
@@ -195,8 +199,8 @@ function play(st: Strategy, seed: number): Result {
 				}
 			}
 			// Long game: open branch offices once most upgrades are bought.
-			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(k, s.upgrades[k]) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
-			if (unlocked(s.tier, 'branches') && upgradesLeft <= 3) {
+			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(CITY, k, s.upgrades[k]) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
+			if (unlocked(CITY, s.tier, 'branches') && upgradesLeft <= 3) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalUpkeep(s.branches.length + 1);
 				if (s.cash - cost >= reserve) {
@@ -215,8 +219,8 @@ function play(st: Strategy, seed: number): Result {
 				}
 			}
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: 'Red' }, now);
-			if (unlocked(s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
-			if (unlocked(s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
+			if (unlocked(CITY, s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
+			if (unlocked(CITY, s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
 			const rescues = rescueContracts(net, graph, day, live);
 			const free = slots(s.upgrades.depot) - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
 			if (free <= 0) continue;
@@ -227,11 +231,11 @@ function play(st: Strategy, seed: number): Result {
 				.filter(
 					(c) =>
 						!s.taken.includes(c.id) &&
-						kindTier(c.kind) <= s.tier &&
+						kindTier(CITY, c.kind) <= s.tier &&
 						(!c.needs || s.upgrades[c.needs.upgrade] >= c.needs.level) &&
 						(!c.hours || (hour >= c.hours[0] && hour < c.hours[1]))
 				)
-				.sort((a, b) => basePay(b) - basePay(a));
+				.sort((a, b) => basePay(b, CITY) - basePay(a, CITY));
 			for (const c of avail) {
 				const opts = optionsForContract(s, ctx(now), c, live);
 				if (!opts.length) continue;
@@ -303,7 +307,7 @@ function play(st: Strategy, seed: number): Result {
 	for (let d = 0; d < 14; d++) {
 		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(START + d * 86_400_000 + 3600_000));
 		for (const c of dailyBoard(net, graph, day)) {
-			const o = optionsForContract(s0, { net, graph, now: START }, c);
+			const o = optionsForContract(s0, { city: CITY, net, graph, now: START }, c);
 			if (!o.length) continue;
 			n++;
 			if (o.length < 2) continue;
@@ -327,7 +331,7 @@ function play(st: Strategy, seed: number): Result {
 
 // The same, for a company holding the Street routes and Harbor charters, over the whole board.
 {
-	const s0 = { ...newGame(START), tier: tierIndex('harbor') };
+	const s0 = { ...newGame(START), tier: tierIndex(CITY, 'harbor') };
 	let n = 0,
 		multi = 0,
 		cheapFast = 0,
@@ -337,7 +341,7 @@ function play(st: Strategy, seed: number): Result {
 	for (let d = 0; d < 14; d++) {
 		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(START + d * 86_400_000 + 3600_000));
 		for (const c of dailyBoard(net, graph, day)) {
-			const o = optionsForContract(s0, { net, graph, now: START + 3 * 3600_000 }, c);
+			const o = optionsForContract(s0, { city: CITY, net, graph, now: START + 3 * 3600_000 }, c);
 			if (!o.length) continue;
 			n++;
 			kinds.set(c.kind, (kinds.get(c.kind) ?? 0) + 1);

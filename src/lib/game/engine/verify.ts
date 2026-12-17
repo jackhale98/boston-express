@@ -1,7 +1,7 @@
 // The server's check on what the app sends. The app plans jobs and routes itself so play feels instant,
 // but only what was really on offer counts: with an Authority in the context, settle() swaps in the
 // server's own copy of the contract and re-plans the route, so a doctored job, fare or leg changes nothing.
-import { TIERS } from '../meta.ts';
+import { CITIES } from '../meta.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
 import { GameError } from './errors.ts';
@@ -71,7 +71,15 @@ export function checkUpload(raw: unknown, now: number): GameState {
 		throw new Error(why);
 	};
 	if (!isNum(s.cash) || Math.abs(s.cash) > 1e9) bad('the cash isn’t a sensible number');
-	if (!Number.isInteger(s.tier) || s.tier < 0 || s.tier >= TIERS.length) bad('the charter is unknown');
+	const home = CITIES[s.city];
+	if (!home) bad('its home city is unknown');
+	if (!Number.isInteger(s.tier) || s.tier < 0 || s.tier >= home.ladder.length) bad('the charter is unknown');
+	if (!s.offices || typeof s.offices !== 'object' || Array.isArray(s.offices)) bad('its offices are missing');
+	for (const [id, o] of Object.entries(s.offices)) {
+		const city = CITIES[id];
+		if (!city || id === s.city) bad(`it has an office in an unknown city`);
+		if (!o || !Number.isInteger(o.tier) || o.tier < 0 || o.tier >= city.ladder.length) bad(`its ${city.name} charter is unknown`);
+	}
 	for (const k of Object.keys(UPGRADES) as (keyof typeof UPGRADES)[]) {
 		const lvl = s.upgrades?.[k] ?? 0;
 		if (!Number.isInteger(lvl) || lvl < 0 || lvl > UPGRADES[k].max) bad(`${UPGRADES[k].name.toLowerCase()} is at an impossible level`);

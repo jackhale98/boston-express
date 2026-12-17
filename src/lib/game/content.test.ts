@@ -1,3 +1,4 @@
+import { BOSTON } from './city/boston';
 import { describe, expect, it } from 'vitest';
 import { dailyBoard, mailOffers } from './contracts';
 import {
@@ -19,7 +20,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNet } from './fixtures';
-import { levelTier, tierIndex, tierReached, TIERS } from './meta';
+import { levelTier, tierIndex, tierReached, } from './meta';
 import { buildGraph, options, WALK } from './routing';
 
 /** The standard-service option, so these tests aren't about economy or priority loading. */
@@ -29,7 +30,7 @@ const net = fixtureNet();
 const graph = buildGraph(net);
 // A Tuesday at 11:00 in Boston (16:00 UTC): no rush hour, no late-night premium.
 const T0 = Date.parse('2026-12-15T16:00:00Z');
-const ctx = (now: number): Ctx => ({ net, graph, now });
+const ctx = (now: number): Ctx => ({ city: BOSTON, net, graph, now });
 const min = (m: number) => T0 + m * 60_000;
 const veh = (id: string, routeId: string, stop: string, extra: Partial<VehicleView> = {}): VehicleView => ({
 	id,
@@ -99,16 +100,16 @@ describe('tiers and locks', () => {
 		s.ledger = ledger(8);
 		const next = settle(s, { type: 'catchup' }, ctx(T0));
 		expect(next.tier).toBe(1);
-		expect(next.log[0].text).toMatch(TIERS[1].name);
-		expect(tierReached({ deliveries: 260, onTime: 200, repTotal: 80, lines: 8, mailRuns: 12, rescues: 3 })).toBe(tierIndex('rescue'));
+		expect(next.log[0].text).toMatch(BOSTON.ladder[1].name);
+		expect(tierReached(BOSTON, { deliveries: 260, onTime: 200, repTotal: 80, lines: 8, mailRuns: 12, rescues: 3 })).toBe(tierIndex(BOSTON, 'rescue'));
 	});
 
 	it('opens upgrade levels with the charters, two at a time, never waiting on rescues', () => {
-		expect(levelTier('porters', 0)).toBe(0);
-		expect(levelTier('porters', 1)).toBe(0);
-		expect(levelTier('porters', 2)).toBe(2);
-		expect(levelTier('porters', 5)).toBe(4);
-		expect(levelTier('charters', 4)).toBeLessThanOrEqual(tierIndex('rules'));
+		expect(levelTier(BOSTON, 'porters', 0)).toBe(0);
+		expect(levelTier(BOSTON, 'porters', 1)).toBe(0);
+		expect(levelTier(BOSTON, 'porters', 2)).toBe(2);
+		expect(levelTier(BOSTON, 'porters', 5)).toBe(4);
+		expect(levelTier(BOSTON, 'charters', 4)).toBeLessThanOrEqual(tierIndex(BOSTON, 'rules'));
 		const s = { ...richGame(0), upgrades: { ...richGame(0).upgrades, porters: 2 } };
 		expect(() => settle(s, { type: 'buy', upgrade: 'porters' }, ctx(T0))).toThrow(/Level 3 of Porters/);
 	});
@@ -212,7 +213,7 @@ describe('new mechanics', () => {
 	});
 
 	it('the crowding rule waits for an emptier train', () => {
-		let s = richGame(tierIndex('rules'));
+		let s = richGame(tierIndex(BOSTON, 'rules'));
 		s.rules = { reroute: false, liftOut: false, crowdLimit: 50 };
 		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
@@ -223,7 +224,7 @@ describe('new mechanics', () => {
 	});
 
 	it('the reroute rule steers around a suspension by itself', () => {
-		let s = richGame(tierIndex('rules'));
+		let s = richGame(tierIndex(BOSTON, 'rules'));
 		s.rules = { reroute: true, liftOut: false, crowdLimit: null };
 		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
@@ -235,7 +236,7 @@ describe('new mechanics', () => {
 	});
 
 	it('mail routes start runs on their own and pay on delivery', () => {
-		let s = richGame(tierIndex('mail'));
+		let s = richGame(tierIndex(BOSTON, 'mail'));
 		const offer = mailOffers(net, graph, '2026-12-14')[0];
 		expect(offer).toBeTruthy();
 		s = settle(s, { type: 'sign-mail', offer }, ctx(T0));
@@ -250,7 +251,7 @@ describe('new mechanics', () => {
 	});
 
 	it('charters add room on one line', () => {
-		const s = richGame(tierIndex('mainline'));
+		const s = richGame(tierIndex(BOSTON, 'mainline'));
 		s.upgrades.charters = 2;
 		const next = settle(s, { type: 'charter', routeId: 'A' }, ctx(T0));
 		expect(next.charterLine).toBe('A');
@@ -263,9 +264,9 @@ describe('new mechanics', () => {
 
 	it('objectives pay a bonus once met', () => {
 		const day = '2026-12-15';
-		const objs = objectivesFor(day, 0);
+		const objs = objectivesFor(BOSTON, day, 0);
 		expect(objs).toHaveLength(3);
-		expect(objectivesFor(day, 0)).toEqual(objs);
+		expect(objectivesFor(BOSTON, day, 0)).toEqual(objs);
 		const s = richGame();
 		s.ledger = ledger(2, { day, routes: ['A', 'B', 'D'], transfers: 0, to: 'a5' }).map((l, i) => ({ ...l, payout: 120 + i, to: i ? 'b5' : 'a5' }));
 		const cash = s.cash;

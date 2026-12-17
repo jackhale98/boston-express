@@ -18,6 +18,5 @@ export { routeOptionsFor, optionsForContract, etaMinutes, kmBetween } from './en
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';
 export type { Track, Projection, LotWhere } from './engine/track.ts';
 export type { CargoKind, UpgradeKey } from './meta.ts';
-export { TIERS } from './meta.ts';
 export type { RouteOption, Leg, Service } from './routing.ts';
 export { SERVICE, tariffFor } from './routing.ts';

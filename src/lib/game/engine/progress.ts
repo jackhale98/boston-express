@@ -1,22 +1,30 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
 import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward, totalUpkeep } from '../company.ts';
-import { OBJECTIVES, type Progress, TIERS, objectiveOpen, tierReached, weekOf } from '../meta.ts';
+import { type CityPack, type Progress, objectiveOpen, tierIn, tierReached, weekOf } from '../meta.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
 import type { Ctx, GameState } from './types.ts';
 
-export function progressOf(s: GameState): Progress {
-	const lines = new Set(s.ledger.flatMap((l) => l.routes.filter((r) => r !== WALK)));
+/** What the company has done in a city (every city when none is named): the charter ladder's measure. */
+export function progressOf(s: GameState, city?: string): Progress {
+	const ledger = city ? s.ledger.filter((l) => (l.city ?? s.city) === city) : s.ledger;
+	const lines = new Set(ledger.flatMap((l) => l.routes.filter((r) => r !== WALK)));
 	return {
-		deliveries: s.ledger.filter((l) => l.kind !== 'mail').length,
-		onTime: s.ledger.filter((l) => l.onTime).length,
+		deliveries: ledger.filter((l) => l.kind !== 'mail').length,
+		onTime: ledger.filter((l) => l.onTime).length,
 		repTotal: Object.values(s.rep).reduce((a, b) => a + b, 0),
 		lines: lines.size,
-		mailRuns: s.ledger.filter((l) => l.kind === 'mail').length,
-		rescues: s.ledger.filter((l) => l.rescue).length
+		mailRuns: ledger.filter((l) => l.kind === 'mail').length,
+		rescues: ledger.filter((l) => l.rescue).length
 	};
+}
+
+/** Set the company's charter in a city: its own in the home city, the office's elsewhere. */
+function setTierIn(s: GameState, city: CityPack, tier: number) {
+	if (city.id === s.city) s.tier = tier;
+	else if (s.offices[city.id]) s.offices[city.id].tier = tier;
 }
 
 
@@ -28,17 +36,21 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 		if (wk > (s.bestWeek ?? 0)) s.bestWeek = wk;
 		awardMilestones(s, ctx);
 	}
-	// Tiers only ever go up.
-	const reached = tierReached(progressOf(s));
-	while (s.tier < reached) {
-		s.tier++;
-		log(s, ctx, 'new-charter', `New charter: ${TIERS[s.tier].name}. ${TIERS[s.tier].rule}`);
+	// Charters only ever go up, city by city, on what the company has done there.
+	const city = ctx.city;
+	let tier = tierIn(s, city);
+	if (tier < 0) return; // no office here: nothing to earn
+	const reachedHere = tierReached(city, progressOf(s, city.id));
+	while (tier < reachedHere) {
+		tier++;
+		setTierIn(s, city, tier);
+		log(s, ctx, 'new-charter', `New charter: ${city.ladder[tier].name}. ${city.ladder[tier].rule}`);
 	}
 	// Daily objectives pay out as soon as they are met.
 	const day = dayOf(ctx.now);
-	for (const o of objectivesFor(day, s.tier)) {
-		const key = `${day}:${o.id}`;
-		if (s.objectivesDone.includes(key) || !objectiveMet(s, o.id, day)) continue;
+	for (const o of objectivesFor(city, day, tier)) {
+		const key = city.id === s.city ? `${day}:${o.id}` : `${day}:${city.id}:${o.id}`;
+		if (s.objectivesDone.includes(key) || !objectiveMet(s, o.id, day, city.id)) continue;
 		s.objectivesDone.push(key);
 		s.cash += o.reward;
 		log(s, ctx, 'objective', `Objective met: ${o.text}. Bonus $${o.reward}.`);
@@ -131,9 +143,9 @@ export function awardMilestones(s: GameState, ctx: Ctx) {
 
 
 /** Three objectives a day, the same for every company at the same tier. */
-export function objectivesFor(day: string, tier: number) {
-	const pool = OBJECTIVES.filter((o) => objectiveOpen(o, tier));
-	const out: typeof OBJECTIVES = [];
+export function objectivesFor(city: CityPack, day: string, tier: number) {
+	const pool = city.objectives.filter((o) => objectiveOpen(city, o, tier));
+	const out: typeof pool = [];
 	let h = hash(`obj|${day}`);
 	while (out.length < 3 && out.length < pool.length) {
 		const o = pool[h % pool.length];
@@ -143,8 +155,9 @@ export function objectivesFor(day: string, tier: number) {
 	return out;
 }
 
-export function objectiveMet(s: GameState, id: string, day: string): boolean {
-	const today = s.ledger.filter((l) => l.day === day);
+export function objectiveMet(s: GameState, id: string, day: string, city?: string): boolean {
+	const mine = city ? s.ledger.filter((l) => (l.city ?? s.city) === city) : s.ledger;
+	const today = mine.filter((l) => l.day === day);
 	switch (id) {
 		case 'ontime2':
 			return today.filter((l) => l.onTime && l.kind !== 'mail').length >= 2;
@@ -155,7 +168,7 @@ export function objectiveMet(s: GameState, id: string, day: string): boolean {
 		case 'profit150':
 			return today.reduce((a, l) => a + l.payout - l.tariff, 0) >= 150;
 		case 'newstation': {
-			const before = new Set(s.ledger.filter((l) => l.day < day).map((l) => l.to));
+			const before = new Set(mine.filter((l) => l.day < day).map((l) => l.to));
 			return today.some((l) => l.to && !before.has(l.to));
 		}
 		case 'heavy':

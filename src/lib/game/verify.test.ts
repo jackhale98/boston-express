@@ -1,4 +1,5 @@
 // The typed log, save migration, and the server's check on what the app sends.
+import { BOSTON } from './city/boston';
 import { describe, expect, it } from 'vitest';
 import { cityNet } from '../../../scripts/sim/city';
 import { dailyBoard, mailOffers, serviceDay } from './contracts';
@@ -27,14 +28,14 @@ const graph = buildGraph(net);
 // A Tuesday at 11:00 in Boston.
 const T0 = Date.parse('2026-12-15T16:00:00Z');
 const day = serviceDay(T0);
-const plain: Ctx = { net, graph, now: T0 };
+const plain: Ctx = { city: BOSTON, net, graph, now: T0 };
 const book = new OfferBook();
 const strict = (s: GameState, now = T0): Ctx => ({ ...plain, now, authority: book.authority(net, graph, now, s, []) });
 
 /** A job a new company can take, with a planned route it can afford. */
 function firstJob(s: GameState) {
 	for (const c of dailyBoard(net, graph, day)) {
-		if (kindTier(c.kind) > s.tier || c.hours || c.needs || c.branch) continue;
+		if (kindTier(BOSTON, c.kind) > s.tier || c.hours || c.needs || c.branch) continue;
 		const o = optionsForContract(s, plain, c).find((x) => x.tariff <= s.cash && x.legs.every((l) => l.mode === 'subway' || l.mode === 'light'));
 		if (o) return { c, o };
 	}

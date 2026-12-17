@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARGO, UPGRADES } from '../engine';
 import type { CargoKind, UpgradeKey } from '../meta';
-import { featureTier, lineModesFor, modesFor, modeTier, objectiveOpen, reached, tierIndex, TIERS, unlocked } from '../meta';
+import { featureTier, lineModesFor, modesFor, modeTier, objectiveOpen, reached, tierIndex, unlocked } from '../meta';
 import { BOSTON } from './boston';
 import { checkPack, type CityPack } from './pack';
 
@@ -41,29 +41,29 @@ describe('city packs', () => {
 
 describe('rules ask the ladder by name', () => {
 	it('finds charters, features and services where Boston puts them', () => {
-		expect(TIERS[tierIndex('harbor')].name).toBe('Harbor');
-		expect(tierIndex('moon')).toBe(-1);
-		expect(reached(tierIndex('mail'), 'harbor')).toBe(true);
-		expect(reached(99, 'moon')).toBe(false);
-		expect(featureTier('branches')).toBe(tierIndex('perishables'));
-		expect(unlocked(tierIndex('perishables') - 1, 'branches')).toBe(false);
-		expect(unlocked(tierIndex('perishables'), 'branches')).toBe(true);
-		expect(modeTier('ferry')).toBe(tierIndex('harbor'));
-		expect(modeTier('subway')).toBe(0);
+		expect(BOSTON.ladder[tierIndex(BOSTON, 'harbor')].name).toBe('Harbor');
+		expect(tierIndex(BOSTON, 'moon')).toBe(-1);
+		expect(reached(BOSTON, tierIndex(BOSTON, 'mail'), 'harbor')).toBe(true);
+		expect(reached(BOSTON, 99, 'moon')).toBe(false);
+		expect(featureTier(BOSTON, 'branches')).toBe(tierIndex(BOSTON, 'perishables'));
+		expect(unlocked(BOSTON, tierIndex(BOSTON, 'perishables') - 1, 'branches')).toBe(false);
+		expect(unlocked(BOSTON, tierIndex(BOSTON, 'perishables'), 'branches')).toBe(true);
+		expect(modeTier(BOSTON, 'ferry')).toBe(tierIndex(BOSTON, 'harbor'));
+		expect(modeTier(BOSTON, 'subway')).toBe(0);
 	});
 
 	it('opens services and map lines with their charters', () => {
-		expect(modesFor(0)).toEqual(['subway', 'light', 'commuter']);
-		expect(lineModesFor(0)).toEqual(['subway', 'light']);
-		expect(lineModesFor(tierIndex('mainline'))).toContain('commuter');
-		expect(modesFor(tierIndex('street'))).toContain('bus');
-		expect(modesFor(tierIndex('street'))).not.toContain('ferry');
-		expect(modesFor(tierIndex('harbor'))).toContain('ferry');
+		expect(modesFor(BOSTON, 0)).toEqual(['subway', 'light', 'commuter']);
+		expect(lineModesFor(BOSTON, 0)).toEqual(['subway', 'light']);
+		expect(lineModesFor(BOSTON, tierIndex(BOSTON, 'mainline'))).toContain('commuter');
+		expect(modesFor(BOSTON, tierIndex(BOSTON, 'street'))).toContain('bus');
+		expect(modesFor(BOSTON, tierIndex(BOSTON, 'street'))).not.toContain('ferry');
+		expect(modesFor(BOSTON, tierIndex(BOSTON, 'harbor'))).toContain('ferry');
 	});
 
 	it('offers objectives once their charter is held', () => {
 		const boat = BOSTON.objectives.find((o) => o.id === 'boat')!;
-		expect(objectiveOpen(boat, tierIndex('harbor') - 1)).toBe(false);
-		expect(objectiveOpen(boat, tierIndex('harbor'))).toBe(true);
+		expect(objectiveOpen(BOSTON, boat, tierIndex(BOSTON, 'harbor') - 1)).toBe(false);
+		expect(objectiveOpen(BOSTON, boat, tierIndex(BOSTON, 'harbor'))).toBe(true);
 	});
 });

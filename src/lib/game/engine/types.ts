@@ -1,7 +1,7 @@
 // Shapes of the game: state, shipments, contracts, events and the live feed.
 import type { Network } from '../../network.svelte';
 import type { Branch } from '../company.ts';
-import type { CargoKind, UpgradeKey } from '../meta.ts';
+import type { CargoKind, CityPack, UpgradeKey } from '../meta.ts';
 import type { Graph, Leg, RouteOption, Service } from '../routing.ts';
 import type { LogCode } from './text.ts';
 import type { Authority } from './verify.ts';
@@ -60,6 +60,8 @@ export interface Lot {
 
 export interface Shipment {
 	id: string;
+	/** The city it moves in; the company's home city when absent. */
+	city?: string;
 	contract: Contract;
 	acceptedAt: number;
 	tariff: number;
@@ -92,6 +94,8 @@ export interface LogEntry {
 
 export interface LedgerEntry {
 	contractId: string;
+	/** The city of the job; the company's home city when absent. */
+	city?: string;
 	day: string;
 	kind: CargoKind;
 	payout: number;
@@ -110,6 +114,12 @@ export interface LedgerEntry {
 }
 
 export type Upgrades = Record<UpgradeKey, number>;
+
+/** The company's office in a city other than its home. */
+export interface Office {
+	tier: number;
+	openedAt: number;
+}
 
 export interface Rules {
 	reroute: boolean; // reroute around suspensions and shuttle gaps
@@ -134,7 +144,12 @@ export interface GameState {
 	rep: Record<string, number>;
 	upgrades: Upgrades;
 	charterLine: string | null;
+	/** The company's home city, where it was founded (a city pack id). */
+	city: string;
+	/** The charter held in the home city: a position on that city's ladder. */
 	tier: number;
+	/** Offices in other cities, each with its own charter on that city's ladder. */
+	offices: Record<string, Office>;
 	rules: Rules;
 	clients: Record<string, { trust: number; delivered: number }>;
 	mail: MailRoute[];
@@ -187,6 +202,8 @@ export interface AlertView {
 }
 
 export interface Ctx {
+	/** The city being played: its charter ladder, clients and clock. `net` and `graph` are this city's. */
+	city: CityPack;
 	net: Network;
 	/** The rail graph every company starts with; graphFor() adds buses, boats and carts. */
 	graph: Graph;

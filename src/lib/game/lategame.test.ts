@@ -1,8 +1,9 @@
 // The long game and route trade-offs: service levels, branches, medals, milestones, live jobs.
+import { BOSTON } from './city/boston';
 import { describe, expect, it } from 'vitest';
 import { cityNet } from '../../../scripts/sim/city';
 import { haversineKm } from '../geo';
-import { BRANCH_TIER, branchCost, MILESTONES, totalUpkeep } from './company';
+import { branchTier, branchCost, MILESTONES, totalUpkeep } from './company';
 import { branchContracts, liveContracts } from './contracts';
 import {
 	ENGINE_VERSION,
@@ -24,7 +25,7 @@ const net = fixtureNet();
 const graph = buildGraph(net);
 // A Tuesday at 11:00 in Boston: no rush hour, no night pause.
 const T0 = Date.parse('2026-12-15T16:00:00Z');
-const ctx = (now: number): Ctx => ({ net, graph, now });
+const ctx = (now: number): Ctx => ({ city: BOSTON, net, graph, now });
 const min = (m: number) => T0 + m * 60_000;
 const veh = (id: string, routeId: string, stop: string, extra: Partial<VehicleView> = {}): VehicleView => ({
 	id,
@@ -52,7 +53,7 @@ const contract = (over: Partial<Contract> = {}): Contract => ({
 	rate: 1.6,
 	...over
 });
-const rich = (tier = tierIndex('mainline')): GameState => ({ ...newGame(T0), cash: 20_000, tier });
+const rich = (tier = tierIndex(BOSTON, 'mainline')): GameState => ({ ...newGame(T0), cash: 20_000, tier });
 const dominated = (a: RouteOption, b: RouteOption) =>
 	b.minutes <= a.minutes && b.tariff <= a.tariff && b.risk <= a.risk + 0.005 && (b.minutes < a.minutes || b.tariff < a.tariff || b.risk < a.risk - 0.005);
 
@@ -129,7 +130,7 @@ describe('service levels', () => {
 
 describe('branch offices', () => {
 	it('costs more for each branch and charges daily upkeep', () => {
-		let s = rich(BRANCH_TIER);
+		let s = rich(branchTier(BOSTON));
 		s = settle(s, { type: 'open-branch', station: 'a3' }, ctx(T0));
 		s = settle(s, { type: 'open-branch', station: 'a1' }, ctx(T0));
 		expect(s.cash).toBe(20_000 - branchCost(0) - branchCost(1));
@@ -139,7 +140,7 @@ describe('branch offices', () => {
 	});
 
 	it('charges rent only for days the company did business, so a week away costs nothing', () => {
-		let s = rich(BRANCH_TIER);
+		let s = rich(branchTier(BOSTON));
 		s = settle(s, { type: 'open-branch', station: 'a3' }, ctx(T0));
 		const opened = s.cash;
 		// The first day away pays for the day the branch opened; the rest of the week is free.
@@ -155,7 +156,7 @@ describe('branch offices', () => {
 
 	it('needs the charter and closes the newest branch when the rent can’t be paid', () => {
 		expect(() => settle(rich(0), { type: 'open-branch', station: 'a3' }, ctx(T0))).toThrow(/charter/);
-		let s = settle({ ...rich(BRANCH_TIER), cash: branchCost(0) + branchCost(1) }, { type: 'open-branch', station: 'a3' }, ctx(T0));
+		let s = settle({ ...rich(branchTier(BOSTON)), cash: branchCost(0) + branchCost(1) }, { type: 'open-branch', station: 'a3' }, ctx(T0));
 		s = settle(s, { type: 'open-branch', station: 'a1' }, ctx(T0));
 		expect(s.cash).toBe(0);
 		s = settle(s, { type: 'catchup' }, ctx(T0 + 86_400_000));
@@ -182,8 +183,8 @@ describe('branch offices', () => {
 			s = settle(s, { type: 'tick', vehicles: [veh('t1', 'A', 'a5')], alerts: [] }, ctx(min(10)));
 			return s.shipments[0].payout!;
 		};
-		const plain = run(rich(BRANCH_TIER));
-		const withBranch = run(settle(rich(BRANCH_TIER), { type: 'open-branch', station: 'a1' }, ctx(T0)));
+		const plain = run(rich(branchTier(BOSTON)));
+		const withBranch = run(settle(rich(branchTier(BOSTON)), { type: 'open-branch', station: 'a1' }, ctx(T0)));
 		expect(withBranch).toBeGreaterThan(plain);
 	});
 });

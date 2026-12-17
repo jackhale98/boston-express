@@ -1,7 +1,7 @@
 // Cargo on the move: boarding, changing trains, delivering, rerouting and each tick.
 import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
-import { type Condition, bostonClock, clientById, combine, conditions, modesFor, unlocked } from '../meta.ts';
+import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
 import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, makeOption, plan, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf } from './clock.ts';
 import { hasBranch, payAt } from './pay.ts';
@@ -27,9 +27,10 @@ export const graphCache = new WeakMap<Network, Map<string, Graph>>();
  */
 export function graphFor(s: GameState, ctx: Ctx): Graph {
 	const r = walkRadius(s.upgrades.wagons);
-	const modes = modesFor(s.tier);
+	const modes = modesFor(ctx.city, tierIn(s, ctx.city));
 	const off = modes.includes('ferry') ? [...(ctx.offRoutes ?? [])].sort() : [];
-	if (!r && modes.length === 3) return ctx.graph;
+	// The city's starting services are what ctx.graph was built with.
+	if (!r && modes.length === ctx.city.baseModes.length && modes.every((m) => ctx.city.baseModes.includes(m))) return ctx.graph;
 	const key = `${r}|${modes.join()}|${off.join()}`;
 	let m = graphCache.get(ctx.net);
 	if (!m) graphCache.set(ctx.net, (m = new Map()));
@@ -40,9 +41,9 @@ export function graphFor(s: GameState, ctx: Ctx): Graph {
 	return m.get(key)!;
 }
 
-/** Can this company book cargo on this mode? */
-export function modeAllowed(s: GameState, mode: string): boolean {
-	return mode === 'walk' || (modesFor(s.tier) as string[]).includes(mode);
+/** Can this company book cargo on this mode in the city being played? */
+export function modeAllowed(s: GameState, ctx: Ctx, mode: string): boolean {
+	return mode === 'walk' || (modesFor(ctx.city, tierIn(s, ctx.city)) as string[]).includes(mode);
 }
 
 /** Is it snowing on the network? Snow hits buses hardest. */
@@ -188,6 +189,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	}
 	s.ledger.push({
 		contractId: sh.contract.id,
+		...(sh.city ? { city: sh.city } : {}),
 		day: sh.contract.day,
 		kind: sh.contract.kind,
 		payout: pay,
@@ -207,7 +209,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	const served = new Set(s.served);
 	for (const x of [sh.contract.from, sh.contract.to, sh.contract.via]) if (x && !served.has(x)) s.served.push(x);
 	const est = sh.lots.some((l) => l.estimated) ? ' (dispatcher’s estimate)' : '';
-	const who = c ? ` for ${clientById(c)?.name}` : '';
+	const who = c ? ` for ${clientById(cityPack(sh.city ?? s.city), c)?.name}` : '';
 	log(
 		s,
 		ctx,
@@ -225,6 +227,8 @@ export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: Route
 	const id = `S${++s.seq}`;
 	s.shipments.unshift({
 		id,
+		// Home-city work carries no city, so saves stay as they were; an office's work names its city.
+		...(ctx.city.id !== s.city ? { city: ctx.city.id } : {}),
 		contract: c,
 		acceptedAt: ctx.now,
 		tariff,
@@ -283,8 +287,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	const byIdRecord = Object.fromEntries(byId);
 	const loaded = new Map<string, number>();
 	const conds = combine(conditions(ctx.now, alerts));
-	const rulesOn = unlocked(s.tier, 'rules');
-	const shuttles = s.upgrades.wagons > 0 || modesFor(s.tier).includes('bus');
+	const rulesOn = unlocked(ctx.city, tierIn(s, ctx.city), 'rules');
+	const shuttles = s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
 
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active') continue;

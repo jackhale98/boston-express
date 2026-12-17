@@ -29,7 +29,7 @@ import {
 	type Shipment
 } from './engine.ts';
 import { ferriesOff } from '../feed';
-import { conditions, unlocked, weekOf } from './meta.ts';
+import { conditions, homeOf, unlocked, weekOf } from './meta.ts';
 import { buildGraph, type Graph } from './routing.ts';
 
 const SAVE_KEY = 'bx.game';
@@ -65,7 +65,7 @@ class Game {
 			this.graphFor = net.fetchedAt;
 		}
 		const now = Date.now();
-		return { net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
+		return { city: homeOf(this.state ?? {}), net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
 	}
 
 	async init() {
@@ -95,7 +95,7 @@ class Game {
 			this.starter = starterContract(c.net, c.graph, day);
 			this.offers = mailOffers(c.net, c.graph, weekOf(day));
 		}
-		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, unlocked(this.state?.tier ?? 0, 'rescue') ? 3 : 2);
+		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, this.state && unlocked(homeOf(this.state), this.state.tier, 'rescue') ? 3 : 2);
 		// Live jobs follow the trains, but planning routes costs a little: once a minute is plenty.
 		if (c.now - this.liveAt > 60_000) {
 			this.liveAt = c.now;

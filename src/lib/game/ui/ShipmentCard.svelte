@@ -4,7 +4,7 @@
 	import { network } from '../../network.svelte';
 	import { game } from '../store.svelte';
 	import { activeMinutes, CARGO, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
-	import { clientById } from '../meta';
+	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 
 	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
@@ -21,7 +21,7 @@
 		return sh.lots.map((l) => ({ lot: l, w: whereIs(net, sh, l, live.vehicles, now) }));
 	});
 	const route = $derived(lots[0]?.w.stations ?? []);
-	const client = $derived(sh.contract.client ? clientById(sh.contract.client) : undefined);
+	const client = $derived(sh.contract.client ? clientById(cityPack(sh.city ?? game.state?.city), sh.contract.client) : undefined);
 	const elapsed = $derived(Math.round(activeMinutes(sh, now)));
 	const strandedRoutes = $derived([...new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId))]);
 	const statusClass = $derived(p ? p.status : 'ontrack');
