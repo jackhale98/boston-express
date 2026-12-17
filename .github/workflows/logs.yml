@@ -1,6 +1,6 @@
 # Reads the Dispatcher's recent error logs from Workers Logs (the last two hours) into this run's log.
 # Runs when this file changes; edit the comment below to run it again.
-# run: 5
+# run: 6
 name: Dispatcher logs
 on:
   push:
@@ -17,10 +17,10 @@ jobs:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          from=$(date -d '2026-12-17T23:00:00Z' +%s)000; to=$(date -d '2026-12-17T23:59:00Z' +%s)000
+          from=$(date -d '2026-12-17T23:00:00Z' +%s)000; to=$(date -d '2026-12-18T00:00:00Z' +%s)000
           cat > q.json <<JSON
           {"queryId":"dispatcher-errors","timeframe":{"from":$from,"to":$to},"view":"events","limit":100,
-           "parameters":{"filters":[{"key":"$workers.event.response.status","operation":"gte","type":"number","value":400}]}}
+           "parameters":{"filters":[{"key":"$workers.event.response.status","operation":"gte","type":"number","value":300}]}}
           JSON
           curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/observability/telemetry/query" \
             -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data @q.json > out.json
