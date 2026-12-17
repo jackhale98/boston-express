@@ -50,7 +50,9 @@ sw.addEventListener('fetch', (event) => {
 		(async () => {
 			const cache = await caches.open(SHELL);
 			const path = url.pathname;
-			if (ASSETS.includes(path)) {
+			// The page itself is network-first so a new deploy shows up on the next open;
+			// hashed build files and icons are cache-first.
+			if (req.mode !== 'navigate' && ASSETS.includes(path)) {
 				const hit = await cache.match(path);
 				if (hit) return hit;
 			}

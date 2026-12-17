@@ -150,7 +150,7 @@
 		{/if}
 
 		<h2>Service by hour</h2>
-		<p class="small muted">Scheduled departures today toward {dir0}. Real waits from history arrive with the Almanac.</p>
+		<p class="small muted">Scheduled departures per hour today, counting one direction of every line here{station.routes.length === 1 ? ` (toward ${dir0})` : ''}. Measured waits from history come with the Almanac.</p>
 		{#if perHour === null}
 			<p class="muted">Loading the schedule…</p>
 		{:else if perHour.length === 0 || perHour.every((n) => n === 0)}
