@@ -24,3 +24,5 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .etl-cache/
 !.env.production
+# Written before each build from the city packs (scripts/welcome/cities.ts)
+static/welcome/cities.json
