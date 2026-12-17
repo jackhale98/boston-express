@@ -19,7 +19,8 @@ import {
 	type RouteOption,
 	type VehicleView
 } from '../../src/lib/game/engine.ts';
-import { bostonClock, kindTier, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+import { bostonClock, kindTier, T, TIERS, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+import { isCityRail } from '../../src/lib/netbuild.ts';
 import { buildGraph, legMinutes, WAIT } from '../../src/lib/game/routing.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
 import { cityNet } from './city.ts';
@@ -88,7 +89,7 @@ function play(st: Strategy, seed: number): Result {
 		strategy: st,
 		firstPayMin: null,
 		firstUpgradeMin: null,
-		tierDays: Array(7).fill(null),
+		tierDays: Array(TIERS.length).fill(null),
 		cash: [],
 		deliveries: 0,
 		onTime: 0,
@@ -166,15 +167,15 @@ function play(st: Strategy, seed: number): Result {
 					const counts = new Map<string, number>();
 					for (const l of s.ledger) for (const x of [l.from, l.to]) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
 					const cands = Object.values(net.stations)
-						.filter((x) => !owned.has(x.id))
+						.filter((x) => !owned.has(x.id) && x.routes.some((rt) => isCityRail(net.routes.find((q) => q.id === rt)?.mode ?? 'bus')))
 						.sort((a, b) => b.routes.length * 50 + (counts.get(b.id) ?? 0) - (a.routes.length * 50 + (counts.get(a.id) ?? 0)));
 					const pickAt = st === 'cheapest' ? cands[cands.length - 1] : cands[0];
 					if (pickAt && apply({ type: 'open-branch', station: pickAt.id }, now)) res.spentOnGoals += cost;
 				}
 			}
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: 'Red' }, now);
-			if (s.tier >= 5 && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
-			if (s.tier >= 4) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
+			if (s.tier >= T.rules && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
+			if (s.tier >= T.mail) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
 			const rescues = rescueContracts(net, graph, day, live);
 			const free = slots(s.upgrades.depot) - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
 			if (free <= 0) continue;
@@ -272,6 +273,35 @@ function play(st: Strategy, seed: number): Result {
 	const pct = (x: number) => `${Math.round((100 * x) / Math.max(1, multi))}%`;
 	console.log(
 		`Route choice over ${n} board contracts: ${multi} offer a choice; cheapest is also fastest ${pct(cheapFast)}, also fastest and safest ${pct(cheapFastSafe)}; cheapest misses the full-pay window ${pct(cheapMissesWindow)}; median spread $${med(tSpread)} and ${med(mSpread)} min.\n`
+	);
+}
+
+// The same, for a company holding the Street routes and Harbor charters, over the whole board.
+{
+	const s0 = { ...newGame(START), tier: T.harbor };
+	let n = 0,
+		multi = 0,
+		cheapFast = 0,
+		viaBus = 0,
+		viaBoat = 0;
+	const kinds = new Map<string, number>();
+	for (let d = 0; d < 14; d++) {
+		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(START + d * 86_400_000 + 3600_000));
+		for (const c of dailyBoard(net, graph, day)) {
+			const o = optionsForContract(s0, { net, graph, now: START + 3 * 3600_000 }, c);
+			if (!o.length) continue;
+			n++;
+			kinds.set(c.kind, (kinds.get(c.kind) ?? 0) + 1);
+			if (o.some((x) => x.legs.some((l) => l.mode === 'bus'))) viaBus++;
+			if (o.some((x) => x.legs.some((l) => l.mode === 'ferry'))) viaBoat++;
+			if (o.length < 2) continue;
+			multi++;
+			const cheap = [...o].sort((a, b) => a.tariff - b.tariff || a.minutes - b.minutes)[0];
+			if (cheap.minutes === Math.min(...o.map((x) => x.minutes))) cheapFast++;
+		}
+	}
+	console.log(
+		`With boats and buses: ${n} board contracts, ${multi} offer a choice; cheapest is also fastest ${Math.round((100 * cheapFast) / Math.max(1, multi))}%; a bus option on ${viaBus}, a boat option on ${viaBoat}; street jobs ${kinds.get('street') ?? 0}, harbor jobs ${kinds.get('harbor') ?? 0}.\n`
 	);
 }
 

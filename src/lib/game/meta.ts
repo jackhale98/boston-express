@@ -11,6 +11,8 @@ export type CargoKind =
 	| 'vip'
 	| 'multidrop'
 	| 'mainline'
+	| 'street'
+	| 'harbor'
 	| 'mail';
 
 export type UpgradeKey = 'porters' | 'depot' | 'telegraph' | 'insurance' | 'wagons' | 'hoist' | 'cold' | 'charters';
@@ -27,6 +29,7 @@ export interface Progress {
 }
 
 export interface Tier {
+	id: TierId;
 	name: string;
 	rule: string;
 	need: Partial<Progress>;
@@ -34,9 +37,12 @@ export interface Tier {
 	upgrades: UpgradeKey[];
 }
 
+export type TierId = 'cartage' | 'heavy' | 'street' | 'perishables' | 'mainline' | 'harbor' | 'mail' | 'rules' | 'rescue';
+
 /** Each tier adds a rule to learn, not just bigger numbers. */
 export const TIERS: Tier[] = [
 	{
+		id: 'cartage',
 		name: 'City cartage',
 		rule: 'Parcels on the subway, plus morning newspapers and evening theatre programmes that only run at those hours.',
 		need: {},
@@ -44,6 +50,7 @@ export const TIERS: Tier[] = [
 		upgrades: ['porters', 'depot', 'telegraph', 'insurance']
 	},
 	{
+		id: 'heavy',
 		name: 'Heavy freight',
 		rule: 'Heavy goods need a working elevator wherever they are loaded or change trains. Fragile glass cracks a little at every change. Bulk needs several trains.',
 		need: { deliveries: 8 },
@@ -51,41 +58,73 @@ export const TIERS: Tier[] = [
 		upgrades: ['hoist', 'wagons']
 	},
 	{
+		id: 'street',
+		name: 'Street routes',
+		rule: 'The Silver Line and the frequent buses join your network, stopping at stations and the big bus terminals. Cheap, but a bus holds a few crates and traffic and snow hit it hardest. Cargo can ride the shuttle buses past a closed stretch of track.',
+		need: { deliveries: 16, onTime: 8 },
+		kinds: ['street'],
+		upgrades: []
+	},
+	{
+		id: 'perishables',
 		name: 'Perishables',
 		rule: 'Fish and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way.',
-		need: { deliveries: 22, onTime: 14 },
+		need: { deliveries: 26, onTime: 16 },
 		kinds: ['perishables', 'vip', 'multidrop'],
 		upgrades: ['cold']
 	},
 	{
+		id: 'mainline',
 		name: 'Mainline',
 		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high.',
-		need: { deliveries: 38, repTotal: 24 },
+		need: { deliveries: 42, repTotal: 26 },
 		kinds: ['mainline'],
 		upgrades: ['charters']
 	},
 	{
+		id: 'harbor',
+		name: 'Harbor',
+		rule: 'Ferries to Hingham, Hull, Charlestown and across the harbor. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable, some sail only in summer, and wind cancels sailings.',
+		need: { deliveries: 52, lines: 5 },
+		kinds: ['harbor'],
+		upgrades: []
+	},
+	{
+		id: 'mail',
 		name: 'Mail routes',
 		rule: 'Sign standing mail routes that run every few hours, day after day, and pay while you are away.',
-		need: { deliveries: 56, lines: 5 },
+		need: { deliveries: 64, lines: 6 },
 		kinds: ['mail'],
 		upgrades: []
 	},
 	{
+		id: 'rules',
 		name: 'Dispatcher rules',
 		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains.',
-		need: { deliveries: 76, mailRuns: 8 },
+		need: { deliveries: 84, mailRuns: 8 },
 		kinds: [],
 		upgrades: []
 	},
 	{
+		id: 'rescue',
 		name: 'Rescue division',
 		rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
-		need: { deliveries: 98, rescues: 3 },
+		need: { deliveries: 106, rescues: 3 },
 		kinds: [],
 		upgrades: []
 	}
 ];
+
+/** Tier numbers by name, so rules read `s.tier >= T.mail` rather than a bare index. */
+export const T = Object.fromEntries(TIERS.map((t, i) => [t.id, i])) as Record<TierId, number>;
+
+/** The tiers before Street routes and Harbor were added, mapped to where they sit now (saves before engine 5). */
+export const OLD_TIER_TO_NEW = [T.cartage, T.heavy, T.perishables, T.mainline, T.mail, T.rules, T.rescue];
+
+/** Modes a company may book on at this tier: rail from the start, buses and boats with their charters. */
+export function modesFor(tier: number): ('subway' | 'light' | 'commuter' | 'bus' | 'ferry')[] {
+	return ['subway', 'light', 'commuter', ...(tier >= T.street ? (['bus'] as const) : []), ...(tier >= T.harbor ? (['ferry'] as const) : [])];
+}
 
 export function tierReached(p: Progress): number {
 	let t = 0;
@@ -116,16 +155,17 @@ export interface Client {
 
 /** Recurring customers. Each remembers how you treated them. */
 export const CLIENTS: Client[] = [
-	{ id: 'transcript', name: 'The Evening Transcript', trade: 'newspaper', kinds: ['newspapers', 'parcels'] },
+	{ id: 'transcript', name: 'The Evening Transcript', trade: 'newspaper', kinds: ['newspapers', 'parcels', 'street'] },
 	{ id: 'tremont', name: 'Tremont Street Theatre', trade: 'theatre', kinds: ['programmes', 'vip'] },
-	{ id: 'hollis', name: 'Hollis and Daughters', trade: 'fishmongers', kinds: ['perishables'] },
+	{ id: 'hollis', name: 'Hollis and Daughters', trade: 'fishmongers', kinds: ['perishables', 'harbor'] },
 	{ id: 'copley', name: 'Copley Glassworks', trade: 'glassmakers', kinds: ['fragile'] },
 	{ id: 'foundry', name: 'Atlantic Stove Foundry', trade: 'ironworks', kinds: ['heavy'] },
 	{ id: 'faneuil', name: 'Faneuil Provisions', trade: 'grocers', kinds: ['bulk', 'perishables'] },
 	{ id: 'beacon', name: 'Beacon Hill Milliners', trade: 'hatters', kinds: ['parcels', 'vip', 'multidrop'] },
-	{ id: 'granite', name: 'Quincy Granite Company', trade: 'quarry', kinds: ['mainline', 'heavy'] },
-	{ id: 'colony', name: 'Old Colony Cranberry Growers', trade: 'growers', kinds: ['mainline', 'perishables'] },
-	{ id: 'dock', name: 'Long Wharf Chandlery', trade: 'ship suppliers', kinds: ['bulk', 'parcels'] },
+	{ id: 'granite', name: 'Quincy Granite Company', trade: 'quarry', kinds: ['mainline', 'heavy', 'harbor'] },
+	{ id: 'colony', name: 'Old Colony Cranberry Growers', trade: 'growers', kinds: ['mainline', 'perishables', 'harbor'] },
+	{ id: 'dock', name: 'Long Wharf Chandlery', trade: 'ship suppliers', kinds: ['bulk', 'parcels', 'harbor'] },
+	{ id: 'dudley', name: 'Dudley Street Dry Goods', trade: 'drapers', kinds: ['street', 'parcels'] },
 	{ id: 'apothecary', name: 'Scollay Apothecary', trade: 'chemists', kinds: ['fragile', 'vip', 'multidrop'] },
 	{ id: 'post', name: 'Boston Post Office', trade: 'mail', kinds: ['mail'] }
 ];
@@ -196,12 +236,14 @@ export const OBJECTIVES: ObjectiveTemplate[] = [
 	{ id: 'lines3', text: 'Use three different lines today', reward: 45, minTier: 0 },
 	{ id: 'profit150', text: 'Clear $150 profit today', reward: 50, minTier: 0 },
 	{ id: 'newstation', text: 'Deliver to a station you have never served', reward: 35, minTier: 0 },
-	{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, minTier: 1 },
-	{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, minTier: 2 },
-	{ id: 'commuter', text: 'Send something by Commuter Rail', reward: 70, minTier: 3 },
+	{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, minTier: T.heavy },
+	{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, minTier: T.perishables },
+	{ id: 'commuter', text: 'Send something by Commuter Rail', reward: 70, minTier: T.mainline },
 	{ id: 'rescue', text: 'Complete a rescue job', reward: 80, minTier: 0 },
-	{ id: 'event', text: 'Seize a live job', reward: 60, minTier: 1 },
-	{ id: 'branch', text: 'Deliver a job posted by one of your branches', reward: 70, minTier: 3 }
+	{ id: 'event', text: 'Seize a live job', reward: 60, minTier: T.heavy },
+	{ id: 'branch', text: 'Deliver a job posted by one of your branches', reward: 70, minTier: T.mainline },
+	{ id: 'bus', text: 'Deliver something that rode a bus', reward: 35, minTier: T.street },
+	{ id: 'boat', text: 'Deliver something that crossed the harbor by boat', reward: 65, minTier: T.harbor }
 ];
 
 export const RANKS: { name: string; min: number }[] = [

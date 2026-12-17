@@ -1,11 +1,13 @@
 // The long game: branch offices at real stations, line medals for serving every station on a line,
 // and a company history of named milestones. Pure data and functions; the engine applies them.
 import type { Network } from '../network.svelte';
+import { isRail } from '../netbuild.ts';
+import { T } from './meta.ts';
 
 // ---------- branch offices ----------
 
 /** Branches open with the Perishables charter, once the company has a little capital. */
-export const BRANCH_TIER = 2;
+export const BRANCH_TIER = T.perishables;
 /** Each branch costs more than the last: a long ladder to climb. */
 export const branchCost = (owned: number) => Math.round((400 * 1.4 ** owned) / 10) * 10;
 /** Daily upkeep of the n-th branch (0-based): rent, a clerk and a stove. */
@@ -24,10 +26,13 @@ export interface Branch {
 
 // ---------- line medals ----------
 
-/** Lines that carry a medal: every subway and streetcar line, and every Commuter Rail line. */
+/**
+ * Lines that carry a medal: every subway and streetcar line, and every Commuter Rail line. Boats and
+ * buses have too few stops on the network to be worth one.
+ */
 export function medalLines(net: Network): { id: string; name: string; stations: string[]; commuter: boolean }[] {
 	return net.routes
-		.filter((r) => r.id !== 'CR-Foxboro')
+		.filter((r) => r.id !== 'CR-Foxboro' && isRail(r.mode))
 		.map((r) => ({
 			id: r.id,
 			name: r.name,

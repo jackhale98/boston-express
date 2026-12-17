@@ -1,11 +1,30 @@
 // The daily contract board. Seeded by the Boston service date, so every player sees the same board:
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
+import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { bostonClock, CLIENTS, kindTier, type CargoKind } from './meta.ts';
-import { estimateMinutes, plan, type Graph } from './routing.ts';
+import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 
-export const BOARD_VERSION = 2;
+/** Bumped with the Street routes and Harbor charters: the board's stations changed shape. */
+export const BOARD_VERSION = 3;
+
+const modeMap = new WeakMap<Network, Map<string, Mode>>();
+function modesOf(net: Network) {
+	let m = modeMap.get(net);
+	if (!m) modeMap.set(net, (m = new Map(net.routes.map((r) => [r.id, r.mode]))));
+	return m;
+}
+/** On the subway or a streetcar line: where every company can reach from the start. */
+export function onCityRail(net: Network, s: { routes: string[] }): boolean {
+	const m = modesOf(net);
+	return s.routes.some((rt) => isCityRail(m.get(rt) ?? 'subway'));
+}
+/** Served only by this mode: a ferry landing, or a bus terminal no train reaches. */
+export function onlyBy(net: Network, s: { routes: string[] }, mode: Mode): boolean {
+	const m = modesOf(net);
+	return s.routes.length > 0 && s.routes.every((rt) => m.get(rt) === mode);
+}
 
 /** Boston service day: trains after midnight still belong to yesterday until 3 am. */
 export function serviceDay(now: number): string {
@@ -76,7 +95,7 @@ function make(
 	to: string,
 	extra: Partial<Contract> = {},
 	avoid?: Set<string>
-): Contract | null {
+): (Contract & { legs?: string[] }) | null {
 	let legs = plan(net, g, from, to, { avoidRoutes: avoid });
 	if (extra.via) {
 		const a = plan(net, g, from, extra.via, { avoidRoutes: avoid });
@@ -86,7 +105,9 @@ function make(
 	if (!legs) return null;
 	const best = estimateMinutes(legs, 4);
 	const spec = CARGO[kind];
+	const modes = kind === 'street' || kind === 'harbor' ? { legs: legs.map((l) => l.mode as string) } : {};
 	return {
+		...modes,
 		id,
 		day,
 		kind,
@@ -103,9 +124,13 @@ function make(
 	};
 }
 
-export function dailyBoard(net: Network, g: Graph, day: string): Contract[] {
+/**
+ * The day's board. `ferriesIdle` lists ferry routes with no sailing today (seasonal ones in winter):
+ * harbor work is only posted where boats run. It only changes the harbor job, which has its own seed.
+ */
+export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle?: string[] } = {}): Contract[] {
 	const r = rng(hash(`${day}|v${BOARD_VERSION}`));
-	const isCity = (s: { routes: string[] }) => s.routes.some((rt) => net.routes.find((x) => x.id === rt)?.mode !== 'commuter');
+	const isCity = (s: { routes: string[] }) => onCityRail(net, s);
 	const city = Object.values(net.stations).filter(isCity);
 	const crOnly = Object.values(net.stations).filter((s) => !isCity(s));
 	const out: Contract[] = [];
@@ -154,8 +179,58 @@ export function dailyBoard(net: Network, g: Graph, day: string): Contract[] {
 			break;
 		}
 	}
+	const street = streetJob(net, day, city);
+	if (street) out.push(street);
+	const harbor = harborJob(net, day, city, o.ferriesIdle ?? net.routes.filter((x) => x.seasonal).map((x) => x.id));
+	if (harbor) out.push(harbor);
 	return out;
 }
+
+/** Street parcels: to or from a bus terminal no train reaches, by the frequent buses. */
+function streetJob(net: Network, day: string, city: Network['stations'][string][]): Contract | null {
+	const terminals = Object.values(net.stations).filter((s) => onlyBy(net, s, 'bus'));
+	if (!terminals.length) return null;
+	const r = rng(hash(`${day}|street|v${BOARD_VERSION}`));
+	const g = buildGraph(net, { modes: [...RAIL_MODES, 'bus'] });
+	const pool = [...terminals, ...city];
+	for (let tries = 0; tries < 60; tries++) {
+		const a = pick(r, terminals).id;
+		const b = pick(r, pool).id;
+		if (a === b) continue;
+		const km = kmBetween(net, a, b);
+		if (km < 2 || km > 7) continue;
+		const out = r() < 0.5;
+		const c = make(net, g, r, `${day}#street`, day, 'street', out ? a : b, out ? b : a);
+		if (c && c.legs?.some((l) => l === 'bus')) return stripLegs(c);
+	}
+	return null;
+}
+
+/** Harbor freight: from a ferry landing no train reaches, on a boat that sails today. */
+function harborJob(net: Network, day: string, city: Network['stations'][string][], idle: string[]): Contract | null {
+	const off = new Set(idle);
+	const sailing = net.routes.filter((x) => x.mode === 'ferry' && !off.has(x.id)).map((x) => x.id);
+	const landings = Object.values(net.stations).filter((s) => onlyBy(net, s, 'ferry') && s.routes.some((rt) => sailing.includes(rt)));
+	if (!landings.length) return null;
+	const r = rng(hash(`${day}|harbor|${sailing.join(',')}|v${BOARD_VERSION}`));
+	const g = buildGraph(net, { modes: [...RAIL_MODES, 'ferry'], offRoutes: off });
+	const pool = [...landings, ...city];
+	for (let tries = 0; tries < 60; tries++) {
+		const a = pick(r, landings).id;
+		const b = pick(r, pool).id;
+		if (a === b) continue;
+		const km = kmBetween(net, a, b);
+		if (km < 3 || km > 25) continue;
+		const out = r() < 0.6;
+		const c = make(net, g, r, `${day}#harbor`, day, 'harbor', out ? a : b, out ? b : a, { hours: [6, 18] });
+		if (c && c.legs?.some((l) => l === 'ferry')) return stripLegs(c);
+	}
+	return null;
+}
+const stripLegs = (c: Contract & { legs?: string[] }): Contract => {
+	const { legs: _, ...rest } = c;
+	return rest;
+};
 
 /**
  * A short first job for a new company: a few stops on one line from a busy station, generously paid,
@@ -163,10 +238,12 @@ export function dailyBoard(net: Network, g: Graph, day: string): Contract[] {
  */
 export function starterContract(net: Network, g: Graph, day: string): Contract | null {
 	const r = rng(hash(`starter|${day}`));
-	const hubs = Object.values(net.stations).filter((s) => s.routes.filter((x) => !x.startsWith('CR-')).length > 1);
+	const m = modesOf(net);
+	const cityRoute = (x: string) => isCityRail(m.get(x) ?? 'subway');
+	const hubs = Object.values(net.stations).filter((s) => s.routes.filter(cityRoute).length > 1);
 	for (let tries = 0; tries < 40 && hubs.length; tries++) {
 		const a = pick(r, hubs);
-		const pats = net.patterns.filter((p) => a.routes.includes(p.routeId) && !p.routeId.startsWith('CR-'));
+		const pats = net.patterns.filter((p) => a.routes.includes(p.routeId) && cityRoute(p.routeId));
 		const p = pick(r, pats);
 		const i = p.stops.indexOf(a.id);
 		const j = i + 3 + Math.floor(r() * 2);
@@ -183,11 +260,15 @@ export function rescueContracts(net: Network, g: Graph, day: string, alerts: Ale
 	for (const a of alerts) {
 		if (!['SUSPENSION', 'SHUTTLE'].includes(a.effect) || a.lifecycle === 'UPCOMING') continue;
 		const r = rng(hash(`rescue|${a.id}`));
-		const near = a.stops.length ? a.stops : Object.values(net.stations).filter((s) => s.routes.some((x) => a.routes.includes(x))).map((s) => s.id);
+		// Rescues are rail work: the trouble is on a train line, the goods go on by train.
+		if (!a.routes.some((x) => isRail(modesOf(net).get(x) ?? 'bus'))) continue;
+		const near = (a.stops.length ? a.stops : Object.values(net.stations).filter((s) => s.routes.some((x) => a.routes.includes(x))).map((s) => s.id)).filter(
+			(x) => net.stations[x] && onCityRail(net, net.stations[x])
+		);
 		if (!near.length) continue;
 		const from = pick(r, near);
 		if (!net.stations[from]) continue;
-		const city = Object.values(net.stations).filter((s) => !s.routes.some((x) => a.routes.includes(x)) && !s.routes.every((x) => x.startsWith('CR-')));
+		const city = Object.values(net.stations).filter((s) => !s.routes.some((x) => a.routes.includes(x)) && onCityRail(net, s));
 		for (let tries = 0; tries < 30; tries++) {
 			const to = pick(r, city);
 			const km = kmBetween(net, from, to.id);
@@ -206,7 +287,7 @@ export function rescueContracts(net: Network, g: Graph, day: string, alerts: Ale
 /** Three standing mail routes offered each week, the same for everyone. */
 export function mailOffers(net: Network, g: Graph, week: string): MailRoute[] {
 	const r = rng(hash(`mail|${week}`));
-	const city = Object.values(net.stations).filter((s) => s.routes.some((rt) => !rt.startsWith('CR-')));
+	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
 	const hubs = city.filter((s) => s.routes.length > 1);
 	const out: MailRoute[] = [];
 	for (let tries = 0; tries < 80 && out.length < 3; tries++) {
@@ -252,7 +333,7 @@ export function branchContracts(
 		if (!home) continue;
 		const r = rng(hash(`branch|${b.station}|${day}`));
 		const near = Object.values(net.stations).filter((x) => {
-			if (x.id === b.station) return false;
+			if (x.id === b.station || !onCityRail(net, x)) return false;
 			const km = kmBetween(net, b.station, x.id);
 			return km >= 2 && km <= 9;
 		});
@@ -268,7 +349,11 @@ export function branchContracts(
 		}
 		// Canvassing: the closest unserved station on any line through the branch.
 		const lineStations = Object.values(net.stations).filter(
-			(x) => x.id !== b.station && !served.has(x.id) && x.routes.some((rt) => home.routes.includes(rt)) && kmBetween(net, b.station, x.id) <= 30
+			(x) =>
+				x.id !== b.station &&
+				!served.has(x.id) &&
+				x.routes.some((rt) => home.routes.includes(rt) && !['bus', 'ferry'].includes(modesOf(net).get(rt) ?? '')) &&
+				kmBetween(net, b.station, x.id) <= 30
 		);
 		lineStations.sort((x, y) => kmBetween(net, b.station, x.id) - kmBetween(net, b.station, y.id));
 		for (const target of lineStations.slice(0, 4)) {
@@ -297,7 +382,7 @@ const ROUTE_WORDS = (net: Network, id: string) => net.routes.find((r) => r.id ==
 export function liveContracts(net: Network, g: Graph, day: string, alerts: AlertView[], vehicles: VehicleView[], now: number): Contract[] {
 	const out: Contract[] = [];
 	const nm = (id: string) => net.stations[id]?.name ?? id;
-	const city = Object.values(net.stations).filter((s) => s.routes.some((rt) => !rt.startsWith('CR-')));
+	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
 	const current = alerts.filter((a) => a.lifecycle !== 'UPCOMING');
 	const within = (r: () => number, from: string, lo: number, hi: number, pool = city) => {
 		for (let tries = 0; tries < 40; tries++) {
@@ -309,10 +394,10 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	};
 
 	// A broken elevator: heavy goods there need a hoist to come down to the platform.
-	const lifts = current.filter((a) => a.effect === 'ELEVATOR_CLOSURE' && a.stops.some((x) => net.stations[x]));
+	const lifts = current.filter((a) => a.effect === 'ELEVATOR_CLOSURE' && a.stops.some((x) => net.stations[x] && onCityRail(net, net.stations[x])));
 	lifts.sort((a, b) => hash(`${day}|${a.id}`) - hash(`${day}|${b.id}`));
 	for (const a of lifts.slice(0, 2)) {
-		const from = a.stops.find((x) => net.stations[x])!;
+		const from = a.stops.find((x) => net.stations[x] && onCityRail(net, net.stations[x]))!;
 		const r = rng(hash(`event|elevator|${a.id}|${day}`));
 		const to = within(r, from, 2, 7);
 		const c = to && make(net, g, r, `event:elevator:${a.id}:${day}`, day, 'heavy', from, to, {
@@ -340,7 +425,7 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	const byRoute = new Map<string, number[]>();
 	for (const v of vehicles) {
 		const p = v.carriages.map((c) => c.pct).filter((x): x is number => x !== null);
-		if (!p.length || v.routeId.startsWith('CR-')) continue;
+		if (!p.length || !isCityRail(modesOf(net).get(v.routeId) ?? 'bus')) continue;
 		(byRoute.get(v.routeId) ?? byRoute.set(v.routeId, []).get(v.routeId)!).push(p.reduce((x, y) => x + y, 0) / p.length);
 	}
 	const packed = [...byRoute.entries()].filter(([, ps]) => ps.filter((x) => x > 60).length >= 2).sort((a, b) => b[1].length - a[1].length);

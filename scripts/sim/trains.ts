@@ -6,7 +6,7 @@ import { cityNet } from './city.ts';
 
 const net = cityNet();
 // ---------- trains ----------
-export const HEADWAY: Record<string, number> = { subway: 8, light: 10, commuter: 55 };
+export const HEADWAY: Record<string, number> = { subway: 8, light: 10, commuter: 55, bus: 10, ferry: 50 };
 export interface Run {
 	id: string;
 	label: string;
@@ -31,7 +31,9 @@ export function scheduleDay(dayStart: number, r: () => number): Run[] {
 			for (let i = 1; i < p.stops.length; i++) {
 				const a = net.stations[p.stops[i - 1]],
 					b = net.stations[p.stops[i]];
-				let m = legMinutes(haversineKm(a.lat, a.lon, b.lat, b.lon), mode) * slow + 0.5;
+				// Buses are the least dependable: traffic slows a third of them badly.
+				const traffic = mode === 'bus' && r() < 0.33 ? 1.35 : 1;
+				let m = legMinutes(p.hopKm?.[i - 1] ?? haversineKm(a.lat, a.lon, b.lat, b.lon), mode) * slow * traffic + 0.5;
 				if (i === holdAt) m += 4 + r() * 11;
 				times.push(times[i - 1] + m * 60_000);
 			}

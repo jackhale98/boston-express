@@ -56,3 +56,50 @@ export function fixtureNet(): Network {
 		shapes: {}
 	};
 }
+
+/**
+ * The same made-up network with boats and buses: a frequent bus from a terminal no train reaches
+ * (with kerbside stops folded into its hops), a Silver Line run, a year-round ferry from a far landing
+ * to the downtown wharf station, and a seasonal ferry.
+ */
+export function fixtureNetModes(): Network {
+	const net = fixtureNet();
+	const extra = (id: string, mode: 'bus' | 'ferry', sort: number, seasonal = false) => ({
+		id,
+		name: mode === 'bus' ? (id === '741' ? 'SL1' : `Route ${id}`) : `${id} ferry`,
+		short: id,
+		color: mode === 'ferry' ? '#008eaa' : '#ffc72c',
+		textColor: '#000',
+		type: mode === 'ferry' ? 4 : 3,
+		mode,
+		directionNames: ['Out', 'In'],
+		directionDestinations: ['out', 'in'],
+		sort,
+		...(seasonal ? { seasonal: true } : {})
+	});
+	net.version = 5;
+	net.routes.push(extra('28', 'bus', 10), extra('741', 'bus', 11), extra('Boat-F1', 'ferry', 20), extra('Boat-F6', 'ferry', 21, true));
+	const add = (id: string, lat: number, lon: number, routes: string[]) => {
+		net.stations[id] ??= st(id, lat, lon, []);
+		for (const r of routes) if (!net.stations[id].routes.includes(r)) net.stations[id].routes.push(r);
+	};
+	add('nub', 42.322, -71.095, ['28']);
+	add('b5', 0, 0, ['28']);
+	add('a3', 0, 0, ['28']);
+	add('d3', 0, 0, ['741']);
+	add('a5', 0, 0, ['741', 'Boat-F1', 'Boat-F6']);
+	add('hing', 42.25, -70.92, ['Boat-F1']);
+	add('win', 42.37, -70.97, ['Boat-F6']);
+	const busBoth = (id: string, routeId: string, stops: string[], hopKm: number[]): Pattern[] => [
+		{ id: `${id}0`, routeId, direction: 0, headsign: stops[stops.length - 1].toUpperCase(), stops, hopKm },
+		{ id: `${id}1`, routeId, direction: 1, headsign: stops[0].toUpperCase(), stops: [...stops].reverse(), hopKm: [...hopKm].reverse() }
+	];
+	net.patterns.push(
+		...busBoth('R28', '28', ['nub', 'b5', 'a3'], [1.6, 3.6]),
+		...busBoth('SL1', '741', ['d3', 'a5'], [2.8]),
+		...both('F1', 'Boat-F1', ['hing', 'a5'], 'HING', 'A5'),
+		...both('F6', 'Boat-F6', ['win', 'a5'], 'WIN', 'A5')
+	);
+	net.passThrough = { '28|kerb-1': 'b5', '28|kerb-2': 'a3' };
+	return net;
+}

@@ -1,5 +1,6 @@
 // A synthetic city shaped like Boston's network, for balance simulation: four subway lines crossing
-// downtown, two streetcar branches, and a Commuter Rail line reaching 40 km out.
+// downtown, two streetcar branches, a Commuter Rail line reaching 40 km out, two frequent buses from
+// terminals no train reaches, and two ferries (a long one down the harbor, a short hop across it).
 import type { Network, Pattern, Route, Station } from '../../src/lib/network.svelte';
 
 const LAT0 = 42.36,
@@ -16,11 +17,14 @@ export function cityNet(): Network {
 		if (!s.routes.includes(route)) s.routes.push(route);
 		return id;
 	};
-	const line = (id: string, mode: 'subway' | 'light' | 'commuter', pts: [string, number, number][]) => {
-		routes.push({ id, name: `${id} line`, short: id, color: '#333', textColor: '#fff', type: mode === 'commuter' ? 2 : mode === 'light' ? 0 : 1, mode, directionNames: ['Out', 'In'], directionDestinations: [pts[pts.length - 1][0], pts[0][0]], sort: routes.length });
+	const TYPE = { subway: 1, light: 0, commuter: 2, bus: 3, ferry: 4 } as const;
+	const line = (id: string, mode: keyof typeof TYPE, pts: [string, number, number][]) => {
+		routes.push({ id, name: mode === 'bus' ? `Route ${id}` : `${id} line`, short: id, color: '#333', textColor: '#fff', type: TYPE[mode], mode, directionNames: ['Out', 'In'], directionDestinations: [pts[pts.length - 1][0], pts[0][0]], sort: routes.length });
 		const stops = pts.map(([n, x, y]) => add(n, x, y, id));
-		patterns.push({ id: `${id}-0`, routeId: id, direction: 0, headsign: pts[pts.length - 1][0], stops });
-		patterns.push({ id: `${id}-1`, routeId: id, direction: 1, headsign: pts[0][0], stops: [...stops].reverse() });
+		// Buses wind along streets: a quarter longer than the straight line between hubs.
+		const hopKm = mode === 'bus' ? pts.slice(1).map(([, x, y], i) => +(Math.hypot(x - pts[i][1], y - pts[i][2]) * 1.25).toFixed(2)) : undefined;
+		patterns.push({ id: `${id}-0`, routeId: id, direction: 0, headsign: pts[pts.length - 1][0], stops, ...(hopKm ? { hopKm } : {}) });
+		patterns.push({ id: `${id}-1`, routeId: id, direction: 1, headsign: pts[0][0], stops: [...stops].reverse(), ...(hopKm ? { hopKm: [...hopKm].reverse() } : {}) });
 	};
 	const radial = (prefix: string, dx: number, dy: number, n: number, spacing = 1.1): [string, number, number][] =>
 		Array.from({ length: n }, (_, i) => [`${prefix}${i + 1}`, dx * spacing * (i + 1), dy * spacing * (i + 1)] as [string, number, number]);
@@ -35,5 +39,9 @@ export function cityNet(): Network {
 	line('GreenE', 'light', [PARK, ...radial('GrE', -0.6, -0.7, 6)]);
 	line('CR-West', 'commuter', [DTX, ['OrS2', -0.8, -2.2], ...radial('Far', -1, -0.4, 6, 6)]);
 	add('OrS2', -0.8, -2.2, 'CR-West');
-	return { version: 4, fetchedAt: 1, routes, stations, patterns, childToParent: {}, shapes: {} };
+	line('28', 'bus', [['BusT', -2.5, -5], ['OrS4', -1.76, -4.4], ['RedS2', 0.44, -2.2], DTX]);
+	line('741', 'bus', [['Air', 3, 1.5], ['Bl2', 2.2, 1.1], DTX]);
+	line('Boat-F1', 'ferry', [['Hing', 10, -12], GOV]);
+	line('Boat-F4', 'ferry', [['Navy', 0.8, 2.2], GOV]);
+	return { version: 5, fetchedAt: 1, routes, stations, patterns, childToParent: {}, shapes: {} };
 }

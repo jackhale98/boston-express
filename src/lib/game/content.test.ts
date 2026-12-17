@@ -19,7 +19,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNet } from './fixtures';
-import { tierReached, TIERS } from './meta';
+import { T, tierReached, TIERS } from './meta';
 import { buildGraph, options, WALK } from './routing';
 
 /** The standard-service option, so these tests aren't about economy or priority loading. */
@@ -100,7 +100,7 @@ describe('tiers and locks', () => {
 		const next = settle(s, { type: 'catchup' }, ctx(T0));
 		expect(next.tier).toBe(1);
 		expect(next.log[0].text).toMatch(TIERS[1].name);
-		expect(tierReached({ deliveries: 120, onTime: 100, repTotal: 60, lines: 6, mailRuns: 10, rescues: 3 })).toBe(6);
+		expect(tierReached({ deliveries: 120, onTime: 100, repTotal: 60, lines: 6, mailRuns: 10, rescues: 3 })).toBe(T.rescue);
 	});
 
 	it('refuses cargo the company is not chartered for', () => {
@@ -202,7 +202,7 @@ describe('new mechanics', () => {
 	});
 
 	it('the crowding rule waits for an emptier train', () => {
-		let s = richGame(5);
+		let s = richGame(T.rules);
 		s.rules = { reroute: false, liftOut: false, crowdLimit: 50 };
 		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
@@ -213,7 +213,7 @@ describe('new mechanics', () => {
 	});
 
 	it('the reroute rule steers around a suspension by itself', () => {
-		let s = richGame(5);
+		let s = richGame(T.rules);
 		s.rules = { reroute: true, liftOut: false, crowdLimit: null };
 		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
@@ -225,7 +225,7 @@ describe('new mechanics', () => {
 	});
 
 	it('mail routes start runs on their own and pay on delivery', () => {
-		let s = richGame(4);
+		let s = richGame(T.mail);
 		const offer = mailOffers(net, graph, '2026-12-14')[0];
 		expect(offer).toBeTruthy();
 		s = settle(s, { type: 'sign-mail', offer }, ctx(T0));
@@ -240,7 +240,7 @@ describe('new mechanics', () => {
 	});
 
 	it('charters add room on one line', () => {
-		const s = richGame(3);
+		const s = richGame(T.mainline);
 		s.upgrades.charters = 2;
 		const next = settle(s, { type: 'charter', routeId: 'A' }, ctx(T0));
 		expect(next.charterLine).toBe('A');
