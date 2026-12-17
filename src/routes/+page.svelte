@@ -278,7 +278,7 @@
 			{:else if active.length}
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Picked up</li>
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-to" /></svg>Delivering to</li>
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h10" class="k-line k-a" /><path d="M12 12h10" class="k-line" /></svg>Still to ride, in each line’s colour</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h10" class="k-line k-a" /><path d="M12 12h10" class="k-line" /></svg>Still to ride</li>
 				{#if inTransitRoute.some((l) => l.faded)}
 					<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line k-done" /></svg>Already ridden</li>
 				{/if}
