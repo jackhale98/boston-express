@@ -168,7 +168,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 	recordMargin(sh, ctx.now, p);
 	if (p.status === 'night' && was !== 'night') {
 		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
-		log(s, ctx, 'warn', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around 5:30 am, ${how}.`, sh.id);
+		log(s, ctx, 'night', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around 5:30 am, ${how}.`, sh.id);
 		return;
 	}
 	if (p.status === 'lastcall' && was !== 'lastcall') {
@@ -176,7 +176,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 			(p.endSpareMin ?? 0) >= 0
 				? `about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
 				: `at this pace it misses the last trains by about ${Math.abs(p.endSpareMin ?? 0)} min`;
-		log(s, ctx, 'warn', `Racing the last trains with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)}: ${how}.`, sh.id);
+		log(s, ctx, 'last-call', `Racing the last trains with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)}: ${how}.`, sh.id);
 		return;
 	}
 	if (p.status !== 'late' || was === 'late') return;
@@ -188,7 +188,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 		const current = estimateMinutes(lot.legs.slice(lot.leg), handlingMinutes(s.upgrades.porters));
 		if (best < current - 3) tip = ` A different way from ${name(ctx, lot.at)} saves about ${Math.round(current - best)} min: consider a reroute.`;
 	}
-	log(s, ctx, 'warn', `${cap(sh.contract.goods)} for ${name(ctx, sh.contract.to)} is running late, about ${Math.abs(p.spareMin)} min over. Pay drops to about $${p.pay}.${tip}`, sh.id);
+	log(s, ctx, 'running-late', `${cap(sh.contract.goods)} for ${name(ctx, sh.contract.to)} is running late, about ${Math.abs(p.spareMin)} min over. Pay drops to about $${p.pay}.${tip}`, sh.id);
 }
 
 // ---------- where is my cargo ----------

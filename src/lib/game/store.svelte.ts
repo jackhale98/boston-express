@@ -4,10 +4,14 @@ import { get } from '../api.svelte';
 import { live } from '../live.svelte';
 import { network } from '../network.svelte';
 import { passport } from '../passport.svelte';
+import { idleFerries } from './offers.ts';
 import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, serviceDay, starterContract } from './contracts.ts';
 import {
 	ENGINE_VERSION,
 	GameError,
+	logHead,
+	logSince,
+	notifies,
 	migrate,
 	newGame,
 	optionsForContract,
@@ -80,8 +84,7 @@ class Game {
 		if (!c) return;
 		const day = serviceDay(c.now);
 		// Harbor work follows the day's timetable: seasonal boats post jobs only on days they sail.
-		const f = live.ferries;
-		const idle = f && f.day === day ? c.net.routes.filter((r) => r.mode === 'ferry' && !f.first[r.id]).map((r) => r.id) : undefined;
+		const idle = idleFerries(c.net, live.ferries, day);
 		const boardKey = `${day}|${idle?.join(',') ?? '-'}`;
 		if (boardKey !== this.boardKey) {
 			this.boardKey = boardKey;
@@ -115,7 +118,7 @@ class Game {
 	dispatch(ev: GameEvent): boolean {
 		const c = this.ctx();
 		if (!c || !this.state) return false;
-		const before = this.state.log[0]?.t ?? 0;
+		const before = logHead(this.state);
 		try {
 			this.state = settle($state.snapshot(this.state) as GameState, ev, c);
 			this.message = '';
@@ -202,18 +205,20 @@ class Game {
 		this.predicted = next;
 	}
 
+	/** Start over. Sent as an event so a company running on the Dispatcher starts over there too. */
 	reset() {
-		this.state = newGame(Date.now());
-		idbSet(SAVE_KEY, $state.snapshot(this.state)).catch(() => {});
+		if (!this.dispatch({ type: 'reset' })) {
+			this.state = newGame(Date.now());
+			this.save(true);
+		}
 	}
 
 	/** System notifications for important telegraph messages while the app is in the background. */
-	private notify(since: number) {
+	private notify(after: number) {
 		if (!this.state || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 		if (!document.hidden) return;
-		for (const m of this.state.log) {
-			if (m.t <= since) break;
-			if (m.kind === 'bad' || m.kind === 'good' || m.kind === 'warn') {
+		for (const m of logSince(this.state, after)) {
+			if (notifies(m)) {
 				navigator.serviceWorker?.ready
 					.then((r) => r.showNotification('Boston Express Co.', { body: m.text, tag: m.shipment ?? 'bx' }))
 					.catch(() => {});

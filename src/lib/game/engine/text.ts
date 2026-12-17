@@ -3,12 +3,73 @@ import type { Network } from '../../network.svelte';
 import { WALK } from '../routing.ts';
 import type { Ctx, GameState, LogEntry, VehicleView } from './types.ts';
 
-// ---------- helpers ----------
+// ---------- the company log ----------
 
-export function log(s: GameState, ctx: Ctx, kind: LogEntry['kind'], text: string, shipment?: string) {
-	s.log.unshift({ t: ctx.now, kind, text, shipment });
-	if (s.log.length > 80) s.log.length = 80;
+/**
+ * What each kind of log entry is, and how it reads: the kind sets its colour in the telegraph.
+ * Code reads `code`, never the words, so the wording can change freely.
+ */
+export const LOG_CODES = {
+	opened: 'info',
+	edition: 'info',
+	/** Written before entries had codes. */
+	legacy: 'info',
+	took: 'info',
+	loaded: 'info',
+	carted: 'info',
+	'first-drop': 'info',
+	rerouted: 'info',
+	'mail-run': 'info',
+	'rent-paid': 'info',
+	'chartered-line': 'info',
+	rules: 'info',
+	'branch-closed': 'info',
+	delivered: 'good',
+	upgraded: 'good',
+	'mail-signed': 'good',
+	'branch-opened': 'good',
+	'new-charter': 'good',
+	objective: 'good',
+	medal: 'good',
+	history: 'good',
+	'delivered-late': 'warn',
+	cracked: 'warn',
+	night: 'warn',
+	'last-call': 'warn',
+	'running-late': 'warn',
+	held: 'bad',
+	'branch-lost': 'bad'
+} as const satisfies Record<string, 'info' | 'good' | 'warn' | 'bad'>;
+export type LogCode = keyof typeof LOG_CODES;
+
+/** What is worth a notification on the player's phone: news from while they were away, never their own actions. */
+export const NOTIFY_CODES: ReadonlySet<LogCode> = new Set<LogCode>([
+	'delivered',
+	'delivered-late',
+	'held',
+	'running-late',
+	'last-call',
+	'night',
+	'branch-lost',
+	'new-charter',
+	'objective',
+	'medal',
+	'history'
+]);
+export const notifies = (e: LogEntry) => NOTIFY_CODES.has(e.code);
+
+export const LOG_KEEP = 80;
+
+export function log(s: GameState, ctx: Ctx, code: LogCode, text: string, shipment?: string) {
+	s.logSeq = (s.logSeq ?? 0) + 1;
+	s.log.unshift({ id: s.logSeq, t: ctx.now, code, kind: LOG_CODES[code], text, shipment });
+	if (s.log.length > LOG_KEEP) s.log.length = LOG_KEEP;
 }
+
+/** Entries written after the one with id `after`, newest first. */
+export const logSince = (s: GameState, after: number): LogEntry[] => s.log.filter((e) => e.id > after);
+/** The id of the newest entry: hand it to logSince later to get what came after. */
+export const logHead = (s: GameState): number => s.log[0]?.id ?? 0;
 export const name = (ctx: Ctx, id: string) => ctx.net.stations[id]?.name ?? id;
 export const routeName = (net: Network, id: string) => {
 	if (id === WALK) return 'porter’s cart';

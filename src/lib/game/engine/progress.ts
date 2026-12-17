@@ -32,7 +32,7 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 	const reached = tierReached(progressOf(s));
 	while (s.tier < reached) {
 		s.tier++;
-		log(s, ctx, 'good', `New charter: ${TIERS[s.tier].name}. ${TIERS[s.tier].rule}`);
+		log(s, ctx, 'new-charter', `New charter: ${TIERS[s.tier].name}. ${TIERS[s.tier].rule}`);
 	}
 	// Daily objectives pay out as soon as they are met.
 	const day = dayOf(ctx.now);
@@ -41,7 +41,7 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 		if (s.objectivesDone.includes(key) || !objectiveMet(s, o.id, day)) continue;
 		s.objectivesDone.push(key);
 		s.cash += o.reward;
-		log(s, ctx, 'good', `Objective met: ${o.text}. Bonus $${o.reward}.`);
+		log(s, ctx, 'objective', `Objective met: ${o.text}. Bonus $${o.reward}.`);
 	}
 	if (s.objectivesDone.length > 60) s.objectivesDone = s.objectivesDone.slice(-60);
 }
@@ -64,12 +64,12 @@ export function payUpkeep(s: GameState, ctx: Ctx) {
 	if (!s.businessDay || s.businessDay < ended) return;
 	const due = totalUpkeep(s.branches.length);
 	s.cash -= due;
-	log(s, ctx, 'info', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
+	log(s, ctx, 'rent-paid', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
 	while (s.cash < 0 && s.branches.length) {
 		const b = s.branches.pop()!;
 		const back = Math.round(branchCost(s.branches.length) * 0.4);
 		s.cash += back;
-		log(s, ctx, 'bad', `The ${name(ctx, b.station)} branch closed: the rent couldn’t be paid. Its fittings sold for $${back}.`);
+		log(s, ctx, 'branch-lost', `The ${name(ctx, b.station)} branch closed: the rent couldn’t be paid. Its fittings sold for $${back}.`);
 	}
 }
 
@@ -89,7 +89,7 @@ export function awardMedals(s: GameState, ctx: Ctx) {
 		const reward = medalReward(l.stations.length);
 		s.medals.push({ routeId: l.id, t: ctx.now });
 		s.cash += reward;
-		log(s, ctx, 'good', `Line medal: every station on the ${l.name} served. Bonus $${reward}, and jobs on the line pay ${Math.round(MEDAL_PAY * 100)}% more.`);
+		log(s, ctx, 'medal', `Line medal: every station on the ${l.name} served. Bonus $${reward}, and jobs on the line pay ${Math.round(MEDAL_PAY * 100)}% more.`);
 	}
 }
 
@@ -125,7 +125,7 @@ export function awardMilestones(s: GameState, ctx: Ctx) {
 		if (have.has(m.id) || !m.met(x)) continue;
 		s.milestones.push({ id: m.id, t: ctx.now });
 		s.cash += m.reward;
-		log(s, ctx, 'good', `Company history: ${m.text}.${m.reward ? ` Bonus $${m.reward}.` : ''}`);
+		log(s, ctx, 'history', `Company history: ${m.text}.${m.reward ? ` Bonus $${m.reward}.` : ''}`);
 	}
 }
 

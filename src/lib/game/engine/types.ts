@@ -3,6 +3,8 @@ import type { Network } from '../../network.svelte';
 import type { Branch } from '../company.ts';
 import type { CargoKind, UpgradeKey } from '../meta.ts';
 import type { Graph, Leg, RouteOption, Service } from '../routing.ts';
+import type { LogCode } from './text.ts';
+import type { Authority } from './verify.ts';
 import type { Track } from './track.ts';
 
 // ---------- types ----------
@@ -78,7 +80,11 @@ export interface Shipment {
 }
 
 export interface LogEntry {
+	/** Counts up for each company: newer entries have higher ids. */
+	id: number;
 	t: number;
+	/** What happened; the kind and the words follow from it. */
+	code: LogCode;
 	kind: 'info' | 'good' | 'warn' | 'bad';
 	text: string;
 	shipment?: string;
@@ -137,6 +143,8 @@ export interface GameState {
 	shipments: Shipment[];
 	ledger: LedgerEntry[];
 	log: LogEntry[];
+	/** The id of the last log entry written. */
+	logSeq: number;
 	lastTick: number;
 	seq: number;
 	/** Branch offices, oldest first. */
@@ -186,6 +194,8 @@ export interface Ctx {
 	stamps?: Set<string>;
 	/** Routes not to plan on right now: ferries with no sailing left today (see feed.ferriesOff). */
 	offRoutes?: string[];
+	/** The server's record of what was on offer. When set, jobs and routes the app sends are checked against it. */
+	authority?: Authority;
 }
 
 export type GameEvent =
@@ -199,4 +209,6 @@ export type GameEvent =
 	| { type: 'sign-mail'; offer: MailRoute }
 	| { type: 'drop-mail'; id: string }
 	| { type: 'open-branch'; station: string }
-	| { type: 'close-branch'; station: string };
+	| { type: 'close-branch'; station: string }
+	/** Start over: erase the company and open a new one. */
+	| { type: 'reset' };

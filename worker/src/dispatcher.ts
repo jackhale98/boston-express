@@ -21,8 +21,9 @@ import {
 	type Timetable,
 	type Vehicle
 } from '../../src/lib/feed';
-import { ENGINE_VERSION, GameError, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
+import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, notifies, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
+import { OfferBook } from '../../src/lib/game/offers';
 import { mergeBooks, type Book } from '../../src/lib/book';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
@@ -37,7 +38,7 @@ const NIGHT_END = 285; // 4:45 am
 const NETWORK_MAX_AGE = 24 * 3600_000;
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;
-const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch']);
+const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch', 'reset']);
 
 interface PlayerDoc {
 	rev: number;
@@ -47,6 +48,11 @@ interface PlayerDoc {
 	book: Book;
 	/** JSON of the state with lastTick blanked, to skip writes when only the clock moved. */
 	key: string;
+	/**
+	 * From this time on, every change to the company went through the server: before it, the company was
+	 * played on a device and uploaded. Leaderboards count only what came after.
+	 */
+	checkedSince?: number;
 	savedAt: number;
 }
 
@@ -74,6 +80,8 @@ export class Dispatcher extends DurableObject<Env> {
 	private net: Network | null = null;
 	private graph: Graph | null = null;
 	private vehicles: Record<string, Vehicle> = {};
+	/** What was on offer, so jobs the app sends can be checked. */
+	private offers = new OfferBook();
 	/** Today's ferry sailings, fetched once a service day; boats without live positions run from it. */
 	private timetable: Timetable | null = null;
 	private timetableTriedAt = 0;
@@ -171,6 +179,7 @@ export class Dispatcher extends DurableObject<Env> {
 		try {
 			await this.refresh(now);
 			await this.settlePlayers(now);
+			if (this.net && this.graph && this.players.size) this.offers.observe(this.net, this.graph, now, this.alerts, Object.values(this.vehicles));
 			this.lastError = '';
 		} catch (e) {
 			console.error('dispatcher tick failed', e);
@@ -373,14 +382,16 @@ export class Dispatcher extends DurableObject<Env> {
 		if (cached) return cached;
 		const row = await this.env.DB.prepare('SELECT rev, state FROM saves WHERE player_id = ?').bind(id).first<{ rev: number; state: unknown }>();
 		if (!row) return null;
-		const { state, stamps, book } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book }>(blobBytes(row.state));
-		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], book: book ?? {}, key: stableKey(state), savedAt: Date.now() };
+		const { state, stamps, book, checkedSince } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book; checkedSince?: number }>(
+			blobBytes(row.state)
+		);
+		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], book: book ?? {}, key: stableKey(state), savedAt: Date.now(), checkedSince };
 		this.players.set(id, doc);
 		return doc;
 	}
 
 	private async storePlayer(id: string, doc: PlayerDoc) {
-		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps, book: doc.book });
+		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps, book: doc.book, checkedSince: doc.checkedSince });
 		const now = Date.now();
 		await this.env.DB.batch([
 			this.env.DB.prepare(
@@ -410,15 +421,21 @@ export class Dispatcher extends DurableObject<Env> {
 
 	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
 		const id = await this.auth(authHeader);
-		if (!body?.state || typeof body.state !== 'object' || !Array.isArray(body.state.shipments)) throw new HttpError(400, 'Missing state');
 		const doc = await this.loadPlayer(id);
-		if (doc && body.baseRev !== doc.rev) {
-			// The server copy moved on (the alarm settled cargo, or another device played). Send it back.
-			throw new HttpError(409, 'Save is out of date', { conflict: true, rev: doc.rev, state: doc.state, book: doc.book });
+		if (doc) {
+			// A company already on the Dispatcher changes only through events, which the server checks.
+			// Send its copy back so the device adopts it.
+			throw new HttpError(409, 'This company already runs on the Dispatcher', { conflict: true, rev: doc.rev, state: doc.state, book: doc.book });
 		}
-		// A save that never ticked would make the engine "catch up" from 1970; start its clock now.
-		if (!(body.state.lastTick > 0)) body.state.lastTick = Date.now();
-		const next: PlayerDoc = { rev: (doc?.rev ?? 0) + 1, state: body.state, ...this.stampsFrom(doc, body), key: '', savedAt: 0 };
+		// The first upload: a company played on this device until now. Take it if it is well formed.
+		const now = Date.now();
+		let state: GameState;
+		try {
+			state = checkUpload(body?.state, now);
+		} catch (e) {
+			throw new HttpError(400, `That save can’t be used: ${(e as Error).message}`);
+		}
+		const next: PlayerDoc = { rev: 1, state, ...this.stampsFrom(null, body), key: '', savedAt: 0, checkedSince: now };
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book };
 	}
@@ -437,19 +454,27 @@ export class Dispatcher extends DurableObject<Env> {
 		const errors: string[] = [];
 		let state = doc.state;
 		if (!(state.lastTick > 0)) state = { ...state, lastTick: Date.now() };
-		for (const ev of body.events ?? []) {
+		let checkedSince = doc.checkedSince;
+		const events = Array.isArray(body.events) ? body.events.slice(0, 50) : [];
+		for (const ev of events) {
 			if (!ev || !PLAYER_EVENT_TYPES.has((ev as { type: string }).type)) {
 				errors.push(`Ignored event ${(ev as { type?: string })?.type ?? '?'}`);
 				continue;
 			}
 			try {
-				state = settle(state, ev, this.ctxFor(doc.stamps, Date.now()));
+				const now = Date.now();
+				const base = this.ctxFor(doc.stamps, now);
+				this.offers.observe(base.net, base.graph, now, this.alerts, Object.values(this.vehicles));
+				const authority = this.offers.authority(base.net, base.graph, now, state, this.alerts, ferryService(this.timetable));
+				state = settle(state, ev, { ...base, authority });
+				// Starting over on the server: the new company is checked from its first minute.
+				if (ev.type === 'reset') checkedSince = now;
 			} catch (e) {
 				if (e instanceof GameError) errors.push(e.message);
 				else throw e;
 			}
 		}
-		const next: PlayerDoc = { ...doc, rev: doc.rev + 1, state };
+		const next: PlayerDoc = { ...doc, rev: doc.rev + 1, state, checkedSince };
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book, errors };
 	}
@@ -514,8 +539,7 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	private async notify(playerId: string, entries: LogEntry[]) {
-		// Everything but routine notes: deliveries (late ones too), running late, last call, held cargo, closures, honours.
-		const important = entries.filter((e) => e.kind !== 'info').slice(0, 3);
+		const important = entries.filter(notifies).slice(0, 3);
 		if (!important.length) return;
 		try {
 			await this.pushTo(
@@ -557,9 +581,7 @@ export class Dispatcher extends DurableObject<Env> {
 				console.error('settle failed for', id, e);
 				continue;
 			}
-			const head = before.log[0];
-			const newIdx = head ? after.log.findIndex((l) => l.t === head.t && l.text === head.text) : after.log.length;
-			const fresh = after.log.slice(0, newIdx < 0 ? after.log.length : newIdx);
+			const fresh = logSince(after, logHead(before));
 			doc.state = after;
 			// Write only when something besides the clock changed, or every 10 minutes to keep lastTick fresh.
 			if (stableKey(after) !== doc.key || now - doc.savedAt > 10 * 60_000) {

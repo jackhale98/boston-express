@@ -156,9 +156,9 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	lot.readyAt = when + handling * 60_000;
 	if (sh.contract.kind === 'fragile' && lot.legs[lot.leg].routeId !== WALK) {
 		sh.cracks = (sh.cracks ?? 0) + 1;
-		log(s, ctx, 'warn', `A crate of ${sh.contract.goods} cracked changing trains at ${name(ctx, lot.at)}.`, sh.id);
+		log(s, ctx, 'cracked', `A crate of ${sh.contract.goods} cracked changing trains at ${name(ctx, lot.at)}.`, sh.id);
 	}
-	if (sh.contract.via && leg.to === sh.contract.via) log(s, ctx, 'info', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
+	if (sh.contract.via && leg.to === sh.contract.via) log(s, ctx, 'first-drop', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
 }
 export let elevatorOutCache = new Set<string>();
 
@@ -211,7 +211,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	log(
 		s,
 		ctx,
-		onTime ? 'good' : 'warn',
+		onTime ? 'delivered' : 'delivered-late',
 		`${cap(sh.contract.goods)} delivered to ${name(ctx, sh.contract.to)}${who} in ${Math.round(minutes)} min${est}. Paid $${pay}${onTime ? ', on time' : ', late'}.`,
 		sh.id
 	);
@@ -271,7 +271,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 	s.cash -= extra;
 	sh.tariff += extra;
 	sh.stranded = undefined;
-	log(s, ctx, 'info', `${auto ? 'Dispatcher rerouted' : 'Rerouted'} ${sh.contract.goods}. Extra tariff $${extra}.`, sh.id);
+	log(s, ctx, 'rerouted', `${auto ? 'Dispatcher rerouted' : 'Rerouted'} ${sh.contract.goods}. Extra tariff $${extra}.`, sh.id);
 	return true;
 }
 
@@ -300,7 +300,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					lot.vehicleLabel = 'cart';
 					lot.boardedAt = ctx.now;
 					lot.rideMinutes = leg.minutes;
-					log(s, ctx, 'info', `Porters wheel ${lot.crates} crates from ${name(ctx, lot.at)} to ${name(ctx, leg.to)}.`, sh.id);
+					log(s, ctx, 'carted', `Porters wheel ${lot.crates} crates from ${name(ctx, lot.at)} to ${name(ctx, leg.to)}.`, sh.id);
 					continue;
 				}
 				const block = legBlocked(leg, alerts);
@@ -316,7 +316,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						log(
 							s,
 							ctx,
-							'info',
+							'carted',
 							bus
 								? `${lot.crates} crates ride the shuttle buses past the closed track toward ${name(ctx, leg.to)}.`
 								: `A wagon takes ${lot.crates} crates past the shuttle gap toward ${name(ctx, leg.to)}.`,
@@ -371,7 +371,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				lot.vehicleId = v.id;
 				lot.vehicleLabel = v.label;
 				lot.boardedAt = ctx.now;
-				log(s, ctx, 'info', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
+				log(s, ctx, 'loaded', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
 			} else if (lot.state === 'riding') {
 				const leg = lot.legs[lot.leg];
 				if (lot.vehicleId === 'cart') {
@@ -385,7 +385,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				}
 			}
 		}
-		if (strandedBy && sh.stranded !== strandedBy) log(s, ctx, 'bad', `${cap(sh.contract.goods)} held: ${strandedBy}. Reroute or wait.`, sh.id);
+		if (strandedBy && sh.stranded !== strandedBy) log(s, ctx, 'held', `${cap(sh.contract.goods)} held: ${strandedBy}. Reroute or wait.`, sh.id);
 		sh.stranded = strandedBy;
 		maybeComplete(s, ctx, sh);
 		checkTrack(s, ctx, sh, byIdRecord, alerts);
@@ -425,7 +425,7 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 			};
 			s.cash -= opt.tariff;
 			const id = startShipment(s, { ...ctx, now: at }, c, opt, opt.tariff, []);
-			log(s, ctx, 'info', `Mail run ${run} leaves ${name(ctx, m.from)} for ${name(ctx, m.to)}.`, id);
+			log(s, ctx, 'mail-run', `Mail run ${run} leaves ${name(ctx, m.from)} for ${name(ctx, m.to)}.`, id);
 		}
 	}
 }

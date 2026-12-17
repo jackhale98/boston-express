@@ -33,7 +33,7 @@ MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──>
 
 - **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, falling back to direct MBTA polling for 5 minutes after a failure). MBTA traffic is about 5 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
 - **One writer**: every player request goes through the single Durable Object, so saves never race the alarm.
-- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm for players with active shipments. A save is written to D1 only when something besides the clock changed (or every 10 minutes).
+- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm (see docs/GAME.md for the layout and what the server checks) for players with active shipments. A save is written to D1 only when something besides the clock changed (or every 10 minutes).
 - **Stop events**: a station is recorded when a train is seen stopped there, or when it is first seen having left it if a poll missed the dwell (`worker/src/trips.ts`, unit-tested). A trip finishes when its vehicle starts a new trip or goes quiet for 10 minutes; then it is written to D1 as **one row**.
 
 ### HTTP API

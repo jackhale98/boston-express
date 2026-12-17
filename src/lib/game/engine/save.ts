@@ -1,10 +1,13 @@
 // A new company, and bringing an older save up to the current engine.
 import { OLD_TIER_TO_NEW, TIERS, tierReached } from '../meta.ts';
 import { progressOf } from './progress.ts';
+import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
-import type { GameState, LedgerEntry } from './types.ts';
+import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 5;
+export const ENGINE_VERSION = 6;
+
+const OPENING = 'Boston Express Co. opens for business. Take a contract from the board.';
 
 export function newGame(now: number): GameState {
 	return {
@@ -21,7 +24,8 @@ export function newGame(now: number): GameState {
 		taken: [],
 		shipments: [],
 		ledger: [],
-		log: [{ t: now, kind: 'info', text: 'Boston Express Co. opens for business. Take a contract from the board.' }],
+		log: [{ id: 1, t: now, code: 'opened', kind: 'info', text: OPENING }],
+		logSeq: 1,
 		lastTick: now,
 		seq: 0,
 		branches: [],
@@ -33,52 +37,96 @@ export function newGame(now: number): GameState {
 	};
 }
 
-/** Bring an older save up to date without losing anything the player earned. */
-export function migrate(old: any, now: number): GameState {
-	if (!old || typeof old !== 'object') return newGame(now);
-	if (old.v === ENGINE_VERSION) return old as GameState;
-	const fresh = newGame(now);
-	let s: GameState;
-	const notes: string[] = [];
-	if ((old.v ?? 0) >= 3) {
-		// Version 3 already had charters, rules, clients and mail: keep everything, add the long game.
-		s = { ...fresh, ...old, v: ENGINE_VERSION, upgrades: { ...NO_UPGRADES, ...(old.upgrades ?? {}) } };
-		if ((old.v ?? 0) < 5) {
-			// Engine 5 slotted Street routes and Harbor into the charter ladder: keep every charter held,
-			// and hand over the new ones it passes.
-			const was = Math.max(0, Math.min(OLD_TIER_TO_NEW.length - 1, old.tier ?? 0));
-			s.tier = OLD_TIER_TO_NEW[was];
-			const gained = TIERS.filter((t, i) => i <= s.tier && (t.id === 'street' || t.id === 'harbor')).map((t) => t.name);
-			if (gained.length) notes.push(`New charters come with it: ${gained.join(' and ')}.`);
-		}
-	} else {
-		s = fresh;
+/** What a migration step can see besides the save: the time, and notes for the player. */
+interface Step {
+	now: number;
+	notes: string[];
+	/** The save predates the charter ladder: work its charter out from its record. */
+	recount: boolean;
+}
+
+/**
+ * One step per engine version: STEPS[n] takes a version-n save to version n + 1.
+ * A new engine version adds one step here and touches nothing else; old steps never change.
+ */
+const STEPS: Record<number, (s: any, st: Step) => any> = {
+	// Versions 0 to 2: the first editions. Keep the money and record; the rest starts fresh.
+	0: (old, st) => {
+		const s: any = newGame(st.now);
+		delete s.logSeq;
 		s.cash = old.cash ?? s.cash;
 		s.rep = old.rep ?? {};
 		s.upgrades = { ...NO_UPGRADES, ...(old.upgrades ?? {}) };
 		s.taken = old.taken ?? [];
 		s.ledger = (old.ledger ?? []).map((l: LedgerEntry) => ({ ...l }));
-		s.log = old.log ?? s.log;
+		s.log = (old.log ?? s.log).map(({ id: _i, code: _c, ...e }: any) => e);
 		s.seq = old.seq ?? 0;
-		s.lastTick = old.lastTick ?? now;
+		s.lastTick = old.lastTick ?? st.now;
 		s.shipments = (old.shipments ?? []).map((sh: any) => ({
 			...sh,
 			window: sh.window ?? sh.contract?.windowMin ?? 60,
 			payMul: sh.payMul ?? 1,
 			contract: { ...sh.contract, bestMin: sh.contract?.bestMin ?? Math.round((sh.contract?.windowMin ?? 60) / 1.5) }
 		}));
-		s.tier = tierReached(progressOf(s));
+		st.recount = true;
+		return s;
+	},
+	1: (s, st) => STEPS[0](s, st),
+	2: (s, st) => STEPS[0](s, st),
+	// Version 4: the long game (branches, medals, company history, rent).
+	3: (old, st) => {
+		const s = { ...newGame(st.now), ...old, upgrades: { ...NO_UPGRADES, ...(old.upgrades ?? {}) } };
+		delete s.logSeq;
+		s.branches = old.branches ?? [];
+		s.medals = old.medals ?? [];
+		s.milestones = old.milestones ?? [];
+		s.upkeepDay = old.upkeepDay ?? '';
+		s.bestWeek = old.bestWeek ?? 0;
+		// Stations already served count toward line medals.
+		s.served = old.served ?? [...new Set(s.ledger.flatMap((l: LedgerEntry) => [l.from, l.to].filter((x): x is string => !!x)))];
+		return s;
+	},
+	// Version 5: Street routes and Harbor joined the charter ladder. Keep every charter held and hand over
+	// the new ones it passes.
+	4: (s, st) => {
+		if (st.recount) {
+			s.tier = tierReached(progressOf(s));
+			return s;
+		}
+		const was = Math.max(0, Math.min(OLD_TIER_TO_NEW.length - 1, s.tier ?? 0));
+		s.tier = OLD_TIER_TO_NEW[was];
+		const gained = TIERS.filter((t, i) => i <= s.tier && (t.id === 'street' || t.id === 'harbor')).map((t) => t.name);
+		if (gained.length) st.notes.push(`New charters come with it: ${gained.join(' and ')}.`);
+		return s;
+	},
+	// Version 6: log entries carry an id and a code.
+	5: (s) => {
+		const log: any[] = s.log ?? [];
+		s.log = log.map((e, i) => ({ ...e, id: log.length - i, code: 'legacy' as LogCode }));
+		s.logSeq = log.length;
+		return s;
 	}
-	s.branches = old.branches ?? [];
-	s.medals = old.medals ?? [];
-	s.milestones = old.milestones ?? [];
-	s.upkeepDay = old.upkeepDay ?? '';
-	s.bestWeek = old.bestWeek ?? 0;
-	// Stations already served count toward line medals.
-	s.served = old.served ?? [...new Set(s.ledger.flatMap((l) => [l.from, l.to].filter((x): x is string => !!x)))];
-	s.log = [
-		{ t: now, kind: 'info', text: ['The company ledger was brought up to the new edition. Nothing was lost.', ...notes].join(' ') },
-		...(s.log ?? [])
-	];
-	return s;
+};
+
+/** Bring an older save up to date without losing anything the player earned. */
+export function migrate(old: any, now: number): GameState {
+	if (!old || typeof old !== 'object') return newGame(now);
+	if (old.v === ENGINE_VERSION) return old as GameState;
+	// A save from a newer engine (an app that hasn't updated yet, holding the server's copy): leave it
+	// alone rather than strip what this version doesn't know. The server's copy wins at the next sync.
+	if ((old.v ?? 0) > ENGINE_VERSION) return old as GameState;
+	const st: Step = { now, notes: [], recount: false };
+	let s = structuredClone(old);
+	for (let v = old.v ?? 0; v < ENGINE_VERSION; v++) s = STEPS[v](s, st);
+	s.v = ENGINE_VERSION;
+	const entry: LogEntry = {
+		id: (s.logSeq ?? 0) + 1,
+		t: now,
+		code: 'edition',
+		kind: LOG_CODES.edition,
+		text: ['The company ledger was brought up to the new edition. Nothing was lost.', ...st.notes].join(' ')
+	};
+	s.logSeq = entry.id;
+	s.log = [entry, ...(s.log ?? [])];
+	return s as GameState;
 }

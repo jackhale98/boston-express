@@ -6,11 +6,14 @@ export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, Ledge
 export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, etaSpread } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
 export { timeFactor, basePay, repBonus, payAt, medalBonus, hasBranch } from './engine/pay.ts';
-export { routeName } from './engine/text.ts';
+export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
+export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';
 export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, vehicleServes, crowdPct } from './engine/movement.ts';
 export { progressOf, linesFor, milestoneStats, objectivesFor, objectiveMet, weekProfit } from './engine/progress.ts';
 export { GameError, settle } from './engine/reducer.ts';
+export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';
+export type { Authority } from './engine/verify.ts';
 export { routeOptionsFor, optionsForContract, etaMinutes, kmBetween } from './engine/planning.ts';
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';
 export type { Track, Projection, LotWhere } from './engine/track.ts';

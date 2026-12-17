@@ -2,7 +2,30 @@
 
 A slow freight game played against the live MBTA. You run an express company in the 1890s style; your crates ride the real trains that are running now, so a broken elevator, a shuttle-bus diversion or a packed rush-hour train is your problem too. It is played in real time, a few minutes at a time, and it keeps running while you're away when the company is synced to the Dispatcher.
 
-The engine is one pure function, `settle(state, event, ctx)` in `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, and `catchup` after time away. Saves carry `ENGINE_VERSION` (now 5); `migrate()` brings older saves forward without losing anything.
+The engine is one pure function, `settle(state, event, ctx)`, exported from `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, `reset` (start over) and `catchup` after time away.
+
+### How the engine is laid out
+
+`engine.ts` is the public face; the code lives in `src/lib/game/engine/`, one file per concern:
+
+| File | What it holds |
+| --- | --- |
+| `types.ts` | State, shipments, contracts, events, the context |
+| `tuning.ts` | The numbers: cargo kinds, upgrades and their effects. Balance changes go here |
+| `reducer.ts` | `settle()`: every action and tick |
+| `movement.ts` | Boarding, changing trains, delivering, rerouting, mail runs, catching up |
+| `track.ts` | On track or not, and where cargo is |
+| `planning.ts` | Route options for the screens |
+| `pay.ts`, `progress.ts`, `clock.ts` | What a job pays; rent, medals, history, objectives; Boston service time |
+| `text.ts` | The company log |
+| `save.ts` | New companies and save migration |
+| `verify.ts` | The server's check on what the app sends |
+
+**The log.** Each entry has an `id` (counting up per company) and a `code` such as `delivered`, `held` or `running-late`; its colour and whether it is worth a notification follow from the code (`LOG_CODES`, `NOTIFY_CODES`). Code reads codes, never the wording. To add an event, add a code there and log it.
+
+**Saves.** Saves carry `ENGINE_VERSION` (now 6). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
+
+**What the server checks.** The app plans jobs and routes itself, so play is instant. On the Dispatcher, `settle()` gets an `authority` in its context (`src/lib/game/offers.ts`): the server's own copy of every job it offered (rebuilt from the day's seeds, plus live and rescue jobs it saw in the last 45 minutes) and of the week's mail routes. An `accept` uses the server's copy of the job and re-plans the route, matching the chosen one by its lines, stops and service, so a doctored job, fare or leg changes nothing. Upgrades, charters and rules are checked by the engine everywhere. A company is uploaded once, when it first goes on the Dispatcher, and checked for shape (`checkUpload`); after that it changes only through events. The server records `checkedSince`, the time from which every change went through it, for leaderboards. Ticket-book stamps still come from the device.
 
 ## The loop
 

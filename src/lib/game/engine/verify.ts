@@ -1,0 +1,87 @@
+// The server's check on what the app sends. The app plans jobs and routes itself so play feels instant,
+// but only what was really on offer counts: with an Authority in the context, settle() swaps in the
+// server's own copy of the contract and re-plans the route, so a doctored job, fare or leg changes nothing.
+import { TIERS } from '../meta.ts';
+import { ENGINE_VERSION, migrate } from './save.ts';
+import { UPGRADES } from './tuning.ts';
+import { GameError } from './errors.ts';
+import { optionsForContract } from './planning.ts';
+import type { AlertView, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
+import type { RouteOption } from '../routing.ts';
+
+/** What the server knows was on offer, and the disruptions it sees. */
+export interface Authority {
+	contract(id: string): Contract | undefined;
+	mail(id: string): MailRoute | undefined;
+	alerts: AlertView[];
+}
+
+/** Same route, same stops, same service: how a planned option is recognised again. */
+export const optionKey = (o: Pick<RouteOption, 'legs' | 'service'>) =>
+	`${o.service ?? 'standard'}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}`;
+
+export function authorizeAccept(
+	s: GameState,
+	ctx: Ctx,
+	ev: Extract<GameEvent, { type: 'accept' }>
+): { contract: Contract; option: RouteOption; alerts: AlertView[] } {
+	const a = ctx.authority;
+	if (!a) return { contract: ev.contract, option: ev.option, alerts: ev.alerts ?? [] };
+	const contract = typeof ev.contract?.id === 'string' ? a.contract(ev.contract.id) : undefined;
+	if (!contract) throw new GameError('That job is no longer on the board.');
+	if (!Array.isArray(ev.option?.legs)) throw new GameError('Plan the job again.');
+	const want = optionKey(ev.option);
+	const option = optionsForContract(s, ctx, contract, a.alerts).find((o) => optionKey(o) === want);
+	if (!option) throw new GameError('That route has changed since you planned it. Plan the job again.');
+	return { contract, option, alerts: a.alerts };
+}
+
+export function authorizeMail(ctx: Ctx, offer: MailRoute): MailRoute {
+	const a = ctx.authority;
+	if (!a) return offer;
+	const real = typeof offer?.id === 'string' ? a.mail(offer.id) : undefined;
+	if (!real) throw new GameError('That mail route is no longer offered.');
+	return real;
+}
+
+/** Player settings arrive as sent: keep only well-formed values. */
+export function cleanRules(r: Partial<Rules> | undefined): Rules {
+	const limit = r?.crowdLimit;
+	return {
+		reroute: r?.reroute === true,
+		liftOut: r?.liftOut === true,
+		crowdLimit: typeof limit === 'number' && Number.isFinite(limit) ? Math.max(0, Math.min(100, Math.round(limit))) : null
+	};
+}
+
+export const isUpgrade = (k: unknown): k is keyof typeof UPGRADES => typeof k === 'string' && Object.hasOwn(UPGRADES, k);
+
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const isArr = Array.isArray;
+
+/**
+ * A company uploaded from a device: bring it to this engine and make sure it is well formed, so a
+ * broken or hand-edited save can't upset the server's tick. Throws with a plain reason when it isn't.
+ */
+export function checkUpload(raw: unknown, now: number): GameState {
+	if (!raw || typeof raw !== 'object') throw new Error('no company in it');
+	const s = migrate(raw, now);
+	if (s.v !== ENGINE_VERSION) throw new Error('it comes from a newer version of the app');
+	const bad = (why: string) => {
+		throw new Error(why);
+	};
+	if (!isNum(s.cash) || Math.abs(s.cash) > 1e9) bad('the cash isn’t a sensible number');
+	if (!Number.isInteger(s.tier) || s.tier < 0 || s.tier >= TIERS.length) bad('the charter is unknown');
+	for (const k of Object.keys(UPGRADES) as (keyof typeof UPGRADES)[]) {
+		const lvl = s.upgrades?.[k] ?? 0;
+		if (!Number.isInteger(lvl) || lvl < 0 || lvl > UPGRADES[k].max) bad(`${UPGRADES[k].name.toLowerCase()} is at an impossible level`);
+	}
+	for (const key of ['shipments', 'ledger', 'log', 'taken', 'mail', 'branches', 'served', 'medals', 'milestones', 'objectivesDone'] as const)
+		if (!isArr(s[key])) bad(`its ${key} are missing`);
+	if (s.shipments.some((sh) => !sh || typeof sh.id !== 'string' || !sh.contract || !isArr(sh.lots))) bad('a shipment is damaged');
+	if (s.ledger.some((l) => !l || !isNum(l.payout) || !isNum(l.tariff))) bad('a ledger line is damaged');
+	if (s.log.some((e) => !e || !isNum(e.id) || typeof e.text !== 'string')) bad('the log is damaged');
+	s.rules = cleanRules(s.rules);
+	s.lastTick = isNum(s.lastTick) && s.lastTick > 0 && s.lastTick <= now ? s.lastTick : now;
+	return s;
+}
