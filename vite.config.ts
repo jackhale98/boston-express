@@ -1,0 +1,36 @@
+import { defineConfig } from 'vitest/config';
+import adapter from '@sveltejs/adapter-static';
+import { sveltekit } from '@sveltejs/kit/vite';
+
+// GitHub Pages serves the site from /<repo>/. BASE_PATH is set by the deploy workflow.
+const base = (process.env.BASE_PATH ?? '') as '' | `/${string}`;
+
+export default defineConfig({
+	plugins: [
+		sveltekit({
+			compilerOptions: {
+				runes: ({ filename }) =>
+					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+			},
+			adapter: adapter({ pages: 'build', assets: 'build' }),
+			paths: { base, relative: true },
+			// Hash routing: every route lives under #/..., so GitHub Pages never sees a deep link
+			// and the installed PWA works offline from a single index.html.
+			router: { type: 'hash' },
+			version: { name: process.env.GITHUB_SHA?.slice(0, 7) ?? 'dev' }
+		})
+	],
+	test: {
+		expect: { requireAssertions: true },
+		projects: [
+			{
+				extends: './vite.config.ts',
+				test: {
+					name: 'unit',
+					environment: 'node',
+					include: ['src/**/*.{test,spec}.{js,ts}']
+				}
+			}
+		]
+	}
+});

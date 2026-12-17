@@ -1,0 +1,186 @@
+/* Boston Express Co. — an 1890s express office on ledger-green paper.
+   Paper and ink for reading; slate for the dispatcher's board; brass for anything live. */
+:root {
+	--paper: #dfe6d3;
+	--paper-2: #cfd9c2;
+	--rule: #9fb09a;
+	--ink: #1d2a23;
+	--ink-2: #4a5a50;
+	--slate: #2f3b3f;
+	--slate-2: #3c4a4f;
+	--lamp: #f0dc9c;
+	--brass: #a8822f;
+	--oxblood: #7d2121;
+	--signal: #2e6b3f;
+	--caution: #a5661a;
+	--display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+	--body: 'Source Serif 4', Georgia, serif;
+	--wire: 'Special Elite', 'Courier New', monospace;
+	--nav-h: 64px;
+	color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='day']) {
+		--paper: #1b2427;
+		--paper-2: #243034;
+		--rule: #3f4f53;
+		--ink: #eee3c0;
+		--ink-2: #b7ae93;
+		--slate: #121a1c;
+		--slate-2: #1e292c;
+		--brass: #d5ab52;
+		--oxblood: #e0766a;
+		--signal: #7cc28e;
+		--caution: #e3a54e;
+		color-scheme: dark;
+	}
+}
+:root[data-theme='night'] {
+	--paper: #1b2427;
+	--paper-2: #243034;
+	--rule: #3f4f53;
+	--ink: #eee3c0;
+	--ink-2: #b7ae93;
+	--slate: #121a1c;
+	--slate-2: #1e292c;
+	--brass: #d5ab52;
+	--oxblood: #e0766a;
+	--signal: #7cc28e;
+	--caution: #e3a54e;
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+html,
+body {
+	margin: 0;
+	background: var(--paper);
+	color: var(--ink);
+	font-family: var(--body);
+	font-size: 17px;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+	-webkit-text-size-adjust: 100%;
+}
+body {
+	min-height: 100dvh;
+}
+h1,
+h2,
+h3 {
+	font-family: var(--display);
+	font-weight: 800;
+	line-height: 1.05;
+	letter-spacing: 0.01em;
+	margin: 0 0 0.4em;
+}
+h1 {
+	font-size: 2.4rem;
+}
+h2 {
+	font-size: 1.65rem;
+	margin-top: 1.4em;
+}
+h3 {
+	font-size: 1.25rem;
+	font-weight: 700;
+}
+p {
+	margin: 0 0 0.8em;
+	max-width: 68ch;
+}
+a {
+	color: inherit;
+	text-decoration-color: var(--brass);
+	text-underline-offset: 3px;
+}
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+}
+:focus-visible {
+	outline: 3px solid var(--brass);
+	outline-offset: 2px;
+}
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4em;
+	padding: 0.5em 1em;
+	border: 2px solid var(--ink);
+	background: transparent;
+	border-radius: 3px;
+	font-family: var(--display);
+	font-weight: 700;
+	font-size: 1.1rem;
+	letter-spacing: 0.02em;
+	cursor: pointer;
+	text-decoration: none;
+}
+.btn.primary {
+	background: var(--ink);
+	color: var(--paper);
+}
+.btn:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+.btn.small {
+	font-size: 0.95rem;
+	padding: 0.3em 0.7em;
+}
+
+.muted {
+	color: var(--ink-2);
+}
+.small {
+	font-size: 0.85rem;
+}
+.wire {
+	font-family: var(--wire);
+}
+.num {
+	font-variant-numeric: tabular-nums lining-nums;
+}
+.rule {
+	border: 0;
+	border-top: 1px solid var(--rule);
+	margin: 1.2rem 0;
+}
+
+/* Route chip: the line's own colour with its letter, never colour alone. */
+.chip {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.7em;
+	height: 1.7em;
+	padding: 0 0.4em;
+	border-radius: 1em;
+	font-family: var(--display);
+	font-weight: 800;
+	font-size: 0.85rem;
+	line-height: 1;
+}
+
+.health-normal {
+	color: var(--signal);
+}
+.health-delays {
+	color: var(--caution);
+}
+.health-disrupted {
+	color: var(--oxblood);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		transition: none !important;
+		animation: none !important;
+	}
+}

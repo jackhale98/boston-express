@@ -1,0 +1,118 @@
+# Data, fetching and storage
+
+How Boston Express Co. gets MBTA data to players, and where everything is stored. The goal: one upstream request serves every player, the phone never downloads raw archives, and the free tiers stay comfortable as the player count grows.
+
+## Today: static demo (GitHub Pages only)
+
+| Data | Source | How often | Where it lives |
+| --- | --- | --- | --- |
+| Network: routes, stations, canonical stop patterns, shapes | V3 API `/routes` + one `/route_patterns` call with stops and shapes included | Once a day per device | IndexedDB (`bx.network`), shapes thinned ~5x |
+| Live vehicles (with trip headsign) | `/vehicles?filter[route_type]=0,1,2&include=trip` with sparse fields | Every 10 s with a key, 15 s without; paused while the app is hidden | Memory |
+| Alerts, including elevator closures | `/alerts?filter[activity]=ALL&filter[datetime]=NOW` | Every 60 s, paused while hidden | Memory |
+| Station departures | `/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
+| Scheduled service by hour | `/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
+| Game save | Local engine | Actions save at once; ticks batch to one write every 20 s and on hide | IndexedDB (`bx.game`) |
+| Passport stamps | Local | On check-in | localStorage (`bx.passport`) |
+
+Request budget per open app: about 5 to 7 requests a minute, under the MBTA's 20/min keyless limit. Identical in-flight requests are shared, the key goes in the query string to avoid CORS preflights, and `cache: 'no-cache'` lets the browser revalidate with `If-Modified-Since` (304s don't count against the limit).
+
+Limit: with a shared key, every player's browser still calls the MBTA. At ~7 requests a minute each, the 1,000/min key limit is reached around 140 simultaneous players. That is fine for a demo and is the reason the server below exists.
+
+## Next: the Dispatcher (Cloudflare Worker + Durable Object + D1)
+
+Your account's five free cron triggers are all in use, so the Dispatcher runs on a **Durable Object alarm** instead of a cron trigger. SQLite-backed Durable Objects are on the Workers Free plan, and each `setAlarm()` costs one row write: a 30-second alarm is 2,880 writes a day.
+
+```
+MBTA V3 API ──(1 request / 30 s, with key)──> Dispatcher Durable Object
+                                                │  hot state in its own SQLite:
+                                                │  last vehicles, open trips, in-flight shipments
+                                                ├──> D1: finished trips, saves, results (cold, queryable)
+                                                ├──> Web Push to players whose cargo changed
+                                                └──> /live snapshot (edge-cached 10 s) ──> every client
+```
+
+- **Fan-out**: clients read one edge-cached `/live` snapshot from the Worker instead of calling the MBTA. MBTA traffic becomes constant (about 2 to 6 requests a minute) whatever the player count.
+- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs in the Durable Object, so shipments advance while phones are closed.
+- **Stop events** are derived in the Durable Object (vehicle moved from stop A to B) and kept in its SQLite only while a trip is open. A finished trip is written to D1 as **one row**.
+
+### D1 schema (planned)
+
+```sql
+-- One row per player. No email or name required; a device-held secret proves ownership.
+CREATE TABLE players (
+  id          TEXT PRIMARY KEY,          -- random 128-bit id
+  secret_hash TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  last_seen   INTEGER NOT NULL
+);
+
+-- The whole game state as one compressed blob, with a revision for optimistic concurrency.
+CREATE TABLE saves (
+  player_id  TEXT PRIMARY KEY REFERENCES players(id),
+  rev        INTEGER NOT NULL,           -- client sends the rev it read; mismatch = conflict
+  engine     INTEGER NOT NULL,           -- ENGINE_VERSION, for migrations
+  state      BLOB NOT NULL,              -- gzip(JSON), typically 2 to 10 KB
+  updated_at INTEGER NOT NULL
+);
+
+-- Push subscriptions; a player may have several devices.
+CREATE TABLE devices (
+  id          TEXT PRIMARY KEY,
+  player_id   TEXT NOT NULL REFERENCES players(id),
+  endpoint    TEXT NOT NULL,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX devices_player ON devices(player_id);
+
+-- Finished trips, one row each, kept for a rolling 60 days (history beyond that comes from LAMP).
+CREATE TABLE trips (
+  service_day TEXT NOT NULL,             -- 'YYYY-MM-DD', Boston service day
+  trip_id     TEXT NOT NULL,
+  route_id    TEXT NOT NULL,
+  direction   INTEGER NOT NULL,
+  vehicle     TEXT,                      -- car or train number
+  stops       TEXT NOT NULL,             -- JSON [[stationId, arriveEpochS], ...]
+  PRIMARY KEY (service_day, trip_id)
+) WITHOUT ROWID;
+CREATE INDEX trips_route_day ON trips(route_id, service_day);
+
+-- Leaderboard hook: one comparable result per player per seeded daily board.
+CREATE TABLE day_results (
+  service_day TEXT NOT NULL,
+  player_id   TEXT NOT NULL REFERENCES players(id),
+  engine      INTEGER NOT NULL,
+  profit      INTEGER NOT NULL,
+  delivered   INTEGER NOT NULL,
+  on_time     INTEGER NOT NULL,
+  detail      TEXT NOT NULL,             -- JSON from game.daySummary()
+  PRIMARY KEY (service_day, player_id)
+) WITHOUT ROWID;
+CREATE INDEX day_results_rank ON day_results(service_day, profit DESC);
+```
+
+Design choices:
+
+- **Saves are one blob, not normalized tables.** The client reads and writes the whole state; nothing queries inside it. One row write per save, no joins. In-flight shipments that the Dispatcher must settle live in the Durable Object, not D1.
+- **Every query hits a primary key or an index.** D1 counts every row a query scans; no full-table scans anywhere.
+- **Few indexes.** Each index adds a row write per insert, so only the three above exist.
+- **WITHOUT ROWID** on composite-key tables keeps them compact.
+
+### Daily budget at 500 active players (free tier: 100,000 writes, 5 million reads)
+
+| Writer | Rows written a day |
+| --- | --- |
+| Finished trips (~4,000) plus their index | ~8,000 |
+| Saves (~20 actions a player, batched) | ~10,000 |
+| Day results (one a player) plus index | ~1,000 |
+| Alarm (`setAlarm`, Durable Object storage) | ~2,900 |
+| **Total** | **~22,000** |
+
+The Dispatcher counts its own writes and falls back to settle-on-open before any daily limit. Workers Paid (50 million writes a month) removes the ceiling if the game grows.
+
+### Sync protocol
+
+1. Client keeps playing offline against IndexedDB.
+2. On open and after each player action: `PUT /save {rev, state}`. Server accepts if `rev` matches, returns the new rev.
+3. On conflict the server's copy wins for shipments it settled; the client's wins for purchases made since. The merge lives in the engine and is unit-tested.

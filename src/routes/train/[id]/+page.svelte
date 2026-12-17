@@ -1,0 +1,105 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import Chip from '#lib/components/Chip.svelte';
+	import { live } from '#lib/live.svelte.ts';
+	import { network, routeById } from '#lib/network.svelte.ts';
+	import { game } from '#lib/game/store.svelte.ts';
+
+	const id = $derived(page.params.id ?? '');
+	const net = $derived(network.net!);
+	const v = $derived(live.vehicles[id]);
+	const route = $derived(v ? routeById(net, v.routeId) : undefined);
+	const cargo = $derived(
+		(game.state?.shipments ?? []).flatMap((s) => s.lots.filter((l) => l.vehicleId === id && l.state === 'riding').map((l) => ({ s, l })))
+	);
+	const words: Record<string, string> = {
+		MANY_SEATS_AVAILABLE: 'Plenty of room',
+		FEW_SEATS_AVAILABLE: 'Some crowding',
+		STANDING_ROOM_ONLY: 'Standing room only',
+		CRUSHED_STANDING_ROOM_ONLY: 'Very crowded',
+		FULL: 'Full',
+		NOT_ACCEPTING_PASSENGERS: 'Not in service'
+	};
+</script>
+
+<section class="pad">
+	{#if !v || !route}
+		<h1>Train not reporting</h1>
+		<p>This train has finished its trip or stopped sending its position. <a href="#/">Back to the board</a></p>
+	{:else}
+		<p><Chip id={route.id} /></p>
+		<h1>{route.mode === 'commuter' ? 'Train' : 'Car'} <span class="num">{v.label}</span></h1>
+		<p>
+			To <b>{v.headsign || route.directionDestinations[v.direction]}</b>,
+			{v.status === 'STOPPED_AT' ? 'stopped at' : v.status === 'INCOMING_AT' ? 'arriving at' : 'heading for'}
+			{#if v.stop}<a href="#/station/{v.stop}">{net.stations[v.stop]?.name}</a>{:else}an unknown stop{/if}.
+		</p>
+		<p class="small muted">Position updated {Math.round((Date.now() - v.updatedAt) / 1000)}s ago.</p>
+
+		{#if cargo.length}
+			<div class="waybill">
+				{#each cargo as c (c.l.id)}
+					<p>Carrying your {c.l.crates} crates of {c.s.contract.goods}, bound for {net.stations[c.s.contract.to]?.name}.</p>
+				{/each}
+			</div>
+		{/if}
+
+		{#if v.carriages.length}
+			<h2>Cars</h2>
+			<table>
+				<thead><tr><th>Car</th><th>Crowding</th></tr></thead>
+				<tbody>
+					{#each v.carriages as c (c.label)}
+						<tr>
+							<td class="num">{c.label}</td>
+							<td>
+								{#if c.pct !== null}
+									<span class="meter"><span style:width="{Math.min(100, c.pct)}%"></span></span>
+									<span class="num small">{c.pct}%</span>
+								{:else}
+									<span class="muted">{c.occupancy ? words[c.occupancy] ?? c.occupancy : 'Not reported'}</span>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	{/if}
+</section>
+
+<style>
+	.pad {
+		padding: 16px;
+	}
+	.waybill {
+		border: 2px dashed var(--brass);
+		padding: 8px 12px;
+		margin: 12px 0;
+	}
+	table {
+		border-collapse: collapse;
+		width: 100%;
+	}
+	th,
+	td {
+		text-align: left;
+		padding: 6px 8px 6px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.meter {
+		display: inline-block;
+		width: 120px;
+		height: 8px;
+		background: var(--paper-2);
+		border-radius: 4px;
+		vertical-align: middle;
+		overflow: hidden;
+	}
+	.meter span {
+		display: block;
+		height: 100%;
+		background: var(--ink-2);
+		border-radius: 4px;
+	}
+</style>

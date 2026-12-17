@@ -1,0 +1,78 @@
+/// <reference types="@sveltejs/kit" />
+/// <reference no-default-lib="true"/>
+/// <reference lib="esnext" />
+/// <reference lib="webworker" />
+// Offline shell: the app and its static files are precached; fonts are cached as they load.
+// Live MBTA data is never cached here; the app keeps its own last-known copy.
+import { assets, immutable } from '$app/manifest';
+import { version } from '$app/env';
+
+const sw = self as unknown as ServiceWorkerGlobalScope;
+const SHELL = `shell-${version}`;
+const FONTS = 'fonts-v1';
+// Manifest paths are relative to the base path; the worker's scope is that base.
+const abs = (p: string) => new URL(p.replace(/^\//, ''), sw.registration.scope).pathname;
+const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs);
+
+sw.addEventListener('install', (event) => {
+	event.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));
+});
+
+sw.addEventListener('activate', (event) => {
+	event.waitUntil(
+		caches
+			.keys()
+			.then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS).map((k) => caches.delete(k))))
+			.then(() => sw.clients.claim())
+	);
+});
+
+sw.addEventListener('fetch', (event) => {
+	const req = event.request;
+	if (req.method !== 'GET') return;
+	const url = new URL(req.url);
+
+	if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+		event.respondWith(
+			caches.open(FONTS).then(async (c) => {
+				const hit = await c.match(req);
+				if (hit) return hit;
+				const res = await fetch(req);
+				if (res.ok) c.put(req, res.clone());
+				return res;
+			})
+		);
+		return;
+	}
+	if (url.origin !== sw.location.origin) return;
+
+	event.respondWith(
+		(async () => {
+			const cache = await caches.open(SHELL);
+			const path = url.pathname;
+			if (ASSETS.includes(path)) {
+				const hit = await cache.match(path);
+				if (hit) return hit;
+			}
+			try {
+				const res = await fetch(req);
+				return res;
+			} catch {
+				// Offline navigation: serve the app shell; hash routing does the rest.
+				const shell = (await cache.match(req)) ?? (await cache.match(abs('')));
+				return shell ?? new Response('Offline', { status: 503 });
+			}
+		})()
+	);
+});
+
+sw.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	event.waitUntil(
+		sw.clients.matchAll({ type: 'window' }).then((list) => {
+			const open = list[0];
+			if (open) return open.focus();
+			return sw.clients.openWindow(`${sw.registration.scope}#/express`);
+		})
+	);
+});

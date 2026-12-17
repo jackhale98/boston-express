@@ -1,0 +1,69 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import Chip from '#lib/components/Chip.svelte';
+	import LiveMap from '#lib/components/LiveMap.svelte';
+	import Strip from '#lib/components/Strip.svelte';
+	import { live, routeHealth } from '#lib/live.svelte.ts';
+	import { network, routeById } from '#lib/network.svelte.ts';
+
+	const id = $derived(page.params.id ?? '');
+	const net = $derived(network.net!);
+	const route = $derived(routeById(net, id));
+	const alerts = $derived(live.alerts.filter((a) => a.routes.includes(id) && a.lifecycle !== 'UPCOMING'));
+	const trains = $derived(Object.values(live.vehicles).filter((v) => v.routeId === id));
+	const stations = $derived(Object.values(net.stations).filter((s) => s.routes.includes(id)).map((s) => s.id));
+	const health = $derived(routeHealth(live.alerts, id));
+	const words = { normal: 'Running normally', delays: 'Delays reported', disrupted: 'Service disrupted' };
+</script>
+
+{#if !route}
+	<section class="pad"><h1>Unknown line</h1></section>
+{:else}
+	{#key id}<LiveMap height="34vh" focus={stations} />{/key}
+	<section class="pad">
+		<p><Chip id={route.id} link={false} /></p>
+		<h1>{route.name}</h1>
+		<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> trains reporting</p>
+
+		{#if alerts.length}
+			<ul class="alerts">{#each alerts as a (a.id)}<li>{a.header}</li>{/each}</ul>
+		{/if}
+
+		<h2>On the line</h2>
+		<Strip routeId={route.id} />
+
+		<h2>Trains</h2>
+		{#if trains.length === 0}
+			<p class="muted">No trains reporting on this line right now.</p>
+		{:else}
+			<ul class="trains">
+				{#each trains as v (v.id)}
+					<li>
+						<a href="#/train/{v.id}"><b class="num">{v.label}</b></a>
+						to {v.headsign || route.directionDestinations[v.direction]}
+						<span class="muted small">
+							{v.status === 'STOPPED_AT' ? 'at' : 'approaching'} {v.stop ? net.stations[v.stop]?.name : 'unknown'}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+{/if}
+
+<style>
+	.pad {
+		padding: 16px;
+	}
+	.alerts li {
+		margin-bottom: 6px;
+	}
+	.trains {
+		list-style: none;
+		padding: 0;
+	}
+	.trains li {
+		padding: 6px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+</style>

@@ -1,0 +1,260 @@
+<script lang="ts">
+	// The line as a printed timetable column: stations down the page, trains as lanterns
+	// in two lanes (one per direction). Bunched trains glow amber; our cargo shows as a crate.
+	import { elevatorOutages, live, type Vehicle } from '../live.svelte';
+	import { network, routeById, stripFor } from '../network.svelte';
+	import { game } from '../game/store.svelte';
+
+	let { routeId }: { routeId: string } = $props();
+	const ROW = 34;
+
+	const net = $derived(network.net);
+	const route = $derived(net ? routeById(net, routeId) : undefined);
+	const strip = $derived(net ? stripFor(net, routeId) : { main: [], branches: [] });
+
+	type Row = { kind: 'station'; id: string } | { kind: 'branch'; label: string };
+	const rows = $derived.by(() => {
+		const out: Row[] = strip.main.map((id) => ({ kind: 'station' as const, id }));
+		for (const b of strip.branches) {
+			out.push({ kind: 'branch', label: `${b.label} branch, from ${net?.stations[b.after]?.name ?? ''}` });
+			for (const id of b.stops) out.push({ kind: 'station', id });
+		}
+		return out;
+	});
+	const rowOf = $derived(new Map(rows.flatMap((r, i) => (r.kind === 'station' ? [[r.id, i] as const] : []))));
+
+	const cargoVehicles = $derived(
+		new Set(
+			(game.state?.shipments ?? []).flatMap((s) =>
+				s.status === 'active' ? s.lots.filter((l) => l.state === 'riding' && l.vehicleId).map((l) => l.vehicleId!) : []
+			)
+		)
+	);
+
+	interface Placed {
+		v: Vehicle;
+		pos: number;
+		bunched: boolean;
+	}
+	const placed = $derived.by(() => {
+		const out: Placed[] = [];
+		for (const v of Object.values(live.vehicles)) {
+			if (v.routeId !== routeId || !v.stop) continue;
+			const i = rowOf.get(v.stop);
+			if (i === undefined) continue;
+			const step = v.status === 'STOPPED_AT' ? 0 : v.status === 'INCOMING_AT' ? 0.25 : 0.5;
+			// Direction 0 runs down the page.
+			const pos = v.direction === 0 ? i - step : i + step;
+			out.push({ v, pos: Math.max(0, Math.min(rows.length - 1, pos)), bunched: false });
+		}
+		for (const d of [0, 1]) {
+			const lane = out.filter((p) => p.v.direction === d).sort((a, b) => a.pos - b.pos);
+			for (let k = 1; k < lane.length; k++) {
+				if (lane[k].pos - lane[k - 1].pos <= 1) lane[k].bunched = lane[k - 1].bunched = true;
+			}
+		}
+		return out;
+	});
+	const counts = $derived({
+		0: placed.filter((p) => p.v.direction === 0).length,
+		1: placed.filter((p) => p.v.direction === 1).length,
+		bunched: placed.filter((p) => p.bunched).length
+	});
+	const lifts = $derived(new Set(elevatorOutages(live.alerts).flatMap((a) => a.stops)));
+	const closed = $derived(
+		new Set(
+			live.alerts
+				.filter((a) => a.routes.includes(routeId) && ['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE'].includes(a.effect) && a.lifecycle !== 'UPCOMING')
+				.flatMap((a) => a.stops)
+		)
+	);
+
+	function crowd(v: Vehicle): string {
+		const p = v.carriages.map((c) => c.pct).filter((x): x is number => x !== null);
+		if (!p.length) return '';
+		const avg = Math.round(p.reduce((a, b) => a + b, 0) / p.length);
+		return `${avg}% full`;
+	}
+</script>
+
+{#if route && rows.length}
+	<div class="strip" style:--line={route.color} style:--rows={rows.length}>
+		<div class="heads">
+			<span>To {route.directionDestinations[0]} <b class="num">{counts[0]}</b></span>
+			<span>To {route.directionDestinations[1]} <b class="num">{counts[1]}</b></span>
+		</div>
+		<div class="body" style:height="{rows.length * ROW}px">
+			<div class="rail"></div>
+			{#each rows as r, i (i)}
+				<div class="row" style:top="{i * ROW}px">
+					{#if r.kind === 'station'}
+						<span class="tick" class:closed={closed.has(r.id)}></span>
+						<a class="name" href="#/station/{r.id}">{net?.stations[r.id]?.name}</a>
+						{#if lifts.has(r.id)}<span class="flag" title="Elevator out of service">lift out</span>{/if}
+						{#if closed.has(r.id)}<span class="flag bad" title="Affected by a suspension or closure">closed</span>{/if}
+					{:else}
+						<span class="branch">{r.label}</span>
+					{/if}
+				</div>
+			{/each}
+			{#each placed as p (p.v.id)}
+				<a
+					class="train d{p.v.direction}"
+					class:bunched={p.bunched}
+					class:cargo={cargoVehicles.has(p.v.id)}
+					href="#/train/{p.v.id}"
+					style:top="{p.pos * ROW + ROW / 2}px"
+					title="{route.name} {p.v.label} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
+				>
+					<span class="lamp"></span>
+					<span class="label num">{p.v.label}</span>
+					{#if cargoVehicles.has(p.v.id)}<span class="crate" aria-label="Carrying your cargo"></span>{/if}
+				</a>
+			{/each}
+		</div>
+		{#if counts.bunched}
+			<p class="small muted note">{counts.bunched} trains running bunched (within one station of each other).</p>
+		{/if}
+	</div>
+{:else if net}
+	<p class="muted">No stations found for this line.</p>
+{/if}
+
+<style>
+	.strip {
+		--lane: 74px;
+		position: relative;
+	}
+	.heads {
+		display: grid;
+		grid-template-columns: var(--lane) var(--lane);
+		gap: 18px;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 0.95rem;
+		color: var(--ink-2);
+		margin-bottom: 6px;
+	}
+	.heads span:last-child {
+		text-align: left;
+	}
+	.body {
+		position: relative;
+	}
+	.rail {
+		position: absolute;
+		left: calc(var(--lane) + 6px);
+		top: 10px;
+		bottom: 10px;
+		width: 6px;
+		background: var(--line);
+		border-radius: 3px;
+	}
+	.row {
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 34px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding-left: calc(var(--lane) * 2 + 24px);
+	}
+	.tick {
+		position: absolute;
+		left: calc(var(--lane) + 2px);
+		width: 14px;
+		height: 14px;
+		border-radius: 50%;
+		background: var(--paper);
+		border: 3px solid var(--line);
+	}
+	.tick.closed {
+		background: var(--oxblood);
+		border-color: var(--oxblood);
+	}
+	.name {
+		text-decoration: none;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.name:hover {
+		text-decoration: underline;
+	}
+	.branch {
+		font-family: var(--display);
+		font-weight: 700;
+		color: var(--ink-2);
+		margin-left: calc(-1 * var(--lane) - 8px);
+		background: var(--paper);
+		padding-right: 6px;
+	}
+	.flag {
+		font-size: 0.75rem;
+		border: 1px solid var(--caution);
+		color: var(--caution);
+		border-radius: 2px;
+		padding: 0 4px;
+		white-space: nowrap;
+	}
+	.flag.bad {
+		border-color: var(--oxblood);
+		color: var(--oxblood);
+	}
+	.train {
+		position: absolute;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		transform: translateY(-50%);
+		transition: top 6s linear;
+		text-decoration: none;
+		font-size: 0.78rem;
+		color: var(--ink);
+	}
+	.train.d0 {
+		left: 0;
+		width: var(--lane);
+		justify-content: flex-end;
+		flex-direction: row-reverse;
+	}
+	.train.d0 {
+		flex-direction: row;
+	}
+	.train.d1 {
+		left: calc(var(--lane) + 26px);
+	}
+	.lamp {
+		width: 12px;
+		height: 12px;
+		border-radius: 50%;
+		background: var(--lamp);
+		border: 2px solid var(--slate);
+		box-shadow: 0 0 0 2px var(--line);
+		flex: none;
+	}
+	.train.d0 .lamp {
+		order: 2;
+	}
+	.train.d0 .crate {
+		order: 0;
+	}
+	.bunched .lamp {
+		background: var(--caution);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--caution) 45%, transparent);
+	}
+	.crate {
+		width: 10px;
+		height: 10px;
+		background: var(--brass);
+		border: 1.5px solid var(--slate);
+		flex: none;
+	}
+	.cargo .label {
+		font-weight: 600;
+	}
+	.note {
+		margin-top: 6px;
+	}
+</style>
