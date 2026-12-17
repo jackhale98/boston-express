@@ -143,6 +143,23 @@
 	.card .lot { font-size: 0.9rem; }
 	.card u { text-decoration-color: var(--brass); text-underline-offset: 3px; white-space: nowrap; }
 
+	/* Two cities: a terminus board for each, the way each city marks its lines. */
+	.cities { padding: 72px 0 76px; border-top: 2px solid var(--ink); }
+	.cities h2 { font-size: clamp(2.6rem, 5vw, 3.6rem); margin-bottom: 12px; }
+	.cities .lead { max-width: 34em; margin-bottom: 32px; }
+	.boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+	.terminus { background: var(--slate); color: var(--paper); border: 2px solid var(--ink); padding: 20px 22px 18px; }
+	.terminus h3 { font-size: clamp(2.2rem, 4vw, 3rem); color: var(--lamp); margin-bottom: 14px; }
+	.terminus .marks { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 16px; min-height: 26px; }
+	.terminus .marks .chip { margin: 0; }
+	.bullet { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 800 0.85rem/1 var(--display); color: #fff; }
+	.bullet.dark { color: #111; }
+	.terminus dl { margin: 0; }
+	.terminus .f { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid rgba(240, 220, 156, 0.2); font-size: 0.95rem; }
+	.terminus dt { font: 700 0.95rem/1.3 var(--display); color: var(--lamp); }
+	.terminus dd { margin: 0; color: #d9dcc9; }
+	.cities .after { margin-top: 26px; max-width: 34em; }
+
 	/* Growth: tiers along a line. */
 	.grow { background: var(--slate); color: var(--paper); padding: 70px 0; }
 	.grow .wrap { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 48px; align-items: start; }
@@ -220,6 +237,8 @@
 		.beats ol { grid-template-columns: 1fr; gap: 46px; }
 		.kit .cols { grid-template-columns: 1fr; gap: 40px; }
 		.grow .wrap, .book .wrap { grid-template-columns: 1fr; gap: 30px; }
+		.boards { grid-template-columns: 1fr; gap: 22px; }
+		.terminus .f { grid-template-columns: 5.6em minmax(0, 1fr); }
 		.back { max-width: 22em; }
 		.plate .wrap { position: static; padding: 0; }
 		.bill { position: relative; right: auto; bottom: auto; width: auto; margin: -64px 18px 0; transform: rotate(-1deg); }
@@ -260,7 +279,7 @@
 	<section class="hero">
 		<div class="wrap">
 			<h1><span>The trains are real.</span> <span>The freight is yours.</span></h1>
-			<p class="sub">Every crate rides a train that’s actually running. Broken elevators and shuttle buses are your problem too.</p>
+			<p class="sub">Every crate rides a train that’s actually running, in Boston or New York. Broken elevators and shuttle buses are your problem too.</p>
 			<a class="btn" href="../">Take your first job</a>
 		</div>
 		<div class="plate">
@@ -327,11 +346,39 @@
 		</div>
 	</section>
 
+	<section class="cities">
+		<div class="wrap">
+			<h2>Two cities, one company</h2>
+			<p class="lead">Found your company in Boston or New York. Each city runs on its own trains, by its own rules, with its own ladder to climb.</p>
+			<div class="boards">
+				<article class="terminus" aria-label="Boston">
+					<h3>Boston</h3>
+					<div class="marks" aria-hidden="true"><span class="chip" style="background:#da291c">RL</span><span class="chip" style="background:#da291c">M</span><span class="chip" style="background:#ed8b00">OL</span><span class="chip" style="background:#003da5">BL</span><span class="chip" style="background:#00843d">B</span><span class="chip" style="background:#00843d">C</span><span class="chip" style="background:#00843d">D</span><span class="chip" style="background:#00843d">E</span><span class="chip" style="background:#7c878e">SL</span><span class="chip" style="background:#80276c">CR</span></div>
+					<dl>
+						<div class="f"><dt>Trains</dt><dd>The subway and Green Line, the Silver Line and big bus routes, Commuter Rail and the harbor ferries.</dd></div>
+						<div class="f"><dt>Hours</dt><dd>The trains stop for a few hours each night. A late job is a gamble on the last train.</dd></div>
+						<div class="f"><dt>Ticket book</dt><dd>256 stations, from Alewife to Wickford Junction, each with its story.</dd></div>
+					</dl>
+				</article>
+				<article class="terminus" aria-label="New York">
+					<h3>New York</h3>
+					<div class="marks" aria-hidden="true"><span class="bullet" style="background:#0062CF">A</span><span class="bullet" style="background:#0062CF">C</span><span class="bullet" style="background:#0062CF">E</span><span class="bullet" style="background:#EB6800">B</span><span class="bullet" style="background:#EB6800">D</span><span class="bullet" style="background:#EB6800">F</span><span class="bullet" style="background:#EB6800">M</span><span class="bullet" style="background:#799534">G</span><span class="bullet" style="background:#8E5C33">J</span><span class="bullet" style="background:#8E5C33">Z</span><span class="bullet" style="background:#7C858C">L</span><span class="bullet dark" style="background:#F6BC26">N</span><span class="bullet dark" style="background:#F6BC26">Q</span><span class="bullet dark" style="background:#F6BC26">R</span><span class="bullet dark" style="background:#F6BC26">W</span><span class="bullet" style="background:#D82233">1</span><span class="bullet" style="background:#D82233">2</span><span class="bullet" style="background:#D82233">3</span><span class="bullet" style="background:#009952">4</span><span class="bullet" style="background:#009952">5</span><span class="bullet" style="background:#009952">6</span><span class="bullet" style="background:#9A38A1">7</span><span class="bullet" style="background:#7C858C">S</span></div>
+					<dl>
+						<div class="f"><dt>Trains</dt><dd>The whole subway, express and local, plus the Long Island Rail Road and Metro-North.</dd></div>
+						<div class="f"><dt>Hours</dt><dd>Around the clock. No night off and no last call, so neither do you.</dd></div>
+						<div class="f"><dt>Ticket book</dt><dd>Over 700 stations, by borough and neighbourhood: 86 St on the Upper East Side isn’t 86 St on the Upper West Side.</dd></div>
+					</dl>
+				</article>
+			</div>
+			<p class="after">Once your dispatcher runs itself, open an office in the other city and start its ladder from the bottom. Cash, improvements and rules go with you.</p>
+		</div>
+	</section>
+
 	<section class="grow">
 		<div class="wrap">
 			<div>
 				<h2>Start with parcels. End up running the network.</h2>
-				<p class="lead">Every tier brings a new kind of freight with its own rules. Hire porters, build a telegraph office, take a charter on your favourite line.</p>
+				<p class="lead">Every tier brings a new kind of freight with its own rules. Hire porters, build a telegraph office, take a charter on your favourite line. This is Boston’s ladder; New York’s trades the harbor for the railroads.</p>
 			</div>
 			<ol class="line">
 				<li><b>City cartage</b><span>parcels, papers, theatre programmes</span></li>
@@ -350,8 +397,8 @@
 	<section class="book">
 		<div class="wrap">
 			<div class="bookcopy">
-				<h2>Collect all 256 stations</h2>
-				<p>Check in on the platform and your ticket book gets that station’s stamp. 256 of them, from Alewife to Wickford Junction. How many can you get?</p>
+				<h2>Collect every station</h2>
+				<p>Check in on the platform and your ticket book gets that station’s stamp: 256 in Boston, over 700 in New York. How many can you get?</p>
 				<p>Every station you stamp becomes a local agent for your company: jobs that start or end there pay 10% more.</p>
 				<p class="tally"><b>3</b> of 256 collected <span class="meter"><i style="width:1.2%"></i></span></p>
 			</div>
@@ -385,7 +432,7 @@
 							<li><span class="chip" style="background:#00843d">E</span><b>Heath Street</b><i>7 min</i></li>
 						</ol>
 					</div>
-					<figcaption><h3>Timetables</h3><p>The next trains from any station.</p></figcaption>
+					<figcaption><h3>Timetables</h3><p>The next trains from any station, in either city.</p></figcaption>
 				</figure>
 				<figure>
 					<div class="pic chart" aria-label="Busiest stations, departures a day">
@@ -398,7 +445,7 @@
 							<li><b>Haymarket</b><span style="--w:67.5%"><i>754</i></span></li>
 						</ol>
 					</div>
-					<figcaption><h3>The almanac</h3><p>The MBTA’s own train records, month by month: on-time trends, slow zones, busiest stations and broken elevators.</p></figcaption>
+					<figcaption><h3>The almanac</h3><p>The MBTA’s own train records, month by month: on-time trends, slow zones, busiest stations and broken elevators. New York’s is being compiled.</p></figcaption>
 				</figure>
 			</div>
 		</div>
@@ -418,7 +465,7 @@
 
 <footer>
 	<div class="wrap">
-		<p>Unofficial and open source; not affiliated with or endorsed by the MBTA or the MTA. Train data from the MBTA V3 API and the MTA’s open feeds, which may lag, so check official sources before you travel. Base map: U.S. Geological Survey, 1893–1903. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>.</p>
+		<p>Unofficial and open source; not affiliated with or endorsed by the MBTA or the MTA. Train data from the MBTA V3 API and the MTA’s open feeds, which may lag, so check official sources before you travel. Base maps: U.S. Geological Survey, 1890s and 1900s. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>.</p>
 	</div>
 </footer>
 
