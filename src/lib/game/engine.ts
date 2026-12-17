@@ -3,7 +3,7 @@
 // The code lives in ./engine/, one file per concern; this file is the public face, so imports stay put.
 
 export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, GameState, VehicleView, AlertView, Ctx, GameEvent } from './engine/types.ts';
-export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, etaSpread } from './engine/tuning.ts';
+export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
 export { timeFactor, basePay, repBonus, payAt, medalBonus, hasBranch } from './engine/pay.ts';
 export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';

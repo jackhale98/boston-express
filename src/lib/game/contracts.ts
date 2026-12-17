@@ -2,7 +2,7 @@
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
-import { CARGO, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { CARGO, RUSH, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
@@ -235,6 +235,49 @@ const stripLegs = (c: Contract & { legs?: string[] }): Contract => {
 	const { legs: _, ...rest } = c;
 	return rest;
 };
+
+/** When a service day's rush slot `k` is posted (epoch ms): 6 am local plus k times 45 minutes, nudged a little. */
+export function rushPostedAt(day: string, k: number): number {
+	// 11:00 UTC is 6 am in New York in winter and 7 am in summer: step back by whatever the clock says.
+	const t = Date.parse(`${day}T11:00:00Z`);
+	const six = t - (bostonClock(t).hour - RUSH.firstHour) * 3600_000;
+	const nudge = Math.floor(rng(hash(`rushat|${day}|${k}`))() * 10) * 60_000;
+	return six + k * RUSH.everyMin * 60_000 + nudge;
+}
+
+/** Rush slot `k` of a service day: a short parcel job across town, open for an hour from when it's posted. */
+export function rushJob(net: Network, g: Graph, day: string, k: number): Contract | null {
+	if (k < 0 || k >= RUSH.slots) return null;
+	const r = rng(hash(`${day}|rush|${k}|v${BOARD_VERSION}`));
+	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
+	const at = rushPostedAt(day, k);
+	for (let tries = 0; tries < 60; tries++) {
+		const a = pick(r, city).id,
+			b = pick(r, city).id;
+		if (a === b) continue;
+		const km = kmBetween(net, a, b);
+		if (km < RUSH.km[0] || km > RUSH.km[1]) continue;
+		const c = make(net, g, r, `${day}#rush${k}`, day, 'parcels', a, b, { bonus: RUSH.pay, open: [at, at + RUSH.openMin * 60_000] });
+		if (!c) continue;
+		const { legs: _, ...job } = c;
+		// Full pay only for a quick run: little slack beyond the best time.
+		return { ...job, windowMin: Math.round(job.bestMin * RUSH.window + 3) };
+	}
+	return null;
+}
+
+/** The rush jobs open at `now`: usually one or two. */
+export function rushJobs(net: Network, g: Graph, day: string, now: number): Contract[] {
+	const out: Contract[] = [];
+	for (let k = 0; k < RUSH.slots; k++) {
+		const at = rushPostedAt(day, k);
+		if (at > now) break;
+		if (now > at + RUSH.openMin * 60_000) continue;
+		const c = rushJob(net, g, day, k);
+		if (c) out.push(c);
+	}
+	return out;
+}
 
 /**
  * A short first job for a new company: a few stops on one line from a busy station, generously paid,

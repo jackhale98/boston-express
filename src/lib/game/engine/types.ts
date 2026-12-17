@@ -33,6 +33,8 @@ export interface Contract {
 	needs?: { upgrade: UpgradeKey; level: number };
 	/** Posted by one of your branch offices. */
 	branch?: string;
+	/** A rush job: it can only be taken between these two times (epoch ms). */
+	open?: [number, number];
 }
 
 export type LiveEventType = 'elevator' | 'shuttle' | 'crowd' | 'snow' | 'match' | 'delay';

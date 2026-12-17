@@ -6,7 +6,7 @@ import { network } from '../network.svelte';
 import { city } from '../city.svelte';
 import { passport } from '../passport.svelte';
 import { idleFerries } from './offers.ts';
-import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, serviceDay, starterContract } from './contracts.ts';
+import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, serviceDay, starterContract } from './contracts.ts';
 import {
 	ENGINE_VERSION,
 	GameError,
@@ -41,6 +41,9 @@ class Game {
 	rescues = $state<Contract[]>([]);
 	/** Jobs created by what's happening on the network right now: same for every company. */
 	live = $state<Contract[]>([]);
+	/** Rush jobs open right now (see rushJobs). */
+	rush = $state<Contract[]>([]);
+	private rushKey = '';
 	/** Jobs posted by the company's own branch offices. */
 	branchJobs = $state<Contract[]>([]);
 	private liveAt = 0;
@@ -92,7 +95,8 @@ class Game {
 	cityChanged() {
 		this.boardKey = this.branchKey = this.day = '';
 		this.liveAt = 0;
-		this.board = this.rescues = this.live = this.branchJobs = [];
+		this.board = this.rescues = this.live = this.branchJobs = this.rush = [];
+		this.rushKey = '';
 		this.starter = null;
 		this.offers = [];
 		this.predicted = {};
@@ -126,6 +130,12 @@ class Game {
 		if (c.now - this.liveAt > 60_000) {
 			this.liveAt = c.now;
 			this.live = liveContracts(c.net, c.graph, day, live.alerts, Object.values(live.vehicles), c.now);
+		}
+		// Rush jobs open and close on the clock: look again whenever one might have changed.
+		const rushKey = `${c.city.id}|${day}|${Math.floor(c.now / 60_000)}`;
+		if (rushKey !== this.rushKey) {
+			this.rushKey = rushKey;
+			this.rush = rushJobs(c.net, c.graph, day, c.now);
 		}
 		const st = this.state;
 		const key = st ? `${c.city.id}|${day}|${tierIn(st, c.city)}|${st.branches.map((b) => b.station).join(',')}|${st.served.length}` : '';

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { clockWords } from '#lib/feed.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
 	import type { Leg } from '#lib/game/routing.ts';
@@ -43,7 +44,7 @@
 	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 6) ?? []);
 	const boardJobs = $derived(active.filter((x) => x.contract.kind !== 'mail').length);
 	const available = $derived(
-		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.live, ...game.branchJobs, ...game.board].filter(
+		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.rush, ...game.live, ...game.branchJobs, ...game.board].filter(
 			(c) => !s?.taken.includes(c.id)
 		)
 	);
@@ -409,8 +410,9 @@
 			{#each openable as c (c.id)}
 				{@const client = c.client ? clientById(city, c.client) : undefined}
 				{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
-				<article class="contract" class:rescue={c.rescue} class:live={c.event} class:branch={c.branch}>
+				<article class="contract" class:rescue={c.rescue} class:live={c.event || c.open} class:branch={c.branch}>
 					{#if c.event}<p class="tag small">Live job: {c.event.reason}.</p>{/if}
+					{#if c.open}<p class="tag small">Rush job: take it by {clockWords(c.open[1])}. Pays 50% more, on a tight window.</p>{/if}
 					{#if c.branch}<p class="tag small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 					<header>
 						<h3>{c.rescue ? 'Rescue: ' : ''}{c.crates} {c.goods}</h3>

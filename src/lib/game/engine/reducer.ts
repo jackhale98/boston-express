@@ -7,7 +7,7 @@ import { hasBranch } from './pay.ts';
 import { afterChange } from './progress.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
-import { CARGO, MAIL_SIGNING_FEE, UPGRADES, mailSlots, slots, upgradeCost } from './tuning.ts';
+import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots, upgradeCost } from './tuning.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
 import { authorizeAccept, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
@@ -43,6 +43,8 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				const { hour } = bostonClock(ctx.now);
 				if (hour < c.hours[0] || hour >= c.hours[1]) throw new GameError(`This job can only start between ${fmtHour(c.hours[0])} and ${fmtHour(c.hours[1])}.`);
 			}
+			// A rush job closes on the minute; a few minutes' grace covers a tap that reaches the server late.
+			if (c.open && (ctx.now < c.open[0] || ctx.now > c.open[1] + RUSH_GRACE_MS)) throw new GameError('That rush job has closed.');
 			if (c.needs && s.upgrades[c.needs.upgrade] < c.needs.level)
 				throw new GameError(`This job needs ${UPGRADES[c.needs.upgrade].name.toLowerCase()} at level ${c.needs.level}.`);
 			if (c.branch && !hasBranch(s, c.branch)) throw new GameError('That job belongs to a branch you no longer run.');

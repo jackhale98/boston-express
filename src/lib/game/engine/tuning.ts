@@ -83,9 +83,19 @@ export const walkRadius = (wagons: number) => (wagons ? 250 + 100 * wagons : 0);
 export const hoistMinutes = (hoist: number) => Math.max(2, 11 - 3 * hoist);
 export const crackShare = (porters: number) => Math.max(0.04, 0.12 - 0.015 * porters);
 /** Each level compounds 25% on the last, times the level number, so late levels are a real goal. */
-export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * 1.25 ** lvl * (1 + lvl));
+export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl));
+/** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */
+export const UPGRADE_PRICE = 1.2;
 export const mailSlots = (s: GameState) => (unlocked(homeOf(s), s.tier, 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
+
+/**
+ * Rush jobs: a short parcel job posted every 45 minutes from 6 am, open for an hour, so there is
+ * something to take whenever the office is opened. Tighter than a board job, and better paid.
+ */
+export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.5, window: 0.95, km: [2, 7] as [number, number] };
+/** A rush job taken in its last moments still counts if the tap reaches the server this late. */
+export const RUSH_GRACE_MS = 5 * 60_000;
 
 export const NO_UPGRADES: Upgrades = { porters: 0, depot: 0, telegraph: 0, insurance: 0, wagons: 0, hoist: 0, cold: 0, charters: 0 };
 

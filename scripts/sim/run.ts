@@ -1,7 +1,7 @@
 // Balance simulator. Replays synthetic days of trains (realistic headways, random delays, injected
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
-import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, starterContract } from '../../src/lib/game/contracts.ts';
+import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
 import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import {
 	basePay,
@@ -239,13 +239,16 @@ function play(st: Strategy, seed: number): Result {
 			const { hour } = bostonClock(now);
 			const liveJobs = liveContracts(net, graph, day, live, vs, now);
 			const branchJobs = branchContracts(net, graph, day, s);
-			const avail = [...(s.ledger.length === 0 && starter ? [starter] : []), ...rescues, ...liveJobs, ...branchJobs, ...board]
+			// RUSH=0 leaves the rush jobs out, to compare with the balance before them.
+			const rush = process.env.RUSH === '0' ? [] : rushJobs(net, graph, day, now);
+			const avail = [...(s.ledger.length === 0 && starter ? [starter] : []), ...rescues, ...rush, ...liveJobs, ...branchJobs, ...board]
 				.filter(
 					(c) =>
 						!s.taken.includes(c.id) &&
 						kindTier(CITY, c.kind) <= s.tier &&
 						(!c.needs || s.upgrades[c.needs.upgrade] >= c.needs.level) &&
-						(!c.hours || (hour >= c.hours[0] && hour < c.hours[1]))
+						(!c.hours || (hour >= c.hours[0] && hour < c.hours[1])) &&
+						(!c.open || (now >= c.open[0] && now <= c.open[1]))
 				)
 				.sort((a, b) => basePay(b, CITY) - basePay(a, CITY));
 			for (const c of avail) {
