@@ -6,7 +6,7 @@ import { network } from '../network.svelte';
 import { city } from '../city.svelte';
 import { passport } from '../passport.svelte';
 import { idleFerries } from './offers.ts';
-import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, serviceDay, starterContract } from './contracts.ts';
+import { bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, serviceDay, starterContract } from './contracts.ts';
 import {
 	ENGINE_VERSION,
 	GameError,
@@ -27,6 +27,7 @@ import {
 	type GameEvent,
 	type GameState,
 	type MailRoute,
+	type BookingOffer,
 	type Projection,
 	type RouteOption,
 	type Shipment
@@ -54,6 +55,8 @@ class Game {
 	/** A short, well-paid first job, offered until the company's first delivery. */
 	starter = $state<Contract | null>(null);
 	offers = $state<MailRoute[]>([]);
+	/** This week's long contracts in the city on screen. */
+	bookingOffers = $state<BookingOffer[]>([]);
 	day = $state('');
 	message = $state('');
 	/** Live predicted arrival (ms) of each riding lot's train at the end of its leg; telegraph level 1+. */
@@ -101,6 +104,7 @@ class Game {
 		this.rushKey = '';
 		this.starter = null;
 		this.offers = [];
+		this.bookingOffers = [];
 		this.predicted = {};
 		this.refreshBoard();
 		this.dispatch({ type: 'catchup' });
@@ -126,6 +130,7 @@ class Game {
 			this.day = day;
 			this.starter = this.atHome() ? starterContract(c.net, c.graph, day) : null;
 			this.offers = this.atHome() ? mailOffers(c.net, c.graph, weekOf(day)) : [];
+			this.bookingOffers = bookingOffers(c.net, c.graph, weekOf(day));
 		}
 		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, this.state && unlocked(c.city, tierIn(this.state, c.city), 'rescue') ? 3 : 2);
 		// Live jobs follow the trains, but planning routes costs a little: once a minute is plenty.

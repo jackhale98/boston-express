@@ -3,9 +3,13 @@
 // Run: node scripts/sim/run.ts [days]
 import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
 import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
+import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
 	basePay,
+	careerProfit,
+	careerRank,
 	newGame,
+	perks,
 	optionsForContract,
 	settle,
 	slots,
@@ -96,6 +100,8 @@ interface Result {
 	medals: number;
 	milestones: string[];
 	events: number;
+	rescues?: number;
+	career?: string;
 	spentOnGoals: number;
 	lateTaken: string[];
 	/** Per day: delivery profit, spent on upgrades, spent on branches, rent and closures. */
@@ -234,7 +240,7 @@ function play(st: Strategy, seed: number): Result {
 			if (unlocked(CITY, s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
 			if (unlocked(CITY, s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
 			const rescues = rescueContracts(net, graph, day, live);
-			const free = slots(s.upgrades.depot) - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
+			const free = slots(s.upgrades.depot) + perks(s).depot - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
 			if (free <= 0) continue;
 			const { hour } = bostonClock(now);
 			const liveJobs = liveContracts(net, graph, day, live, vs, now);
@@ -299,6 +305,8 @@ function play(st: Strategy, seed: number): Result {
 	res.upgrades = { ...s.upgrades };
 	res.upkeep = totalUpkeep(s.branches.length);
 	res.medals = s.medals.length;
+	res.rescues = progressOf(s).rescues;
+	res.career = careerRank(careerProfit(s)).rank.name;
 	res.milestones = s.milestones.map((m) => m.id);
 	res.events = s.ledger.filter((l) => l.event).length;
 	const lateRows = s.ledger.filter((l) => res.lateTaken.includes(l.contractId));
@@ -391,6 +399,7 @@ for (const st of strategies) {
 	console.log(`  upgrades (seed 1): ${JSON.stringify(rs[0].upgrades)}`);
 	const r0 = rs[0];
 	console.log(`  branches by day (seed 1): ${r0.branches.join(' ')}; upkeep now $${r0.upkeep}/day; spent on branches $${r0.spentOnGoals}`);
+	console.log(`  career rank ${r0.career}; rescues ${r0.rescues}`);
 	console.log(`  medals ${r0.medals}; live jobs done ${r0.events}; milestones ${r0.milestones.length}/${MILESTONES.length}: ${r0.milestones.join(' ')}`);
 	const late = r0.news.filter((n) => n.day > 10);
 	const lateGaps = late.map((n, i) => n.day - (i ? late[i - 1].day : 10));

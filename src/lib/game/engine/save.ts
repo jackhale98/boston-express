@@ -1,12 +1,13 @@
 // A new company, and bringing an older save up to the current engine.
 import { BOSTON } from '../city/boston.ts';
 import { DEFAULT_CITY, tierIndex, tierReached } from '../meta.ts';
+import { careerProfit, careerRank } from './career.ts';
 import { progressOf } from './progress.ts';
 import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 9;
+export const ENGINE_VERSION = 10;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -135,6 +136,12 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 		const HARBOR = 4;
 		if (s.city === 'nyc' && s.tier >= HARBOR) s.tier++;
 		if (s.offices?.nyc && s.offices.nyc.tier >= HARBOR) s.offices.nyc.tier++;
+		return s;
+	},
+	// Version 10: career ranks by lifetime profit. A company starts at the rank its profit has already earned,
+	// without a fanfare for each one it passed; the totals start counting profit from here.
+	9: (s) => {
+		s.rank = careerRank(careerProfit(s)).index;
 		return s;
 	}
 };

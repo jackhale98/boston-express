@@ -7,10 +7,12 @@ import { hasBranch } from './pay.ts';
 import { afterChange } from './progress.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
+import { perks } from './career.ts';
+import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
 import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots, upgradeCost } from './tuning.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
-import { authorizeAccept, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
+import { authorizeAccept, authorizeBooking, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
 import { newGame } from './save.ts';
 
 export { GameError };
@@ -37,7 +39,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				const what = locked.mode === 'bus' ? 'Buses' : locked.mode === 'ferry' ? 'Boats' : 'Those trains';
 				throw new GameError(at > 0 ? `${what} come with the ${city.ladder[at].name} charter.` : `${what} don’t run for companies here.`);
 			}
-			if (active >= slots(s.upgrades.depot)) throw new GameError('Your depot is full. Deliver something or expand the depot.');
+			if (active >= slots(s.upgrades.depot) + perks(s).depot) throw new GameError('Your depot is full. Deliver something or expand the depot.');
 			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
 			if (c.hours) {
 				const { hour } = bostonClock(ctx.now);
@@ -52,6 +54,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (s.cash < tariff) throw new GameError(`You need $${tariff} for the freight tariff.`);
 			s.cash -= tariff;
 			s.taken.push(c.id);
+			if (c.booking) loadTaken(s, c);
 			if (s.taken.length > 200) s.taken = s.taken.slice(-200);
 			startShipment(s, ctx, c, option, tariff, conditions(ctx.now, alerts), alerts);
 			log(s, ctx, 'took', `Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.`, `S${s.seq}`);
@@ -102,6 +105,16 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			s.cash -= MAIL_SIGNING_FEE;
 			s.mail.push({ ...offer, nextAt: ctx.now, runs: 0 });
 			log(s, ctx, 'mail-signed', `Signed the mail route ${name(ctx, offer.from)} to ${name(ctx, offer.to)}, every ${Math.round(offer.everyMin / 60)} hours.`);
+			break;
+		}
+		case 'sign-booking': {
+			const offer = authorizeBooking(ctx, ev.offer);
+			const city = ctx.city;
+			const tier = tierIn(s, city);
+			if (tier < 0) throw new GameError(`Open an office in ${city.name} to take work there.`);
+			const needs = kindTier(city, offer.kind);
+			if (needs < 0 || needs > tier) throw new GameError(`${CARGO[offer.kind].label} needs the ${city.ladder[Math.max(0, needs)].name} charter.`);
+			signBooking(s, ctx, offer, bookingSlots(unlocked(homeOf(s), s.tier, 'rules')));
 			break;
 		}
 		case 'drop-mail':

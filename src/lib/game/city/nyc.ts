@@ -44,7 +44,7 @@ export const NEW_YORK: CityPack = {
 			id: 'perishables',
 			name: 'Perishables',
 			rule: 'Fish from Fulton Market and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way. Branch offices open.',
-			need: { deliveries: 22, onTime: 14 },
+			need: { deliveries: 25, onTime: 16 },
 			kinds: ['perishables', 'vip', 'multidrop'],
 			upgrades: ['cold'],
 			features: ['branches']
@@ -53,7 +53,7 @@ export const NEW_YORK: CityPack = {
 			id: 'trunk',
 			name: 'Railroads',
 			rule: 'The Long Island Rail Road and Metro-North take your freight out to the suburbs: long hauls from Penn Station, Grand Central and Jamaica, fast once moving but with trains far apart. And take a charter on one line and its tariff drops.',
-			need: { deliveries: 45, repTotal: 30 },
+			need: { deliveries: 60, repTotal: 40 },
 			kinds: ['mainline'],
 			upgrades: ['charters'],
 			modes: ['commuter']
@@ -62,7 +62,7 @@ export const NEW_YORK: CityPack = {
 			id: 'harbor',
 			name: 'Harbor',
 			rule: 'NYC Ferry boats up the East River, out to the Rockaways and across to Staten Island, and the Staten Island Ferry from Whitehall. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable; landings no train reaches post harbor freight.',
-			need: { deliveries: 60, lines: 7 },
+			need: { deliveries: 100, lines: 10 },
 			kinds: ['harbor'],
 			upgrades: [],
 			modes: ['ferry']
@@ -71,7 +71,7 @@ export const NEW_YORK: CityPack = {
 			id: 'mail',
 			name: 'Mail routes',
 			rule: 'Sign standing routes for the General Post Office that run every few hours, day and night, and pay while you are away.',
-			need: { deliveries: 80, lines: 10 },
+			need: { deliveries: 220, lines: 14, onTime: 170 },
 			kinds: ['mail'],
 			upgrades: [],
 			features: ['mail']
@@ -80,7 +80,7 @@ export const NEW_YORK: CityPack = {
 			id: 'rules',
 			name: 'Dispatcher rules',
 			rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: Boston, say.',
-			need: { deliveries: 130, mailRuns: 12 },
+			need: { deliveries: 330, mailRuns: 25, medals: 1 },
 			kinds: [],
 			upgrades: [],
 			features: ['rules', 'offices']
@@ -89,7 +89,7 @@ export const NEW_YORK: CityPack = {
 			id: 'rescue',
 			name: 'Rescue division',
 			rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
-			need: { deliveries: 190, rescues: 3 },
+			need: { deliveries: 460, rescues: 5, medals: 3 },
 			kinds: [],
 			upgrades: [],
 			features: ['rescue']

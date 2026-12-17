@@ -51,7 +51,7 @@ export const BOSTON: CityPack = {
 		id: 'perishables',
 		name: 'Perishables',
 		rule: 'Fish and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way.',
-		need: { deliveries: 40, onTime: 28 },
+		need: { deliveries: 45, onTime: 32 },
 		kinds: ['perishables', 'vip', 'multidrop'],
 		upgrades: ['cold'],
 		features: ['branches']
@@ -60,7 +60,7 @@ export const BOSTON: CityPack = {
 		id: 'mainline',
 		name: 'Mainline',
 		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high.',
-		need: { deliveries: 70, repTotal: 40 },
+		need: { deliveries: 90, repTotal: 50 },
 		kinds: ['mainline'],
 		upgrades: ['charters'],
 		modes: ['commuter']
@@ -69,7 +69,7 @@ export const BOSTON: CityPack = {
 		id: 'harbor',
 		name: 'Harbor',
 		rule: 'Ferries to Hingham, Hull, Charlestown and across the harbor. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable, some sail only in summer, and wind cancels sailings.',
-		need: { deliveries: 105, lines: 6 },
+		need: { deliveries: 140, lines: 8 },
 		kinds: ['harbor'],
 		upgrades: [],
 		modes: ['ferry']
@@ -78,7 +78,7 @@ export const BOSTON: CityPack = {
 		id: 'mail',
 		name: 'Mail routes',
 		rule: 'Sign standing mail routes that run every few hours, day after day, and pay while you are away.',
-		need: { deliveries: 150, lines: 8 },
+		need: { deliveries: 260, lines: 10, onTime: 200 },
 		kinds: ['mail'],
 		upgrades: [],
 		features: ['mail']
@@ -87,7 +87,7 @@ export const BOSTON: CityPack = {
 		id: 'rules',
 		name: 'Dispatcher rules',
 		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: New York, say.',
-		need: { deliveries: 200, mailRuns: 12 },
+		need: { deliveries: 380, mailRuns: 25, medals: 1 },
 		kinds: [],
 		upgrades: [],
 		features: ['rules', 'offices']
@@ -96,7 +96,7 @@ export const BOSTON: CityPack = {
 		id: 'rescue',
 		name: 'Rescue division',
 		rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
-		need: { deliveries: 260, rescues: 3 },
+		need: { deliveries: 500, rescues: 5, medals: 3 },
 		kinds: [],
 		upgrades: [],
 		features: ['rescue']

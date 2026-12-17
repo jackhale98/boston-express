@@ -15,6 +15,8 @@ export interface Progress {
 	lines: number;
 	mailRuns: number;
 	rescues: number;
+	/** Line medals won on this city's lines. */
+	medals: number;
 }
 
 export type TierId = string;

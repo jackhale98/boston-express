@@ -4,8 +4,8 @@
 // keeps them a while: a job seen on the board a few minutes ago can still be taken.
 import type { FerryService } from '../feed.ts';
 import type { Network } from '../network.svelte';
-import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJob, serviceDay, starterContract } from './contracts.ts';
-import type { AlertView, Authority, Contract, GameState, MailRoute, VehicleView } from './engine.ts';
+import { bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJob, serviceDay, starterContract } from './contracts.ts';
+import type { AlertView, Authority, BookingOffer, Contract, GameState, MailRoute, VehicleView } from './engine.ts';
 import { weekOf } from './meta.ts';
 import type { Graph } from './routing.ts';
 
@@ -21,6 +21,7 @@ const KEEP_MIN = 45;
 export class OfferBook {
 	private board = { key: '', jobs: new Map<string, Contract>() };
 	private mail = { week: '', offers: new Map<string, MailRoute>() };
+	private books = { key: '', offers: new Map<string, BookingOffer>() };
 	private recent = new Map<string, { c: Contract; until: number }>();
 	private seenAt = 0;
 
@@ -45,6 +46,8 @@ export class OfferBook {
 		}
 		const week = weekOf(day);
 		if (week !== this.mail.week) this.mail = { week, offers: new Map(mailOffers(net, g, week).map((m) => [m.id, m])) };
+		const bookKey = `${net.city ?? 'boston'}|${week}|${net.fetchedAt}`;
+		if (bookKey !== this.books.key) this.books = { key: bookKey, offers: new Map(bookingOffers(net, g, week).map((o) => [o.id, o])) };
 		let branch: Map<string, Contract> | null = null;
 		return {
 			alerts,
@@ -61,6 +64,10 @@ export class OfferBook {
 			mail: (id) => {
 				const m = this.mail.offers.get(id);
 				return m && structuredClone(m);
+			},
+			booking: (id) => {
+				const o = this.books.offers.get(id);
+				return o && structuredClone(o);
 			}
 		};
 	}

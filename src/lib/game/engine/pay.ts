@@ -1,5 +1,6 @@
 // What a delivery pays.
 import { BRANCH_PAY, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
+import { perks } from './career.ts';
 import { type CityPack, cityPack, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { WALK } from '../routing.ts';
 import { CARGO, crackShare, onTimeBonus, payFloor, refundShare } from './tuning.ts';
@@ -39,8 +40,9 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const onTime = minutes <= sh.window;
 	const branch = (s.branches ?? []).some((b) => b.station === sh.contract.from || b.station === sh.contract.to) ? BRANCH_PAY : 0;
 	const medals = medalBonus(s, routes);
+	const rush = /#rush\d+$/.test(sh.contract.id) ? perks(s).rush : 0;
 	const city = cityPack(sh.city ?? s.city);
-	let pay = basePay(sh.contract, city, tierIn(s, city)) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals) * sh.payMul * cracks;
+	let pay = basePay(sh.contract, city, tierIn(s, city)) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals + rush) * sh.payMul * cracks;
 	if (!onTime && s.upgrades.insurance) pay += sh.tariff * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
 }
@@ -48,7 +50,7 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 /** Line medals pay a little extra on every job that rides those lines. */
 export function medalBonus(s: GameState, routes: string[]): number {
 	const won = new Set((s.medals ?? []).map((m) => m.routeId));
-	return Math.min(MEDAL_PAY_CAP, routes.filter((r) => won.has(r)).length * MEDAL_PAY);
+	return Math.min(won.size ? perks(s).medalCap : MEDAL_PAY_CAP, routes.filter((r) => won.has(r)).length * MEDAL_PAY);
 }
 
 export const hasBranch = (s: GameState, station: string) => (s.branches ?? []).some((b) => b.station === station);

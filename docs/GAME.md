@@ -29,7 +29,7 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 
 **The log.** Each entry has an `id` (counting up per company) and a `code` such as `delivered`, `held` or `running-late`; its colour and whether it is worth a notification follow from the code (`LOG_CODES`, `NOTIFY_CODES`). Code reads codes, never the wording. To add an event, add a code there and log it.
 
-**Saves.** Saves carry `ENGINE_VERSION` (now 9). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
+**Saves.** Saves carry `ENGINE_VERSION` (now 10). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
 
 **What the server checks.** The app plans jobs and routes itself, so play is instant. On the Dispatcher, `settle()` gets an `authority` in its context (`src/lib/game/offers.ts`): the server's own copy of every job it offered (rebuilt from the day's seeds, plus live and rescue jobs it saw in the last 45 minutes) and of the week's mail routes. An `accept` uses the server's copy of the job and re-plans the route, matching the chosen one by its lines, stops and service, so a doctored job, fare or leg changes nothing. Upgrades, charters and rules are checked by the engine everywhere. A company is uploaded once, when it first goes on the Dispatcher, and checked for shape (`checkUpload`); after that it changes only through events. The server records `checkedSince`, the time from which every change went through it, for leaderboards. Ticket-book stamps still come from the device.
 
@@ -77,12 +77,14 @@ Nine tiers, each adding a kind of freight and a rule, not just bigger numbers:
 | City cartage | | Parcels, morning newspapers (5–10 am), theatre programmes (4–8 pm) |
 | Heavy freight | 8 deliveries | Heavy goods (need working elevators), fragile glass (cracks a little at each change), bulk |
 | Street routes | 20 deliveries, 12 on time | The Silver Line and the MBTA's frequent bus routes, stopping at stations and major terminals only. Cheap, small loads, the most exposed to traffic, detours and snow; cargo can ride shuttle buses past closed track. Street parcels from terminals no train reaches |
-| Perishables | 40 deliveries, 28 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
-| Mainline | 70 deliveries, 40 reputation | Commuter Rail long hauls |
-| Harbor | 105 deliveries, 6 lines used | MBTA ferries: a long wait, the cheapest tariff, 2.5 times a train's load; about three rail jobs' pay for one boat job. Harbor freight (salt cod, granite, cranberries, coal) from landings with a sailing that day; seasonal routes only in season; a cancelled day of sailings holds cargo |
-| Mail routes | 150 deliveries, 8 lines used | Standing routes that run every few hours and pay while you're away |
-| Dispatcher rules | 200 deliveries, 12 mail runs | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
-| Rescue division | 260 deliveries, 3 rescue jobs | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
+| Perishables | 45 deliveries, 32 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
+| Mainline | 90 deliveries, 50 reputation | Commuter Rail long hauls |
+| Harbor | 140 deliveries, 8 lines used | MBTA ferries: a long wait, the cheapest tariff, 2.5 times a train's load; about three rail jobs' pay for one boat job. Harbor freight (salt cod, granite, cranberries, coal) from landings with a sailing that day; seasonal routes only in season; a cancelled day of sailings holds cargo |
+| Mail routes | 260 deliveries, 10 lines used, 200 on time | Standing routes that run every few hours and pay while you're away |
+| Dispatcher rules | 380 deliveries, 25 mail runs, 1 line medal | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
+| Rescue division | 500 deliveries, 5 rescue jobs, 3 line medals | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
+
+The later charters ask for more than volume (lines, on-time runs, medals, rescues), so rush jobs speed the climb without skipping it: about five to six weeks of steady play to the top. Charters already held are kept when the ladder changes. New York's ladder has the same shape, eight charters ending at 460 deliveries, 5 rescues and 3 medals. In the simulator, which plays two sessions a day as hard as it can, Boston reaches Mail routes in about four weeks; a person playing for fun takes longer.
 
 Buses and boats can only be booked once the company holds that tier. Ferries are placed from the day's timetable when they don't report live positions, and are shown as "by the timetable". Saves from before these tiers (engine 4) move onto the new ladder and are told what came with them.
 
@@ -121,7 +123,10 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
   | Foxboro event trains | | 2× |
   | Late Commuter Rail | | 1.3× |
 - **Rush jobs:** a short parcel job posted about every 45 minutes from 6 am to 9:45 pm, open for an hour, so one or two are always on offer during the day. They pay 1.5× on a tight window (0.95× the best time plus 3 minutes), are open from the first charter, and are the same for every company. Improvements cost 20% more since they arrived, which keeps the pace of upgrades where it was.
-- **Daily objectives** (three a day, seeded) and a **weekly rank** from Clerk to President, by profit since Monday: Agent at $750, Superintendent $2,500, Director $6,000, President $14,000.
+- **Daily objectives** (three a day, seeded), and this week's profit against the company's best week.
+- **Career ranks** (`engine/career.ts`), by lifetime profit (pay less tariffs, every city), never reset: Clerk, Agent ($1,000), Route agent ($3,000), Division agent ($7,000), Superintendent ($15,000), General superintendent ($30,000), Traffic manager ($60,000), Vice president ($120,000), President ($250,000), Chairman ($500,000). Most bring a lasting edge: a depot slot (Agent, Superintendent, Vice president), rush jobs paying 10%, 20%, then 30% more, branch rent 10% then 20% lower, and line medals paying up to 25% then 30%. Each promotion is logged once (`promoted`) and gets the certificate. Lifetime profit reads the folded totals' `profit` (counted from engine 10) and the kept ledger.
+- **Long contracts** (`engine/bookings.ts`, offers in `contracts.ts`): two a week per city, the same for every company. A client books 6 to 10 loads between two stations, to finish within 7 or 10 days of signing. Each load is an ordinary job (two may ride at once), and a bonus of about 60% of the loads' pay comes with the last one, halved if fewer than three in four were on time. A company holds one at a time, two from Dispatcher rules. A contract lapses after its last day once nothing is riding, with no bonus and two points of the client's trust lost; a finished one on time adds two.
+- **Seasonal events** (`seasons.ts`): dated days of the year (the Holiday rush through December 24, New Year's Eve, Thanksgiving week, Valentine's Day; in Boston the Marathon, the Head of the Charles, the Fourth and the St. Patrick's Day parade; in New York the Thanksgiving Day Parade, the Marathon, the US Open and the St. Patrick's Day parade). While one runs some kinds of cargo pay more and it posts jobs of its own toward its places, all on the daily board so every company sees the same. The board names the event running, or the next one within three weeks.
 
 ## Tuning principles
 

@@ -31,6 +31,10 @@ export const LOG_CODES = {
 	'office-opened': 'good',
 	'new-charter': 'good',
 	objective: 'good',
+	promoted: 'good',
+	'booking-signed': 'info',
+	'booking-done': 'good',
+	'booking-lapsed': 'bad',
 	medal: 'good',
 	history: 'good',
 	'delivered-late': 'warn',
@@ -45,6 +49,9 @@ export type LogCode = keyof typeof LOG_CODES;
 
 /** What is worth a notification on the player's phone: news from while they were away, never their own actions. */
 export const NOTIFY_CODES: ReadonlySet<LogCode> = new Set<LogCode>([
+	'booking-done',
+	'booking-lapsed',
+	'promoted',
 	'delivered',
 	'delivered-late',
 	'held',

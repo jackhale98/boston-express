@@ -2,10 +2,11 @@
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
-import { CARGO, RUSH, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { CARGO, RUSH, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
+import { type Season, seasonsOn } from './seasons.ts';
 
 /** Bumped with the Street routes and Harbor charters: the board's stations changed shape. */
 export const BOARD_VERSION = 3;
@@ -187,6 +188,41 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 	if (street) out.push(street);
 	const harbor = harborJob(net, day, city, o.ferriesIdle ?? net.routes.filter((x) => x.seasonal).map((x) => x.id));
 	if (harbor) out.push(harbor);
+	// Seasonal events: some kinds pay more while they run, and they post work of their own.
+	const seasons = seasonsOn(net.city ?? 'boston', day);
+	for (const c of out) {
+		const m = seasons.reduce((a, x) => a * (x.pay?.[c.kind] ?? 1), 1);
+		if (m !== 1) c.bonus = Math.round((c.bonus ?? 1) * m * 100) / 100;
+	}
+	for (const season of seasons) out.push(...seasonJobs(net, g, day, season, city));
+	return out;
+}
+
+/** A seasonal event's own jobs for the day, toward the places it's about, each from its own seed. */
+function seasonJobs(net: Network, g: Graph, day: string, season: Season, city: Network['stations'][string][]): Contract[] {
+	const spec = season.jobs;
+	if (!spec || !city.length) return [];
+	const r = rng(hash(`${day}|season|${season.id}`));
+	const places = (spec.places?.[net.city ?? 'boston'] ?? []).filter((x) => net.stations[x] && onCityRail(net, net.stations[x]));
+	const out: Contract[] = [];
+	for (let k = 0; k < spec.count; k++) {
+		for (let tries = 0; tries < 60; tries++) {
+			const end = places.length ? pick(r, places) : pick(r, city).id;
+			const other = pick(r, city).id;
+			const [a, b] = spec.outbound ? [end, other] : [other, end];
+			if (a === b) continue;
+			const km = kmBetween(net, a, b);
+			if (km < spec.km[0] || km > spec.km[1]) continue;
+			const c = make(net, g, r, `${day}#s-${season.id}-${k + 1}`, day, spec.kind, a, b, {
+				bonus: spec.bonus,
+				event: { type: 'season', reason: season.name }
+			});
+			if (!c || out.some((x) => x.from === c.from && x.to === c.to)) continue;
+			c.goods = pick(r, spec.goods);
+			out.push(stripLegs(c));
+			break;
+		}
+	}
 	return out;
 }
 
@@ -547,3 +583,77 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	}
 	return out;
 }
+
+// ---------- long contracts ----------
+
+/** What a client's long contract is for, by its trade. */
+const PURPOSES: Record<string, string[]> = {
+	quarry: ['for a new bank going up downtown', 'for the steps of a new library', 'for a church tower'],
+	ironworks: ['to fit out a new hotel', 'for a row of new apartment houses', 'for the kitchens of a new hospital'],
+	glassmakers: ['for the windows of a new department store', 'for a conservatory', 'for a new reading room'],
+	grocers: ['to provision a ship sailing at the end of the week', 'to stock a new market hall', 'for a great banquet'],
+	fishmongers: ['for a new oyster saloon', 'to supply a hotel’s grand dinner'],
+	hatters: ['for the spring season’s orders', 'for a society wedding'],
+	chemists: ['to stock a new hospital ward', 'for a new dispensary'],
+	theatre: ['for a new production’s sets', 'to dress a touring company'],
+	newspaper: ['for a special edition', 'for a Sunday supplement'],
+	growers: ['for the harvest market', 'for a cannery’s season'],
+	drapers: ['for a new shop’s opening', 'for a hotel’s linen'],
+	'ship suppliers': ['to fit out a schooner', 'for a whaler’s stores'],
+	dairy: ['for a new creamery', 'for the city’s milk depots'],
+	'shipping agents': ['for an outgoing steamer', 'for a warehouse opening']
+};
+const BOOKABLE: CargoKind[] = ['heavy', 'bulk', 'fragile', 'perishables', 'parcels', 'mainline'];
+/** Long contracts offered each week in a city. */
+export const BOOKINGS_A_WEEK = 2;
+
+/** This week's long contracts in the network's city: seeded by the week, so every company sees the same. */
+export function bookingOffers(net: Network, g: Graph, week: string): BookingOffer[] {
+	const cityId = net.city ?? 'boston';
+	const pack = cityPack(cityId);
+	const r = rng(hash(`${cityId}|${week}|bookings`));
+	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
+	const crOnly = Object.values(net.stations).filter((s) => !onCityRail(net, s) && s.routes.some((rt) => isCommuterId(rt)));
+	const out: BookingOffer[] = [];
+	for (let k = 1; k <= BOOKINGS_A_WEEK && city.length; k++) {
+		for (let tries = 0; tries < 80; tries++) {
+			const client = pick(r, pack.clients.filter((c) => c.kinds.some((x) => BOOKABLE.includes(x as CargoKind))));
+			if (!client) break;
+			const kind = pick(r, client.kinds.filter((x) => BOOKABLE.includes(x as CargoKind))) as CargoKind;
+			const a = pick(r, city).id;
+			const b = kind === 'mainline' && crOnly.length ? pick(r, crOnly).id : pick(r, city).id;
+			if (a === b || out.some((o) => o.from === a || o.to === b)) continue;
+			const km = kmBetween(net, a, b);
+			if (kind === 'mainline' ? km < 12 || km > 45 : km < 3 || km > 10) continue;
+			const c = make(net, g, r, `x`, week, kind, a, b);
+			if (!c) continue;
+			const loads = between(r, [6, 10]);
+			const days = loads <= 7 ? 7 : 10;
+			const spec = CARGO[kind];
+			const each = (c.rate * c.crates * Math.max(10, c.bestMin)) / 9;
+			out.push({
+				id: `${cityId}:${week}#book${k}`,
+				city: cityId,
+				week,
+				client: client.id,
+				kind,
+				goods: pick(r, spec.goods),
+				purpose: pick(r, PURPOSES[client.trade] ?? ['for a large order']),
+				from: a,
+				to: b,
+				km,
+				loads,
+				crates: c.crates,
+				bestMin: c.bestMin,
+				windowMin: c.windowMin,
+				rate: c.rate,
+				days,
+				bonus: Math.round((each * loads * 0.6) / 5) * 5
+			});
+			break;
+		}
+	}
+	return out;
+}
+
+export { bookingJobs, bookingLoad, LOADS_AT_ONCE } from './engine/bookings.ts';

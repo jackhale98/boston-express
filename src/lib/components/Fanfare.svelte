@@ -19,11 +19,10 @@
 	// Only news since the last visit counts: the first time this runs on a device it notes where the company
 	// log stands and cheers nothing, so a synced or restored company doesn't replay its whole history.
 	import { game } from '#lib/game/store.svelte.ts';
-	import { RANKS, rankFor, weekOf } from '#lib/game/meta.ts';
 	import type { LogEntry } from '#lib/game/engine/types.ts';
 
-	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'rank';
-	type Small = 'upgraded' | 'branch-opened' | 'mail-signed';
+	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'promoted' | 'booking-done';
+	type Small = 'upgraded' | 'branch-opened' | 'mail-signed' | 'booking-signed';
 	interface Cheer {
 		key: string;
 		kind: Big;
@@ -32,11 +31,9 @@
 		body: string;
 	}
 
-	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened']);
-	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'mail-signed']);
+	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened', 'promoted', 'booking-done']);
+	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'mail-signed', 'booking-signed']);
 	const SEEN_KEY = 'bx.cheered';
-	// Versioned with the rank thresholds, so a change to them starts the week's count afresh.
-	const RANK_KEY = 'bx.rank.2';
 	/** News older than this when the app opens is left to the telegraph. */
 	const FRESH_MS = 24 * 3600_000;
 
@@ -46,7 +43,8 @@
 		objective: 'Objective met',
 		history: 'Company history',
 		'office-opened': 'A new office',
-		rank: 'Promoted'
+		promoted: 'Promoted',
+		'booking-done': 'Long contract complete'
 	};
 
 	let queue = $state<Cheer[]>([]);
@@ -77,7 +75,15 @@
 		const stop = rest.search(/\.\s/);
 		let headline = stop > 0 ? rest.slice(0, stop) : rest.replace(/\.$/, '');
 		let body = stop > 0 ? rest.slice(stop + 2) : '';
-		if (kind === 'medal') headline = headline.charAt(0).toUpperCase() + headline.slice(1);
+		if (kind === 'promoted') {
+			// "Promoted to Route agent. Rush jobs pay 10% more."
+			const m = /^Promoted to (.+?)\.\s*(.*)$/.exec(e.text);
+			if (m) {
+				headline = m[1];
+				body = m[2];
+			}
+		}
+		if (kind === 'medal' || kind === 'booking-done') headline = headline.charAt(0).toUpperCase() + headline.slice(1);
 		if (kind === 'office-opened') {
 			// "Opened an office in New York for $4,000. Work there starts…"
 			const m = /in (.+?) for (\$[\d,]+)/.exec(headline);
@@ -107,37 +113,6 @@
 		if (small && !big.length) showRibbon(small);
 	});
 
-	// A promotion: the rank this week's profit earns, against the best seen this week.
-	$effect(() => {
-		const s = game.state;
-		if (!s || !game.day) return;
-		void s.ledger.length;
-		const profit = game.weekProfit();
-		const week = weekOf(game.day);
-		const rank = rankFor(profit);
-		const i = RANKS.findIndex((r) => r.name === rank.name);
-		let was: { week: string; i: number } | null = null;
-		try {
-			was = JSON.parse(read(RANK_KEY) ?? 'null');
-		} catch {
-			was = null;
-		}
-		if (was && was.week === week && i <= was.i) return;
-		write(RANK_KEY, JSON.stringify({ week, i }));
-		if (!was || was.week !== week || i === 0) return;
-		const next = RANKS[i + 1];
-		queue = [
-			...queue,
-			{
-				key: `rank${week}${i}`,
-				kind: 'rank',
-				title: TITLES.rank,
-				headline: rank.name,
-				body: `This week's profit passed $${RANKS[i].min.toLocaleString('en-US')}.${next ? ` ${next.name} comes at $${next.min.toLocaleString('en-US')}.` : ' There is no higher rank.'}`
-			}
-		];
-	});
-
 	// Open the certificate when one is waiting, with the bell and a buzz.
 	let rung = '';
 	$effect(() => {
@@ -146,7 +121,7 @@
 		if (!shown && dlg.open) dlg.close();
 		if (shown && rung !== shown.key) {
 			rung = shown.key;
-			ring(shown.kind === 'new-charter' || shown.kind === 'rank' ? 3 : 2);
+			ring(shown.kind === 'new-charter' || shown.kind === 'promoted' ? 3 : 2);
 			buzz([40, 60, 90]);
 		}
 	});
@@ -239,12 +214,14 @@
 					<g class="sym" transform="translate(60 60)">
 						{#if shown.kind === 'new-charter'}
 							<path d="M0-19 5.6-7.7 18-5.9 9-3.1 11.1 15.4 0 9.5-11.1 15.4-9 -3.1-18-5.9-5.6-7.7Z" />
-						{:else if shown.kind === 'rank'}
+						{:else if shown.kind === 'promoted'}
 							<path d="M-16-4 0-15 16-4M-16 5 0-6 16 5M-16 14 0 3 16 14" class="stroke" />
 						{:else if shown.kind === 'medal'}
 							<path d="M-11-20h7l4 9 4-9h7l-7 13h-8Z" /><circle r="10.5" cy="7" /><circle r="6" cy="7" class="stroke thin" />
 						{:else if shown.kind === 'objective'}
 							<path d="M-14 1-4 11 15-10" class="stroke" />
+						{:else if shown.kind === 'booking-done'}
+							<path d="M-14-14h28v28h-28ZM-14-14 14 14M14-14-14 14" class="stroke" />
 						{:else if shown.kind === 'history'}
 							<path d="M-16-12h13q3 0 3 3v22q0-3-3-3h-13ZM16-12h-13q-3 0-3 3v22q0-3 3-3h13Z" class="stroke" />
 						{:else}
@@ -357,7 +334,7 @@
 		fill: var(--oxblood);
 	}
 	.kind-medal .rim,
-	.kind-rank .rim {
+	.kind-promoted .rim {
 		fill: var(--brass);
 	}
 	.kind-office-opened .rim,

@@ -2,7 +2,7 @@
 // The browser runs it now; the Cloudflare Dispatcher and the balance simulator run the same code.
 // The code lives in ./engine/, one file per concern; this file is the public face, so imports stay put.
 
-export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, GameState, VehicleView, AlertView, Ctx, GameEvent } from './engine/types.ts';
+export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, BookingOffer, Booking, GameState, VehicleView, AlertView, Ctx, GameEvent } from './engine/types.ts';
 export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
 export { timeFactor, basePay, repBonus, payAt, medalBonus, hasBranch } from './engine/pay.ts';
@@ -20,3 +20,4 @@ export type { Track, Projection, LotWhere } from './engine/track.ts';
 export type { CargoKind, UpgradeKey } from './meta.ts';
 export type { RouteOption, Leg, Service } from './routing.ts';
 export { SERVICE, tariffFor } from './routing.ts';
+export { CAREER, careerProfit, careerRank, perks, type CareerRank } from './engine/career.ts';

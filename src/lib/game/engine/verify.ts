@@ -6,13 +6,17 @@ import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
 import { GameError } from './errors.ts';
 import { optionsForContract } from './planning.ts';
-import type { AlertView, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
+import { loadFromState } from './bookings.ts';
+import { dayOf } from './clock.ts';
+import type { AlertView, BookingOffer, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
 import type { RouteOption } from '../routing.ts';
 
 /** What the server knows was on offer, and the disruptions it sees. */
 export interface Authority {
 	contract(id: string): Contract | undefined;
 	mail(id: string): MailRoute | undefined;
+	/** This week's long contract with this id, if it is on offer. */
+	booking?(id: string): BookingOffer | undefined;
 	alerts: AlertView[];
 }
 
@@ -27,7 +31,8 @@ export function authorizeAccept(
 ): { contract: Contract; option: RouteOption; alerts: AlertView[] } {
 	const a = ctx.authority;
 	if (!a) return { contract: ev.contract, option: ev.option, alerts: ev.alerts ?? [] };
-	const contract = typeof ev.contract?.id === 'string' ? a.contract(ev.contract.id) : undefined;
+	// A long contract's next load is the company's own to take: the server rebuilds it from the save.
+	const contract = typeof ev.contract?.id === 'string' ? (a.contract(ev.contract.id) ?? loadFromState(s, ev.contract.id, dayOf(ctx.now))) : undefined;
 	if (!contract) throw new GameError('That job is no longer on the board.');
 	if (!Array.isArray(ev.option?.legs)) throw new GameError('Plan the job again.');
 	const want = optionKey(ev.option);
@@ -41,6 +46,14 @@ export function authorizeMail(ctx: Ctx, offer: MailRoute): MailRoute {
 	if (!a) return offer;
 	const real = typeof offer?.id === 'string' ? a.mail(offer.id) : undefined;
 	if (!real) throw new GameError('That mail route is no longer offered.');
+	return real;
+}
+
+export function authorizeBooking(ctx: Ctx, offer: BookingOffer): BookingOffer {
+	const a = ctx.authority;
+	if (!a) return offer;
+	const real = typeof offer?.id === 'string' && a.booking ? a.booking(offer.id) : undefined;
+	if (!real) throw new GameError('That long contract is no longer offered.');
 	return real;
 }
 

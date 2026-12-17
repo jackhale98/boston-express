@@ -4,6 +4,7 @@ import { BRANCH_HANDLING_MIN } from '../company.ts';
 import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
 import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf } from './clock.ts';
+import { loadDelivered } from './bookings.ts';
 import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
@@ -210,6 +211,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 		event: sh.contract.event?.type,
 		branch: sh.contract.branch ? true : undefined
 	});
+	if (sh.contract.booking) loadDelivered(s, sh, onTime);
 	const served = new Set(s.served);
 	for (const x of [sh.contract.from, sh.contract.to, sh.contract.via]) if (x && !served.has(x)) s.served.push(x);
 	const est = sh.lots.some((l) => l.estimated) ? ' (dispatcher’s estimate)' : '';

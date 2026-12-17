@@ -24,14 +24,21 @@
 		upgradeCost,
 		UPGRADES,
 		type Contract,
+		CAREER,
+		careerProfit,
+		careerRank,
+		perks,
 		type RouteOption,
 		type NoRoute,
 		type Rules,
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
-	import { CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, rankFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
+	import { CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
+	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
+	import { bookingJobs } from '#lib/game/contracts.ts';
+	import { bookingSlots } from '#lib/game/engine/bookings.ts';
 	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
@@ -48,8 +55,9 @@
 	const closed = $derived(
 		new Set(live.alerts.filter((a) => (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))
 	);
+	const loads = $derived(s && game.day ? bookingJobs(s, view.id, game.day) : []);
 	const available = $derived(
-		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.rush, ...game.live, ...game.branchJobs, ...game.board].filter(
+		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...loads, ...game.rescues, ...game.rush, ...game.live, ...game.branchJobs, ...game.board].filter(
 			(c) => !s?.taken.includes(c.id) && !closed.has(c.from) && !closed.has(c.to)
 		)
 	);
@@ -209,7 +217,19 @@
 		void s?.ledger.length;
 		return game.weekProfit();
 	});
-	const rank = $derived(rankFor(week));
+	const seasons = $derived(game.day ? seasonsOn(city.id, game.day) : []);
+	// Long contracts: the ones held here, this week's on offer, and the loads ready to take.
+	const heldHere = $derived((s?.bookings ?? []).filter((b) => b.offer.city === city.id));
+	const bookingRoom = $derived(s ? (s.bookings?.length ?? 0) < bookingSlots(unlocked(home, homeTier, 'rules')) : false);
+	const bookingOffered = $derived(game.bookingOffers.filter((o) => !s?.bookings?.some((b) => b.offer.id === o.id)));
+	const clientName = (id: string | undefined) => (id ? clientById(city, id)?.name : undefined);
+	const upcoming = $derived(game.day ? nextSeason(city.id, game.day) : null);
+	const lifetime = $derived.by(() => {
+		void s?.ledger.length;
+		return s ? careerProfit(s) : 0;
+	});
+	const career = $derived(careerRank(lifetime));
+	const extra = $derived(s ? perks(s) : null);
 	const prog = $derived(s ? progressOf(s, city.id) : null);
 	const nextTier = $derived(city.ladder[tier + 1]);
 	const needWords: Record<string, string> = {
@@ -218,7 +238,8 @@
 		repTotal: 'reputation points',
 		lines: 'lines used',
 		mailRuns: 'mail runs',
-		rescues: 'rescue jobs'
+		rescues: 'rescue jobs',
+		medals: 'line medals'
 	};
 
 	function hoursWords(h: [number, number]) {
@@ -283,7 +304,7 @@
 		<h1>The Express Office</h1>
 		<div class="ledger">
 			<div><span class="big num">${s.cash}</span><span class="small muted">cash</span></div>
-			<div><span class="big num">{boardJobs}/{slots(s.upgrades.depot)}</span><span class="small muted">depot in use</span></div>
+			<div><span class="big num">{boardJobs}/{slots(s.upgrades.depot) + (extra?.depot ?? 0)}</span><span class="small muted">depot in use</span></div>
 			<div><span class="big">{office ? city.ladder[tier].name : 'No office'}</span><span class="small muted">{others.length && view.id !== home.id ? `in ${city.name}` : 'charter'}</span></div>
 		</div>
 		{#each conds as c (c.id)}<p class="cond small">{c.label}</p>{/each}
@@ -412,6 +433,48 @@
 					{/if}
 				</div>
 			{/if}
+			{#each seasons as se (se.id)}
+				<div class="season">
+					<p><b>{se.name}.</b> {se.blurb}</p>
+				</div>
+			{/each}
+			{#if !seasons.length && upcoming}
+				<p class="small muted">Coming up: {upcoming.season.name}, from {dayWords(upcoming.from)}.</p>
+			{/if}
+			{#if office && (heldHere.length || bookingOffered.length)}
+				<h2 class="bookings-head">Long contracts</h2>
+				{#each heldHere as b (b.offer.id)}
+					{@const o = b.offer}
+					<div class="booking held">
+						<p><b>{clientName(o.client) ?? 'A client'}</b>: {o.loads} loads of {o.goods}, {name(o.from)} to {name(o.to)}, {o.purpose}.</p>
+						<div class="loads" aria-hidden="true">
+							{#each Array(o.loads) as _, i (i)}<span class:done={i < b.done} class:riding={i >= b.done && i < b.taken}></span>{/each}
+						</div>
+						<p class="small">
+							{b.done} of {o.loads} delivered{b.done ? `, ${b.onTime} on time` : ''}{b.taken > b.done ? `, ${b.taken - b.done} on the way` : ''}. Finish by {dayWords(b.due)}
+							for the <span class="num">${o.bonus}</span> bonus.{#if b.taken < o.loads && b.taken - b.done < 2} The next load is among the jobs below.{/if}
+						</p>
+					</div>
+				{/each}
+				{#each bookingOffered as o (o.id)}
+					{@const kindOk = kindTier(city, o.kind) <= tier}
+					<div class="booking">
+						<p><b>{clientName(o.client) ?? 'A client'}</b> wants {o.loads} loads of {o.goods} taken from {name(o.from)} to {name(o.to)}, {o.purpose}.</p>
+						<p class="small muted">
+							Within {o.days} days of signing. Each load pays as a job, and <span class="num">${o.bonus}</span> more comes when the last is in: half of it if
+							fewer than three in four were on time. Let it lapse and the client trusts you less.
+						</p>
+						{#if !kindOk}
+							<p class="small">{CARGO[o.kind].label} needs the {city.ladder[kindTier(city, o.kind)]?.name} charter.</p>
+						{:else if !bookingRoom}
+							<p class="small">Finish your long contract before signing another{unlocked(home, homeTier, 'rules') ? '' : '; the Dispatcher rules charter lets you hold two'}.</p>
+						{:else}
+							<button class="btn small" onclick={() => game.dispatch({ type: 'sign-booking', offer: o })}>Sign the contract</button>
+						{/if}
+					</div>
+				{/each}
+				<h2 class="bookings-head">Today’s jobs</h2>
+			{/if}
 			<p class="small muted">Every company sees the same board for {dayWords(game.day)}. Pay shown is the most you can earn, on time.</p>
 			{#if at}
 				<p class="filter">
@@ -424,7 +487,8 @@
 				{@const client = c.client ? clientById(city, c.client) : undefined}
 				{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
 				<article class="contract" class:rescue={c.rescue} class:live={c.event || c.open} class:branch={c.branch}>
-					{#if c.event}<p class="tag small">Live job: {c.event.reason}.</p>{/if}
+					{#if c.event}<p class="tag small">{c.event.type === 'season' ? `${c.event.reason}.` : `Live job: ${c.event.reason}.`}</p>{/if}
+					{#if c.booking}<p class="tag small">Long contract: load {Number(c.id.split('#load')[1])} of {s?.bookings?.find((b) => b.offer.id === c.booking)?.offer.loads}.</p>{/if}
 					{#if c.open}<p class="tag small">Rush job: take it by {clockWords(c.open[1])}. Pays 50% more, on a tight window.</p>{/if}
 					{#if c.branch}<p class="tag small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 					<header>
@@ -702,9 +766,26 @@
 				{/each}
 			</ul>
 
+			<h2>Your rank</h2>
+			<p>
+				<b>{career.rank.name}</b>, on <span class="num">${lifetime.toLocaleString('en-US')}</span> of profit since the company opened{#if career.next}. <span class="num"
+						>${career.toNext.toLocaleString('en-US')}</span
+					> more makes {career.next.name}{/if}.
+			</p>
+			<ol class="tiers ranks">
+				{#each CAREER as r, i (r.name)}
+					<li class:done={i <= career.index} class:next={i === career.index + 1}>
+						<b>{r.name}</b>
+						<span class="small">{r.min ? `$${r.min.toLocaleString('en-US')} lifetime profit` : 'Where every company starts'}{r.perk ? `. ${r.perk}` : ''}.</span>
+					</li>
+				{/each}
+			</ol>
+
 			<h2>This week</h2>
 			<p>
-				<span class="big num">${week}</span> profit since Monday. Rank: <b>{rank.name}</b>{#if rank.next}, ${rank.toNext} more to {rank.next}{/if}.
+				<span class="big num">${week.toLocaleString('en-US')}</span> profit since Monday.{#if s.bestWeek} Your best week so far made <span class="num"
+						>${s.bestWeek.toLocaleString('en-US')}</span
+					>.{/if}
 			</p>
 
 			<h2>Company history</h2>
@@ -1167,6 +1248,47 @@
 	}
 	.transit-row .spark {
 		width: 100%;
+	}
+	.booking {
+		margin: 0 0 12px;
+		padding: 10px 14px;
+		border: 1px solid var(--rule);
+		border-left: 6px solid var(--ink);
+	}
+	.booking.held {
+		border-left-color: var(--signal);
+	}
+	.booking p {
+		margin: 0 0 6px;
+	}
+	.loads {
+		display: flex;
+		gap: 4px;
+		margin: 4px 0 6px;
+	}
+	.loads span {
+		flex: 1;
+		height: 10px;
+		border: 1px solid var(--ink);
+	}
+	.loads span.riding {
+		background: color-mix(in srgb, var(--signal) 35%, transparent);
+	}
+	.loads span.done {
+		background: var(--signal);
+	}
+	.bookings-head {
+		margin-top: 0.6em;
+	}
+	.season {
+		margin: 0 0 12px;
+		padding: 10px 14px;
+		border: 2px solid var(--brass);
+		border-left-width: 6px;
+		background: color-mix(in srgb, var(--lamp) 35%, transparent);
+	}
+	.season p {
+		margin: 0;
 	}
 	.would {
 		margin: 12px 0 0;

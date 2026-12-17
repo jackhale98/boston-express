@@ -159,27 +159,6 @@ export function combine(cs: Condition[]) {
 	});
 }
 
-// ---------- ranks ----------
-
-/**
- * Ranks for the week's profit (since Monday). A good first day makes Agent; a strong early week makes
- * Director; President takes most of a week at a grown company's pace (about $2,300 a day in the simulator
- * by the second week).
- */
-export const RANKS: { name: string; min: number }[] = [
-	{ name: 'Clerk', min: 0 },
-	{ name: 'Agent', min: 750 },
-	{ name: 'Superintendent', min: 2500 },
-	{ name: 'Director', min: 6000 },
-	{ name: 'President', min: 14000 }
-];
-export function rankFor(profit: number) {
-	let r = RANKS[0];
-	for (const x of RANKS) if (profit >= x.min) r = x;
-	const next = RANKS[RANKS.indexOf(r) + 1];
-	return { name: r.name, next: next?.name ?? null, toNext: next ? next.min - profit : 0 };
-}
-
 /** Monday of the service day's week, as YYYY-MM-DD: the weekly ledger's key. */
 export function weekOf(day: string): string {
 	const d = new Date(day + 'T12:00:00Z');

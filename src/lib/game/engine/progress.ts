@@ -7,11 +7,13 @@ import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
 import type { Ctx, GameState, LedgerEntry, Totals } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
+import { CAREER, careerProfit, careerRank, perks } from './career.ts';
+import { settleBookings } from './bookings.ts';
 
 /** How many service days of jobs the ledger keeps line by line. */
 export const LEDGER_KEEP_DAYS = 60;
 
-const NO_TOTALS = (): Totals => ({ deliveries: 0, onTime: 0, onTimeBoard: 0, mailRuns: 0, rescues: 0, events: 0, crates: 0, commuterRuns: 0, lines: [], stations: [] });
+const NO_TOTALS = (): Totals => ({ profit: 0, deliveries: 0, onTime: 0, onTimeBoard: 0, mailRuns: 0, rescues: 0, events: 0, crates: 0, commuterRuns: 0, lines: [], stations: [] });
 const isCommuter = (l: LedgerEntry) => l.routes.some((r) => isCommuterId(r));
 
 /**
@@ -30,6 +32,7 @@ export function foldLedger(s: GameState, now: number) {
 		}
 		const t = (s.totals[l.city ?? s.city] ??= NO_TOTALS());
 		const board = l.kind !== 'mail';
+		t.profit = (t.profit ?? 0) + l.payout - l.tariff;
 		if (board) t.deliveries++;
 		else t.mailRuns++;
 		if (l.onTime) {
@@ -52,6 +55,7 @@ export function totalsOf(s: GameState, city?: string): Totals {
 	const parts = city ? (all[city] ? [all[city]] : []) : Object.values(all);
 	const out = NO_TOTALS();
 	for (const t of parts) {
+		out.profit = (out.profit ?? 0) + (t.profit ?? 0);
 		out.deliveries += t.deliveries;
 		out.onTime += t.onTime;
 		out.onTimeBoard += t.onTimeBoard;
@@ -77,7 +81,8 @@ export function progressOf(s: GameState, city?: string): Progress {
 		repTotal: Object.values(s.rep).reduce((a, b) => a + b, 0),
 		lines: lines.size,
 		mailRuns: t.mailRuns + ledger.filter((l) => l.kind === 'mail').length,
-		rescues: t.rescues + ledger.filter((l) => l.rescue).length
+		rescues: t.rescues + ledger.filter((l) => l.rescue).length,
+		medals: (s.medals ?? []).filter((m) => !city || (/^([a-z]+):/.exec(m.routeId)?.[1] ?? 'boston') === city).length
 	};
 }
 
@@ -91,11 +96,13 @@ function setTierIn(s: GameState, city: CityPack, tier: number) {
 export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 	foldLedger(s, ctx.now);
 	payUpkeep(s, ctx);
+	settleBookings(s, ctx);
 	if (changed) {
 		awardMedals(s, ctx);
 		const wk = weekProfit(s, dayOf(ctx.now));
 		if (wk > (s.bestWeek ?? 0)) s.bestWeek = wk;
 		awardMilestones(s, ctx);
+		promote(s, ctx);
 	}
 	// Charters only ever go up, city by city, on what the company has done there.
 	const city = ctx.city;
@@ -119,6 +126,17 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 	if (s.objectivesDone.length > 60) s.objectivesDone = s.objectivesDone.slice(-60);
 }
 
+/** A career rank reached: logged once, and never taken back. */
+export function promote(s: GameState, ctx: Ctx) {
+	const { index } = careerRank(careerProfit(s));
+	if (index <= (s.rank ?? 0)) return;
+	for (let i = (s.rank ?? 0) + 1; i <= index; i++) {
+		const r = CAREER[i];
+		log(s, ctx, 'promoted', `Promoted to ${r.name}.${r.perk ? ` ${r.perk}.` : ''}`);
+	}
+	s.rank = index;
+}
+
 /**
  * Branch rent is due for each service day the company did business; days away cost nothing, so a week off
  * never closes an office. A company that can't pay closes its newest branch.
@@ -135,7 +153,7 @@ export function payUpkeep(s: GameState, ctx: Ctx) {
 	s.upkeepDay = day;
 	// Only the day that just ended can be owed: any days before it since the last rent were days away.
 	if (!s.businessDay || s.businessDay < ended) return;
-	const due = totalUpkeep(s.branches.length);
+	const due = Math.round(totalUpkeep(s.branches.length) * (1 - perks(s).rent));
 	s.cash -= due;
 	log(s, ctx, 'rent-paid', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
 	while (s.cash < 0 && s.branches.length) {

@@ -35,9 +35,49 @@ export interface Contract {
 	branch?: string;
 	/** A rush job: it can only be taken between these two times (epoch ms). */
 	open?: [number, number];
+	/** One load of a long contract: the booking's id. */
+	booking?: string;
 }
 
-export type LiveEventType = 'elevator' | 'shuttle' | 'crowd' | 'snow' | 'match' | 'delay';
+/**
+ * A long contract on offer: a client books a run of loads between two stations, to be finished within so
+ * many days, with a bonus on top of each load's pay once the last is delivered. Offered weekly, the same for
+ * every company in a city.
+ */
+export interface BookingOffer {
+	id: string; // "<city>:<week>#book<k>"
+	city: string;
+	week: string;
+	client?: string;
+	kind: CargoKind;
+	goods: string;
+	/** What the loads are for, in a few words: "for a new bank on State Street". */
+	purpose: string;
+	from: string;
+	to: string;
+	km: number;
+	loads: number;
+	crates: number;
+	bestMin: number;
+	windowMin: number;
+	rate: number;
+	/** Days from signing to deliver every load. */
+	days: number;
+	/** Paid on top when the last load is delivered (half of it if fewer than three in four were on time). */
+	bonus: number;
+}
+
+export interface Booking {
+	offer: BookingOffer;
+	/** The service day it was signed, and the last day to finish. */
+	signed: string;
+	due: string;
+	taken: number;
+	done: number;
+	onTime: number;
+}
+
+export type LiveEventType = 'elevator' | 'shuttle' | 'crowd' | 'snow' | 'match' | 'delay' | 'season';
 export interface LiveEvent {
 	type: LiveEventType;
 	/** Plain words, shown on the job: "Elevator out at Kendall/MIT". */
@@ -142,6 +182,8 @@ export interface MailRoute {
 
 /** What a company did in a city before the ledger's kept window: enough to keep every count that is lifelong. */
 export interface Totals {
+	/** Pay less tariffs over the folded jobs (missing before engine 10). */
+	profit?: number;
 	/** Board jobs delivered (mail runs not counted). */
 	deliveries: number;
 	/** Jobs delivered on time, mail runs included. */
@@ -198,6 +240,10 @@ export interface GameState {
 	businessDay?: string;
 	/** Best weekly profit so far, for the company history. */
 	bestWeek: number;
+	/** Long contracts signed and not yet finished or lapsed. */
+	bookings?: Booking[];
+	/** The career rank last reached (index into CAREER in career.ts): ranks only go up, and each is logged once. */
+	rank?: number;
 }
 
 export interface VehicleView {
@@ -254,6 +300,8 @@ export type GameEvent = (
 	| { type: 'rules'; rules: Rules }
 	| { type: 'sign-mail'; offer: MailRoute }
 	| { type: 'drop-mail'; id: string }
+	/** Sign one of this week's long contracts in the city being played. */
+	| { type: 'sign-booking'; offer: BookingOffer }
 	| { type: 'open-branch'; station: string }
 	| { type: 'close-branch'; station: string }
 	/** Open an office in another city, where the company starts on that city's first charter. */
