@@ -165,7 +165,7 @@
 
 <style>
 	.strip {
-		--lane: 64px;
+		--lane: 74px;
 		position: relative;
 	}
 	.heads {
