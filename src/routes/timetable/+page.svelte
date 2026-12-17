@@ -66,7 +66,7 @@
 	<ul>
 		{#each list as s (s.id)}
 			<li>
-				<a href="#/station/{s.id}">{s.name}</a>
+				<a href="#/station/{s.id}">{s.name}</a>{#if s.area}<span class="area small muted">{s.area}</span>{/if}
 				{#if passport.stamps[s.id]}<span class="stamp" title="In your passport">stamped</span>{/if}
 				<span class="chips">{#each chipsFor(s.routes) as r (r)}<Chip id={r} link={false} />{/each}</span>
 			</li>
@@ -128,5 +128,8 @@
 		color: var(--oxblood);
 		border: 1.5px solid var(--oxblood);
 		padding: 0 4px;
+	}
+	.area {
+		margin-left: 8px;
 	}
 </style>

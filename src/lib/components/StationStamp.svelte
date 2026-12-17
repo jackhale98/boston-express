@@ -80,15 +80,18 @@
 		color = '#7d2121',
 		date = null,
 		line = '',
+		area = '',
 		ghost = false,
 		size = 140
-	}: { id: string; name: string; color?: string; date?: number | null; line?: string; ghost?: boolean; size?: number } = $props();
+	}: { id: string; name: string; color?: string; date?: number | null; line?: string; area?: string; ghost?: boolean; size?: number } = $props();
+	// Where a name repeats across a city (New York's 86 Sts), the neighbourhood tells the stamps apart.
+	const areaText = $derived(area.toUpperCase());
 
 	const d = $derived(stampFor(id, name));
 	const uid = $derived('st' + id.replace(/[^a-z0-9]/gi, ''));
 	const upper = $derived(name.toUpperCase());
 	const fs = $derived(Math.min(21, 230 / Math.max(6, upper.length * 0.56)));
-	const lineText = $derived(line ? line.toUpperCase() : 'ADMIT ONE');
+	const lineText = $derived(area ? area.toUpperCase() : line ? line.toUpperCase() : 'ADMIT ONE');
 	// Long names on the octagon go on two lines, split at the space nearest the middle.
 	const octLines = $derived.by(() => {
 		if (upper.length <= 12 || !upper.includes(' ')) return null;
@@ -166,7 +169,7 @@
 			<circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<text class="name" font-size={fs} use:fit={{ max: 184, size: fs, text: upper }}><textPath href="#{uid}-top" startOffset="50%" text-anchor="middle">{upper}</textPath></text>
-			<text class="small" use:fit={{ max: 150, size: 12, text: when }}><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{when || 'BOSTON EXPRESS CO.'}</textPath></text>
+			<text class="small" use:fit={{ max: 150, size: 12, text: areaText || when }}><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{areaText || when || 'BOSTON EXPRESS CO.'}</textPath></text>
 			<g bind:this={iconG} transform={place('circle', ext)}>{@html ICONS[d.icon]}</g>
 		{:else if d.shape === 'octagon'}
 			<path d="M62 8 H138 L192 62 V138 L138 192 H62 L8 138 V62 Z" fill="none" stroke="currentColor" stroke-width="5" />
@@ -180,7 +183,7 @@
 			<line x1="34" x2="166" y1="62" y2="62" stroke="currentColor" stroke-width="1.6" />
 			<line x1="34" x2="166" y1="142" y2="142" stroke="currentColor" stroke-width="1.6" />
 			<g bind:this={iconG} transform={place('octagon', ext)}>{@html ICONS[d.icon]}</g>
-			<text x="100" y="160" text-anchor="middle" class="small" use:fit={{ max: 100, size: 12, text: when }}>{when || `NO. ${d.serial}`}</text>
+			<text x="100" y="160" text-anchor="middle" class="small" use:fit={{ max: 100, size: 12, text: areaText || when }}>{areaText || when || `NO. ${d.serial}`}</text>
 		{:else}
 			<!-- A railway ticket: the stub tears off along the perforation, with a bite at each end. -->
 			<path d="M14 40 H66 A12 12 0 0 0 90 40 H186 V160 H90 A12 12 0 0 0 66 160 H14 Z" fill="none" stroke="currentColor" stroke-width="5" />

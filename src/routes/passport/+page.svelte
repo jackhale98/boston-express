@@ -46,6 +46,40 @@
 			})
 	);
 	let page = $state('Red');
+
+	// New York's book goes by borough and neighbourhood: a station is "86 St" on four lines, but only one of
+	// them is on the Upper East Side. Used wherever the network knows its stations' areas.
+	const BOROUGHS = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'];
+	const railIds = $derived(new Set(net.routes.filter((r) => isRail(r.mode)).map((r) => r.id)));
+	const byArea = $derived(Object.values(net.stations).some((s) => s.borough));
+	const boroughs = $derived.by(() => {
+		if (!byArea) return [];
+		const out = new Map<string, Map<string, { ids: string[]; lat: number }>>();
+		for (const s of Object.values(net.stations)) {
+			if (!s.borough || !s.routes.some((r) => railIds.has(r))) continue;
+			const areas = out.get(s.borough) ?? out.set(s.borough, new Map()).get(s.borough)!;
+			const a = areas.get(s.area ?? s.borough) ?? areas.set(s.area ?? s.borough, { ids: [], lat: 0 }).get(s.area ?? s.borough)!;
+			a.ids.push(s.id);
+			a.lat += s.lat;
+		}
+		return [...out.entries()]
+			.sort(([a], [b]) => (BOROUGHS.indexOf(a) + 99) % 99 - ((BOROUGHS.indexOf(b) + 99) % 99) || a.localeCompare(b))
+			.map(([name, areas]) => {
+				// North to south, as the map reads; stations within a neighbourhood the same way.
+				const list = [...areas.entries()]
+					.map(([area, x]) => ({ area, lat: x.lat / x.ids.length, ids: x.ids.sort((p, q) => net.stations[q].lat - net.stations[p].lat) }))
+					.sort((p, q) => q.lat - p.lat);
+				const ids = list.flatMap((a) => a.ids);
+				return { name, areas: list, total: ids.length, have: ids.filter((id) => passport.stamps[id]).length };
+			});
+	});
+	let boroughPage = $state('Manhattan');
+	const borough = $derived(boroughs.find((b) => b.name === boroughPage) ?? boroughs[0]);
+	const railChips = (id: string) => (net.stations[id]?.routes ?? []).filter((r) => railIds.has(r)).slice(0, 6);
+	const areaOf = (id: string) => {
+		const s = net.stations[id];
+		return s?.area ? (s.borough && s.borough !== s.area ? `${s.area}, ${s.borough}` : s.area) : '';
+	};
 	const book = $derived(books.find((b) => b.r.id === page) ?? books[0]);
 	let peek = $state<string | null>(null);
 	let sheet = $state<HTMLDialogElement>();
@@ -114,6 +148,7 @@
 			{/if}
 			<div>
 				<h2>{net.stations[peek].name}</h2>
+				{#if net.stations[peek].area}<p class="small muted">{areaOf(peek)}</p>{/if}
 				{#if st}
 					<p>Stamped {new Date(st.firstAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, {st.visits} visit{st.visits === 1 ? '' : 's'}.</p>
 					{#if st.trains.length}<p class="small">Trains logged here: {st.trains.map((t) => t.label).join(', ')}.</p>{/if}
@@ -139,6 +174,30 @@
 
 	<h2>Your book</h2>
 	<p class="small muted">{total} station{total === 1 ? '' : 's'} stamped so far. Each station has its own stamp, revealed when you visit.</p>
+	{#if byArea}
+		<div class="tabs" role="tablist" aria-label="Choose a borough">
+			{#each boroughs as b (b.name)}
+				<button role="tab" class="word" aria-selected={borough?.name === b.name} onclick={() => (boroughPage = b.name)}>
+					<b>{b.name}</b>
+					<span class="num small">{b.have}/{b.total}</span>
+				</button>
+			{/each}
+		</div>
+		{#if borough}
+			{#each borough.areas as a (a.area)}
+				<h3 class="area">{a.area} <span class="num small muted">{a.ids.filter((id) => passport.stamps[id]).length}/{a.ids.length}</span></h3>
+				<div class="grid">
+					{#each a.ids as id (id)}
+						<button class="cell" onclick={() => (peek = id)} aria-label="{net.stations[id]?.name}, {a.area}{passport.stamps[id] ? ', stamped' : ', not stamped yet'}">
+							<StationStamp {id} name={net.stations[id]?.name ?? id} color={inkFor(id)} date={passport.stamps[id]?.firstAt ?? null} area={a.area} ghost={!passport.stamps[id]} size={112} />
+							<span class="cap small">{net.stations[id]?.name}</span>
+							<span class="chips">{#each railChips(id) as r (r)}<Chip id={r} link={false} />{/each}</span>
+						</button>
+					{/each}
+				</div>
+			{/each}
+		{/if}
+	{:else}
 	<div class="tabs" role="tablist" aria-label="Choose a line">
 		{#each books as b (b.r.id)}
 			<button role="tab" aria-selected={page === b.r.id} onclick={() => (page = b.r.id)} title={b.r.name}>
@@ -165,6 +224,7 @@
 				</button>
 			{/each}
 		</div>
+	{/if}
 	{/if}
 </section>
 
@@ -321,5 +381,22 @@
 	.cap {
 		text-align: center;
 		line-height: 1.2;
+	}
+	.tabs button.word {
+		padding: 6px 12px;
+		border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+	}
+	.tabs button.word[aria-selected='true'] {
+		border-color: var(--ink);
+	}
+	h3.area {
+		margin: 20px 0 8px;
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 2px;
+		transform: scale(0.8);
 	}
 </style>

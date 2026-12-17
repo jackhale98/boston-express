@@ -209,6 +209,7 @@
 	<section class="pad">
 		<p class="lines">{#each station.routes as r (r)}<Chip id={r} />{/each}</p>
 		<h1>{station.name}</h1>
+		{#if station.area}<p class="where muted">{station.area}{station.borough && station.borough !== station.area ? `, ${station.borough}` : ''}</p>{/if}
 		{#if stamp}
 			<p class="stamped">Stamped, {stamp.visits} visit{stamp.visits === 1 ? '' : 's'}</p>
 		{:else}
@@ -344,5 +345,8 @@
 		font-family: var(--display);
 		font-weight: 700;
 		font-size: 1.1rem;
+	}
+	.where {
+		margin: -6px 0 10px;
 	}
 </style>

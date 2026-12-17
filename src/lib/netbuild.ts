@@ -31,6 +31,10 @@ export interface Station {
 	lat: number;
 	lon: number;
 	routes: string[];
+	/** The neighbourhood it stands in, where the city publishes them (New York: "Upper East Side"). */
+	area?: string;
+	/** The borough, in New York. */
+	borough?: string;
 }
 export interface Pattern {
 	id: string;
