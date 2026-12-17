@@ -1,0 +1,87 @@
+// The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
+import { describe, expect, it } from 'vitest';
+import nycNet from '../../static/data/cities/nyc/network.json';
+import { decodeFeed, fields, nycAlerts, nycVehicles } from './gtfsrt';
+import type { Network } from './netbuild';
+
+const net = nycNet as unknown as Network;
+
+// A tiny protobuf writer for test feeds.
+const enc = new TextEncoder();
+function varint(n: number | bigint): number[] {
+	let v = BigInt(n);
+	const out: number[] = [];
+	do {
+		let b = Number(v & 0x7fn);
+		v >>= 7n;
+		if (v) b |= 0x80;
+		out.push(b);
+	} while (v);
+	return out;
+}
+const vfield = (n: number, v: number | bigint) => [...varint(n << 3), ...varint(v)];
+const sfield = (n: number, s: string | number[]) => {
+	const bytes = typeof s === 'string' ? [...enc.encode(s)] : s;
+	return [...varint((n << 3) | 2), ...varint(bytes.length), ...bytes];
+};
+
+const NOW = 1_797_520_000; // seconds
+const trip = (id: string, route: string, start = '11:54:00', nyctDir = 1) => [...sfield(1, id), ...sfield(2, start), ...sfield(5, route), ...sfield(1001, [...sfield(1, ' 01 1154 242/SFT'), ...vfield(3, nyctDir)])];
+const stu = (stop: string, t: number) => [...sfield(4, stop), ...sfield(2, vfield(2, t))];
+const feed = (...entities: number[][]) => new Uint8Array([...sfield(1, [...sfield(1, '2.0'), ...vfield(3, NOW)]), ...entities.flatMap((e) => sfield(2, e))]);
+
+describe('protobuf', () => {
+	it('reads varints, including times past 2^31 and 64-bit ones', () => {
+		const f = fields(new Uint8Array([...vfield(1, 150), ...vfield(2, 2_500_000_000), ...vfield(3, 2n ** 60n)]));
+		expect(f.map((x) => x.v)).toEqual([150, 2_500_000_000, 2n ** 60n]);
+	});
+});
+
+describe('New York from GTFS-realtime', () => {
+	const tu = [...sfield(1, 'tu1'), ...sfield(3, [...sfield(1, trip('071450_1..N03R', '1')), ...sfield(2, stu('128N', NOW + 60)), ...sfield(2, stu('101N', NOW + 2400))])];
+	const vp = [...sfield(1, 'vp1'), ...sfield(4, [...sfield(1, trip('071450_1..N03R', '1')), ...vfield(4, 1), ...vfield(5, NOW - 30), ...sfield(7, '127N')])];
+	const southbound = [...sfield(1, 'vp2'), ...sfield(4, [...sfield(1, trip('072000_A..S58R', 'A', '12:00:00', 3)), ...vfield(4, 2), ...vfield(5, NOW - 10), ...sfield(7, 'A27S')])];
+	const stale = [...sfield(1, 'vp3'), ...sfield(4, [...sfield(1, trip('060000_1..N03R', '1')), ...vfield(4, 1), ...vfield(5, NOW - 3600), ...sfield(7, '137N')])];
+
+	it('decodes trips, positions and New York’s extension', () => {
+		const d = decodeFeed(feed(tu, vp));
+		expect(d.timestamp).toBe(NOW);
+		expect(d.entities[0].trip?.stops.map((s) => s.stopId)).toEqual(['128N', '101N']);
+		expect(d.entities[1].vehicle).toMatchObject({ stopId: '127N', status: 1, trip: { routeId: '1', nyctDirection: 1, trainId: ' 01 1154 242/SFT' } });
+	});
+
+	it('turns positions into trains at parent stations, headed the right way', () => {
+		const v = nycVehicles([decodeFeed(feed(tu, vp, southbound, stale))], net, {}, NOW * 1000);
+		const one = v['nyc:071450_1..N03R'];
+		expect(one).toMatchObject({ routeId: 'nyc:1', stop: 'nyc:127', status: 'STOPPED_AT', direction: 0, label: '11:54 am' });
+		expect(one.headsign).toMatch(/242|Van Cortlandt/);
+		expect(one.lat).toBeCloseTo(net.stations['nyc:127'].lat, 4);
+		expect(v['nyc:072000_A..S58R']).toMatchObject({ routeId: 'nyc:A', stop: 'nyc:A27', direction: 1, status: 'IN_TRANSIT_TO' });
+		expect(v['nyc:060000_1..N03R']).toBeUndefined(); // an hour silent
+	});
+
+	it('remembers the station a train came from', () => {
+		const first = nycVehicles([decodeFeed(feed(vp))], net, {}, NOW * 1000);
+		const moved = [...sfield(1, 'vp1'), ...sfield(4, [...sfield(1, trip('071450_1..N03R', '1')), ...vfield(4, 2), ...vfield(5, NOW), ...sfield(7, '125N')])];
+		const next = nycVehicles([decodeFeed(feed(moved))], net, first, NOW * 1000);
+		expect(next['nyc:071450_1..N03R']).toMatchObject({ stop: 'nyc:125', prevStop: 'nyc:127' });
+	});
+
+	it('reads alerts as suspensions, delays and elevator closures', () => {
+		const informed = (route: string, stop?: string) => sfield(5, [...sfield(2, route), ...(stop ? sfield(5, stop) : [])]);
+		const text = (t: string) => sfield(1, [...sfield(1, t), ...sfield(2, 'en')]);
+		const alert = (id: string, effect: number, header: string, ...ents: number[][]) => [...sfield(1, id), ...sfield(5, [...ents.flat(), ...vfield(7, effect), ...sfield(10, text(header))])];
+		const d = decodeFeed(
+			feed(
+				alert('a1', 1, 'No [A] trains between 59 St and 125 St', informed('A')),
+				alert('a2', 3, 'Delays on the [7]', informed('7')),
+				alert('a3', 11, 'The elevator at Times Sq-42 St is out of service', informed('1', '127')),
+				alert('a4', 1, 'A bus route', informed('M15'))
+			)
+		);
+		const a = nycAlerts(d, net, NOW * 1000);
+		expect(a.map((x) => x.effect)).toEqual(['SUSPENSION', 'DELAY', 'ELEVATOR_CLOSURE']);
+		expect(a[0].routes).toEqual(['nyc:A']);
+		expect(a[2].stops).toEqual(['nyc:127']);
+	});
+});

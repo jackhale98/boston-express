@@ -6,7 +6,7 @@ import type { Env } from './env';
 export { Dispatcher } from './dispatcher';
 
 const LIVE_MAX_AGE_S = 5;
-let liveCache: { body: string; until: number } | null = null; // per-isolate, a few seconds
+const liveCache = new Map<string, { body: string; until: number }>(); // per city, per isolate, a few seconds
 const signups = new Map<string, { n: number; reset: number }>(); // per-isolate abuse brake
 const redeems = new Map<string, { n: number; reset: number }>();
 
@@ -109,10 +109,11 @@ export default {
 			switch (`${req.method} ${url.pathname}`) {
 				case 'GET /live': {
 					const now = Date.now();
-					if (!liveCache || liveCache.until < now) {
-						liveCache = { body: await dispatcher(env).live(), until: now + LIVE_MAX_AGE_S * 1000 };
-					}
-					return json(liveCache.body, 200, h, { 'cache-control': `public, max-age=${LIVE_MAX_AGE_S}` });
+					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
+					const hit = liveCache.get(city);
+					const body = hit && hit.until >= now ? hit.body : await dispatcher(env).live(city);
+					if (!hit || hit.until < now) liveCache.set(city, { body, until: now + LIVE_MAX_AGE_S * 1000 });
+					return json(body, 200, h, { 'cache-control': `public, max-age=${LIVE_MAX_AGE_S}` });
 				}
 				case 'GET /health':
 					return json(await dispatcher(env).status(), 200, h);

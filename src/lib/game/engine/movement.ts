@@ -41,6 +41,9 @@ export function graphFor(s: GameState, ctx: Ctx): Graph {
 	return m.get(key)!;
 }
 
+/** Does this shipment move in the city being played? */
+export const inCity = (s: GameState, sh: Shipment, ctx: Ctx) => (sh.city ?? s.city) === ctx.city.id;
+
 /** Can this company book cargo on this mode in the city being played? */
 export function modeAllowed(s: GameState, ctx: Ctx, mode: string): boolean {
 	return mode === 'walk' || (modesFor(ctx.city, tierIn(s, ctx.city)) as string[]).includes(mode);
@@ -291,7 +294,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	const shuttles = s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
 
 	for (const sh of s.shipments) {
-		if (sh.status !== 'active') continue;
+		// Each city's trains move only that city's cargo.
+		if (sh.status !== 'active' || !inCity(s, sh, ctx)) continue;
 		let strandedBy: string | undefined;
 		const heavy = sh.contract.kind === 'heavy';
 		for (const lot of [...sh.lots]) {
@@ -400,6 +404,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 /** Mail routes start a run every few hours during service, even while you are away. */
 
 export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
+	// Mail routes run in the home city.
+	if (ctx.city.id !== s.city) return;
 	for (const m of s.mail) {
 		let guard = 0;
 		while (m.nextAt <= ctx.now && guard++ < 4) {
@@ -438,7 +444,7 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 export function catchUp(s: GameState, ctx: Ctx) {
 	spawnMail(s, ctx);
 	for (const sh of s.shipments) {
-		if (sh.status !== 'active' || sh.stranded) continue;
+		if (sh.status !== 'active' || sh.stranded || !inCity(s, sh, ctx)) continue;
 		const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
 		for (const lot of sh.lots) {
 			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);

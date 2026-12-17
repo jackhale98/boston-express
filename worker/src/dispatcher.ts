@@ -24,7 +24,10 @@ import {
 import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, notifies, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
-import { cityPack } from '../../src/lib/game/meta';
+import { CITIES, cityPack } from '../../src/lib/game/meta';
+
+const cityKnown = (id: string) => Object.hasOwn(CITIES, id);
+import { NewYork } from './nyc';
 import { mergeBooks, type Book } from '../../src/lib/book';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
@@ -97,6 +100,8 @@ export class Dispatcher extends DurableObject<Env> {
 	private activeLoaded = false;
 	private secrets = new Map<string, Set<string>>(); // player id -> secret hashes known good
 	private accounts!: Accounts;
+	/** New York's network, trains and alerts; Boston's are the fields above. */
+	private nyc!: NewYork;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -129,6 +134,7 @@ export class Dispatcher extends DurableObject<Env> {
 				this.vehicles = Object.fromEntries(s.vehicles.map((v) => [v.id, v]));
 				this.liveJson = snap;
 			}
+			this.nyc = new NewYork({ get, put: (k, v) => this.put(k, v) });
 			const tt = get('timetable');
 			if (tt) this.timetable = JSON.parse(tt) as Timetable;
 			const trips = get('trips');
@@ -179,8 +185,10 @@ export class Dispatcher extends DurableObject<Env> {
 		this.lastRun = now;
 		try {
 			await this.refresh(now);
+			await this.nyc.refresh(now);
 			await this.settlePlayers(now);
 			if (this.net && this.graph && this.players.size) this.offers.observe(this.net, this.graph, now, this.alerts, Object.values(this.vehicles));
+			if (this.nyc.net && this.nyc.graph && this.players.size) this.nyc.offers.observe(this.nyc.net, this.nyc.graph, now, this.nyc.alerts, Object.values(this.nyc.vehicles));
 			this.lastError = '';
 		} catch (e) {
 			console.error('dispatcher tick failed', e);
@@ -265,8 +273,12 @@ export class Dispatcher extends DurableObject<Env> {
 		}
 	}
 
-	async live(): Promise<string> {
+	async live(city = 'boston'): Promise<string> {
 		await this.ensureAlarm();
+		if (city === 'nyc') {
+			if (!this.nyc.liveJson) await this.nyc.refresh(Date.now());
+			return this.nyc.liveJson || JSON.stringify({ at: 0, alertsAt: 0, vehicles: [], alerts: [] });
+		}
 		if (!this.liveJson) await this.refresh(Date.now());
 		return this.liveJson;
 	}
@@ -284,7 +296,8 @@ export class Dispatcher extends DurableObject<Env> {
 			alerts: this.alerts.length,
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
-			network: this.net ? this.net.fetchedAt : 0
+			network: this.net ? this.net.fetchedAt : 0,
+			nyc: this.nyc.status()
 		};
 	}
 
@@ -441,9 +454,20 @@ export class Dispatcher extends DurableObject<Env> {
 		return { rev: next.rev, state: next.state, book: next.book };
 	}
 
-	private ctxFor(stamps: string[], now: number): Ctx {
+	/** The context for playing one city: its pack, network and graph. */
+	private ctxFor(stamps: string[], now: number, city = 'boston'): Ctx {
+		if (city === 'nyc') {
+			if (!this.nyc.net || !this.nyc.graph) throw new HttpError(503, 'The Dispatcher is still loading New York');
+			return { city: cityPack('nyc'), net: this.nyc.net, graph: this.nyc.graph, now, stamps: new Set(stamps) };
+		}
 		if (!this.net || !this.graph) throw new HttpError(503, 'The Dispatcher is still loading the network');
 		return { city: cityPack(this.net.city), net: this.net, graph: this.graph, now, stamps: new Set(stamps), offRoutes: ferriesOff(this.net, ferryService(this.timetable), now) };
+	}
+
+	/** A city's trains and alerts right now, and what was on offer there. */
+	private feedOf(city: string) {
+		if (city === 'nyc') return { vehicles: Object.values(this.nyc.vehicles), alerts: this.nyc.alerts, offers: this.nyc.offers, ferries: null, ready: !!this.nyc.net };
+		return { vehicles: Object.values(this.vehicles), alerts: this.alerts, offers: this.offers, ferries: ferryService(this.timetable), ready: !!this.net };
 	}
 
 	async events(authHeader: string | null, body: { events: GameEvent[]; stamps?: string[]; book?: Book }) {
@@ -464,9 +488,12 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 			try {
 				const now = Date.now();
-				const base = this.ctxFor(doc.stamps, now);
-				this.offers.observe(base.net, base.graph, now, this.alerts, Object.values(this.vehicles));
-				const authority = this.offers.authority(base.net, base.graph, now, state, this.alerts, ferryService(this.timetable));
+				// An action names its city when it isn't the company's home (a New York job, say).
+				const city = typeof ev.city === 'string' && cityKnown(ev.city) ? ev.city : (state.city ?? 'boston');
+				const base = this.ctxFor(doc.stamps, now, city);
+				const feed = this.feedOf(city);
+				feed.offers.observe(base.net, base.graph, now, feed.alerts, feed.vehicles);
+				const authority = feed.offers.authority(base.net, base.graph, now, state, feed.alerts, feed.ferries);
 				state = settle(state, ev, { ...base, authority });
 				// Starting over on the server: the new company is checked from its first minute.
 				if (ev.type === 'reset') checkedSince = now;
@@ -571,13 +598,19 @@ export class Dispatcher extends DurableObject<Env> {
 			for (const r of results ?? []) await this.loadPlayer(r.player_id);
 			this.activeLoaded = true;
 		}
-		const vehicles = Object.values(this.vehicles);
 		for (const [id, doc] of this.players) {
 			if (!hasCargo(doc.state)) continue;
 			const before = doc.state;
-			let after: GameState;
+			// Each city with cargo moving, plus home for its mail routes, settled on that city's trains.
+			const home = before.city ?? 'boston';
+			const cities = new Set([home, ...before.shipments.filter((x) => x.status === 'active').map((x) => x.city ?? home)]);
+			let after: GameState = before;
 			try {
-				after = settle(before, { type: 'tick', vehicles, alerts: this.alerts }, this.ctxFor(doc.stamps, now));
+				for (const city of cities) {
+					const feed = this.feedOf(city);
+					if (!feed.ready) continue;
+					after = settle(after, { type: 'tick', vehicles: feed.vehicles, alerts: feed.alerts }, this.ctxFor(doc.stamps, now, city));
+				}
 			} catch (e) {
 				console.error('settle failed for', id, e);
 				continue;

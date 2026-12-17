@@ -1,0 +1,144 @@
+// New York for the Dispatcher: the network built by CI (served with the site), and the trains and
+// alerts from the MTA's GTFS-realtime feeds, which need no key. Boston's feed lives in dispatcher.ts;
+// this is the same job for the second city, kept apart so each city's failures stay its own.
+import type { Alert, LiveSnapshot, Vehicle } from '../../src/lib/feed';
+import { decodeFeed, NYC_ALERTS_URL, NYC_FEEDS, nycAlerts, nycFeedUrl, nycVehicles } from '../../src/lib/gtfsrt';
+import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
+import { buildGraph, type Graph } from '../../src/lib/game/routing';
+import { OfferBook } from '../../src/lib/game/offers';
+
+/** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
+const NETWORK_URL = 'https://jackhale98.github.io/boston-express/data/cities/nyc/network.json';
+const NETWORK_MAX_AGE = 12 * 3600_000;
+/** The feeds update about every 30 seconds; asking more often only repeats them. */
+const VEHICLE_EVERY = 30_000;
+const ALERT_EVERY = 60_000;
+
+export interface CityLive {
+	id: string;
+	net: Network | null;
+	graph: Graph | null;
+	vehicles: Record<string, Vehicle>;
+	alerts: Alert[];
+	at: number;
+	alertsAt: number;
+	liveJson: string;
+	offers: OfferBook;
+	lastError: string;
+}
+
+async function bytes(url: string): Promise<Uint8Array> {
+	const res = await fetch(url, { signal: AbortSignal.timeout(15_000), headers: { accept: 'application/x-protobuf' } });
+	if (!res.ok) throw new Error(`${res.status} from ${url}`);
+	return new Uint8Array(await res.arrayBuffer());
+}
+
+export class NewYork implements CityLive {
+	id = 'nyc';
+	net: Network | null = null;
+	graph: Graph | null = null;
+	vehicles: Record<string, Vehicle> = {};
+	alerts: Alert[] = [];
+	at = 0;
+	alertsAt = 0;
+	liveJson = '';
+	offers = new OfferBook();
+	lastError = '';
+	private netCheckedAt = 0;
+
+	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
+		const saved = store.get('network:nyc');
+		if (saved) this.setNetwork(JSON.parse(saved));
+		const snap = store.get('snapshot:nyc');
+		if (snap) {
+			const s = JSON.parse(snap) as LiveSnapshot;
+			this.at = s.at;
+			this.alertsAt = s.alertsAt;
+			this.alerts = s.alerts;
+			this.vehicles = Object.fromEntries(s.vehicles.map((v) => [v.id, v]));
+			this.liveJson = snap;
+		}
+	}
+
+	private setNetwork(net: Network) {
+		this.net = net;
+		this.graph = buildGraph(net);
+	}
+
+	/** Called every tick; does work only when something is due. */
+	async refresh(now: number): Promise<void> {
+		try {
+			await this.ensureNetwork(now);
+			if (!this.net) return;
+			let changed = false;
+			if (now - this.at >= VEHICLE_EVERY - 1000) {
+				const feeds = await Promise.allSettled(NYC_FEEDS.map((f) => bytes(nycFeedUrl(f)).then(decodeFeed)));
+				const ok = feeds.filter((f): f is PromiseFulfilledResult<ReturnType<typeof decodeFeed>> => f.status === 'fulfilled').map((f) => f.value);
+				if (ok.length) {
+					// A feed that failed this time keeps its trains from last time rather than losing them.
+					const failedRoutes = feeds.length - ok.length;
+					const fresh = nycVehicles(ok, this.net, this.vehicles, now);
+					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
+					this.at = now;
+					changed = true;
+				}
+				const bad = feeds.find((f) => f.status === 'rejected') as PromiseRejectedResult | undefined;
+				this.lastError = bad ? String(bad.reason?.message ?? bad.reason).slice(0, 200) : '';
+			}
+			if (now - this.alertsAt >= ALERT_EVERY - 1000) {
+				try {
+					this.alerts = nycAlerts(decodeFeed(await bytes(NYC_ALERTS_URL)), this.net, now);
+					this.alertsAt = now;
+					changed = true;
+				} catch (e) {
+					console.warn('nyc alerts refresh failed', e);
+				}
+			}
+			if (changed) {
+				const snap: LiveSnapshot = { at: this.at, alertsAt: this.alertsAt, vehicles: Object.values(this.vehicles), alerts: this.alerts };
+				this.liveJson = JSON.stringify(snap);
+				this.store.put('snapshot:nyc', this.liveJson);
+			}
+		} catch (e) {
+			console.error('nyc refresh failed', e);
+			this.lastError = String((e as Error)?.message ?? e).slice(0, 200);
+		}
+	}
+
+	/** Trains from feeds that failed this round: kept if they reported in the last few minutes. */
+	private keepOthers(fresh: Record<string, Vehicle>): Record<string, Vehicle> {
+		const now = Date.now();
+		return Object.fromEntries(Object.entries(this.vehicles).filter(([id, v]) => !fresh[id] && now - v.updatedAt < 3 * 60_000));
+	}
+
+	private async ensureNetwork(now: number) {
+		if (this.net && this.net.version === NETWORK_VERSION && now - this.netCheckedAt < NETWORK_MAX_AGE) return;
+		if (now - this.netCheckedAt < 10 * 60_000 && this.net) return;
+		this.netCheckedAt = now;
+		try {
+			const res = await fetch(NETWORK_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+			if (!res.ok) throw new Error(`${res.status} for the New York network`);
+			const text = await res.text();
+			const net = JSON.parse(text) as Network;
+			if (net.version !== NETWORK_VERSION || net.city !== 'nyc') throw new Error('New York network has the wrong version');
+			if (!this.net || net.fetchedAt !== this.net.fetchedAt) {
+				this.setNetwork(net);
+				this.store.put('network:nyc', text);
+			}
+		} catch (e) {
+			console.warn('nyc network refresh failed', e);
+			if (!this.net) throw e;
+		}
+	}
+
+	status() {
+		return {
+			at: this.at,
+			alertsAt: this.alertsAt,
+			vehicles: Object.keys(this.vehicles).length,
+			alerts: this.alerts.length,
+			network: this.net?.fetchedAt ?? 0,
+			lastError: this.lastError
+		};
+	}
+}

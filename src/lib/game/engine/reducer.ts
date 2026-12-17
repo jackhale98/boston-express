@@ -1,6 +1,6 @@
 // settle(): every player action and tick goes through here.
 import { branchCost, totalUpkeep } from '../company.ts';
-import { type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
+import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
 import { hasBranch } from './pay.ts';
@@ -130,7 +130,8 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			break;
 		case 'reset': {
 			// Start over: a new company from this moment. The log keeps counting so no entry id is reused.
-			const fresh = newGame(ctx.now);
+			// It may start over somewhere else: a New York company, say.
+			const fresh = newGame(ctx.now, ev.home && Object.hasOwn(CITIES, ev.home) ? ev.home : s.city);
 			fresh.log[0].id = fresh.logSeq = s.logSeq + 1;
 			return fresh;
 		}

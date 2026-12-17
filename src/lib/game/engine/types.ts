@@ -215,7 +215,12 @@ export interface Ctx {
 	authority?: Authority;
 }
 
-export type GameEvent =
+/**
+ * Everything that changes a company. `city` names where a player's action happens when that isn't the
+ * company's home (a job in New York, say); settle() itself plays the city in its context, and the app and
+ * server use `city` to build that context.
+ */
+export type GameEvent = (
 	| { type: 'tick'; vehicles: VehicleView[]; alerts: AlertView[] }
 	| { type: 'accept'; contract: Contract; option: RouteOption; alerts?: AlertView[] }
 	| { type: 'reroute'; shipmentId: string; avoidRoutes: string[] }
@@ -228,4 +233,5 @@ export type GameEvent =
 	| { type: 'open-branch'; station: string }
 	| { type: 'close-branch'; station: string }
 	/** Start over: erase the company and open a new one. */
-	| { type: 'reset' };
+	| { type: 'reset'; home?: string }
+) & { city?: string };
