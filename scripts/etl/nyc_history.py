@@ -203,6 +203,39 @@ def build_riders(daily: list[dict], stations: list[dict], hourly: list[dict], we
     return {"from": system[0][0] if system else None, "to": system[-1][0] if system else None, "days": len(system), "weekdays": weekdays, "system": system, "stations": out}
 
 
+def build_crowding(riders: dict, peak_pct: float = 70.0) -> dict:
+    """How full each subway line usually is, hour by hour on a weekday, estimated from turnstile entries.
+
+    The MTA's live feeds say nothing of crowding, so this stands in: a station complex's entries in an hour count
+    toward each line named in its brackets ("Grand Central-42 St (4,5,6,7,S)"), discounted by the square root of
+    how many lines share them (riders spread over the lines, but a busy hub fills every one of them), each line's is
+    averaged over its stations, and the busiest line-hour on the network is taken as `peak_pct` full. Weekends
+    scale by the ratio of weekend to weekday rides. Shuttles ("S") are left out: the name doesn't say which.
+    """
+    per_line: dict[str, list[float]] = defaultdict(lambda: [0.0] * 24)
+    stations: dict[str, int] = defaultdict(int)
+    for s in riders.get("stations", []):
+        m = re.search(r"\(([^)]*)\)\s*$", s.get("name", ""))
+        lines = [t.strip() for t in (m.group(1).split(",") if m else []) if t.strip() and t.strip() != "S"]
+        if not lines:
+            continue
+        for line in lines:
+            stations[line] += 1
+            for h, n in enumerate(s.get("hours", [])[:24]):
+                per_line[line][h] += (n or 0) / len(lines) ** 0.5
+    density = {line: [x / stations[line] for x in hours] for line, hours in per_line.items()}
+    top = max((x for hours in density.values() for x in hours), default=0)
+    days = riders.get("system", [])
+    wk = [n for d, n in days if date.fromisoformat(d).weekday() < 5]
+    we = [n for d, n in days if date.fromisoformat(d).weekday() >= 5]
+    weekend = round((sum(we) / len(we)) / (sum(wk) / len(wk)), 3) if wk and we else 0.6
+    return {
+        "peak": peak_pct,
+        "weekendFactor": weekend,
+        "routes": {f"nyc:{line}": [round(peak_pct * x / top) if top else 0 for x in hours] for line, hours in sorted(density.items())},
+    }
+
+
 # ---------------------------------------------------------------- fetching
 
 
@@ -295,7 +328,11 @@ def main(argv=None) -> int:
         print(f"::warning::riders not refreshed: {err}", flush=True)
         riders = keep("riders.json")
 
-    names = [n for n in ("lines.json", "runtimes.json", "riders.json") if (a.out / n).exists()]
+    # Crowding comes from whichever riders file there is, fresh or last night's.
+    if riders and riders.get("stations"):
+        save("crowding.json", build_crowding(riders))
+
+    names = [n for n in ("lines.json", "runtimes.json", "riders.json", "crowding.json") if (a.out / n).exists()]
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "MTA, via data.ny.gov",

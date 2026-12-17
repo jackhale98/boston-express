@@ -22,12 +22,19 @@ import {
 import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
+import { bostonClock } from '../../src/lib/game/meta';
 
 /** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
 const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
 /** Metro-North's train numbers -> the timetable's route id (scripts/cities/train-numbers.ts). */
 const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
 /** Ferry timetables (scripts/cities/timetable.ts): the Staten Island Ferry's only source, NYC Ferry's fallback. */
+/** How full each subway line usually is, hour by hour, from turnstile counts (scripts/etl/nyc_history.py). */
+const CROWDING_URL = 'https://standclear.org/data/cities/nyc/history/crowding.json';
+interface Crowding {
+	weekendFactor: number;
+	routes: Record<string, number[]>;
+}
 const TIMETABLE_URL = (key: string) => `https://standclear.org/data/cities/nyc/${key.toLowerCase()}-timetable.json`;
 const NETWORK_MAX_AGE = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
@@ -135,6 +142,7 @@ export class NewYork implements CityLive {
 						return { vehicles: {}, deps: {} as Record<string, Departure[]> };
 					});
 					Object.assign(fresh, boats.vehicles);
+					this.estimateCrowding(fresh, now);
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
 					const deps = nycDepartures(ok, this.net, now);
 					for (const [st, list] of Object.entries(boats.deps)) deps[st] = [...(deps[st] ?? []), ...list].sort((a, b) => a.at - b.at).slice(0, 40);
@@ -179,6 +187,26 @@ export class NewYork implements CityLive {
 
 	/** Metro-North's train number -> route id, fetched with the network (empty until it arrives). */
 	private mnrTrains: Record<string, string> = {};
+	/** The subway's usual crowding by hour, fetched with the network: the MTA's feeds report none. */
+	private crowding: Crowding | null = null;
+
+	/**
+	 * Give each subway train the crowding its line usually has at this hour, marked as an estimate, so packed
+	 * trains, the "skip packed trains" rule and packed-train jobs work in New York as they do on Boston's
+	 * reporting lines. Railroads and ferries are left alone.
+	 */
+	private estimateCrowding(vehicles: Record<string, Vehicle>, now: number) {
+		if (!this.crowding) return;
+		const { hour, weekday } = bostonClock(now);
+		const factor = weekday === 0 || weekday === 6 ? this.crowding.weekendFactor : 1;
+		for (const v of Object.values(vehicles)) {
+			if (/^nyc:(CR-|NF-|SF-)/.test(v.routeId) || v.carriages.length) continue;
+			const table = this.crowding.routes[v.routeId] ?? this.crowding.routes[v.routeId.replace(/X$/, '')];
+			if (!table) continue;
+			v.carriages = [{ label: 'Usual', occupancy: 'ESTIMATE', pct: Math.round(table[hour] * factor) }];
+		}
+	}
+
 	/** Ferry timetables by key, fetched with the network. */
 	private timetables: Partial<Record<'NF' | 'SF', Timetable>> = {};
 	/** What each ferry gave last time, for /health. */
@@ -234,6 +262,12 @@ export class NewYork implements CityLive {
 			if (!this.net || text !== this.store.get('network:nyc')) {
 				this.setNetwork(net);
 				this.store.put('network:nyc', text);
+			}
+			try {
+				const c = await fetch(CROWDING_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+				if (c.ok) this.crowding = (await c.json()) as Crowding;
+			} catch (e) {
+				console.warn('crowding estimates unavailable', e);
 			}
 			for (const key of ['NF', 'SF'] as const) {
 				if (!net.routes.some((r) => r.id.startsWith(`nyc:${key}-`))) continue;

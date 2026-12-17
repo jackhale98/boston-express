@@ -66,3 +66,21 @@ def test_months_counting_a_single_day_are_left_out():
     months = {m["month"]: m for m in N.build_lines(otp, [])["A"]["months"]}
     assert "onTime" not in months["2021-02"]
     assert months["2023-01"]["onTime"] == 0.8
+
+
+def test_crowding_shares_entries_among_lines_and_peaks_at_the_busiest():
+    riders = {
+        "system": [["2026-11-02", 100], ["2026-11-07", 60]],  # a Monday and a Saturday
+        "stations": [
+            {"name": "Big (A,C)", "hours": [0] * 8 + [200] + [0] * 15},
+            {"name": "Small (A)", "hours": [0] * 8 + [100] + [0] * 15},
+            {"name": "Shuttle (S)", "hours": [0] * 8 + [999] + [0] * 15},
+        ],
+    }
+    out = N.build_crowding(riders, peak_pct=70)
+    # C: 200 / sqrt(2) at its one station, the busiest; A: (141 + 100) / 2 stations.
+    assert out["routes"]["nyc:C"][8] == 70
+    assert out["routes"]["nyc:A"][8] == round(70 * (200 / 2**0.5 + 100) / 2 / (200 / 2**0.5))
+    assert out["routes"]["nyc:A"][3] == 0
+    assert "nyc:S" not in out["routes"]
+    assert out["weekendFactor"] == 0.6

@@ -52,7 +52,15 @@
 			</div>
 		{/if}
 
-		{#if v.carriages.length}
+		{#if v.carriages[0]?.occupancy === 'ESTIMATE'}
+			{@const pct = v.carriages[0].pct ?? 0}
+			<h2>Crowding</h2>
+			<p>
+				<span class="meter"><span style:width="{Math.min(100, pct)}%"></span></span>
+				<span class="num small">about {pct}%</span>
+			</p>
+			<p class="small muted">The MTA doesn’t report how full its trains are. This is how full this line usually is at this hour, from its turnstile counts.</p>
+		{:else if v.carriages.length}
 			<h2>Cars</h2>
 			<table>
 				<thead><tr><th>Car</th><th>Crowding</th></tr></thead>
