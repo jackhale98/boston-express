@@ -6,6 +6,7 @@
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import { usage } from '#lib/api.svelte.ts';
+	import Logo from '#lib/components/Logo.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -45,9 +46,7 @@
 
 <header class="mast">
 	<a class="brand" href="#/">
-		<span class="crest" aria-hidden="true">
-			<svg viewBox="0 0 40 40" width="34" height="34"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="2" /><path d="M9 24h22M12 24l3-8h10l3 8M15 28a2 2 0 1 0 0.1 0M25 28a2 2 0 1 0 0.1 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-		</span>
+		<Logo size={36} />
 		<span class="name">Boston Express Co.</span>
 	</a>
 	<span class="status" class:stale={age !== null && age > 60} title="Time since the last live update">
@@ -55,12 +54,18 @@
 		{#if network.error}Offline{:else if age === null}Connecting{:else if age < 10}Live{:else}{age}s ago{/if}
 	</span>
 	<a class="cog" href="#/settings" aria-label="Settings">
-		<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8 4.5-.1-1 2-1.6-2-3.4-2.4.9a8 8 0 0 0-1.7-1L15.5 4h-4l-.4 2.4a8 8 0 0 0-1.7 1l-2.4-.9-2 3.4 2 1.6a8 8 0 0 0 0 2l-2 1.6 2 3.4 2.4-.9a8 8 0 0 0 1.7 1l.4 2.4h4l.4-2.4a8 8 0 0 0 1.7-1l2.4.9 2-3.4-2-1.6.1-1Z" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+		<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+			<g fill="currentColor">
+				{#each [0, 45, 90, 135, 180, 225, 270, 315] as a (a)}<rect x="10.4" y="1.6" width="3.2" height="4.6" rx="0.8" transform="rotate({a} 12 12)" />{/each}
+			</g>
+			<circle cx="12" cy="12" r="6.6" fill="none" stroke="currentColor" stroke-width="2.4" />
+			<circle cx="12" cy="12" r="2.4" fill="currentColor" />
+		</svg>
 	</a>
 </header>
 
 {#if latest && Date.now() - latest.t < 10 * 60_000 && !path.startsWith('/express')}
-	<a class="telegraph wire" href="#/express" class:bad={latest.kind === 'bad'}>{latest.text}</a>
+	<a class="telegraph" href="#/express" class:bad={latest.kind === 'bad'}>{latest.text}</a>
 {/if}
 
 <main>
@@ -133,10 +138,16 @@
 	}
 	.cog {
 		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		margin-right: -10px;
 		color: var(--lamp);
 	}
 	.telegraph {
 		display: block;
+		font-style: italic;
 		padding: 6px 14px;
 		background: var(--lamp);
 		color: #2a2410;

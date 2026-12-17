@@ -200,7 +200,7 @@
 		{/if}
 		<ol class="wirelog">
 			{#each s.log.slice(0, 15) as m, i (i)}
-				<li class="wire {m.kind}">
+				<li class={m.kind}>
 					<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
 					{m.text}
 				</li>

@@ -1,6 +1,6 @@
 # Design rules
 
-The look is an 1890s express office: ledger-green paper, slate dispatch boards, brass lamps, waybills, rubber stamps and telegraph slips. The test for every screen is that it could only belong to this app.
+The look is an 1890s express office: ledger-green paper, slate dispatch boards, brass lamps, waybills, rubber stamps and telegraph slips. The logo is a railroad herald: a BX monogram in a lamp-yellow ring on a brass banner. The test for every screen is that it could only belong to this app.
 
 ## Tokens
 
@@ -15,7 +15,7 @@ The look is an 1890s express office: ledger-green paper, slate dispatch boards, 
 
 Night shift swaps paper to slate and ink to lamp-yellow; it is chosen, not inverted.
 
-Type: Big Shoulders Display (condensed wood-type headings and numbers), Source Serif 4 (reading), Special Elite (telegraph slips and stamps only). Numbers are tabular everywhere.
+Type: two families only. Big Shoulders Display for headings, numbers and stamps; Source Serif 4 for reading, with its italic for telegraph slips. Numbers are tabular everywhere.
 
 ## The one bold thing
 

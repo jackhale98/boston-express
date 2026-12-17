@@ -15,7 +15,6 @@
 	--caution: #a5661a;
 	--display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
 	--body: 'Source Serif 4', Georgia, serif;
-	--wire: 'Special Elite', 'Courier New', monospace;
 	--nav-h: 64px;
 	color-scheme: light;
 }
@@ -142,7 +141,7 @@ select {
 	font-size: 0.85rem;
 }
 .wire {
-	font-family: var(--wire);
+	font-style: italic;
 }
 .num {
 	font-variant-numeric: tabular-nums lining-nums;

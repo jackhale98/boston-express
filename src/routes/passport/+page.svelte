@@ -150,7 +150,9 @@
 		text-decoration: none;
 		text-align: center;
 		padding: 10px;
-		font-family: var(--wire);
+		font-family: var(--display);
+		font-weight: 700;
+		letter-spacing: 0.04em;
 	}
 	.stamp:nth-child(3n + 1) {
 		transform: rotate(-4deg);

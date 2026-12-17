@@ -35,6 +35,7 @@
 		v: Vehicle;
 		pos: number;
 		bunched: boolean;
+		quiet: boolean; // label hidden because another train sits right above it
 	}
 	const placed = $derived.by(() => {
 		const out: Placed[] = [];
@@ -45,12 +46,13 @@
 			const step = v.status === 'STOPPED_AT' ? 0 : v.status === 'INCOMING_AT' ? 0.25 : 0.5;
 			// Direction 0 runs down the page.
 			const pos = v.direction === 0 ? i - step : i + step;
-			out.push({ v, pos: Math.max(0, Math.min(rows.length - 1, pos)), bunched: false });
+			out.push({ v, pos: Math.max(0, Math.min(rows.length - 1, pos)), bunched: false, quiet: false });
 		}
 		for (const d of [0, 1]) {
 			const lane = out.filter((p) => p.v.direction === d).sort((a, b) => a.pos - b.pos);
 			for (let k = 1; k < lane.length; k++) {
 				if (lane[k].pos - lane[k - 1].pos <= 1) lane[k].bunched = lane[k - 1].bunched = true;
+				if (lane[k].pos - lane[k - 1].pos < 0.8) lane[k].quiet = true;
 			}
 		}
 		return out;
@@ -107,7 +109,7 @@
 					title="{route.name} {p.v.label} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
 				>
 					<span class="lamp"></span>
-					<span class="label num">{p.v.label}</span>
+					{#if !p.quiet}<span class="label num">{p.v.label.split('-')[0]}</span>{/if}
 					{#if cargoVehicles.has(p.v.id)}<span class="crate" aria-label="Carrying your cargo"></span>{/if}
 				</a>
 			{/each}
@@ -122,7 +124,7 @@
 
 <style>
 	.strip {
-		--lane: 74px;
+		--lane: 64px;
 		position: relative;
 	}
 	.heads {
@@ -158,7 +160,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding-left: calc(var(--lane) * 2 + 24px);
+		padding-left: calc(var(--lane) * 2 + 34px);
 	}
 	.tick {
 		position: absolute;
@@ -224,6 +226,11 @@
 	}
 	.train.d1 {
 		left: calc(var(--lane) + 26px);
+		width: var(--lane);
+	}
+	.label {
+		white-space: nowrap;
+		overflow: hidden;
 	}
 	.lamp {
 		width: 12px;

@@ -85,7 +85,9 @@
 		gap: 3px;
 	}
 	.stamp {
-		font-family: var(--wire);
+		font-family: var(--display);
+		font-weight: 700;
+		letter-spacing: 0.04em;
 		font-size: 0.75rem;
 		color: var(--oxblood);
 		border: 1.5px solid var(--oxblood);

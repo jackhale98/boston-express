@@ -172,7 +172,9 @@
 	}
 	.stamped {
 		display: inline-block;
-		font-family: var(--wire);
+		font-family: var(--display);
+		font-weight: 700;
+		letter-spacing: 0.04em;
 		color: var(--oxblood);
 		border: 2px solid var(--oxblood);
 		padding: 2px 8px;
