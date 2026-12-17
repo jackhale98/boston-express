@@ -1,9 +1,10 @@
-// The app itself, served by Cloudflare at standclear.org (the "stand-clear" Worker, built from this repo by
-// Workers Builds: build command `npm run build`, deploy command `npx wrangler deploy`).
+// The app itself, served by Cloudflare at standclear.org (the "stand-clear" Worker), deployed by the
+// cloudflare job in .github/workflows/deploy.yml.
 // Only static files: the Dispatcher is a separate Worker, configured in worker/wrangler.jsonc.
 {
 	"name": "stand-clear",
 	"compatibility_date": "2026-12-01",
+	"routes": [{ "pattern": "standclear.org", "custom_domain": true }],
 	"assets": {
 		"directory": "./build",
 		"not_found_handling": "404-page"
