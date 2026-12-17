@@ -1,6 +1,6 @@
 # Reads the Dispatcher's recent error logs from Workers Logs (the last two hours) into this run's log.
 # Runs when this file changes; edit the comment below to run it again.
-# run: 2
+# run: 3
 name: Dispatcher logs
 on:
   push:
@@ -18,13 +18,12 @@ jobs:
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           from=$(date -d '2026-12-17T23:44:00Z' +%s)000; to=$(date -d '2026-12-17T23:52:00Z' +%s)000
-          for level in error; do
           cat > q.json <<JSON
           {"queryId":"dispatcher-errors","timeframe":{"from":$from,"to":$to},"view":"events","limit":100,
-           "parameters":{"filters":[{"key":"\$metadata.service","operation":"eq","type":"string","value":"boston-express"},
-                                    {"key":"\$metadata.level","operation":"neq","type":"string","value":"info"}]}}
+           "parameters":{"needle":{"value":"error","isRegex":false,"matchCase":false}}}
           JSON
           curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/observability/telemetry/query" \
-            -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data @q.json \
-            | jq -r '.success, (.errors // []), (.result.events.events // [] | .[] | [(.timestamp|tostring), (.["$metadata"].message // ""), (.["$metadata"].error // ""), ((.source // {})|tostring|.[0:2500])] | join(" | "))'
-          done
+            -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data @q.json > out.json
+          jq -c 'del(.result.events.events) | .result | keys' out.json || true
+          jq -r '.result.events.count // "?", (.result.events.events // [] | length)' out.json
+          jq -r '.result.events.events // [] | .[] | tostring | .[0:3000]' out.json | grep -iv "accounts/\|token" | head -60
