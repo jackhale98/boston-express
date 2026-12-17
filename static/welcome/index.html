@@ -174,7 +174,7 @@
 	.kit .pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 40%; }
 	.kit figcaption { padding-top: 14px; }
 	.kit h3 { font-size: 1.7rem; margin-bottom: 4px; }
-	.kit .where { font: 700 1rem/1 var(--display); color: var(--lamp); margin-bottom: 10px; }
+	.kit .where { font: 700 1.05rem/1 var(--display); color: var(--lamp); margin-bottom: 10px; }
 	.kit .depart { background: var(--slate); padding: 14px 16px; }
 	.depart ol, .chart ol { list-style: none; margin: 0; padding: 0; }
 	.depart li { display: flex; align-items: center; gap: 4px; padding: 7px 0; border-top: 1px solid rgba(240, 220, 156, 0.2); color: var(--paper); }
@@ -182,11 +182,12 @@
 	.depart b { font: 600 1rem/1 var(--body); flex: 1; }
 	.depart i { font: 800 1.15rem/1 var(--display); font-style: normal; color: var(--lamp); }
 	.chart { padding: 14px 16px; }
-	.chart .where { color: var(--ink-2); }
-	.chart li { display: grid; grid-template-columns: 9.6em minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 7px; font-size: 0.82rem; }
-	.chart li b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.chart li span { display: block; height: 20px; width: var(--w); background: var(--brass); position: relative; border-radius: 0 3px 3px 0; }
-	.chart li i { position: absolute; right: 5px; top: 2px; font: 700 0.85rem/16px var(--display); font-style: normal; color: var(--paper); }
+	.chart .where { color: var(--ink); }
+	.chart li { display: grid; grid-template-columns: 9.4em minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.9rem; }
+	.chart li b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+	.chart li span { display: flex; align-items: center; gap: 6px; }
+	.chart li span::before { content: ''; display: block; height: 16px; width: calc(var(--w) * 0.72); background: var(--brass); border-radius: 0 3px 3px 0; }
+	.chart li i { font: 800 1rem/1 var(--display); font-style: normal; color: var(--ink); }
 	.tally { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 0.95rem; }
 	.tally b { font: 900 1.6rem/1 var(--display); }
 	.meter { flex: 1; max-width: 160px; height: 8px; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; }
