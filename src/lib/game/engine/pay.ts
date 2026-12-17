@@ -1,0 +1,52 @@
+// What a delivery pays.
+import { BRANCH_PAY, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
+import { T, trustBonus } from '../meta.ts';
+import { WALK } from '../routing.ts';
+import { CARGO, crackShare, onTimeBonus, payFloor, refundShare } from './tuning.ts';
+import type { Contract, GameState, Shipment } from './types.ts';
+
+// ---------- pay ----------
+
+/** Full pay (plus on-time bonus) inside the window, then a straight decline to the floor. */
+export function timeFactor(elapsedMin: number, windowMin: number, bonus: number, floor = 0.25, decay = 2): number {
+	if (elapsedMin <= windowMin) return 1 + bonus;
+	const over = (elapsedMin - windowMin) / (decay * windowMin);
+	return Math.max(floor, 1 - (1 - floor) * over);
+}
+
+export function basePay(c: Contract, tier = 0): number {
+	const rescue = c.rescue ? (tier >= T.rescue ? 2.2 : 1.8) : 1;
+	const drop = c.via ? 1.25 : 1;
+	return ((c.rate * c.crates * Math.max(10, c.bestMin)) / 9) * rescue * drop * (c.bonus ?? 1);
+}
+
+export function repBonus(state: GameState, routes: string[]): number {
+	const rail = routes.filter((r) => r !== WALK);
+	const pts = rail.reduce((s, r) => s + (state.rep[r] ?? 0), 0) / Math.max(1, rail.length);
+	return Math.min(0.2, pts * 0.02);
+}
+
+
+export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<string>) {
+	const routes = [...new Set(sh.lots.flatMap((l) => l.legs.map((g) => g.routeId)))];
+	const spec = CARGO[sh.contract.kind];
+	const floor = payFloor(s.upgrades.insurance);
+	const tf = timeFactor(minutes, sh.window, onTimeBonus(s.upgrades.telegraph), floor, spec.decay);
+	const local = stamps && (stamps.has(sh.contract.from) || stamps.has(sh.contract.to)) ? 0.1 : 0;
+	const trust = sh.contract.client ? trustBonus(s.clients[sh.contract.client]?.trust ?? 0) : 0;
+	const cracks = (1 - crackShare(s.upgrades.porters)) ** (sh.cracks ?? 0);
+	const onTime = minutes <= sh.window;
+	const branch = (s.branches ?? []).some((b) => b.station === sh.contract.from || b.station === sh.contract.to) ? BRANCH_PAY : 0;
+	const medals = medalBonus(s, routes);
+	let pay = basePay(sh.contract, s.tier) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals) * sh.payMul * cracks;
+	if (!onTime && s.upgrades.insurance) pay += sh.tariff * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
+	return { pay: Math.round(pay), minutes, routes, onTime };
+}
+
+/** Line medals pay a little extra on every job that rides those lines. */
+export function medalBonus(s: GameState, routes: string[]): number {
+	const won = new Set((s.medals ?? []).map((m) => m.routeId));
+	return Math.min(MEDAL_PAY_CAP, routes.filter((r) => won.has(r)).length * MEDAL_PAY);
+}
+
+export const hasBranch = (s: GameState, station: string) => (s.branches ?? []).some((b) => b.station === station);

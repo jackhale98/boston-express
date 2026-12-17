@@ -1,0 +1,460 @@
+// Cargo on the move: boarding, changing trains, delivering, rerouting and each tick.
+import type { Network } from '../../network.svelte';
+import { BRANCH_HANDLING_MIN } from '../company.ts';
+import { type Condition, T, bostonClock, clientById, combine, conditions, modesFor } from '../meta.ts';
+import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, makeOption, plan, tariffFor } from '../routing.ts';
+import { activeMinutes, afterNight, dayOf } from './clock.ts';
+import { hasBranch, payAt } from './pay.ts';
+import { kmBetween } from './planning.ts';
+import { cap, log, name, routeName, vehicleWords } from './text.ts';
+import { checkTrack } from './track.ts';
+import { CARGO, capacity, handlingMinutes, hoistMinutes, walkRadius } from './tuning.ts';
+import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
+
+/** Minutes to change trains for this shipment: priority loading and your own branch are quickest. */
+export function changeMinutes(s: GameState, sh: { service?: Service }, station?: string): number {
+	let m = handlingMinutes(s.upgrades.porters);
+	if (sh.service === 'priority') m = Math.min(m, PRIORITY_HANDLING);
+	if (station && hasBranch(s, station)) m = Math.min(m, BRANCH_HANDLING_MIN);
+	return m;
+}
+
+
+export const graphCache = new WeakMap<Network, Map<string, Graph>>();
+/**
+ * The planning graph for this company: buses and boats once it holds their charters (only the boats
+ * still sailing today), and cart links once it owns wagons.
+ */
+export function graphFor(s: GameState, ctx: Ctx): Graph {
+	const r = walkRadius(s.upgrades.wagons);
+	const modes = modesFor(s.tier);
+	const off = modes.includes('ferry') ? [...(ctx.offRoutes ?? [])].sort() : [];
+	if (!r && modes.length === 3) return ctx.graph;
+	const key = `${r}|${modes.join()}|${off.join()}`;
+	let m = graphCache.get(ctx.net);
+	if (!m) graphCache.set(ctx.net, (m = new Map()));
+	if (!m.has(key)) {
+		if (m.size > 24) m.clear();
+		m.set(key, buildGraph(ctx.net, { walkRadiusM: r, modes, offRoutes: off }));
+	}
+	return m.get(key)!;
+}
+
+/** Can this company book cargo on this mode? */
+export function modeAllowed(s: GameState, mode: string): boolean {
+	return mode === 'walk' || (modesFor(s.tier) as string[]).includes(mode);
+}
+
+/** Is it snowing on the network? Snow hits buses hardest. */
+export function weatherOf(now: number, alerts: AlertView[]): Weather {
+	return { snow: conditions(now, alerts).some((c) => c.id === 'snow') };
+}
+
+/** The kind of service a route id belongs to: rapid transit, Commuter Rail, ferry or bus. */
+export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | 'bus' | null {
+	if (routeId.startsWith('Boat-')) return 'ferry';
+	if (routeId.startsWith('CR-')) return 'commuter';
+	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
+	if (/^\d+$/.test(routeId)) return 'bus'; // MBTA bus ids, the Silver Line's (741...) included
+	return null;
+}
+export const legFamily = (leg: Leg) => (leg.mode === 'subway' || leg.mode === 'light' ? 'rapid' : leg.mode);
+/** The routes that may carry a leg: never a bus for a train leg (or the reverse), even in a save made before this rule. */
+export function legAccepts(leg: Leg): Leg['accept'] {
+	return leg.accept.filter((a) => {
+		const f = routeFamily(a.routeId);
+		return f === null || f === legFamily(leg);
+	});
+}
+
+/** Does this vehicle run the leg, and if it is on a branch, the right branch? */
+export function vehicleServes(v: VehicleView, leg: Leg): Leg['accept'][number] | null {
+	const cands = legAccepts(leg).filter((a) => a.routeId === v.routeId && a.direction === v.direction);
+	if (!cands.length) return null;
+	if (v.headsign && leg.reject?.includes(v.headsign)) return null;
+	if (v.headsign) {
+		const exact = cands.find((a) => a.headsign === v.headsign);
+		if (exact) return exact;
+	}
+	return cands[0];
+}
+
+export function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
+	if (leg.routeId === WALK) return null;
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		if (!a.routes.some((r) => legAccepts(leg).some((x) => x.routeId === r))) continue;
+		if (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') {
+			if (!a.stops.length || a.stops.some((s) => leg.stops.includes(s))) return a;
+		} else if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') {
+			if (a.stops.includes(leg.from) || a.stops.includes(leg.to)) return a;
+		} else if (a.effect === 'CANCELLATION' && leg.mode === 'ferry' && !a.trips?.length && !a.stops.length) {
+			// Sailings cancelled for the day (wind, fog): the boat isn't coming.
+			return a;
+		} else if (a.effect === 'DETOUR' && leg.mode === 'bus') {
+			// A detoured bus skips the stops on the detour: no loading or unloading there.
+			if (a.stops.includes(leg.from) || a.stops.includes(leg.to)) return a;
+		}
+	}
+	return null;
+}
+
+export function elevatorOut(station: string, alerts: AlertView[]): boolean {
+	return alerts.some((a) => a.effect === 'ELEVATOR_CLOSURE' && a.stops.includes(station));
+}
+
+export function crowdPct(v: VehicleView): number | null {
+	const pcts = v.carriages.map((c) => c.pct).filter((p): p is number => p !== null);
+	if (!pcts.length) return null;
+	return pcts.reduce((a, b) => a + b, 0) / pcts.length;
+}
+export function crowdFactor(v: VehicleView): number {
+	const p = crowdPct(v);
+	if (p === null) return 1;
+	return p > 60 ? 0.5 : p > 35 ? 0.75 : 1;
+}
+
+/** Has vehicle `v` reached or passed station `to` on its pattern? */
+export function reached(v: VehicleView, leg: Leg, to: string): boolean {
+	// Heading for the station isn't arriving: wait until it stops there or has gone past.
+	if (v.stop === to) return v.status === 'STOPPED_AT';
+	const pat = vehicleServes(v, leg);
+	if (!pat || !v.stop) return false;
+	const iTo = pat.stops.indexOf(to);
+	const iNow = pat.stops.indexOf(v.stop);
+	return iTo >= 0 && iNow > iTo;
+}
+
+export function boardable(v: VehicleView, leg: Leg, at: string): boolean {
+	if (!vehicleServes(v, leg)) return false;
+	if (v.stop === at && v.status === 'STOPPED_AT') return true;
+	if (v.prevStop === at && v.stop !== at) {
+		const pat = vehicleServes(v, leg)!;
+		const i = pat.stops.indexOf(at);
+		return i >= 0 && pat.stops[i + 1] === v.stop;
+	}
+	return false;
+}
+
+export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: number, estimated = false) {
+	const leg = lot.legs[lot.leg];
+	lot.vehicleId = undefined;
+	lot.vehicleLabel = undefined;
+	lot.rideMinutes = undefined;
+	lot.at = leg.to;
+	if (estimated) lot.estimated = true;
+	if (lot.leg === lot.legs.length - 1) {
+		lot.state = 'delivered';
+		lot.deliveredAt = when;
+		return;
+	}
+	lot.leg++;
+	lot.state = 'handling';
+	let handling = changeMinutes(s, sh, lot.at);
+	if (sh.service === 'economy') handling *= 2; // waits its turn at the freight door
+	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
+	lot.readyAt = when + handling * 60_000;
+	if (sh.contract.kind === 'fragile' && lot.legs[lot.leg].routeId !== WALK) {
+		sh.cracks = (sh.cracks ?? 0) + 1;
+		log(s, ctx, 'warn', `A crate of ${sh.contract.goods} cracked changing trains at ${name(ctx, lot.at)}.`, sh.id);
+	}
+	if (sh.contract.via && leg.to === sh.contract.via) log(s, ctx, 'info', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
+}
+export let elevatorOutCache = new Set<string>();
+
+export function payout(s: GameState, ctx: Ctx, sh: Shipment, when: number) {
+	return payAt(s, sh, activeMinutes(sh, when), ctx.stamps);
+}
+
+
+export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
+	if (sh.status !== 'active' || !sh.lots.every((l) => l.state === 'delivered')) return;
+	const when = Math.max(...sh.lots.map((l) => l.deliveredAt ?? ctx.now));
+	const { pay, minutes, routes, onTime } = payout(s, ctx, sh, when);
+	sh.status = 'delivered';
+	sh.payout = pay;
+	sh.deliveredAt = when;
+	sh.onTime = onTime;
+	s.cash += pay;
+	for (const r of routes) {
+		if (r === WALK) continue;
+		s.rep[r] = Math.max(0, (s.rep[r] ?? 0) + (onTime ? 1 : minutes > 2 * sh.window ? -1 : 0));
+	}
+	const c = sh.contract.client;
+	if (c) {
+		const rec = (s.clients[c] ??= { trust: 0, delivered: 0 });
+		rec.delivered++;
+		rec.trust = Math.max(0, Math.min(10, rec.trust + (onTime ? 1 : minutes > 2 * sh.window ? -2 : -1)));
+	}
+	s.ledger.push({
+		contractId: sh.contract.id,
+		day: sh.contract.day,
+		kind: sh.contract.kind,
+		payout: pay,
+		tariff: sh.tariff,
+		minutes: Math.round(minutes),
+		onTime,
+		routes,
+		to: sh.contract.to,
+		transfers: Math.max(...sh.lots.map((l) => l.legs.length - 1)),
+		client: c,
+		rescue: sh.contract.rescue,
+		from: sh.contract.from,
+		crates: sh.contract.crates,
+		event: sh.contract.event?.type,
+		branch: sh.contract.branch ? true : undefined
+	});
+	const served = new Set(s.served);
+	for (const x of [sh.contract.from, sh.contract.to, sh.contract.via]) if (x && !served.has(x)) s.served.push(x);
+	const est = sh.lots.some((l) => l.estimated) ? ' (dispatcher’s estimate)' : '';
+	const who = c ? ` for ${clientById(c)?.name}` : '';
+	log(
+		s,
+		ctx,
+		onTime ? 'good' : 'warn',
+		`${cap(sh.contract.goods)} delivered to ${name(ctx, sh.contract.to)}${who} in ${Math.round(minutes)} min${est}. Paid $${pay}${onTime ? ', on time' : ', late'}.`,
+		sh.id
+	);
+}
+
+export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[]) {
+	const m = combine(conds);
+	let window = c.windowMin * m.windowMul;
+	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * s.upgrades.cold;
+	if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) window *= 1.1;
+	const id = `S${++s.seq}`;
+	s.shipments.unshift({
+		id,
+		contract: c,
+		acceptedAt: ctx.now,
+		tariff,
+		window: Math.round(window),
+		payMul: c.kind === 'mainline' || c.kind === 'mail' ? Math.min(m.payMul, 1.2) : m.payMul,
+		service: option.service ?? 'standard',
+		status: 'active',
+		// Economy cargo waits its turn at the freight door before it first boards.
+		lots: [
+			option.service === 'economy'
+				? { id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'handling', readyAt: ctx.now + changeMinutes(s, {}, c.from) * 60_000 }
+				: { id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'waiting', readyAt: ctx.now }
+		]
+	});
+	if (s.shipments.length > 60) {
+		// Keep every active shipment and the 40 most recent finished ones.
+		const act = s.shipments.filter((x) => x.status === 'active');
+		const done = s.shipments.filter((x) => x.status !== 'active').slice(0, 40);
+		s.shipments = [...act, ...done].sort((a, b) => b.acceptedAt - a.acceptedAt);
+	}
+	return id;
+}
+
+export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<string>, noHandling: Set<string>, auto = false): boolean {
+	let extra = 0;
+	let changed = 0;
+	for (const lot of sh.lots) {
+		if (lot.state !== 'waiting' && lot.state !== 'handling') continue;
+		const target = sh.contract.via && !lot.legs.slice(0, lot.leg).some((l) => l.to === sh.contract.via) && lot.at !== sh.contract.via ? sh.contract.via : sh.contract.to;
+		const nh = new Set(noHandling);
+		nh.delete(lot.at);
+		let legs = plan(ctx.net, graphFor(s, ctx), lot.at, target, { avoidRoutes, noHandling: nh, handlingMinutes: handlingMinutes(s.upgrades.porters) });
+		if (legs && target !== sh.contract.to) {
+			const rest = plan(ctx.net, graphFor(s, ctx), target, sh.contract.to, { avoidRoutes, noHandling: nh });
+			legs = rest ? [...legs, ...rest] : null;
+		}
+		if (!legs) continue;
+		extra += Math.round(tariffFor(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters }) * 0.5);
+		lot.legs = legs;
+		lot.leg = 0;
+		changed++;
+	}
+	if (!changed) return false;
+	s.cash -= extra;
+	sh.tariff += extra;
+	sh.stranded = undefined;
+	log(s, ctx, 'info', `${auto ? 'Dispatcher rerouted' : 'Rerouted'} ${sh.contract.goods}. Extra tariff $${extra}.`, sh.id);
+	return true;
+}
+
+export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
+	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx);
+	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
+	spawnMail(s, ctx, alerts);
+	const byId = new Map(vehicles.map((v) => [v.id, v]));
+	const byIdRecord = Object.fromEntries(byId);
+	const loaded = new Map<string, number>();
+	const conds = combine(conditions(ctx.now, alerts));
+	const rulesOn = s.tier >= T.rules;
+	const shuttles = s.upgrades.wagons > 0 || s.tier >= T.street;
+
+	for (const sh of s.shipments) {
+		if (sh.status !== 'active') continue;
+		let strandedBy: string | undefined;
+		const heavy = sh.contract.kind === 'heavy';
+		for (const lot of [...sh.lots]) {
+			if (lot.state === 'handling' && ctx.now >= lot.readyAt) lot.state = 'waiting';
+			if (lot.state === 'waiting') {
+				const leg = lot.legs[lot.leg];
+				if (leg.routeId === WALK) {
+					lot.state = 'riding';
+					lot.vehicleId = 'cart';
+					lot.vehicleLabel = 'cart';
+					lot.boardedAt = ctx.now;
+					lot.rideMinutes = leg.minutes;
+					log(s, ctx, 'info', `Porters wheel ${lot.crates} crates from ${name(ctx, lot.at)} to ${name(ctx, leg.to)}.`, sh.id);
+					continue;
+				}
+				const block = legBlocked(leg, alerts);
+				if (block) {
+					if (block.effect === 'SHUTTLE' && shuttles) {
+						// Wagons take the street; with the Street routes charter the shuttle buses carry it.
+						const bus = s.upgrades.wagons === 0;
+						lot.state = 'riding';
+						lot.vehicleId = 'cart';
+						lot.vehicleLabel = bus ? 'shuttle bus' : 'wagon';
+						lot.boardedAt = ctx.now;
+						lot.rideMinutes = Math.round(leg.minutes * (bus ? 1.8 : 1.6) + (bus ? 8 : 5));
+						log(
+							s,
+							ctx,
+							'info',
+							bus
+								? `${lot.crates} crates ride the shuttle buses past the closed track toward ${name(ctx, leg.to)}.`
+								: `A wagon takes ${lot.crates} crates past the shuttle gap toward ${name(ctx, leg.to)}.`,
+							sh.id
+						);
+						continue;
+					}
+					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set(block.routes), new Set(), true)) continue;
+					strandedBy = `${routeName(ctx.net, leg.routeId)}: ${block.short}`;
+					continue;
+				}
+				if (heavy && !s.upgrades.hoist) {
+					if (elevatorOut(lot.at, alerts) && !hasBranch(s, lot.at)) {
+						strandedBy = `Elevator out at ${name(ctx, lot.at)}; heavy freight can’t be loaded there`;
+						continue;
+					}
+					// Rule: before leaving, steer clear of changes at stations whose elevator has since failed.
+					if (rulesOn && s.rules.liftOut) {
+						const changes = lot.legs.slice(lot.leg, -1).map((l) => l.to);
+						const bad = changes.filter((x) => elevatorOut(x, alerts));
+						if (bad.length && reroute(s, ctx, sh, new Set(), new Set(bad), true)) continue;
+					}
+				}
+				// Priority loading gets the porters' first call: crowds and rush hour don't shrink its space.
+				const priority = sh.service === 'priority';
+				const cap = Math.max(
+					1,
+					Math.floor(
+						(capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) *
+							CAPACITY_MUL[leg.mode] *
+							(priority ? 1 : conds.capacityMul)
+					)
+				);
+				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdFactor(x))));
+				const v = vehicles.find((x) => {
+					if (!boardable(x, leg, lot.at)) return false;
+					if (!priority && rulesOn && s.rules.crowdLimit !== null) {
+						const p = crowdPct(x);
+						if (p !== null && p > s.rules.crowdLimit) return false;
+					}
+					return (loaded.get(x.id) ?? 0) < space(x);
+				});
+				if (!v) continue;
+				const room = space(v) - (loaded.get(v.id) ?? 0);
+				if (lot.crates > room) {
+					const rest: Lot = { ...structuredClone(lot), id: `${lot.id}.${sh.lots.length + 1}`, crates: lot.crates - room };
+					lot.crates = room;
+					sh.lots.push(rest);
+				}
+				loaded.set(v.id, (loaded.get(v.id) ?? 0) + lot.crates);
+				lot.state = 'riding';
+				lot.vehicleId = v.id;
+				lot.vehicleLabel = v.label;
+				lot.boardedAt = ctx.now;
+				log(s, ctx, 'info', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
+			} else if (lot.state === 'riding') {
+				const leg = lot.legs[lot.leg];
+				if (lot.vehicleId === 'cart') {
+					if (ctx.now >= (lot.boardedAt ?? 0) + (lot.rideMinutes ?? leg.minutes) * 60_000) finishLeg(s, ctx, sh, lot, ctx.now);
+					continue;
+				}
+				const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
+				if (v && reached(v, leg, leg.to)) finishLeg(s, ctx, sh, lot, ctx.now);
+				else if (!v && lot.boardedAt && ctx.now - lot.boardedAt > (leg.minutes + 3) * 60_000) {
+					finishLeg(s, ctx, sh, lot, lot.boardedAt + leg.minutes * 60_000, true);
+				}
+			}
+		}
+		if (strandedBy && sh.stranded !== strandedBy) log(s, ctx, 'bad', `${cap(sh.contract.goods)} held: ${strandedBy}. Reroute or wait.`, sh.id);
+		sh.stranded = strandedBy;
+		maybeComplete(s, ctx, sh);
+		checkTrack(s, ctx, sh, byIdRecord, alerts);
+	}
+	s.lastTick = ctx.now;
+}
+
+/** Mail routes start a run every few hours during service, even while you are away. */
+
+export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
+	for (const m of s.mail) {
+		let guard = 0;
+		while (m.nextAt <= ctx.now && guard++ < 4) {
+			const at = m.nextAt;
+			m.nextAt += m.everyMin * 60_000;
+			const { hour } = bostonClock(at);
+			if (hour >= 1 && hour < 6) continue; // no mail while the subway sleeps
+			if (ctx.now - at > 12 * 3600_000) continue; // don't invent a day's worth of runs
+			const legs = plan(ctx.net, graphFor(s, ctx), m.from, m.to, { handlingMinutes: handlingMinutes(s.upgrades.porters) });
+			if (!legs) continue;
+			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts });
+			const best = estimateMinutes(legs, 4);
+			const run = ++m.runs;
+			const c: Contract = {
+				id: `mail:${m.id}:${run}`,
+				day: dayOf(at),
+				kind: 'mail',
+				goods: 'mail sacks',
+				crates: m.crates,
+				from: m.from,
+				to: m.to,
+				km: kmBetween(ctx.net, m.from, m.to),
+				bestMin: best,
+				windowMin: Math.round(best * CARGO.mail.window + 4),
+				rate: m.rate,
+				client: 'post'
+			};
+			s.cash -= opt.tariff;
+			const id = startShipment(s, { ...ctx, now: at }, c, opt, opt.tariff, []);
+			log(s, ctx, 'info', `Mail run ${run} leaves ${name(ctx, m.from)} for ${name(ctx, m.to)}.`, id);
+		}
+	}
+}
+
+/** After time away, advance anything we could not watch using typical waits and run times. */
+export function catchUp(s: GameState, ctx: Ctx) {
+	spawnMail(s, ctx);
+	for (const sh of s.shipments) {
+		if (sh.status !== 'active' || sh.stranded) continue;
+		const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
+		for (const lot of sh.lots) {
+			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
+			let guard = 0;
+			while (lot.state !== 'delivered' && guard++ < 20) {
+				const leg = lot.legs[lot.leg];
+				let done: number;
+				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
+				else {
+					// The next train comes after a typical wait, unless the last one has already gone.
+					const board = afterNight(afterNight(t) + WAIT[leg.mode] * 60_000);
+					done = board + leg.minutes * 60_000;
+				}
+				if (done > ctx.now) break;
+				finishLeg(s, ctx, sh, lot, done, true);
+				t = done + (lot.state === 'handling' ? handling * 60_000 : 0);
+				if (lot.state === 'handling') lot.state = 'waiting';
+			}
+		}
+		maybeComplete(s, ctx, sh);
+	}
+	s.lastTick = ctx.now;
+}

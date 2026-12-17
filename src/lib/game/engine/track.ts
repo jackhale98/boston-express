@@ -1,0 +1,253 @@
+// On track or not, and where the cargo is right now.
+import type { Network } from '../../network.svelte';
+import { WAIT, WALK, estimateMinutes } from '../routing.ts';
+import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
+import { changeMinutes } from './movement.ts';
+import { payAt } from './pay.ts';
+import { routeOptionsFor } from './planning.ts';
+import { cap, log, name, routeName } from './text.ts';
+import { etaSpread, handlingMinutes } from './tuning.ts';
+import type { AlertView, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
+
+// ---------- on track or not ----------
+
+export type Track = 'ontrack' | 'close' | 'late' | 'stranded' | 'night' | 'lastcall';
+
+export interface Projection {
+	status: Track;
+	etaMin: number; // central estimate, minutes from now until the last crate arrives
+	lowMin: number; // the range the telegraph can vouch for
+	highMin: number;
+	spareMin: number; // window minus projected total; negative means over
+	pay: number; // projected payout at the central estimate
+	fullPay: number; // what it would pay on time
+	live: boolean; // live train predictions were used
+	/** Set while the trains are stopped for the night: the projection is from the morning restart. */
+	resumesAt?: number;
+	/** Racing the last trains: minutes to spare before service ends (negative: it won't make it). */
+	endSpareMin?: number;
+	/** Tonight's end of service, in words. */
+	endWords?: string;
+}
+
+
+
+/**
+ * Project the delivery from the live state: where each lot is, how much of its current leg is left,
+ * the legs after it, handling at each change, and live arrival predictions when the telegraph has them.
+ * `predicted` maps a lot id to the predicted arrival time (ms) of its train at the end of its current leg.
+ */
+export function projection(
+	s: GameState,
+	sh: Shipment,
+	now: number,
+	vehicles: Record<string, VehicleView> = {},
+	predicted: Record<string, number> = {}
+): Projection {
+	const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
+	let eta = 0;
+	let live = false;
+	for (const lot of sh.lots) {
+		if (lot.state === 'delivered') continue;
+		const legs = lot.legs.slice(lot.leg);
+		const cur = legs[0];
+		let m = 0;
+		if (lot.state === 'riding') {
+			const p = s.upgrades.telegraph >= 1 ? predicted[lot.id] : undefined;
+			if (p) {
+				m += Math.max(0, (p - now) / 60_000);
+				live = true;
+			} else if (lot.vehicleId === 'cart') {
+				m += Math.max(0, (lot.rideMinutes ?? cur.minutes) - (now - (lot.boardedAt ?? now)) / 60_000);
+			} else {
+				const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
+				const i = v?.stop ? cur.stops.indexOf(v.stop) : -1;
+				const hops = cur.stops.length - 1;
+				if (i >= 0 && hops > 0) m += (cur.minutes * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5))) / hops;
+				else m += Math.max(0, cur.minutes - (now - (lot.boardedAt ?? now)) / 60_000);
+			}
+		} else {
+			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
+			m += WAIT[cur.mode] + cur.minutes;
+		}
+		legs.slice(1).forEach((l) => (m += handling + WAIT[l.mode] + l.minutes));
+		eta = Math.max(eta, m);
+	}
+	const elapsed = activeMinutes(sh, now);
+	const spread = etaSpread(s.upgrades.telegraph) * (live ? 0.6 : 1);
+	let spare = sh.window - (elapsed + eta);
+	let pay = payAt(s, sh, elapsed + eta).pay;
+	// The trains have stopped, or the cargo's next train has stopped running for the night.
+	const m = bostonMinute(now);
+	const waiting = sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling');
+	const waitingOn = new Set(waiting.map((l) => l.legs[l.leg].routeId));
+	const anyVehicles = Object.keys(vehicles).length > 0;
+	const lastGone =
+		m >= LAST_TRAINS &&
+		m < NIGHT_END &&
+		anyVehicles &&
+		waitingOn.size > 0 &&
+		[...waitingOn].every((r) => r !== WALK && !Object.values(vehicles).some((v) => v.routeId === r));
+	const night = waiting.length > 0 && (serviceOver(now) || lastGone);
+	let resumesAt: number | undefined;
+	let endSpareMin: number | undefined;
+	if (night) {
+		// It moves again with the first trains; the clock keeps running until then.
+		resumesAt = now + Math.max(0, NIGHT_END - m) * 60_000;
+		const total = activeMinutes(sh, resumesAt) + eta;
+		spare = sh.window - total;
+		pay = payAt(s, sh, total).pay;
+	} else if (!sh.stranded && waiting.length) {
+		const call = lastCall(now, eta);
+		if (call) endSpareMin = Math.round(call.minutesLeft - eta);
+	}
+	const status: Track = sh.stranded
+		? 'stranded'
+		: night
+			? 'night'
+			: endSpareMin !== undefined
+				? 'lastcall'
+				: spare < 0
+					? 'late'
+					: spare < 0.1 * sh.window
+						? 'close'
+						: 'ontrack';
+	return {
+		status,
+		etaMin: Math.round(eta),
+		lowMin: Math.max(0, Math.round(eta * (1 - spread))),
+		highMin: Math.round(eta * (1 + spread) + 0.5),
+		spareMin: Math.round(spare),
+		pay,
+		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
+		live,
+		...(resumesAt ? { resumesAt } : {}),
+		...(endSpareMin !== undefined ? { endSpareMin, endWords: endOfServiceWords(now) } : {})
+	};
+}
+
+/** One sentence for the card and the map label. Colour is added by the page, never alone. */
+export function trackWords(p: Projection): string {
+	switch (p.status) {
+		case 'stranded':
+			return 'Held up: it will be late unless it moves soon';
+		case 'night': {
+			const then = p.spareMin >= 0 ? `should still make full pay` : `will be about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
+			return `The trains have stopped for the night. It moves again when service starts around 5:30 am and ${then}`;
+		}
+		case 'lastcall':
+			return (p.endSpareMin ?? 0) >= 0
+				? `Racing the last trains: about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
+				: `Racing the last trains: at this pace it misses them by about ${Math.abs(p.endSpareMin ?? 0)} min and waits until morning`;
+		case 'late':
+			return `Running late, about ${Math.abs(p.spareMin)} min over: pay drops to about $${p.pay}`;
+		case 'close':
+			return `Cutting it close, about ${Math.max(0, p.spareMin)} min to spare`;
+		default:
+			return `On track, about ${p.spareMin} min to spare`;
+	}
+}
+
+/** Note the minutes to spare once a minute, so the waybill can chart whether the trip ran ahead or behind. */
+export function recordMargin(sh: Shipment, now: number, p: Pick<Projection, 'status' | 'spareMin'>) {
+	if (p.status === 'night') return; // the trains are stopped; nothing is gained or lost but the clock
+	const at = Math.max(0, Math.floor((now - sh.acceptedAt) / 60_000));
+	const m = (sh.margin ??= []);
+	const last = m.at(-1);
+	if (last && at - last[0] < 1) return;
+	m.push([at, Math.round(p.spareMin)]);
+	// Keep it small: past 120 points, every other older point goes.
+	if (m.length > 120) sh.margin = m.filter((_, i) => i % 2 === 0 || i >= m.length - 20);
+}
+
+export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<string, VehicleView>, alerts: AlertView[]) {
+	if (sh.status !== 'active') return;
+	const p = projection(s, sh, ctx.now, vehicles);
+	const was = sh.track;
+	sh.track = p.status;
+	recordMargin(sh, ctx.now, p);
+	if (p.status === 'night' && was !== 'night') {
+		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
+		log(s, ctx, 'warn', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around 5:30 am, ${how}.`, sh.id);
+		return;
+	}
+	if (p.status === 'lastcall' && was !== 'lastcall') {
+		const how =
+			(p.endSpareMin ?? 0) >= 0
+				? `about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
+				: `at this pace it misses the last trains by about ${Math.abs(p.endSpareMin ?? 0)} min`;
+		log(s, ctx, 'warn', `Racing the last trains with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)}: ${how}.`, sh.id);
+		return;
+	}
+	if (p.status !== 'late' || was === 'late') return;
+	let tip = '';
+	const lot = sh.lots.find((l) => l.state === 'waiting' || l.state === 'handling');
+	if (lot) {
+		const opts = routeOptionsFor(s, ctx, lot.at, sh.contract.to, alerts, sh.contract.kind);
+		const best = opts.length ? Math.min(...opts.map((o) => o.minutes)) : Infinity;
+		const current = estimateMinutes(lot.legs.slice(lot.leg), handlingMinutes(s.upgrades.porters));
+		if (best < current - 3) tip = ` A different way from ${name(ctx, lot.at)} saves about ${Math.round(current - best)} min: consider a reroute.`;
+	}
+	log(s, ctx, 'warn', `${cap(sh.contract.goods)} for ${name(ctx, sh.contract.to)} is running late, about ${Math.abs(p.spareMin)} min over. Pay drops to about $${p.pay}.${tip}`, sh.id);
+}
+
+// ---------- where is my cargo ----------
+
+export interface LotWhere {
+	text: string; // plain words: "Aboard Orange Line train 1468, between Jackson Square and Stony Brook"
+	next: string | null; // next stop name while riding
+	stopsLeft: number; // stops until this lot leaves its train
+	stations: string[]; // the whole route, station ids in order
+	index: number; // position along `stations`; .5 means between two
+	follow: { vehicle?: string; station?: string };
+}
+
+/** Describe where one lot is, using live vehicle positions when it rides a train. */
+export function whereIs(net: Network, sh: Shipment, lot: Lot, vehicles: Record<string, VehicleView>, now: number): LotWhere {
+	const stations: string[] = [];
+	for (const l of lot.legs) for (const st of l.stops) if (stations[stations.length - 1] !== st) stations.push(st);
+	const nm = (id: string | null | undefined) => (id ? net.stations[id]?.name ?? id : 'an unknown stop');
+	const leg = lot.legs[Math.min(lot.leg, lot.legs.length - 1)];
+	const base = lot.legs.slice(0, lot.leg).reduce((n, l) => n + l.stops.length - 1, 0);
+	if (lot.state === 'delivered') {
+		return { text: `Delivered to ${nm(sh.contract.to)}${lot.estimated ? ' (estimated)' : ''}`, next: null, stopsLeft: 0, stations, index: stations.length - 1, follow: { station: sh.contract.to } };
+	}
+	if (lot.state === 'waiting' || lot.state === 'handling') {
+		const what = lot.state === 'handling' ? `Changing trains at ${nm(lot.at)}, ready in ${Math.max(0, Math.ceil((lot.readyAt - now) / 60_000))} min` : `${leg.mode === 'ferry' ? 'On the wharf' : leg.mode === 'bus' ? 'At the bus stop' : 'On the platform'} at ${nm(lot.at)}, waiting for the next ${routeName(net, leg.routeId)} toward ${nm(leg.to)}`;
+		return { text: what, next: null, stopsLeft: leg.stops.length - 1, stations, index: base, follow: { station: lot.at } };
+	}
+	// Riding.
+	if (lot.vehicleId === 'cart') {
+		const frac = Math.min(1, (now - (lot.boardedAt ?? now)) / 60_000 / Math.max(1, lot.rideMinutes ?? leg.minutes));
+		return {
+			text: `On a ${lot.vehicleLabel ?? 'cart'} from ${nm(leg.from)} to ${nm(leg.to)}, about ${Math.round(frac * 100)}% of the way`,
+			next: nm(leg.to),
+			stopsLeft: 1,
+			stations,
+			index: base + Math.min(0.9, frac) * (leg.stops.length - 1),
+			follow: { station: leg.to }
+		};
+	}
+	const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
+	// A boat placed from the timetable is "the 7:40 am Hingham/Hull Ferry".
+	const train = lot.vehicleId?.startsWith('tt:')
+		? `the ${lot.vehicleLabel ?? ''} ${routeName(net, leg.routeId)}`
+		: `${routeName(net, leg.routeId)} ${lot.vehicleLabel ?? ''}`.trim();
+	if (!v || !v.stop) {
+		return { text: `Aboard ${train}, which has stopped reporting its position`, next: nm(leg.to), stopsLeft: 0, stations, index: base + 0.5, follow: { vehicle: lot.vehicleId } };
+	}
+	const i = leg.stops.indexOf(v.stop);
+	const pos = i < 0 ? 0 : i;
+	let text: string;
+	let index: number;
+	if (v.status === 'STOPPED_AT') {
+		text = `Aboard ${train}, stopped at ${nm(v.stop)}`;
+		index = base + pos;
+	} else {
+		const prev = pos > 0 ? leg.stops[pos - 1] : v.prevStop;
+		text = `Aboard ${train}, between ${nm(prev)} and ${nm(v.stop)}`;
+		index = base + Math.max(0, pos - 0.5);
+	}
+	const left = Math.max(0, leg.stops.length - 1 - pos);
+	return { text, next: nm(v.status === 'STOPPED_AT' ? leg.stops[pos + 1] ?? leg.to : v.stop), stopsLeft: left, stations, index, follow: { vehicle: v.id } };
+}

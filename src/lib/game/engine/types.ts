@@ -1,0 +1,202 @@
+// Shapes of the game: state, shipments, contracts, events and the live feed.
+import type { Network } from '../../network.svelte';
+import type { Branch } from '../company.ts';
+import type { CargoKind, UpgradeKey } from '../meta.ts';
+import type { Graph, Leg, RouteOption, Service } from '../routing.ts';
+import type { Track } from './track.ts';
+
+// ---------- types ----------
+
+export interface Contract {
+	id: string; // deterministic: "<day>#<n>", "rescue:<alert id>" or "mail:<route>:<run>" (leaderboard hook)
+	day: string;
+	kind: CargoKind;
+	goods: string;
+	crates: number;
+	from: string;
+	to: string;
+	via?: string; // multi-drop: must stop here on the way
+	km: number;
+	bestMin: number;
+	windowMin: number;
+	rate: number;
+	client?: string;
+	hours?: [number, number]; // Boston hours when it can be taken, e.g. [5, 10]
+	rescue?: boolean;
+	/** A job created by something happening on the network right now. */
+	event?: LiveEvent;
+	/** Pay multiplier for special jobs (live events). */
+	bonus?: number;
+	/** Equipment the job needs before it can be taken. */
+	needs?: { upgrade: UpgradeKey; level: number };
+	/** Posted by one of your branch offices. */
+	branch?: string;
+}
+
+export type LiveEventType = 'elevator' | 'shuttle' | 'crowd' | 'snow' | 'match' | 'delay';
+export interface LiveEvent {
+	type: LiveEventType;
+	/** Plain words, shown on the job: "Elevator out at Kendall/MIT". */
+	reason: string;
+}
+
+export interface Lot {
+	id: string;
+	crates: number;
+	legs: Leg[];
+	leg: number;
+	at: string;
+	state: 'waiting' | 'riding' | 'handling' | 'delivered';
+	readyAt: number;
+	vehicleId?: string; // a train id, or 'cart' for a porter's cart or wagon
+	vehicleLabel?: string;
+	boardedAt?: number;
+	rideMinutes?: number; // set for carts and wagons, which run on the clock
+	deliveredAt?: number;
+	estimated?: boolean;
+}
+
+export interface Shipment {
+	id: string;
+	contract: Contract;
+	acceptedAt: number;
+	tariff: number;
+	window: number; // full-pay window after upgrades and conditions
+	payMul: number; // conditions when accepted (rush hour, snow, late night)
+	lots: Lot[];
+	status: 'active' | 'delivered';
+	stranded?: string;
+	/** Economy, standard or priority loading, chosen when the job was taken. */
+	service?: Service;
+	track?: Track; // last on-track status, so a slip to late is announced once
+	cracks?: number; // fragile goods: transfers survived
+	/** Minutes to spare over the trip, one point a minute: [minutes since it was taken, minutes to spare]. */
+	margin?: [number, number][];
+	payout?: number;
+	deliveredAt?: number;
+	onTime?: boolean;
+}
+
+export interface LogEntry {
+	t: number;
+	kind: 'info' | 'good' | 'warn' | 'bad';
+	text: string;
+	shipment?: string;
+}
+
+export interface LedgerEntry {
+	contractId: string;
+	day: string;
+	kind: CargoKind;
+	payout: number;
+	tariff: number;
+	minutes: number;
+	onTime: boolean;
+	routes: string[];
+	to?: string;
+	transfers?: number;
+	client?: string;
+	rescue?: boolean;
+	from?: string;
+	crates?: number;
+	event?: LiveEventType;
+	branch?: boolean;
+}
+
+export type Upgrades = Record<UpgradeKey, number>;
+
+export interface Rules {
+	reroute: boolean; // reroute around suspensions and shuttle gaps
+	liftOut: boolean; // heavy freight avoids stations with an elevator out
+	crowdLimit: number | null; // skip trains fuller than this percentage
+}
+
+export interface MailRoute {
+	id: string;
+	from: string;
+	to: string;
+	crates: number;
+	everyMin: number;
+	rate: number;
+	nextAt: number;
+	runs: number;
+}
+
+export interface GameState {
+	v: number;
+	cash: number;
+	rep: Record<string, number>;
+	upgrades: Upgrades;
+	charterLine: string | null;
+	tier: number;
+	rules: Rules;
+	clients: Record<string, { trust: number; delivered: number }>;
+	mail: MailRoute[];
+	objectivesDone: string[]; // "<day>:<objective id>"
+	taken: string[];
+	shipments: Shipment[];
+	ledger: LedgerEntry[];
+	log: LogEntry[];
+	lastTick: number;
+	seq: number;
+	/** Branch offices, oldest first. */
+	branches: Branch[];
+	/** Every station the company has picked up from or delivered to. */
+	served: string[];
+	medals: { routeId: string; t: number }[];
+	milestones: { id: string; t: number }[];
+	/** The service day whose upkeep was last paid. */
+	upkeepDay: string;
+	/** The last service day the company did business (took a job, bought, signed or opened something). Rent is due only for those days. */
+	businessDay?: string;
+	/** Best weekly profit so far, for the company history. */
+	bestWeek: number;
+}
+
+export interface VehicleView {
+	id: string;
+	label: string;
+	routeId: string;
+	direction: number;
+	status: string;
+	stop: string | null;
+	prevStop: string | null;
+	headsign: string;
+	carriages: { pct: number | null }[];
+	/** 'timetable' for a boat placed from the published sailings rather than a reported position. */
+	source?: 'timetable';
+}
+export interface AlertView {
+	id: string;
+	effect: string;
+	severity: number;
+	routes: string[];
+	stops: string[];
+	short: string;
+	lifecycle: string;
+	header?: string;
+	trips?: string[];
+}
+
+export interface Ctx {
+	net: Network;
+	/** The rail graph every company starts with; graphFor() adds buses, boats and carts. */
+	graph: Graph;
+	now: number;
+	stamps?: Set<string>;
+	/** Routes not to plan on right now: ferries with no sailing left today (see feed.ferriesOff). */
+	offRoutes?: string[];
+}
+
+export type GameEvent =
+	| { type: 'tick'; vehicles: VehicleView[]; alerts: AlertView[] }
+	| { type: 'accept'; contract: Contract; option: RouteOption; alerts?: AlertView[] }
+	| { type: 'reroute'; shipmentId: string; avoidRoutes: string[] }
+	| { type: 'buy'; upgrade: UpgradeKey }
+	| { type: 'catchup' }
+	| { type: 'charter'; routeId: string }
+	| { type: 'rules'; rules: Rules }
+	| { type: 'sign-mail'; offer: MailRoute }
+	| { type: 'drop-mail'; id: string }
+	| { type: 'open-branch'; station: string }
+	| { type: 'close-branch'; station: string };

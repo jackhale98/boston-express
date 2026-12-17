@@ -1,0 +1,125 @@
+// settle(): every player action and tick goes through here.
+import { BRANCH_TIER, branchCost, totalUpkeep } from '../company.ts';
+import { T, TIERS, bostonClock, conditions, kindTier, levelTier, upgradeTier } from '../meta.ts';
+import { dayOf } from './clock.ts';
+import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
+import { hasBranch } from './pay.ts';
+import { afterChange } from './progress.ts';
+import { ENGINE_VERSION, migrate } from './save.ts';
+import { log, name, routeName } from './text.ts';
+import { CARGO, MAIL_SIGNING_FEE, UPGRADES, mailSlots, slots, upgradeCost } from './tuning.ts';
+import type { Ctx, GameEvent, GameState } from './types.ts';
+
+// ---------- the reducer ----------
+
+export class GameError extends Error {}
+
+export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
+	const s: GameState = prev.v === ENGINE_VERSION ? structuredClone(prev) : migrate(structuredClone(prev), ctx.now);
+	const before = `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
+	if (ev.type !== 'tick' && ev.type !== 'catchup') s.businessDay = dayOf(ctx.now);
+	switch (ev.type) {
+		case 'accept': {
+			const c = ev.contract;
+			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
+			if (kindTier(c.kind) > s.tier) throw new GameError(`${CARGO[c.kind].label} needs the ${TIERS[kindTier(c.kind)].name} charter.`);
+			const locked = ev.option.legs.find((l) => !modeAllowed(s, l.mode));
+			if (locked) {
+				const t = locked.mode === 'bus' ? TIERS[T.street] : TIERS[T.harbor];
+				throw new GameError(`${locked.mode === 'bus' ? 'Buses' : 'Boats'} come with the ${t.name} charter.`);
+			}
+			if (active >= slots(s.upgrades.depot)) throw new GameError('Your depot is full. Deliver something or expand the depot.');
+			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
+			if (c.hours) {
+				const { hour } = bostonClock(ctx.now);
+				if (hour < c.hours[0] || hour >= c.hours[1]) throw new GameError(`This job can only start between ${fmtHour(c.hours[0])} and ${fmtHour(c.hours[1])}.`);
+			}
+			if (c.needs && s.upgrades[c.needs.upgrade] < c.needs.level)
+				throw new GameError(`This job needs ${UPGRADES[c.needs.upgrade].name.toLowerCase()} at level ${c.needs.level}.`);
+			if (c.branch && !hasBranch(s, c.branch)) throw new GameError('That job belongs to a branch you no longer run.');
+			const tariff = ev.option.tariff;
+			if (s.cash < tariff) throw new GameError(`You need $${tariff} for the freight tariff.`);
+			s.cash -= tariff;
+			s.taken.push(c.id);
+			if (s.taken.length > 200) s.taken = s.taken.slice(-200);
+			startShipment(s, ctx, c, ev.option, tariff, conditions(ctx.now, ev.alerts ?? []));
+			log(s, ctx, 'info', `Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.`, `S${s.seq}`);
+			break;
+		}
+		case 'reroute': {
+			const sh = s.shipments.find((x) => x.id === ev.shipmentId);
+			if (!sh || sh.status !== 'active') break;
+			if (!reroute(s, ctx, sh, new Set(ev.avoidRoutes), new Set())) throw new GameError('No other way round right now. Wait it out.');
+			break;
+		}
+		case 'buy': {
+			const k = ev.upgrade;
+			const lvl = s.upgrades[k];
+			if (upgradeTier(k) > s.tier) throw new GameError(`${UPGRADES[k].name} come with the ${TIERS[upgradeTier(k)].name} charter.`);
+			if (lvl >= UPGRADES[k].max) throw new GameError('Already at the top level.');
+			if (levelTier(k, lvl) > s.tier) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${TIERS[levelTier(k, lvl)].name} charter.`);
+			const cost = upgradeCost(k, lvl);
+			if (s.cash < cost) throw new GameError(`You need $${cost}.`);
+			s.cash -= cost;
+			s.upgrades[k] = lvl + 1;
+			log(s, ctx, 'good', `${UPGRADES[k].name} upgraded to level ${lvl + 1}.`);
+			break;
+		}
+		case 'charter':
+			if (!s.upgrades.charters) throw new GameError('Buy a charter first.');
+			s.charterLine = ev.routeId;
+			log(s, ctx, 'info', `Chartered space on the ${routeName(ctx.net, ev.routeId)}.`);
+			break;
+		case 'rules':
+			if (s.tier < T.rules) throw new GameError('Dispatcher rules come with the Dispatcher rules charter.');
+			s.rules = { ...ev.rules };
+			log(s, ctx, 'info', 'Dispatcher rules updated.');
+			break;
+		case 'sign-mail': {
+			if (s.mail.length >= mailSlots(s)) throw new GameError(s.tier < T.mail ? 'Mail routes come with the Mail routes charter.' : 'Expand the depot to run more mail routes.');
+			if (s.mail.some((m) => m.id === ev.offer.id)) throw new GameError('You already run that route.');
+			if (s.cash < MAIL_SIGNING_FEE) throw new GameError(`Signing costs $${MAIL_SIGNING_FEE}.`);
+			s.cash -= MAIL_SIGNING_FEE;
+			s.mail.push({ ...ev.offer, nextAt: ctx.now, runs: 0 });
+			log(s, ctx, 'good', `Signed the mail route ${name(ctx, ev.offer.from)} to ${name(ctx, ev.offer.to)}, every ${Math.round(ev.offer.everyMin / 60)} hours.`);
+			break;
+		}
+		case 'drop-mail':
+			s.mail = s.mail.filter((m) => m.id !== ev.id);
+			break;
+		case 'open-branch': {
+			const st = ctx.net.stations[ev.station];
+			if (!st) throw new GameError('No such station.');
+			if (s.tier < BRANCH_TIER) throw new GameError(`Branch offices come with the ${TIERS[BRANCH_TIER].name} charter.`);
+			if (hasBranch(s, ev.station)) throw new GameError(`You already have a branch at ${st.name}.`);
+			const cost = branchCost(s.branches.length);
+			if (s.cash < cost) throw new GameError(`A branch costs $${cost}.`);
+			s.cash -= cost;
+			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now);
+			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now) });
+			log(s, ctx, 'good', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalUpkeep(s.branches.length)} a day.`);
+			break;
+		}
+		case 'close-branch': {
+			const i = s.branches.findIndex((b) => b.station === ev.station);
+			if (i < 0) break;
+			s.branches.splice(i, 1);
+			log(s, ctx, 'info', `Closed the branch office at ${name(ctx, ev.station)}.`);
+			break;
+		}
+		case 'catchup':
+			catchUp(s, ctx);
+			break;
+		case 'tick':
+			tick(s, ev.vehicles, ev.alerts, ctx);
+			break;
+	}
+	// Medals, milestones and the best week only move when the ledger or the company does.
+	const changed = ev.type !== 'tick' || before !== `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
+	afterChange(s, ctx, changed);
+	return s;
+}
+
+export function fmtHour(h: number) {
+	return h === 0 ? 'midnight' : h < 12 ? `${h} am` : h === 12 ? 'noon' : `${h - 12} pm`;
+}
