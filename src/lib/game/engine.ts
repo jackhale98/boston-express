@@ -1124,7 +1124,7 @@ function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<strin
 	const was = sh.track;
 	sh.track = p.status;
 	if (p.status === 'night' && was !== 'night') {
-		log(s, ctx, 'info', `${cap(sh.contract.goods)} for ${name(ctx, sh.contract.to)} is held overnight. The delivery clock pauses until 5:30 am.`, sh.id);
+		log(s, ctx, 'info', `The ${sh.contract.goods} for ${name(ctx, sh.contract.to)} are held overnight. The delivery clock pauses until 5:30 am.`, sh.id);
 		return;
 	}
 	if (p.status !== 'late' || was === 'late') return;

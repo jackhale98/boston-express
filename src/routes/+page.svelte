@@ -4,6 +4,7 @@
 	import Strip from '#lib/components/Strip.svelte';
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
+	import { bostonClock } from '#lib/game/meta.ts';
 
 	const net = $derived(network.net!);
 	const city = $derived(net.routes.filter((r) => r.mode !== 'commuter'));
@@ -37,6 +38,13 @@
 	const healthWord = { normal: 'Running normally', delays: 'Delays', disrupted: 'Disrupted' };
 	const crTrouble = $derived(commuter.filter((r) => routeHealth(live.alerts, r.id) !== 'normal').length);
 	const trains = (n: number | undefined) => `${n ?? 0} ${n === 1 ? 'train' : 'trains'}`;
+	// Between the last trains and the first, an empty line is closed for the night, not running normally.
+	const overnight = $derived.by(() => {
+		const c = bostonClock(live.updatedAt || Date.now());
+		const m = c.hour * 60 + c.minute;
+		return m >= 15 && m < 330;
+	});
+	const word = (h: keyof typeof healthWord, n: number | undefined) => (h === 'normal' && !n && overnight ? 'Closed for the night' : healthWord[h]);
 </script>
 
 <RailMap />
@@ -60,7 +68,7 @@
 					<Chip id={r.id} />
 					<a href="#/line/{r.id}">{r.name}</a>
 					<span class="state">
-						<b class="health-{h}">{healthWord[h]}</b>
+						<b class="health-{h}" class:night={h === 'normal' && !counts[r.id] && overnight}>{word(h, counts[r.id])}</b>
 						<span class="muted small num">{trains(counts[r.id])}</span>
 					</span>
 				</li>
@@ -84,7 +92,7 @@
 					<Chip id={r.id} />
 					<a href="#/line/{r.id}">{r.name}</a>
 					<span class="state">
-						<b class="health-{h}">{healthWord[h]}</b>
+						<b class="health-{h}" class:night={h === 'normal' && !counts[r.id] && overnight}>{word(h, counts[r.id])}</b>
 						<span class="muted small num">{trains(counts[r.id])}</span>
 					</span>
 				</li>
@@ -236,5 +244,8 @@
 		display: inline-flex;
 		gap: 3px;
 		flex: none;
+	}
+	.health b.night {
+		color: var(--ink-2);
 	}
 </style>
