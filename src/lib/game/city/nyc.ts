@@ -13,6 +13,7 @@ export const NEW_YORK: CityPack = {
 	allNight: true,
 	commuterName: 'LIRR and Metro-North',
 	agency: 'MTA',
+	pitch: 'The subway never stops: work around the clock across five boroughs, then reach the suburbs on the LIRR and Metro-North.',
 	baseModes: ['subway'],
 	baseLines: ['subway'],
 	levelCap: 'rules',

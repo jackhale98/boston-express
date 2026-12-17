@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FoundCompany from '#lib/components/FoundCompany.svelte';
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -96,6 +97,8 @@
 		</section>
 	{:else if !network.net}
 		<section class="pad"><p class="muted">Fetching {city.pack.name}’s timetable…</p></section>
+	{:else if game.founding && !path.startsWith('/settings')}
+		<FoundCompany />
 	{:else}
 		{@render children()}
 	{/if}

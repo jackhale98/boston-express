@@ -56,6 +56,11 @@ class Game {
 	private graph: Graph | null = null;
 	private graphFor: object | null = null;
 	private started = false;
+	/** The saved company has been looked for. With none found, the player chooses a home city first. */
+	loaded = $state(false);
+	get founding(): boolean {
+		return this.loaded && !this.state;
+	}
 	private lastPredict = 0;
 
 	ctx(): Ctx | null {
@@ -74,7 +79,9 @@ class Game {
 		if (this.started) return;
 		this.started = true;
 		const saved = await idbGet(SAVE_KEY).catch(() => null);
-		this.state = saved ? migrate(saved, Date.now()) : newGame(Date.now());
+		// No company yet: it is founded once the player picks a city (found), or arrives from another device.
+		this.state = saved ? migrate(saved, Date.now()) : null;
+		this.loaded = true;
 		live.onUpdate(() => this.tick());
 		document.addEventListener('visibilitychange', () => document.hidden && this.save(true));
 		this.refreshBoard();
@@ -225,6 +232,15 @@ class Game {
 			}
 		}
 		this.predicted = next;
+	}
+
+	/** Found a new company in the city the player chose. */
+	found(home: string) {
+		if (this.state) return;
+		this.state = newGame(Date.now(), home);
+		this.save(true);
+		this.refreshBoard();
+		this.dispatch({ type: 'catchup' });
 	}
 
 	/** Start over. Sent as an event so a company running on the Dispatcher starts over there too. */

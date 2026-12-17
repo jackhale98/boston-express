@@ -5,6 +5,7 @@ import type { CityPack } from './pack.ts';
 export const BOSTON: CityPack = {
 	id: 'boston',
 	name: 'Boston',
+	pitch: 'Subway, streetcars, buses and harbor boats in a compact city, with the Commuter Rail out to the suburbs. The trains rest overnight.',
 	timezone: 'America/New_York',
 	center: { lat: 42.36, lon: -71.06 },
 	feeds: { kind: 'mbta' },
