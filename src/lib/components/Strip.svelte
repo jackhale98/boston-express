@@ -71,6 +71,13 @@
 		)
 	);
 
+	/** "train", "boat" or "bus", and their plurals. */
+	const noun = (n: number) => {
+		const m = route?.mode;
+		const [one, many] = m === 'ferry' ? ['boat', 'boats'] : m === 'bus' ? ['bus', 'buses'] : ['train', 'trains'];
+		return n === 1 ? one : many;
+	};
+
 	function crowd(v: Vehicle): string {
 		const p = v.carriages.map((c) => c.pct).filter((x): x is number => x !== null);
 		if (!p.length) return '';
@@ -87,7 +94,7 @@
 				<li>
 					<svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d={d === 0 ? 'M6 1v12M1.5 8.5 6 13l4.5-4.5' : 'M6 15V3M1.5 7.5 6 3l4.5 4.5'} /></svg>
 					<span class="dest">To {route.directionDestinations[d]}</span>
-					<span class="n">{counts[d as 0 | 1]} {counts[d as 0 | 1] === 1 ? 'train' : 'trains'}, {d === 0 ? 'left of the line' : 'right of the line'}</span>
+					<span class="n">{counts[d as 0 | 1]} {noun(counts[d as 0 | 1])}, {d === 0 ? 'left of the line' : 'right of the line'}</span>
 				</li>
 			{/each}
 		</ul>
@@ -117,9 +124,10 @@
 					class="train d{p.v.direction}"
 					class:bunched={p.bunched}
 					class:cargo={cargoVehicles.has(p.v.id)}
+					class:timetable={p.v.source === 'timetable'}
 					href="#/train/{p.v.id}"
 					style:top="{p.pos * ROW + ROW / 2}px"
-					title="{route.name} {p.v.label} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
+					title="{p.v.source === 'timetable' ? `The ${p.v.label} ${route.name}, placed by the timetable,` : `${route.name} ${p.v.label}`} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
 				>
 					<span class="lamp"></span>
 					<svg class="dir" viewBox="0 0 8 10" aria-hidden="true"><path d={p.v.direction === 0 ? 'M0 2h8L4 9z' : 'M0 8h8L4 1z'} /></svg>
@@ -129,7 +137,7 @@
 			{/each}
 		</div>
 		{#if counts.bunched}
-			<p class="small muted note">{counts.bunched} trains running bunched (within one station of each other).</p>
+			<p class="small muted note">{counts.bunched} {noun(counts.bunched)} running bunched (within one station of each other).</p>
 		{/if}
 	</div>
 {:else if net}
@@ -308,6 +316,10 @@
 	}
 	.train.d0 .crate {
 		order: 0;
+	}
+	/* A boat placed from the timetable: an open lamp, since nobody reported it. */
+	.timetable .lamp {
+		background: var(--paper);
 	}
 	.bunched .lamp {
 		background: var(--caution);

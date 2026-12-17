@@ -12,6 +12,9 @@ The look is an 1890s express office: ledger-green paper, slate dispatch boards, 
 | Lamp | `#f0dc9c` | Anything live: train markers, telegraph |
 | Brass | `#a8822f` | Our cargo, focus rings, chart bars |
 | Oxblood | `#7d2121` | Stamps, held cargo, closures |
+| Harbor | `#34506e` muted navy | Ferry routes, always dashed |
+
+Boats and buses join the map quietly: ferries as dashed navy sailing lines, buses as thin lines in their own colour that appear only when zoomed in (or on a planned route). Each has a toggle beside the Commuter Rail one. A boat placed from the published timetable is drawn as an open lamp and called "timetable", never "live".
 
 Night shift swaps paper to slate and ink to lamp-yellow; it is chosen, not inverted.
 

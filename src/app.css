@@ -16,6 +16,8 @@
 	/* Diverging pair for charts (above / below an average), validated for colour-blind separation. */
 	--above: #1f6fa3;
 	--below: #a26a1f;
+	/* Ferry routes: a muted harbour navy, drawn dashed like a sailing line on a chart. */
+	--harbor: #34506e;
 	--display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
 	--body: 'Source Serif 4', Georgia, serif;
 	--nav-h: 64px;
@@ -36,6 +38,7 @@
 		--caution: #e3a54e;
 		--above: #5f9fd3;
 		--below: #c9933c;
+		--harbor: #86a5c4;
 		color-scheme: dark;
 	}
 }
@@ -53,6 +56,7 @@
 	--caution: #e3a54e;
 	--above: #5f9fd3;
 	--below: #c9933c;
+	--harbor: #86a5c4;
 	color-scheme: dark;
 }
 
