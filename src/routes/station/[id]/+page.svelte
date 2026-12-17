@@ -27,7 +27,14 @@
 	}
 	let deps = $state<Dep[]>([]);
 	let depError = $state('');
-	let perHour = $state<number[] | null>(null);
+	/** Scheduled departures per hour today, by line (one direction each). */
+	let hoursByRoute = $state<Map<string, number[]> | null>(null);
+	/** The line the page is narrowed to; every line when null. Busy stations list a lot. */
+	let only = $state<string | null>(null);
+	$effect(() => {
+		void id;
+		only = null;
+	});
 	let timer: ReturnType<typeof setInterval> | null = null;
 
 	/** "13:05", or "25:05" after midnight: the MBTA's service-day clock for schedule filters. */
@@ -105,7 +112,7 @@
 		}
 	}
 	async function loadSchedule(stop: string) {
-		perHour = null;
+		hoursByRoute = null;
 		try {
 			const doc = await get('/schedules', {
 				'filter[stop]': stop,
@@ -113,15 +120,17 @@
 				'filter[direction_id]': '0',
 				'fields[schedule]': 'departure_time'
 			});
-			const counts = new Array(24).fill(0);
+			const by = new Map<string, number[]>();
 			for (const s of doc.data) {
 				const t = s.attributes.departure_time as string | null;
-				if (!t) continue;
+				const r = relId(s, 'route');
+				if (!t || !r) continue;
+				const counts = by.get(r) ?? by.set(r, new Array(24).fill(0)).get(r)!;
 				counts[Number(t.slice(11, 13))]++;
 			}
-			perHour = counts;
+			hoursByRoute = by;
 		} catch {
-			perHour = [];
+			hoursByRoute = new Map();
 		}
 	}
 
@@ -134,9 +143,17 @@
 	});
 	onDestroy(() => timer && clearInterval(timer));
 
+	const perHour = $derived.by(() => {
+		if (!hoursByRoute) return null;
+		const rows = only ? [hoursByRoute.get(only) ?? []] : [...hoursByRoute.values()];
+		return rows.length ? new Array(24).fill(0).map((_, h) => rows.reduce((a, r) => a + (r[h] ?? 0), 0)) : [];
+	});
+	/** The station's lines, for the filter: only worth showing when there's more than one. */
+	const lineChoices = $derived(station ? station.routes.map((r) => routeById(net, r)).filter((r) => !!r) : []);
 	const groups = $derived.by(() => {
 		const m = new Map<string, Dep[]>();
 		for (const d of deps) {
+			if (only && d.routeId !== only) continue;
 			const k = `${d.routeId}|${d.direction}|${d.headsign}`;
 			if (!m.has(k)) m.set(k, []);
 			m.get(k)!.push(d);
@@ -178,11 +195,22 @@
 			<p class="small muted">Not in your passport yet. <a href="#/passport">Check in here</a> when you visit.</p>
 		{/if}
 
+		{#if lineChoices.length > 1}
+			<div class="chips" role="radiogroup" aria-label="Show one line">
+				<button role="radio" aria-checked={only === null} onclick={() => (only = null)}>All lines</button>
+				{#each lineChoices as r (r.id)}
+					<button role="radio" aria-checked={only === r.id} onclick={() => (only = only === r.id ? null : r.id)} title={r.name}>
+						<span class="mark" style:background={r.color}></span>{r.short || r.name}
+					</button>
+				{/each}
+			</div>
+		{/if}
+
 		<h2>Departures</h2>
 		{#if depError}
 			<p class="muted">Departures are unavailable right now ({depError}).</p>
 		{:else if groups.length === 0}
-			<p class="muted">Nothing leaves from here in the next three hours.</p>
+			<p class="muted">{only ? `No ${routeById(net, only)?.name ?? 'trains'} leave from here in the next three hours.` : 'Nothing leaves from here in the next three hours.'}</p>
 		{:else}
 			<table class="deps">
 				<tbody>
@@ -219,7 +247,7 @@
 		{:else if perHour.length === 0 || perHour.every((n) => n === 0)}
 			<p class="muted">No scheduled departures found for today.</p>
 		{:else}
-			<HourBars counts={perHour} label="Scheduled trains per hour at {station.name}" />
+			<HourBars counts={perHour} label="Scheduled {only ? `${routeById(net, only)?.name ?? ''} ` : ''}departures per hour at {station.name}" />
 		{/if}
 	</section>
 {/if}
@@ -242,6 +270,36 @@
 		border: 2px solid var(--oxblood);
 		padding: 2px 8px;
 		transform: rotate(-2deg);
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin: 14px 0 0;
+	}
+	.chips button {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-height: 36px;
+		padding: 2px 12px;
+		border: 1px solid var(--ink);
+		border-radius: 18px;
+		background: transparent;
+		color: var(--ink);
+		font-family: var(--display);
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.chips button[aria-checked='true'] {
+		background: var(--ink);
+		color: var(--paper);
+	}
+	.mark {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		border: 1px solid var(--paper);
 	}
 	.deps {
 		width: 100%;
