@@ -8,7 +8,7 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
 	import MarginChart from '#lib/game/ui/MarginChart.svelte';
-	import Strip from '#lib/components/Strip.svelte';
+	import RouteLadder from '#lib/components/RouteLadder.svelte';
 	import {
 		basePay,
 		CARGO,
@@ -31,7 +31,7 @@
 	import { CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, rankFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
-	import { passageBetween, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
 	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
@@ -165,7 +165,6 @@
 	const opened = $derived(active.find((x) => x.id === openId) ?? null);
 	// The legs of the lot still travelling (or the last one delivered), each a stretch of its real line.
 	const openedLot = $derived(opened ? (opened.lots.find((l) => l.state !== 'delivered') ?? opened.lots[0]) : null);
-	const openedLegs = $derived(openedLot ? openedLot.legs.map((g, i) => ({ g, i })).filter(({ g }) => g.routeId !== 'WALK' && net.routes.some((x) => x.id === g.routeId)) : []);
 	$effect(() => {
 		if (!sheet) return;
 		if (opened && !sheet.open) sheet.showModal();
@@ -369,15 +368,13 @@
 							showOnMap(f);
 						}}
 					/>
-					{#each openedLegs as { g, i } (i)}
-						<details class="sheet-leg" open={i === openedLot?.leg}>
-							<summary>
-								<span class="leg-mark" style:background={net.routes.find((x) => x.id === g.routeId)?.color}></span>
-								<span><b>{net.routes.find((x) => x.id === g.routeId)?.name}</b> <span class="small muted">{name(g.from)} to {name(g.to)}</span></span>
-							</summary>
-							<Strip routeId={g.routeId} only={g.stops} />
-						</details>
-					{/each}
+					{#if openedLot}
+						<h3 class="sheet-route">The route</h3>
+						<RouteLadder
+							legs={openedLot.legs}
+							cargo={openedLot.state === 'delivered' ? null : { leg: openedLot.leg, at: openedLot.at, vehicleId: openedLot.state === 'riding' ? openedLot.vehicleId : undefined }}
+						/>
+					{/if}
 				{/if}
 			</dialog>
 			{#if done.length}
@@ -464,13 +461,7 @@
 								{/each}
 							</fieldset>
 							{#if opts[choice]}
-								<ol class="route small">
-									{#each opts[choice].legs as l, j (j)}
-										<li>
-											{l.routeId === WALK ? (passageBetween(l.from, l.to, net) ? `Hand truck through ${passageBetween(l.from, l.to, net)}` : 'Porter’s cart') : net.routes.find((r) => r.id === l.routeId)?.name} from {name(l.from)} to {name(l.to)}{l.routeId === WALK ? '' : `, ${l.stops.length - 1} ${l.stops.length === 2 ? 'stop' : 'stops'}`}
-										</li>
-									{/each}
-								</ol>
+								<RouteLadder legs={opts[choice].legs} />
 							{/if}
 							<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff}>
 								Take it for ${opts[choice]?.tariff ?? 0} tariff
@@ -946,9 +937,6 @@
 		border-radius: 1em;
 		padding: 0 6px;
 	}
-	.route {
-		margin: 6px 0 10px;
-	}
 	.locked summary {
 		cursor: pointer;
 		color: var(--ink-2);
@@ -1185,21 +1173,9 @@
 		padding: 10px 0;
 		background: var(--paper);
 	}
-	.sheet-leg {
-		margin-top: 12px;
+	.sheet-route {
+		margin: 16px 0 0;
+		padding-top: 12px;
 		border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
-	}
-	.sheet-leg summary {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 44px;
-		cursor: pointer;
-	}
-	.leg-mark {
-		width: 6px;
-		height: 22px;
-		border-radius: 3px;
-		flex: none;
 	}
 </style>
