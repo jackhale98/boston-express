@@ -12,4 +12,6 @@ export interface Env {
 	MBTA_API_KEY?: string;
 	VAPID_PUBLIC_KEY?: string;
 	VAPID_PRIVATE_KEY?: string;
+	/** The commit this deploy was built from, shown on /health. */
+	BUILD?: string;
 }

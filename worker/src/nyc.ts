@@ -47,6 +47,8 @@ export class NewYork implements CityLive {
 	/** The next departures from each station, from the last round of trip updates; kept in memory only. */
 	departures: Record<string, Departure[]> = {};
 	departuresAt = 0;
+	/** What each railroad feed gave last time, for /health. */
+	railFeeds: Record<string, { entities: number; trains: number; error?: string }> = {};
 	private netCheckedAt = 0;
 
 	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
@@ -85,12 +87,22 @@ export class NewYork implements CityLive {
 					)
 				]);
 				const ok = feeds.filter((f): f is PromiseFulfilledResult<ReturnType<typeof decodeFeed>> => f.status === 'fulfilled').map((f) => f.value);
+				this.railFeeds = {};
+				const asked = NYC_RAIL_FEEDS.filter((f) => this.net!.routes.some((r) => r.id.startsWith(`nyc:CR-${f.key}`)));
+				rails.forEach((r, i) => {
+					const key = asked[i]?.key ?? String(i);
+					this.railFeeds[key] = r.status === 'fulfilled' ? { entities: r.value.feed.entities.length, trains: 0 } : { entities: 0, trains: 0, error: String(r.reason?.message ?? r.reason).slice(0, 120) };
+				});
 				const railOk = rails.filter((f): f is PromiseFulfilledResult<{ key: 'LI' | 'MN'; feed: ReturnType<typeof decodeFeed> }> => f.status === 'fulfilled').map((f) => f.value);
 				if (ok.length || railOk.length) {
 					// A feed that failed this time keeps its trains from last time rather than losing them.
 					const failedRoutes = feeds.length - ok.length + rails.length - railOk.length;
 					const fresh = { ...nycVehicles(ok, this.net, this.vehicles, now) };
-					for (const r of railOk) Object.assign(fresh, nycVehicles([r.feed], this.net, this.vehicles, now, railIds(r.key)));
+					for (const r of railOk) {
+						const got = nycVehicles([r.feed], this.net, this.vehicles, now, railIds(r.key));
+						if (this.railFeeds[r.key]) this.railFeeds[r.key].trains = Object.keys(got).length;
+						Object.assign(fresh, got);
+					}
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
 					const deps = nycDepartures(ok, this.net, now);
 					for (const r of railOk) {
@@ -158,6 +170,8 @@ export class NewYork implements CityLive {
 			at: this.at,
 			alertsAt: this.alertsAt,
 			vehicles: Object.keys(this.vehicles).length,
+			lines: this.net?.routes.length ?? 0,
+			railFeeds: this.railFeeds,
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
 			network: this.net?.fetchedAt ?? 0,

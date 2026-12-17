@@ -317,6 +317,7 @@ export class Dispatcher extends DurableObject<Env> {
 	async status() {
 		await this.ensureAlarm();
 		return {
+			build: (this.env.BUILD ?? '').slice(0, 7),
 			nextAlarm: await this.ctx.storage.getAlarm(),
 			push: { configured: this.pushConfigured(), ...this.push },
 			lastRun: this.lastRun,
