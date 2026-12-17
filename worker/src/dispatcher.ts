@@ -137,14 +137,25 @@ export class Dispatcher extends DurableObject<Env> {
 		this.net = net;
 		this.graph = buildGraph(net);
 	}
+	private lastRun = 0;
+	private lastError = '';
+
 	private tickMs() {
 		return Math.max(10, Number(this.env.TICK_SECONDS || 15)) * 1000;
 	}
 
 	// ---------- schedule ----------
 
+	/**
+	 * Keep the loop running. Besides a missing alarm, this replaces one set further ahead than the
+	 * schedule allows (left by an older deploy's timing) and restarts a loop that has gone quiet.
+	 */
 	async ensureAlarm(): Promise<void> {
-		if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 1000);
+		const now = Date.now();
+		const alarm = await this.ctx.storage.getAlarm();
+		const tooFar = alarm !== null && alarm > this.nextAlarm(now) + 30_000;
+		const quiet = this.at > 0 && now - this.at > 10 * 60_000 && (alarm === null || alarm < now - 60_000);
+		if (alarm === null || tooFar || quiet) await this.ctx.storage.setAlarm(now + 1000);
 	}
 
 	private nextAlarm(now: number): number {
@@ -156,11 +167,14 @@ export class Dispatcher extends DurableObject<Env> {
 
 	async alarm(): Promise<void> {
 		const now = Date.now();
+		this.lastRun = now;
 		try {
 			await this.refresh(now);
 			await this.settlePlayers(now);
+			this.lastError = '';
 		} catch (e) {
 			console.error('dispatcher tick failed', e);
+			this.lastError = String((e as Error)?.message ?? e).slice(0, 200);
 		} finally {
 			await this.ctx.storage.setAlarm(this.nextAlarm(now));
 		}
@@ -248,7 +262,11 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	async status() {
+		await this.ensureAlarm();
 		return {
+			nextAlarm: await this.ctx.storage.getAlarm(),
+			lastRun: this.lastRun,
+			lastError: this.lastError,
 			at: this.at,
 			alertsAt: this.alertsAt,
 			vehicles: Object.keys(this.vehicles).length,

@@ -26,7 +26,7 @@ export async function mbtaGet(path: string, params: Record<string, string>, key:
 	const url = new URL(base + path);
 	for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 	if (key) url.searchParams.set('api_key', key);
-	const res = await fetch(url, { headers: { accept: 'application/vnd.api+json' } });
+	const res = await fetch(url, { headers: { accept: 'application/vnd.api+json' }, signal: AbortSignal.timeout(25_000) });
 	if (!res.ok) throw new Error(`MBTA ${res.status} for ${path}`);
 	return res.json();
 }
