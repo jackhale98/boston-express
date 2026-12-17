@@ -6,6 +6,10 @@ name: Refresh Almanac data
 # does, so this job asks deploy.yml (which already accepts workflow_dispatch) to run.
 
 on:
+  # Also run when the pipeline itself changes, so a merged change refreshes the data right away.
+  push:
+    branches: [main]
+    paths: ['scripts/etl/**', '.github/workflows/data.yml']
   schedule:
     - cron: '17 9 * * *' # 4:17 or 5:17 am in Boston, after LAMP publishes the previous day
   workflow_dispatch:
