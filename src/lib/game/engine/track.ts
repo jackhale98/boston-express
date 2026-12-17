@@ -1,5 +1,6 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
+import { cityPack } from '../meta.ts';
 import { WAIT, WALK, estimateMinutes } from '../routing.ts';
 import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
@@ -78,17 +79,19 @@ export function projection(
 	let spare = sh.window - (elapsed + eta);
 	let pay = payAt(s, sh, elapsed + eta).pay;
 	// The trains have stopped, or the cargo's next train has stopped running for the night.
+	const city = cityPack(sh.city ?? s.city);
 	const m = bostonMinute(now);
 	const waiting = sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling');
 	const waitingOn = new Set(waiting.map((l) => l.legs[l.leg].routeId));
 	const anyVehicles = Object.keys(vehicles).length > 0;
 	const lastGone =
+		!city.allNight &&
 		m >= LAST_TRAINS &&
 		m < NIGHT_END &&
 		anyVehicles &&
 		waitingOn.size > 0 &&
 		[...waitingOn].every((r) => r !== WALK && !Object.values(vehicles).some((v) => v.routeId === r));
-	const night = waiting.length > 0 && (serviceOver(now) || lastGone);
+	const night = waiting.length > 0 && (serviceOver(now, city) || lastGone);
 	let resumesAt: number | undefined;
 	let endSpareMin: number | undefined;
 	if (night) {
@@ -98,7 +101,7 @@ export function projection(
 		spare = sh.window - total;
 		pay = payAt(s, sh, total).pay;
 	} else if (!sh.stranded && waiting.length) {
-		const call = lastCall(now, eta);
+		const call = lastCall(now, eta, city);
 		if (call) endSpareMin = Math.round(call.minutesLeft - eta);
 	}
 	const status: Track = sh.stranded

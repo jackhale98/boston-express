@@ -357,7 +357,7 @@
 	const tripNow = $derived(tripNowAt === undefined ? null : tripRows[HOURS.indexOf(tripNowAt)]);
 	const legWords = $derived(
 		(tripLegs ?? []).map((l, i) => {
-			if (l.trunk === WALK) return `${i === 0 ? 'Walk' : 'walk'} through ${passageBetween(l.stops[0], l.stops[1]) ?? 'the passage'} to ${name(l.stops[1])}`;
+			if (l.trunk === WALK) return `${i === 0 ? 'Walk' : 'walk'} through ${passageBetween(l.stops[0], l.stops[1], net) ?? 'the passage'} to ${name(l.stops[1])}`;
 			const r = routeById(net, l.routeId);
 			const toward = r?.directionDestinations[l.dir] ?? '';
 			const line = r?.name ?? trunkName(l.trunk);

@@ -56,6 +56,8 @@ export interface Network {
 	 * that route. A bus reported at one is on its way to that station.
 	 */
 	passThrough?: Record<string, string>;
+	/** Walks between linked stations inside the system: [station, station, minutes, what it's called]. */
+	passages?: [string, string, number, string][];
 }
 
 /** Bump when the network's shape changes, so cached copies in browsers and the Dispatcher refresh. */

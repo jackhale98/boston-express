@@ -52,9 +52,8 @@ jobs:
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
           git add static/data/cities/nyc/network.json
-          # fetchedAt changes every run: only commit when the network itself did.
-          if git diff --cached --quiet || [ "$(git diff --cached --numstat | awk '{print $1+$2}')" = "2" ] && git diff --cached | grep -q '"fetchedAt"' && ! git diff --cached -U0 | grep -v fetchedAt | grep -q '^[+-][^+-]'; then
-            git reset -q
+          # The file carries the schedule's own date, so an unchanged feed builds an identical file.
+          if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No network changes."
           else

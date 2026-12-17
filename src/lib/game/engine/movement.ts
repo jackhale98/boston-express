@@ -449,7 +449,7 @@ export function catchUp(s: GameState, ctx: Ctx) {
 				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
 				else {
 					// The next train comes after a typical wait, unless the last one has already gone.
-					const board = afterNight(afterNight(t) + WAIT[leg.mode] * 60_000);
+					const board = afterNight(afterNight(t, ctx.city) + WAIT[leg.mode] * 60_000, ctx.city);
 					done = board + leg.minutes * 60_000;
 				}
 				if (done > ctx.now) break;

@@ -153,11 +153,13 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
  * The Winter Street Concourse joins Park Street and Downtown Crossing under Winter Street.
  */
 export const PASSAGES: [string, string, number, string][] = [['place-pktrm', 'place-dwnxg', 4, 'the Winter Street Concourse']];
-export function passageBetween(a: string, b: string): string | null {
-	return PASSAGES.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[3] ?? null;
+/** Every passage in a network: Boston's named ones, plus any the network brings (New York's transfers). */
+export const passagesOf = (net?: Network): [string, string, number, string][] => [...PASSAGES, ...(net?.passages ?? [])];
+export function passageBetween(a: string, b: string, net?: Network): string | null {
+	return passagesOf(net).find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[3] ?? null;
 }
 function addPassages(net: Network, g: Graph) {
-	for (const [a, b, minutes] of PASSAGES) {
+	for (const [a, b, minutes] of passagesOf(net)) {
 		if (!net.stations[a] || !net.stations[b] || !g[a] || !g[b]) continue;
 		g[a].push({ to: b, routeId: WALK, mode: 'walk', minutes });
 		g[b].push({ to: a, routeId: WALK, mode: 'walk', minutes });

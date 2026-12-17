@@ -3,7 +3,11 @@ import { bostonClock } from '../meta.ts';
 
 // ---------- the trains' night off ----------
 // The subway and Commuter Rail stop for a few hours each night. Cargo can't move then, but the
-// delivery clock keeps running: a job taken late is a gamble on making the last trains.
+// delivery clock keeps running: a job taken late is a gamble on making the last trains. A city whose
+// trains run all night (New York) has no night off: pass its pack and these say so.
+
+/** What the clock needs to know about a city. */
+type Night = { allNight?: boolean } | undefined;
 export const NIGHT_START = 60; // 1:00 am Boston: every line has stopped by now
 export const NIGHT_END = 330; // 5:30 am: the first trains are running again
 /** The last trains may already be gone before 1 am. */
@@ -27,7 +31,8 @@ export function endOfServiceMinute(t: number): number {
 }
 
 /** Has tonight's service ended (and not yet restarted) at `t`? */
-export const serviceOver = (t: number) => {
+export const serviceOver = (t: number, city?: Night) => {
+	if (city?.allNight) return false;
 	const m = bostonMinute(t);
 	return m < NIGHT_END && m >= endOfServiceMinute(t);
 };
@@ -35,7 +40,8 @@ export const serviceOver = (t: number) => {
 export const isNight = serviceOver;
 
 /** The moment tonight's service ends, or `t` itself if it already has. */
-export function serviceEnd(t: number): number {
+export function serviceEnd(t: number, city?: Night): number {
+	if (city?.allNight) return Number.POSITIVE_INFINITY;
 	if (serviceOver(t)) return t;
 	const m = bostonMinute(t);
 	const end = endOfServiceMinute(t);
@@ -43,7 +49,8 @@ export function serviceEnd(t: number): number {
 }
 
 /** When cargo can move again, if `t` falls after the last trains; otherwise `t`. */
-export function afterNight(t: number): number {
+export function afterNight(t: number, city?: Night): number {
+	if (city?.allNight) return t;
 	const m = bostonMinute(t);
 	return serviceOver(t) ? t + (NIGHT_END - m) * 60_000 : t;
 }
@@ -62,8 +69,10 @@ export function activeMinutes(sh: { acceptedAt: number }, when: number): number 
  * Last call: will a trip of `minutes`, starting now, finish before tonight's service ends?
  * Null when the end of service is more than three hours away.
  */
-export function lastCall(now: number, minutes: number): { status: 'close' | 'miss'; minutesLeft: number } | null {
-	const left = Math.round((serviceEnd(now) - now) / 60_000);
+export function lastCall(now: number, minutes: number, city?: Night): { status: 'close' | 'miss'; minutesLeft: number } | null {
+	const end = serviceEnd(now, city);
+	if (!Number.isFinite(end)) return null;
+	const left = Math.round((end - now) / 60_000);
 	if (left > 180) return null;
 	if (minutes > left) return { status: 'miss', minutesLeft: left };
 	if (minutes > left - 10) return { status: 'close', minutesLeft: left };

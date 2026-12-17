@@ -53,6 +53,8 @@ export interface CityPack {
 	name: string;
 	/** IANA time zone: the city's service day, rush hours and night pause run on its clock. */
 	timezone: string;
+	/** Trains run all night (New York): no night pause, no last call. */
+	allNight?: boolean;
 	/** Services a new company may book on. */
 	baseModes: PackMode[];
 	/** Services a new company sees on its map and may charter. */

@@ -53,12 +53,12 @@ export function routeOptionsFor(
 		weather: weatherOf(ctx.now, alerts)
 	};
 	const g = graphFor(s, ctx);
-	if (!via) return withLastCall(options(ctx.net, g, from, to, o), ctx.now);
+	if (!via) return withLastCall(options(ctx.net, g, from, to, o), ctx.now, ctx.city);
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
 	const first = options(ctx.net, g, from, via, o);
 	const second = options(ctx.net, g, via, to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
-	return withLastCall(choose(combos), ctx.now);
+	return withLastCall(choose(combos), ctx.now, ctx.city);
 }
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []) {
@@ -66,9 +66,9 @@ export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: 
 }
 
 /** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
-export function withLastCall(opts: RouteOption[], now: number): RouteOption[] {
+export function withLastCall(opts: RouteOption[], now: number, city?: { allNight?: boolean }): RouteOption[] {
 	for (const o of opts) {
-		const call = lastCall(now, o.minutes);
+		const call = lastCall(now, o.minutes, city);
 		if (!call) continue;
 		o.lastCall = call;
 		o.risk = call.status === 'miss' ? Math.max(o.risk, 0.9) : Math.min(0.95, o.risk + 0.25);

@@ -132,7 +132,8 @@ const routes: Route[] = routesTxt
 		return {
 			id: P(r.route_id),
 			// "A train", "7 train"; the shuttles go by their own names.
-			name: shuttle ? r.route_long_name : r.route_id === 'SI' ? 'Staten Island Railway' : `${short} train`,
+			// The diamond expresses (6X, 7X, FX) are the 6, 7 and F running express.
+			name: shuttle ? r.route_long_name : r.route_id === 'SI' ? 'Staten Island Railway' : /^\wX$/.test(r.route_id) ? `${r.route_id[0]} express` : `${short} train`,
 			short: r.route_id === 'SI' ? 'SIR' : short,
 			color: `#${r.route_color || '808183'}`,
 			textColor: `#${r.route_text_color || 'FFFFFF'}`,
@@ -193,10 +194,23 @@ for (const t of transfers) {
 	passages.push([a, b, minutes, 'a passageway']);
 }
 
+// The schedule's own date, not the build time, so an unchanged feed builds an identical file.
+let issued = 0;
+for (const file of ['feed_info.txt', 'calendar.txt']) {
+	try {
+		for (const r of csv(file)) {
+			const d = r.feed_start_date || r.start_date;
+			if (d) issued = Math.max(issued, Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)));
+		}
+	} catch {
+		/* not in this feed */
+	}
+}
+
 const net: Network & { passages: typeof passages } = {
 	city: 'nyc',
 	version: NETWORK_VERSION,
-	fetchedAt: Date.now(),
+	fetchedAt: issued || Date.now(),
 	routes,
 	stations,
 	patterns,
