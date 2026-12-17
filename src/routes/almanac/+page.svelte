@@ -1,11 +1,20 @@
 <script lang="ts">
 	import Chip from '#lib/components/Chip.svelte';
 	import RangeChart, { type RangeRow } from '#lib/components/RangeChart.svelte';
+	import ShareLine from '#lib/components/ShareLine.svelte';
+	import WeekGrid from '#lib/components/WeekGrid.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import {
+		byWeek,
+		extremes,
 		hourLabel,
+		hourWords,
+		pct,
+		thousands,
+		WEEKDAYS,
+		type NetworkSummary,
 		lineSummary,
 		loadHistory,
 		minutes,
@@ -26,6 +35,60 @@
 	const trunks = $derived(TRUNKS.filter((t) => routesOf(net, t).length));
 	const trunkName = (t: string) => (t === 'Green' ? 'Green Line' : (routeById(net, routesOf(net, t)[0])?.name ?? t));
 	const firstRoute = (t: string) => routesOf(net, t)[0];
+	const trunkColor = (t: string) => routeById(net, firstRoute(t) ?? '')?.color ?? 'var(--ink-2)';
+
+	// ---------- the whole network ----------
+	let netw = $state<NetworkSummary | null>(null);
+	const PENDING = 'This appears after tonight’s data run.';
+	const longDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+	const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+	const ledger = $derived.by(() => {
+		if (!netw) return [];
+		const t = netw.totals;
+		const days = [...netw.days].sort((a, b) => b[1] - a[1]);
+		const busy = days[0],
+			quiet = days.at(-1);
+		const h = netw.hours.reduce((best, v, i, a) => (v > a[best] ? i : best), 0);
+		const weighted = netw.days.filter((d) => d[2] !== null);
+		const wsum = weighted.reduce((s, d) => s + d[1], 0);
+		const share = wsum ? weighted.reduce((s, d) => s + d[1] * (d[2] as number), 0) / wsum : null;
+		const rows: { k: string; v: string; note?: string }[] = [
+			{ k: 'Trips run', v: thousands(t.trips), note: `about ${thousands(Math.round(t.trips / t.days))} a day` },
+			{ k: 'Stops made at stations', v: thousands(t.stops) },
+			{ k: 'Stations served', v: thousands(t.stations) }
+		];
+		if (t.trains !== null) rows.push({ k: 'Trains seen, by lead car', v: thousands(t.trains) });
+		if (t.cars !== null) rows.push({ k: 'Cars seen', v: thousands(t.cars) });
+		if (share !== null) rows.push({ k: 'Departures on schedule', v: pct(share) });
+		if (busy) rows.push({ k: 'Busiest day', v: thousands(busy[1]), note: `trips on ${longDate(busy[0])}` });
+		if (quiet && quiet !== busy) rows.push({ k: 'Quietest day', v: thousands(quiet[1]), note: `trips on ${longDate(quiet[0])}` });
+		if (netw.hours[h] > 0) rows.push({ k: 'Busiest hour', v: hourWords(h), note: `about ${thousands(Math.round(netw.hours[h]))} stops a day` });
+		return rows;
+	});
+	const ext = $derived(netw ? extremes(netw.week) : { best: null, worst: null });
+	const busiest = $derived(netw?.busiest.slice(0, 12) ?? []);
+	const busiestMax = $derived(Math.max(1, ...busiest.map((b) => b.per_day)));
+	const slow = $derived(netw?.slow ?? []);
+	const slowMax = $derived(Math.max(1, ...slow.map((z) => z.lost_hours)));
+	const minSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+	const reliable = $derived(netw?.reliable.slice(0, 6) ?? []);
+	const unreliable = $derived(netw?.unreliable.slice(0, 6) ?? []);
+	const peakWaits = $derived(netw?.peak_waits.slice(0, 8) ?? []);
+	const weeks = $derived.by(() => {
+		if (!netw) return [];
+		const w = byWeek(netw.days);
+		// Drop a partial first or last week so the line isn't pulled by a stub of a day or two.
+		const full = w.filter((x, i) => (i > 0 && i < w.length - 1) || x.trips > (Math.max(...w.map((y) => y.trips)) * 4) / 7);
+		return full.map((x) => ({ label: shortDate(x.start), value: x.share, note: `${thousands(x.trips)} trips` }));
+	});
+	const fleet = $derived(
+		netw
+			? Object.entries(netw.lines)
+					.filter(([t]) => routesOf(net, t).length)
+					.sort((a, b) => b[1].trips - a[1].trips)
+			: []
+	);
+	const hasFleet = $derived(fleet.some(([, f]) => f.trains !== null));
 
 	// ---------- files ----------
 	let manifest = $state<Manifest | null | undefined>(undefined);
@@ -33,6 +96,7 @@
 	let elevators = $state<Elevators | null>(null);
 	$effect(() => {
 		loadHistory<Manifest>('manifest.json').then((m) => (manifest = m));
+		loadHistory<NetworkSummary>('network.json').then((n) => (netw = n));
 		loadHistory<Lines>('lines.json').then((l) => (lines = l));
 		loadHistory<Elevators>('elevators.json').then((e) => (elevators = e));
 	});
@@ -73,7 +137,8 @@
 			return r ? { label: hourLabel(h), lo: r.lo / 60, mid: r.mid / 60, hi: r.hi / 60 } : null;
 		});
 	});
-	const tripNow = $derived(tripRows[HOURS.indexOf(nowHour)] ?? tripRows.find(Boolean) ?? null);
+	const tripNowAt = $derived(tripRows[HOURS.indexOf(nowHour)] ? nowHour : HOURS[tripRows.findIndex(Boolean)]);
+	const tripNow = $derived(tripNowAt === undefined ? null : tripRows[HOURS.indexOf(tripNowAt)]);
 	function swap() {
 		[from, to] = [to, from];
 	}
@@ -173,98 +238,165 @@
 		</p>
 	{/if}
 
-	<h2>How long a trip takes</h2>
-	<div class="controls">
-		<label>
-			<span class="small muted">Line</span>
-			<select bind:value={tripLine}>{#each trunks as t (t)}<option value={t}>{trunkName(t)}</option>{/each}</select>
-		</label>
-		<label>
-			<span class="small muted">From</span>
-			<select bind:value={from}>{#each lineStations as s (s)}<option value={s}>{name(s)}</option>{/each}</select>
-		</label>
-		<button class="btn small swap" onclick={swap} aria-label="Swap from and to">Swap</button>
-		<label>
-			<span class="small muted">To</span>
-			<select bind:value={to}>{#each lineStations as s (s)}<option value={s}>{name(s)}</option>{/each}</select>
-		</label>
-	</div>
-	{#if from === to}
-		<p class="muted">Pick two different stations.</p>
-	{:else if !path}
-		<p class="muted">No single train runs from {name(from)} to {name(to)}. Try a station on the same branch.</p>
-	{:else if !segments}
-		<p class="muted">{ready ? 'Loading this line’s records…' : 'No records yet for this line.'}</p>
-	{:else if !tripRows.some(Boolean)}
-		<p class="muted">Not enough recorded trips between these stations yet.</p>
+	{#if netw}
+	<h2>The network in numbers</h2>
+	{#if !netw}
+		<p class="muted">{PENDING}</p>
 	{:else}
-		{#if tripNow}
+		<dl class="ledger">
+			{#each ledger as r (r.k)}
+				<div class="entry">
+					<dt>{r.k}</dt>
+					<span class="leader" aria-hidden="true"></span>
+					<dd><b class="num">{r.v}</b>{#if r.note}<span class="note muted small">{r.note}</span>{/if}</dd>
+				</div>
+			{/each}
+		</dl>
+	{/if}
+
+	<h2>When the trains keep time</h2>
+	{#if !netw}
+		<p class="muted">{PENDING}</p>
+	{:else}
+		{#if ext.best && ext.worst}
 			<p class="lead">
-				Around {tripNow.label}, a typical ride takes <b class="num">{Math.round(tripNow.mid)} min</b>. A fast one takes
-				{Math.round(tripNow.lo ?? tripNow.mid)} min; a slow one, {Math.round(tripNow.hi)} min.
+				Trains keep closest to their planned gaps on {WEEKDAYS[ext.best.d]}s around {hourWords(ext.best.h)} ({pct(ext.best.v)} on
+				schedule), and drift furthest on {WEEKDAYS[ext.worst.d]}s around {hourWords(ext.worst.h)} ({pct(ext.worst.v)}).
 			</p>
 		{/if}
-		<RangeChart rows={tripRows} label="Riding time from {name(from)} to {name(to)} by hour of day" />
+		<WeekGrid week={netw.week} label="Share of departures on schedule across the network, by day of the week and hour" />
+		<p class="small muted">Every line together. A departure counts as on schedule when it came no later than one and a half times the planned gap after the train before it.</p>
+	{/if}
+
+	<h2>The busiest stations</h2>
+	{#if !netw}
+		<p class="muted">{PENDING}</p>
+	{:else}
+		<p class="small muted">Trains stopping each day, on average, counting every line that serves the station.</p>
+		<ol class="board">
+			{#each busiest as b, i (b.station)}
+				<li>
+					<span class="rank num">{i + 1}</span>
+					<span class="who">
+						{#if net.stations[b.station]}<a href="#/station/{b.station}">{name(b.station)}</a>{:else}{b.station}{/if}
+						<span class="marks">{#each b.lines as t (t)}<span class="mark" style:background={trunkColor(t)} title={trunkName(t)}></span>{/each}</span>
+					</span>
+					<span class="fig num"><span class="bar"><span style:width="{(b.per_day / busiestMax) * 100}%"></span></span>{thousands(Math.round(b.per_day))}</span>
+				</li>
+			{/each}
+		</ol>
+	{/if}
+
+	<h2>Where trains lose time</h2>
+	{#if !netw}
+		<p class="muted">{PENDING}</p>
+	{:else if !slow.length}
+		<p class="muted">No stretch of track stood out in this edition.</p>
+	{:else}
 		<p class="small muted">
-			Riding time from arriving at {name(from)} to arriving at {name(to)}, {path.stops.length - 1} stops. Dot: typical ride.
-			Line: fastest one in ten to slowest one in ten. Waiting for the train is not included.
+			Stretches between two stations where the run is most often slower than a good run, added up over every train in the window.
+		</p>
+		<ol class="board slow">
+			{#each slow as z, i (z.line + z.from + z.to + z.dir)}
+				<li>
+					<span class="rank num">{i + 1}</span>
+					<span class="who">
+						<span class="mark" style:background={trunkColor(z.line)} title={trunkName(z.line)}></span>
+						{name(z.from)} to {name(z.to)}
+						<span class="small muted sub">A good run takes {minSec(z.fast)}, a typical one {minSec(z.typical)}, a slow one {minSec(z.slow)}.</span>
+					</span>
+					<span class="fig num"><span class="bar"><span style:width="{(z.lost_hours / slowMax) * 100}%"></span></span>{thousands(Math.round(z.lost_hours))} h</span>
+				</li>
+			{/each}
+		</ol>
+		<p class="small muted">Run times in minutes and seconds. Hours: train time lost against a good run on that stretch, all trains together.</p>
+	{/if}
+
+	<h2>Stations that keep time, and those that don’t</h2>
+	{#if !netw}
+		<p class="muted">{PENDING}</p>
+	{:else}
+		<div class="pair">
+			<div>
+				<h3>Most dependable</h3>
+				<table>
+					<tbody>
+						{#each reliable as r (r.station)}
+							<tr><td>{#if net.stations[r.station]}<a href="#/station/{r.station}">{name(r.station)}</a>{:else}{r.station}{/if}</td><td class="num">{pct(r.share)}</td></tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			<div>
+				<h3>Least dependable</h3>
+				<table>
+					<tbody>
+						{#each unreliable as r (r.station)}
+							<tr><td>{#if net.stations[r.station]}<a href="#/station/{r.station}">{name(r.station)}</a>{:else}{r.station}{/if}</td><td class="num">{pct(r.share)}</td></tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		<p class="small muted">Share of departures on schedule at each station, all lines and directions. Stations with only a few hundred departures in the window are left out.</p>
+	{/if}
+
+	<h2>The longest waits at rush hour</h2>
+	{#if !netw}
+		<p class="muted">{PENDING}</p>
+	{:else if !peakWaits.length}
+		<p class="muted">Not enough rush-hour departures recorded yet.</p>
+	{:else}
+		<p class="small muted">Weekdays 7 to 9 am and 4 to 7 pm. The typical gap between trains, and the gap one train in ten leaves behind it.</p>
+		<table>
+			<thead><tr><th>Station</th><th>Typical</th><th>A bad gap</th></tr></thead>
+			<tbody>
+				{#each peakWaits as w (w.station + w.line)}
+					<tr>
+						<td>
+							<span class="mark" style:background={trunkColor(w.line)} title={trunkName(w.line)}></span>
+							{#if net.stations[w.station]}<a href="#/station/{w.station}">{name(w.station)}</a>{:else}{w.station}{/if}
+						</td>
+						<td class="num">{minutes(w.p50)} min</td>
+						<td class="num">{minutes(w.p90)} min</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
+
+	<h2>Week by week</h2>
+	{#if !netw || weeks.length < 2}
+		<p class="muted">{PENDING}</p>
+	{:else}
+		<p class="small muted">Share of departures on schedule across the network, each week of the window.</p>
+		<ShareLine points={weeks} label="Network share of departures on schedule, week by week" />
+	{/if}
+
+	{:else}
+		<h2>The network in numbers</h2>
+		<p class="muted">
+			Network-wide pages (the busiest stations, when trains keep time, where they lose it, and the fleet) appear after
+			tonight’s data run.
 		</p>
 	{/if}
 
-	<h2>How long you’ll wait</h2>
-	<div class="controls">
-		<label>
-			<span class="small muted">Line</span>
-			<select bind:value={waitLine}>{#each trunks as t (t)}<option value={t}>{trunkName(t)}</option>{/each}</select>
-		</label>
-		<label>
-			<span class="small muted">Station</span>
-			<select bind:value={waitStation}>
-				{#each stationsOf(net, waitLine) as s (s)}<option value={s}>{name(s)}</option>{/each}
-			</select>
-		</label>
-		<div class="seg" role="radiogroup" aria-label="Day of the week">
-			<button role="radio" aria-checked={!weekend} onclick={() => (weekend = false)}>Weekdays</button>
-			<button role="radio" aria-checked={weekend} onclick={() => (weekend = true)}>Weekends</button>
-		</div>
-	</div>
-	{#if !waits}
-		<p class="muted">{ready ? 'Loading this line’s records…' : 'No records yet for this line.'}</p>
-	{:else if !waitDirs.length}
-		<p class="muted">No recorded departures from {name(waitStation)} on this line yet.</p>
-	{:else}
-		{#each waitDirs as w (w.dir)}
-			<h3>Toward {w.toward}</h3>
-			{#if w.now}
-				<p class="lead">
-					At this hour trains leave about every <b class="num">{minutes(w.now[0])} min</b>. One time in ten the gap
-					stretches to {minutes(w.now[1])} min, so expect to wait up to about {Math.ceil(minutes(w.now[1]) / 2)} min on a bad day.
-				</p>
-			{/if}
-			<RangeChart
-				rows={w.rows}
-				label="Gap between trains toward {w.toward} at {name(waitStation)} by hour"
-				midName="typical gap"
-				hiName="long gap"
-			/>
-		{/each}
-		<p class="small muted">Dot: typical gap between departures. Line up to the longest one in ten. Your wait is on average about half the gap.</p>
-	{/if}
-
-	<h2>Which lines run most evenly</h2>
+	<h2>The lines, side by side</h2>
 	{#if !ranking.length}
 		<p class="muted">{ready ? 'No line records yet.' : 'The ranking appears after the first nightly run.'}</p>
 	{:else}
-		<p class="small muted">Last 30 days. “On schedule” is the share of departures that came no later than one and a half times the planned gap.</p>
+		<p class="small muted">
+			Last 30 days. On schedule: the share of departures no later than one and a half times the planned gap. End to end: a
+			typical trip from one terminal to the other. Slow trip: how many times longer the slowest one in ten takes.
+		</p>
 		<table>
 			<thead>
-				<tr><th></th><th>Line</th><th>On schedule</th><th>End to end</th><th>A slow trip</th></tr>
+				<tr><th>Line</th><th>On schedule</th><th>End to end</th><th>Slow trip</th></tr>
 			</thead>
 			<tbody>
 				{#each ranking as x (x.t)}
 					<tr>
-						<td><Chip id={firstRoute(x.t)} /></td>
-						<td><button class="linkish" onclick={() => (trendLine = x.t)}>{trunkName(x.t)}</button></td>
+						<td class="nm"><span class="mark" style:background={trunkColor(x.t)}></span><button class="linkish" onclick={() => (trendLine = x.t)}>{trunkName(x.t)}</button></td>
 						<td class="num">
 							{#if x.s!.regularity !== null}
 								<span class="bar"><span style:width="{x.s!.regularity * 100}%"></span></span>
@@ -272,7 +404,7 @@
 							{:else}<span class="muted">No data</span>{/if}
 						</td>
 						<td class="num">{minutes(x.s!.trip)} min</td>
-						<td class="num">{x.s!.spread.toFixed(1)}× as long</td>
+						<td class="num">{x.s!.spread.toFixed(1)}×</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -310,7 +442,114 @@
 		</table>
 	{/if}
 
-	<h2>Spacing between trains, right now</h2>
+	{#if !netw}
+		<!-- Mentioned with the network pages above. -->
+	{:else if !hasFleet}
+		<h2>The fleet</h2>
+		<p class="muted">The records in this edition don’t name the cars, so the fleet count will come later.</p>
+	{:else}
+		<h2>The fleet</h2>
+		<p class="small muted">
+			Trains counted by the number of the car at the front; cars counted one by one where the records list every car. The
+			busiest car is the one that led the most trips.
+		</p>
+		<table>
+			<thead><tr><th>Line</th><th>Trains</th><th>Cars</th><th>Busiest car</th></tr></thead>
+			<tbody>
+				{#each fleet as [t, f] (t)}
+					<tr>
+						<td><span class="mark" style:background={trunkColor(t)}></span>{trunkName(t)}</td>
+						<td class="num">{f.trains ?? ''}</td>
+						<td class="num">{f.cars ?? ''}</td>
+						<td>{#if f.top_train}<span class="num">{f.top_train.label}</span> <span class="muted small">({thousands(f.top_train.trips)} trips)</span>{/if}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
+
+	<h2 class="plan">Plan a trip</h2>
+	<p>The same records, line by line: how long a ride takes at each hour, and how long you’ll stand on the platform.</p>
+
+	<h3>How long a trip takes</h3>
+	<div class="controls">
+		<label>
+			<span class="small muted">Line</span>
+			<select bind:value={tripLine}>{#each trunks as t (t)}<option value={t}>{trunkName(t)}</option>{/each}</select>
+		</label>
+		<label>
+			<span class="small muted">From</span>
+			<select bind:value={from}>{#each lineStations as s (s)}<option value={s}>{name(s)}</option>{/each}</select>
+		</label>
+		<button class="btn small swap" onclick={swap} aria-label="Swap from and to">Swap</button>
+		<label>
+			<span class="small muted">To</span>
+			<select bind:value={to}>{#each lineStations as s (s)}<option value={s}>{name(s)}</option>{/each}</select>
+		</label>
+	</div>
+	{#if from === to}
+		<p class="muted">Pick two different stations.</p>
+	{:else if !path}
+		<p class="muted">No single train runs from {name(from)} to {name(to)}. Try a station on the same branch.</p>
+	{:else if !segments}
+		<p class="muted">{ready ? 'Loading this line’s records…' : 'No records yet for this line.'}</p>
+	{:else if !tripRows.some(Boolean)}
+		<p class="muted">Not enough recorded trips between these stations yet.</p>
+	{:else}
+		{#if tripNow}
+			<p class="lead">
+				Around {hourWords(tripNowAt!)}, a typical ride takes <b class="num">{Math.round(tripNow.mid)} min</b>. A fast one takes
+				{Math.round(tripNow.lo ?? tripNow.mid)} min; a slow one, {Math.round(tripNow.hi)} min.
+			</p>
+		{/if}
+		<RangeChart rows={tripRows} label="Riding time from {name(from)} to {name(to)} by hour of day" />
+		<p class="small muted">
+			Riding time from arriving at {name(from)} to arriving at {name(to)}, {path.stops.length - 1} stops. Dot: typical ride.
+			Line: fastest one in ten to slowest one in ten. Waiting for the train is not included.
+		</p>
+	{/if}
+
+	<h3>How long you’ll wait</h3>
+	<div class="controls">
+		<label>
+			<span class="small muted">Line</span>
+			<select bind:value={waitLine}>{#each trunks as t (t)}<option value={t}>{trunkName(t)}</option>{/each}</select>
+		</label>
+		<label>
+			<span class="small muted">Station</span>
+			<select bind:value={waitStation}>
+				{#each stationsOf(net, waitLine) as s (s)}<option value={s}>{name(s)}</option>{/each}
+			</select>
+		</label>
+		<div class="seg" role="radiogroup" aria-label="Day of the week">
+			<button role="radio" aria-checked={!weekend} onclick={() => (weekend = false)}>Weekdays</button>
+			<button role="radio" aria-checked={weekend} onclick={() => (weekend = true)}>Weekends</button>
+		</div>
+	</div>
+	{#if !waits}
+		<p class="muted">{ready ? 'Loading this line’s records…' : 'No records yet for this line.'}</p>
+	{:else if !waitDirs.length}
+		<p class="muted">No recorded departures from {name(waitStation)} on this line yet.</p>
+	{:else}
+		{#each waitDirs as w (w.dir)}
+			<h4>Toward {w.toward}</h4>
+			{#if w.now}
+				<p class="lead">
+					At this hour trains leave about every <b class="num">{minutes(w.now[0])} min</b>. One time in ten the gap
+					stretches to {minutes(w.now[1])} min, so expect to wait up to about {Math.ceil(minutes(w.now[1]) / 2)} min on a bad day.
+				</p>
+			{/if}
+			<RangeChart
+				rows={w.rows}
+				label="Gap between trains toward {w.toward} at {name(waitStation)} by hour"
+				midName="typical gap"
+				hiName="long gap"
+			/>
+		{/each}
+		<p class="small muted">Dot: typical gap between departures. Line up to the longest one in ten. Your wait is on average about half the gap.</p>
+	{/if}
+
+	<h3>Spacing between trains, right now</h3>
 	<p class="small muted">Estimated from the trains reporting this minute and a typical end-to-end run. Shorter is better.</p>
 	<table>
 		<thead>
@@ -403,6 +642,16 @@
 		padding: 7px 6px;
 		border-bottom: 1px solid var(--rule);
 	}
+	td.num {
+		white-space: nowrap;
+	}
+	td.nm {
+		white-space: nowrap;
+	}
+	h2 + p + table + h3,
+	table + h3 {
+		margin-top: 22px;
+	}
 	td:first-child:has(:global(.chip)) {
 		width: 2.6em;
 	}
@@ -421,6 +670,121 @@
 		height: 100%;
 		background: var(--brass);
 		border-radius: 4px;
+	}
+	.ledger {
+		margin: 8px 0 0;
+		border-top: 2px solid var(--ink);
+		border-bottom: 2px solid var(--ink);
+		padding: 6px 0;
+	}
+	.entry {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		padding: 5px 0;
+	}
+	.entry + .entry {
+		border-top: 1px solid var(--rule);
+	}
+	.entry dt {
+		flex: none;
+	}
+	.leader {
+		flex: 1 1 12px;
+		min-width: 12px;
+		border-bottom: 2px dotted var(--rule);
+		transform: translateY(-4px);
+	}
+	.entry {
+		flex-wrap: wrap;
+	}
+	.entry dd {
+		margin: 0;
+		text-align: right;
+		flex: none;
+	}
+	.entry .note {
+		display: block;
+		line-height: 1.3;
+	}
+	.entry dd b {
+		font-family: var(--display);
+		font-size: 1.2rem;
+	}
+	.board {
+		list-style: none;
+		padding: 0;
+		margin: 8px 0 0;
+		border-top: 2px solid var(--ink);
+	}
+	.board li {
+		display: grid;
+		grid-template-columns: 1.8em minmax(0, 1fr) auto;
+		gap: 8px;
+		align-items: baseline;
+		padding: 7px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.rank {
+		font-family: var(--display);
+		font-weight: 700;
+		color: var(--ink-2);
+	}
+	.who {
+		min-width: 0;
+	}
+	.sub {
+		display: block;
+		margin-top: 2px;
+	}
+	.fig {
+		white-space: nowrap;
+		text-align: right;
+	}
+	.fig .bar {
+		width: 48px;
+	}
+	.marks {
+		display: inline-flex;
+		gap: 3px;
+		margin-left: 6px;
+		vertical-align: middle;
+	}
+	.mark {
+		display: inline-block;
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		margin-right: 5px;
+		vertical-align: middle;
+		box-shadow: 0 0 0 1px var(--paper);
+	}
+	.marks .mark {
+		margin-right: 0;
+	}
+	.pair {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 4px 20px;
+	}
+	@media (min-width: 560px) {
+		.pair {
+			grid-template-columns: 1fr 1fr;
+		}
+	}
+	.pair h3 {
+		margin: 10px 0 4px;
+	}
+	h2.plan {
+		margin-top: 2.2em;
+		padding-top: 14px;
+		border-top: 3px double var(--ink);
+	}
+	h4 {
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1.05rem;
+		margin: 14px 0 4px;
 	}
 	.linkish {
 		border: 0;

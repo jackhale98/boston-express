@@ -35,21 +35,22 @@ SUBWAY_COLUMNS = [
     "headway_trunk_seconds",
     "scheduled_headway_trunk",
 ]
+# Read when the daily files carry them; the network summary uses them for the fleet.
+OPTIONAL_COLUMNS = ["vehicle_label", "vehicle_consist"]
 MIN_SAMPLES = 5
 
 
+def _local(col: str) -> pl.Expr:
+    return pl.from_epoch(pl.col(col), time_unit="s").dt.replace_time_zone("UTC").dt.convert_time_zone(TZ)
+
+
 def _local_hour(col: str) -> pl.Expr:
-    return (
-        pl.from_epoch(pl.col(col), time_unit="s")
-        .dt.replace_time_zone("UTC")
-        .dt.convert_time_zone(TZ)
-        .dt.hour()
-    )
+    return _local(col).dt.hour()
 
 
 def prepare(df: pl.DataFrame) -> pl.DataFrame:
-    """Normalise types and add date, weekend flag, direction (0/1) and local hour of arrival."""
-    df = df.select([c for c in SUBWAY_COLUMNS if c in df.columns])
+    """Normalise types and add date, weekend flag, direction (0/1), local hour and weekday of arrival."""
+    df = df.select([c for c in SUBWAY_COLUMNS + OPTIONAL_COLUMNS if c in df.columns])
     missing = set(SUBWAY_COLUMNS) - set(df.columns)
     if missing:
         raise ValueError(f"subway file is missing columns: {sorted(missing)}")
@@ -59,6 +60,8 @@ def prepare(df: pl.DataFrame) -> pl.DataFrame:
     ).with_columns(
         (pl.col("date").dt.weekday() >= 6).alias("weekend"),  # ISO: Sat=6, Sun=7
         _local_hour("stop_timestamp").alias("hour"),
+        # Clock weekday of the arrival, Monday = 0, for the hour-of-week grid.
+        (_local("stop_timestamp").dt.weekday() - 1).cast(pl.Int8).alias("dow"),
     )
 
 
@@ -67,9 +70,9 @@ def _pcts(col: str, qs=(0.1, 0.5, 0.9)) -> list[pl.Expr]:
     return [pl.col(col).quantile(q, interpolation="nearest").alias(names[q]) for q in qs]
 
 
-def segment_times(df: pl.DataFrame) -> pl.DataFrame:
-    """Arrival-to-arrival seconds between consecutive stations of a trip, by hour of the first arrival."""
-    seg = (
+def _segment_rows(df: pl.DataFrame) -> pl.DataFrame:
+    """One row per consecutive pair of stations on a trip: arrival-to-arrival seconds and the hour it began."""
+    return (
         df.filter(pl.col("stop_timestamp").is_not_null())
         .sort(["service_date", "trip_id", "stop_sequence"])
         .with_columns(
@@ -83,6 +86,11 @@ def segment_times(df: pl.DataFrame) -> pl.DataFrame:
         )
         .filter((pl.col("secs") > 0) & (pl.col("secs") < 1800))
     )
+
+
+def segment_times(df: pl.DataFrame) -> pl.DataFrame:
+    """Arrival-to-arrival seconds between consecutive stations of a trip, by hour of the first arrival."""
+    seg = _segment_rows(df)
     return (
         seg.group_by(["trunk_route_id", "dir", "from", "parent_station", "seg_hour"])
         .agg(*_pcts("secs"), pl.len().alias("n"))
@@ -157,6 +165,199 @@ def line_daily(df: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
     return daily, reg
 
 
+# ---------- the whole network ----------
+
+# Minimum samples before a cell, station or stretch of track is ranked.
+MIN_CELL = 40  # hour-of-week cell
+MIN_STATION = 300  # departures for a station reliability ranking
+MIN_PEAK = 60  # rush-hour departures for the waits ranking
+MIN_SEGMENT = 200  # runs over a stretch of track
+PEAK_HOURS = (7, 8, 16, 17, 18)
+
+
+def _on_schedule(df: pl.DataFrame) -> pl.DataFrame:
+    """Departures that have both a measured and a scheduled gap, with an on-schedule flag
+    (no later than one and a half times the planned gap, the same rule as the line table)."""
+    return df.filter(
+        pl.col("headway_trunk_seconds").is_not_null()
+        & (pl.col("headway_trunk_seconds") > 0)
+        & pl.col("scheduled_headway_trunk").is_not_null()
+        & (pl.col("scheduled_headway_trunk") > 0)
+    ).with_columns((pl.col("headway_trunk_seconds") <= 1.5 * pl.col("scheduled_headway_trunk")).alias("on"))
+
+
+def _share(x) -> float | None:
+    return None if x is None else round(float(x), 3)
+
+
+def network_summary(df: pl.DataFrame) -> dict:
+    """Everything the Almanac says about the network as a whole. Small enough to load in one go.
+
+    {
+      "totals": {"days", "trips", "stops", "stations", "trains", "cars"},       # trains/cars null without vehicle columns
+      "days": [[date, trips, on_schedule_share or null], ...],                  # one row per service date
+      "hours": [avg departures per day for hours 0..23],
+      "week": [[share or null x 24] x 7],                                        # Monday first, by clock hour
+      "busiest": [{"station", "per_day", "lines": [trunk...]}],                 # top 15
+      "reliable": [{"station", "share", "n"}],  "unreliable": [...],             # top / bottom 10
+      "peak_waits": [{"station", "line", "p50", "p90", "n"}],                   # longest typical rush-hour gaps, top 10
+      "slow": [{"line", "dir", "from", "to", "fast", "typical", "slow", "lost_hours", "n"}],   # top 10 slow zones
+      "lines": {trunk: {"trips", "stops", "trains", "cars", "top_train": {"label", "trips"} or null}}
+    }
+    """
+    stops = df.filter(pl.col("stop_timestamp").is_not_null())
+    n_days = max(1, df["date"].n_unique())
+    trips_key = ["service_date", "trip_id"]
+
+    # Day by day: trips run and the share of departures on schedule.
+    day_trips = df.group_by("date").agg(pl.struct(trips_key).n_unique().alias("trips"))
+    sched = _on_schedule(df)
+    day_on = sched.group_by("date").agg(pl.col("on").mean().alias("share"))
+    days = day_trips.join(day_on, on="date", how="left").sort("date")
+
+    # Departures by hour of the day, averaged over the days in the window.
+    hours = [0.0] * 24
+    for h, n in stops.group_by("hour").agg(pl.len().alias("n")).iter_rows():
+        if h is not None:
+            hours[int(h)] = round(n / n_days, 1)
+
+    # Hour of the week grid.
+    week: list[list] = [[None] * 24 for _ in range(7)]
+    cells = sched.group_by(["dow", "hour"]).agg(pl.col("on").mean().alias("share"), pl.len().alias("n"))
+    for d, h, share, n in cells.iter_rows():
+        if d is not None and h is not None and n >= MIN_CELL:
+            week[int(d)][int(h)] = _share(share)
+
+    # Stations: busiest, and how reliably trains leave them.
+    per_station = (
+        stops.group_by("parent_station")
+        .agg(pl.len().alias("n"), pl.col("trunk_route_id").unique().sort().alias("lines"))
+        .sort(["n", "parent_station"], descending=[True, False])
+    )
+    busiest = [
+        {"station": st, "per_day": round(n / n_days, 1), "lines": list(ls)}
+        for st, n, ls in per_station.head(15).iter_rows()
+    ]
+    rel = (
+        sched.group_by("parent_station")
+        .agg(pl.col("on").mean().alias("share"), pl.len().alias("n"))
+        .filter(pl.col("n") >= MIN_STATION)
+    )
+    reliable = [
+        {"station": st, "share": _share(sh), "n": n}
+        for st, sh, n in rel.sort(["share", "n"], descending=[True, True]).head(10).iter_rows()
+    ]
+    unreliable = [
+        {"station": st, "share": _share(sh), "n": n}
+        for st, sh, n in rel.sort(["share", "n"], descending=[False, True]).head(10).iter_rows()
+    ]
+
+    # Longest typical gaps at weekday rush hour.
+    peak = (
+        df.filter(
+            ~pl.col("weekend")
+            & pl.col("hour").is_in(PEAK_HOURS)
+            & pl.col("headway_trunk_seconds").is_not_null()
+            & (pl.col("headway_trunk_seconds") > 0)
+            & (pl.col("headway_trunk_seconds") < 3 * 3600)
+        )
+        .group_by(["parent_station", "trunk_route_id"])
+        .agg(*_pcts("headway_trunk_seconds", (0.5, 0.9)), pl.len().alias("n"))
+        .filter(pl.col("n") >= MIN_PEAK)
+        .sort(["p50", "parent_station"], descending=[True, False])
+        .head(10)
+    )
+    peak_waits = [
+        {"station": st, "line": ln, "p50": int(p50), "p90": int(p90), "n": n}
+        for st, ln, p50, p90, n in peak.select(["parent_station", "trunk_route_id", "p50", "p90", "n"]).iter_rows()
+    ]
+
+    # Slow zones: stretches where the typical run is furthest behind a good one, weighted by how often
+    # trains run there, as hours lost across every run in the window.
+    seg = (
+        _segment_rows(df)
+        .group_by(["trunk_route_id", "dir", "from", "parent_station"])
+        .agg(*_pcts("secs"), pl.col("secs").mean().alias("mean"), pl.len().alias("n"))
+        .filter(pl.col("n") >= MIN_SEGMENT)
+        .with_columns(((pl.col("mean") - pl.col("p10")).clip(lower_bound=0) * pl.col("n") / 3600).alias("lost"))
+        .sort(["lost", "from"], descending=[True, False])
+        .head(10)
+    )
+    slow = [
+        {
+            "line": ln,
+            "dir": int(d),
+            "from": f,
+            "to": t,
+            "fast": int(p10),
+            "typical": int(p50),
+            "slow": int(p90),
+            "lost_hours": round(float(lost), 1),
+            "n": n,
+        }
+        for ln, d, f, t, p10, p50, p90, lost, n in seg.select(
+            ["trunk_route_id", "dir", "from", "parent_station", "p10", "p50", "p90", "lost", "n"]
+        ).iter_rows()
+    ]
+
+    # Lines and their fleet. A train is identified by its lead car's number; cars by the full consist.
+    lines: dict[str, dict] = {}
+    for (ln,), g in df.group_by(["trunk_route_id"], maintain_order=True):
+        rec = {
+            "trips": g.select(pl.struct(trips_key).n_unique()).item(),
+            "stops": g.filter(pl.col("stop_timestamp").is_not_null()).height,
+            "trains": None,
+            "cars": None,
+            "top_train": None,
+        }
+        if "vehicle_label" in g.columns:
+            v = g.filter(pl.col("vehicle_label").is_not_null() & (pl.col("vehicle_label") != ""))
+            if v.height:
+                lead = v.with_columns(pl.col("vehicle_label").cast(pl.Utf8).str.split("-").list.first().alias("lead"))
+                rec["trains"] = lead["lead"].n_unique()
+                top = (
+                    lead.group_by("lead")
+                    .agg(pl.struct(trips_key).n_unique().alias("trips"))
+                    .sort(["trips", "lead"], descending=[True, False])
+                    .head(1)
+                )
+                if top.height:
+                    rec["top_train"] = {"label": top["lead"][0], "trips": int(top["trips"][0])}
+        if "vehicle_consist" in g.columns:
+            cars = (
+                g.filter(pl.col("vehicle_consist").is_not_null())
+                .select(pl.col("vehicle_consist").cast(pl.Utf8).str.split("|").explode().str.strip_chars().alias("car"))
+                .filter(pl.col("car") != "")
+            )
+            if cars.height:
+                rec["cars"] = cars["car"].n_unique()
+        lines[ln] = rec
+
+    def total(key: str):
+        vals = [r[key] for r in lines.values()]
+        return None if any(v is None for v in vals) or not vals else sum(vals)
+
+    return {
+        "totals": {
+            "days": n_days,
+            "trips": df.select(pl.struct(trips_key).n_unique()).item(),
+            "stops": stops.height,
+            "stations": stops["parent_station"].n_unique(),
+            "trains": total("trains"),
+            "cars": total("cars"),
+        },
+        "days": [[str(d), int(t), _share(sh)] for d, t, sh in days.select(["date", "trips", "share"]).iter_rows()],
+        "hours": hours,
+        "week": week,
+        "busiest": busiest,
+        "reliable": reliable,
+        "unreliable": unreliable,
+        "peak_waits": peak_waits,
+        "slow": slow,
+        "lines": lines,
+    }
+
+
 # ---------- alerts ----------
 
 def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -197,6 +398,8 @@ def elevator_outages(
         if not stop_id:
             continue
         station = stop_id if stop_id.startswith("place-") else child_to_parent.get(stop_id, stop_id)
+        if station.startswith("door-"):  # entrances are "door-<station>-<name>"; the station is "place-<station>"
+            station = "place-" + station.split("-")[1]
         s, e = max(int(start), window_start), min(int(end), window_end)
         if e <= s:
             continue

@@ -27,6 +27,23 @@ export interface Elevators {
 	stations: { station: string; hours: number; outages: number; elevators: number }[];
 }
 
+/** The whole network over the window (network.json). Station ids are parent stations ("place-..."). */
+export interface NetworkSummary {
+	totals: { days: number; trips: number; stops: number; stations: number; trains: number | null; cars: number | null };
+	/** [date, trips run, share of departures on schedule or null] */
+	days: [string, number, number | null][];
+	/** Average stops made per day in each clock hour, 0..23. */
+	hours: number[];
+	/** On-schedule share by weekday (Monday first) and clock hour; null where too few trains ran. */
+	week: (number | null)[][];
+	busiest: { station: string; per_day: number; lines: string[] }[];
+	reliable: { station: string; share: number; n: number }[];
+	unreliable: { station: string; share: number; n: number }[];
+	peak_waits: { station: string; line: string; p50: number; p90: number; n: number }[];
+	slow: { line: string; dir: number; from: string; to: string; fast: number; typical: number; slow: number; lost_hours: number; n: number }[];
+	lines: Record<string, { trips: number; stops: number; trains: number | null; cars: number | null; top_train: { label: string; trips: number } | null }>;
+}
+
 const cache = new Map<string, Promise<unknown>>();
 
 /** Fetch a history file; resolves to null when it hasn't been generated yet. */
@@ -135,6 +152,48 @@ export function lineSummary(l: Lines[string], days = 30) {
 }
 
 export const minutes = (s: number) => Math.round(s / 60);
+/** An hour as it reads in a sentence: "midnight", "8 am", "noon", "5 pm". */
+export function hourWords(h: number): string {
+	return h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} am` : `${h - 12} pm`;
+}
 export function hourLabel(h: number): string {
 	return h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`;
 }
+
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Group daily rows into weeks (Monday start), averaging the share weighted by trips. */
+export function byWeek(days: NetworkSummary['days']): { start: string; trips: number; share: number | null }[] {
+	const out = new Map<string, { trips: number; w: number; sum: number }>();
+	for (const [d, trips, share] of days) {
+		const dt = new Date(`${d}T12:00:00`);
+		const monday = new Date(dt);
+		monday.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+		const key = monday.toISOString().slice(0, 10);
+		const e = out.get(key) ?? { trips: 0, w: 0, sum: 0 };
+		e.trips += trips;
+		if (share !== null) {
+			e.w += trips;
+			e.sum += share * trips;
+		}
+		out.set(key, e);
+	}
+	return [...out.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([start, e]) => ({ start, trips: e.trips, share: e.w ? e.sum / e.w : null }));
+}
+
+/** Best and worst hour-of-week cells, ignoring empty ones. */
+export function extremes(week: NetworkSummary['week']) {
+	let best: { d: number; h: number; v: number } | null = null;
+	let worst: { d: number; h: number; v: number } | null = null;
+	week.forEach((row, d) =>
+		row.forEach((v, h) => {
+			if (v === null) return;
+			if (!best || v > best.v) best = { d, h, v };
+			if (!worst || v < worst.v) worst = { d, h, v };
+		})
+	);
+	return { best: best as { d: number; h: number; v: number } | null, worst: worst as { d: number; h: number; v: number } | null };
+}
+
+export const pct = (x: number) => `${Math.round(x * 100)}%`;
+export const thousands = (n: number) => n.toLocaleString('en-US');

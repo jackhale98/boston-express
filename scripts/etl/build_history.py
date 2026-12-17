@@ -82,14 +82,18 @@ def load_subway(days: int, cache: Path) -> pl.DataFrame:
                 continue
             path.write_bytes(data)
         try:
-            df = pl.read_parquet(path, columns=[c for c in H.SUBWAY_COLUMNS])
+            have = set(pl.read_parquet_schema(path))
+            if not frames:
+                log(f"  daily file columns: {sorted(have)}")
+            cols = H.SUBWAY_COLUMNS + [c for c in H.OPTIONAL_COLUMNS if c in have]
+            df = pl.read_parquet(path, columns=cols)
             frames.append(H.prepare(df))
             log(f"  {d}: {df.height} rows")
         except Exception as e:  # a bad day should not sink the run
             log(f"  skip {d}: {e}")
     if not frames:
         raise SystemExit("No subway performance files could be read.")
-    return pl.concat(frames, how="vertical_relaxed")
+    return pl.concat(frames, how="diagonal_relaxed")  # optional columns may come and go by day
 
 
 def load_child_to_parent() -> dict[str, str]:
@@ -188,6 +192,13 @@ def main() -> None:
         log("Lines")
         daily, reg = H.line_daily(df)
         sizes["lines.json"] = write(hist / "lines.json", H.lines_json(daily, reg))
+
+        log("The whole network")
+        try:
+            sizes["network.json"] = write(hist / "network.json", H.network_summary(df))
+        except Exception as e:  # the per-line files above still stand
+            failures.append(f"network: {e}")
+            log(f"  network summary failed: {e}")
 
         log("Elevator outages")
         end = int(datetime.now(timezone.utc).timestamp())
