@@ -97,6 +97,16 @@ def build_lines(otp_rows: list[dict], journey_rows: list[dict]) -> dict:
         row["onTime"] = round(share, 4)
         if sched:
             row["trips"] = int(sched)
+    # From mid-2020 to the end of 2022 the MTA's file holds one row a month the size of a single day's service
+    # (about 375 A trains rather than about 8,000), and on some months only a weekend one. Those rows swing
+    # wildly (February 2021: 29% on the A), so a month with far fewer trips than the line's usual is left out.
+    for months in by.values():
+        counts = sorted(r["trips"] for r in months.values() if r.get("trips"))
+        usual = counts[len(counts) // 2] if counts else 0
+        for row in months.values():
+            if usual and row.get("trips", usual) < usual / 4:
+                row.pop("onTime", None)
+                row.pop("trips", None)
     acc: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     for r in journey_rows:
         m, line = month_of(r.get("month", "")), r.get("line", "")

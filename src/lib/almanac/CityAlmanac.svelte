@@ -368,7 +368,8 @@
 					<TimeSeries points={systemByMonth} label="Share of weekday subway trains reaching the last stop on time, month by month" format={pct} valueName="on time" />
 					<p class="small muted">
 						Every line together, weekdays. The {agency} counts a train on time when it reaches the end of its run no more than five minutes
-						late. Gaps are months missing from the {agency}’s published records.
+						late. The gap is mid-2020 to 2022, when the {agency}’s published file holds only one figure a month, about a single day’s worth of trains, so
+						those months are left out.
 					</p>
 
 					<h2>The lines, side by side</h2>

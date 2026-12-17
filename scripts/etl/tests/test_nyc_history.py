@@ -57,3 +57,12 @@ def test_riders_average_weekday_hours():
     assert [s["id"] for s in out["stations"]] == ["2", "1"]
     assert out["stations"][0]["hours"][8] == 20
     assert out["stations"][1]["hours"] == [0] * 24
+
+
+def test_months_counting_a_single_day_are_left_out():
+    def row(month, on, sched):
+        return {"line": "A", "month": f"{month}-01T00:00:00.000", "day_type": "1", "num_on_time_trips": str(on), "num_sched_trips": str(sched)}
+    otp = [row("2019-01", 6000, 8000), row("2019-02", 6200, 8000), row("2021-02", 110, 375), row("2023-01", 6400, 8000)]
+    months = {m["month"]: m for m in N.build_lines(otp, [])["A"]["months"]}
+    assert "onTime" not in months["2021-02"]
+    assert months["2023-01"]["onTime"] == 0.8
