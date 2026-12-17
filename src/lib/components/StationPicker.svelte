@@ -78,7 +78,7 @@
 	</button>
 	{#if open}
 		<div class="panel">
-			<input bind:this={search} bind:value={query} type="search" placeholder="Search stations" aria-label="Search {label.toLowerCase()} stations" onkeydown={onkey} />
+			<input bind:this={search} bind:value={query} type="search" placeholder="Search stations" aria-label="Search stations" onkeydown={onkey} />
 			<div class="chips" role="radiogroup" aria-label="Line">
 				<button role="radio" aria-checked={line === null} onclick={() => (line = null)}>All lines</button>
 				{#each lines as l (l.id)}
@@ -87,7 +87,7 @@
 					</button>
 				{/each}
 			</div>
-			<ul id="list-{uid}" class="list" role="listbox" aria-label="{label} station">
+			<ul id="list-{uid}" class="list" role="listbox" aria-label="Stations">
 				{#each shown as id (id)}
 					<li role="option" aria-selected={id === value}>
 						<button onclick={() => pick(id)}>
