@@ -286,3 +286,40 @@ describe('pay', () => {
 		expect(sh.window).toBe(Math.round(40 * 1.4));
 	});
 });
+
+describe('rerouting from a closed station', () => {
+	// Line C: c1 - c2 - c3, c1 a few hundred metres from c2. c2 closes for good with crates waiting there.
+	const base = toyNet();
+	const cnet: Network = {
+		...base,
+		routes: [...base.routes, { id: 'C', name: 'C Line', short: 'C', color: '#0a0', textColor: '#fff', type: 0, mode: 'light', directionNames: ['Out', 'In'], directionDestinations: ['c3', 'c1'], sort: 3 }],
+		stations: {
+			...base.stations,
+			c1: { id: 'c1', name: 'C1', lat: 42.37, lon: -71.2, routes: ['C'] },
+			c2: { id: 'c2', name: 'C2', lat: 42.373, lon: -71.2, routes: ['C'] },
+			c3: { id: 'c3', name: 'C3', lat: 42.39, lon: -71.2, routes: ['C'] }
+		},
+		patterns: [
+			...base.patterns,
+			{ id: 'C0', routeId: 'C', direction: 0, headsign: 'C3', stops: ['c1', 'c2', 'c3'] },
+			{ id: 'C1', routeId: 'C', direction: 1, headsign: 'C1', stops: ['c3', 'c2', 'c1'] }
+		]
+	};
+	const cctx = (now = T0): Ctx => ({ city: BOSTON, net: cnet, graph: buildGraph(cnet), now });
+
+	it('carts the crates to a station nearby, and they go on from there', () => {
+		const c = job('parcels', { from: 'c2', to: 'c3' });
+		const s0 = company();
+		const o = optionsForContract(s0, cctx(), c)[0];
+		let s = settle(s0, { type: 'accept', contract: c, option: o, alerts: [] }, cctx());
+		const shut = [alert('STATION_CLOSURE', ['c2'], ['C'], 'C2 station has closed permanently')];
+		s = settle(s, { type: 'tick', vehicles: [], alerts: shut }, cctx(T0 + MIN));
+		expect(s.shipments[0].stranded).toMatch(/closed/);
+		// The card asks to avoid the line it was waiting for; the only way is that line, from the next station.
+		s = settle(s, { type: 'reroute', shipmentId: s.shipments[0].id, avoidRoutes: ['C'] }, cctx(T0 + 2 * MIN));
+		const legs = s.shipments[0].lots[0].legs;
+		expect(legs[0]).toMatchObject({ routeId: 'WALK', from: 'c2', to: 'c1' });
+		expect(legs[1]).toMatchObject({ routeId: 'C', from: 'c1', to: 'c3' });
+		expect(s.shipments[0].stranded).toBeUndefined();
+	});
+});

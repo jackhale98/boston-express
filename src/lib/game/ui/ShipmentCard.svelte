@@ -25,6 +25,13 @@
 	const elapsed = $derived(Math.round(activeMinutes(sh, now)));
 	const strandedRoutes = $derived([...new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId))]);
 	const statusClass = $derived(p ? p.status : 'ontrack');
+	/** What happened when the player asked for another way: said right here, not somewhere off screen. */
+	let rerouteNote = $state('');
+	function tryReroute() {
+		rerouteNote = game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })
+			? ''
+			: game.message || 'No other way round right now. Wait it out.';
+	}
 </script>
 
 <article class="waybill {statusClass}">
@@ -81,13 +88,19 @@
 
 	{#if sh.stranded}
 		<p class="held">{sh.stranded}</p>
-		<button class="btn small" onclick={() => game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })}>Reroute around it</button>
+		<button class="btn small" onclick={tryReroute}>Reroute around it</button>
 	{:else if p?.status === 'late' && sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')}
-		<button class="btn small" onclick={() => game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })}>Try another way</button>
+		<button class="btn small" onclick={tryReroute}>Try another way</button>
 	{/if}
+	{#if rerouteNote}<p class="reroute-note" role="status">{rerouteNote}</p>{/if}
 </article>
 
 <style>
+	.reroute-note {
+		margin: 8px 0 0;
+		color: var(--oxblood);
+		font-weight: 600;
+	}
 	.waybill {
 		border: 2px solid var(--ink);
 		padding: 10px 12px 12px;

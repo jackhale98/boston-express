@@ -43,9 +43,13 @@
 	const active = $derived(s?.shipments.filter((x) => x.status === 'active') ?? []);
 	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 6) ?? []);
 	const boardJobs = $derived(active.filter((x) => x.contract.kind !== 'mail').length);
+	// Stations closed right now (some for good): jobs starting or ending there can't be done, so they're not shown.
+	const closed = $derived(
+		new Set(live.alerts.filter((a) => (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))
+	);
 	const available = $derived(
 		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.rush, ...game.live, ...game.branchJobs, ...game.board].filter(
-			(c) => !s?.taken.includes(c.id)
+			(c) => !s?.taken.includes(c.id) && !closed.has(c.from) && !closed.has(c.to)
 		)
 	);
 	// The city on screen: its charter ladder, jobs, branches, clients and objectives.

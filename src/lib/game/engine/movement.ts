@@ -264,6 +264,40 @@ export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: Route
 	return id;
 }
 
+/** How far porters will cart crates to another station when nothing leaves the one they're at. */
+const CART_AROUND_KM = 0.9;
+
+function cartAround(
+	s: GameState,
+	ctx: Ctx,
+	at: string,
+	target: string,
+	avoidRoutes: Set<string>,
+	noHandling: Set<string>,
+	onward: (legs: Leg[] | null) => Leg[] | null
+): Leg[] | null {
+	const here = ctx.net.stations[at];
+	if (!here) return null;
+	const near = Object.values(ctx.net.stations)
+		.filter((x) => x.id !== at && !noHandling.has(x.id))
+		.map((x) => ({ x, km: kmBetween(ctx.net, at, x.id) }))
+		.filter((n) => n.km <= CART_AROUND_KM)
+		.sort((a, b) => a.km - b.km)
+		.slice(0, 6);
+	let best: { legs: Leg[]; minutes: number } | null = null;
+	for (const { x, km } of near) {
+		const rest = onward(
+			x.id === target ? [] : plan(ctx.net, graphFor(s, ctx), x.id, target, { avoidRoutes, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) })
+		);
+		if (!rest) continue;
+		const cart: Leg = { routeId: WALK, mode: 'walk', from: at, to: x.id, stops: [at, x.id], minutes: Math.max(3, Math.round(3 + km * 15)), accept: [], reject: [] };
+		const legs = [cart, ...rest];
+		const minutes = legs.reduce((a, l) => a + l.minutes, 0);
+		if (!best || minutes < best.minutes) best = { legs, minutes };
+	}
+	return best?.legs ?? null;
+}
+
 export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<string>, noHandling: Set<string>, auto = false): boolean {
 	let extra = 0;
 	let changed = 0;
@@ -272,11 +306,19 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 		const target = sh.contract.via && !lot.legs.slice(0, lot.leg).some((l) => l.to === sh.contract.via) && lot.at !== sh.contract.via ? sh.contract.via : sh.contract.to;
 		const nh = new Set(noHandling);
 		nh.delete(lot.at);
-		let legs = plan(ctx.net, graphFor(s, ctx), lot.at, target, { avoidRoutes, noHandling: nh, handlingMinutes: handlingMinutes(s.upgrades.porters) });
-		if (legs && target !== sh.contract.to) {
-			const rest = plan(ctx.net, graphFor(s, ctx), target, sh.contract.to, { avoidRoutes, noHandling: nh });
-			legs = rest ? [...legs, ...rest] : null;
-		}
+		const g = graphFor(s, ctx);
+		const opts = { avoidRoutes, noHandling: nh, handlingMinutes: handlingMinutes(s.upgrades.porters) };
+		const onward = (legs: Leg[] | null) => {
+			if (!legs || target === sh.contract.to) return legs;
+			const rest = plan(ctx.net, g, target, sh.contract.to, opts);
+			return rest ? [...legs, ...rest] : null;
+		};
+		let legs = onward(plan(ctx.net, g, lot.at, target, opts));
+		// Nothing from here (a closed station, or the only line through it down): porters cart the crates to a
+		// station nearby and it goes on from there. First keeping off the troubled lines, then, if that finds
+		// nothing, on any line but from another station, which is what a closed station needs.
+		if (!legs) legs = cartAround(s, ctx, lot.at, target, avoidRoutes, nh, onward);
+		if (!legs) legs = cartAround(s, ctx, lot.at, target, new Set(), new Set([...nh, lot.at]), onward);
 		if (!legs) continue;
 		extra += Math.round(tariffFor(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters }) * 0.5);
 		lot.legs = legs;
