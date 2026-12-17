@@ -4,9 +4,15 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { isCityRail, isRail, network, stripFor } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
-	import { stationInfo } from '#lib/stationArt.ts';
+	import { loadNycArt, nycArtLoaded, stationInfo } from '#lib/stationArt.ts';
 
 	const net = $derived(network.net!);
+	// New York's card backs live in a separate chunk, fetched once a New York station is in the book.
+	let nycReady = $state(nycArtLoaded());
+	$effect(() => {
+		if (!nycReady && Object.keys(net.stations).some((k) => k.startsWith('nyc:'))) loadNycArt().then(() => (nycReady = true));
+	});
+	const infoFor = (id: string) => (void nycReady, stationInfo(id));
 	let status = $state<'idle' | 'locating' | 'found' | 'far' | 'error'>('idle');
 	let found = $state<string | null>(null);
 	let distance = $state(0);
@@ -137,7 +143,7 @@
 	<dialog bind:this={sheet} class="stamp-sheet" onclose={() => (peek = null)} onclick={(e) => e.target === sheet && (peek = null)} aria-label={peek && net.stations[peek] ? net.stations[peek].name : 'Stamp'}>
 	{#if peek && net.stations[peek]}
 		{@const st = passport.stamps[peek]}
-		{@const info = stationInfo(peek)}
+		{@const info = infoFor(peek)}
 		<div class="peek">
 			{#if st && info}
 				<!-- A collected stamp is a card: the back has the station's story. -->

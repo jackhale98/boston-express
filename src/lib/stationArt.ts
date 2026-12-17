@@ -295,9 +295,22 @@ export const STATION_ART: Record<string, StationInfo> = {
 	'place-GRB-0276': { name: "Greenbush", icon: "shrub", note: "The end of the line, with a 1,000-space lot twice the size of any other on the route.", opened: "October 31, 2007", facts: ["The name Greenbush dates to October 1, 1877.", "Passenger trains stopped in 1959 and only returned in 2007."], source: "https://en.wikipedia.org/wiki/Greenbush_station" },
 };
 
-/** Back-of-card details for a station, or undefined for an id the table does not know. */
+// New York's table is large, so it is a separate chunk, fetched only when New York stamps are shown.
+let nycArt: Record<string, StationInfo> | null = null;
+let nycLoad: Promise<Record<string, StationInfo>> | null = null;
+
+/** Fetch New York's table once; stationInfo and stampFor use it from then on. */
+export function loadNycArt(): Promise<Record<string, StationInfo>> {
+	nycLoad ??= import('./stationArtNyc.ts').then((m) => (nycArt = m.STATION_ART_NYC));
+	return nycLoad;
+}
+
+/** Whether New York's table has arrived. */
+export const nycArtLoaded = (): boolean => nycArt !== null;
+
+/** Back-of-card details for a station, or undefined for an id the tables do not know (yet). */
 export function stationInfo(id: string): StationInfo | undefined {
-	return STATION_ART[id];
+	return STATION_ART[id] ?? nycArt?.[id];
 }
 
 /** Line group for each station, in display order, for review sheets. */

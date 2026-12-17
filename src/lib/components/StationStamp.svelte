@@ -73,6 +73,7 @@
 <script lang="ts">
 	// A rubber stamp for one station: its picture comes from the name, its ink from the line.
 	import { ICONS, stampFor } from '../stamps';
+	import { loadNycArt, nycArtLoaded } from '../stationArt';
 
 	let {
 		id,
@@ -87,7 +88,12 @@
 	// Where a name repeats across a city (New York's 86 Sts), the neighbourhood tells the stamps apart.
 	const areaText = $derived(area.toUpperCase());
 
-	const d = $derived(stampFor(id, name));
+	// New York's pictures arrive in their own chunk; until then the name rules stand in.
+	let artReady = $state(nycArtLoaded());
+	$effect(() => {
+		if (!artReady && id.startsWith('nyc:')) loadNycArt().then(() => (artReady = true));
+	});
+	const d = $derived((void artReady, stampFor(id, name)));
 	const uid = $derived('st' + id.replace(/[^a-z0-9]/gi, ''));
 	const upper = $derived(name.toUpperCase());
 	const fs = $derived(Math.min(21, 230 / Math.max(6, upper.length * 0.56)));

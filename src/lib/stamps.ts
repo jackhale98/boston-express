@@ -1,9 +1,10 @@
 // Passport stamp art: every station gets a rubber stamp whose picture shows something real
-// at or near it. The per-station choice, with a note and facts, is in stationArt.ts; the name
-// rules below only cover stations the table does not know yet (new or renamed stops).
+// at or near it. The per-station choice, with a note and facts, is in stationArt.ts (and, for New
+// York, stationArtNyc.ts, loaded on demand); the name rules below only cover stations the tables
+// do not know yet (new or renamed stops, or New York before its table has loaded).
 // Icons are drawn on a 64 x 64 grid as strokes, like a carved rubber stamp.
 
-import { STATION_ART } from './stationArt.ts';
+import { stationInfo } from './stationArt.ts';
 
 const S = 'fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"';
 const F = 'fill="currentColor"';
@@ -252,7 +253,82 @@ export const ICONS: Record<string, string> = {
 	willow: `<path ${S} d="M32 58 V30 M26 58 H38 M8 32 C8 6 56 6 56 32 M10 30 V46 M16 20 V52 M24 14 V46 M40 14 V46 M48 20 V52 M54 30 V46"/>`,
 	windturbine: `<circle cx="32" cy="26" r="3" ${S}/><path ${S} d="M30.5 30 L28 58 H36 L33.5 30 M32 23 L30 4 L35 22 M34.6 27.5 L52 38 L33.5 29.8 M29.4 27.5 L12 36 L30.5 29.8 M20 58 H44"/>`,
 	wrench: `<path ${S} d="M12 48 L38 22 M16 52 L42 26 M12 48 C9 51 13 55 16 52 M38 22 C34 14 40 6 50 8 L44 15 L46 19 L50 21 L57 14 C60 24 50 30 42 26"/>`,
-	wye: `<path ${S} d="M8 52 H56 M8 52 L32 12 L56 52 M32 12 V4 M14 48 V56 M24 48 V56 M34 48 V56 M44 48 V56 M15 36 L21 40 M21 26 L27 30 M43 40 L49 36 M37 30 L43 26"/>`
+	wye: `<path ${S} d="M8 52 H56 M8 52 L32 12 L56 52 M32 12 V4 M14 48 V56 M24 48 V56 M34 48 V56 M44 48 V56 M15 36 L21 40 M21 26 L27 30 M43 40 L49 36 M37 30 L43 26"/>`,
+
+	// New York station pictures (see stationArtNyc.ts for which station uses which, and why)
+	alligator: `<path ${S} d="M6 30 L22 28 C28 24 38 24 46 28 C52 30 56 34 60 40 C52 38 48 38 44 38 L22 38 L6 34 Z M10 34 H22 M28 26 L30 22 L32 26 L34 22 L36 26 L38 22 L40 27 M26 38 L24 46 M40 38 L42 46"/><circle cx="22" cy="30" r="1.8" ${F}/>`,
+	ammonite: `<path ${S} d="M33 33 C35 31 37 34 35 36 C32 39 27 37 27 33 C27 27 34 24 39 27 C45 31 45 40 39 44 C31 50 20 46 18 36 C16 24 25 15 36 15 C48 15 56 25 54 37 C52 48 42 56 30 55 M44 21 L48 15 M48 30 L55 27 M46 42 L52 47 M34 47 L35 55 M22 42 L16 47"/>`,
+	ankh: `<path ${S} d="M32 30 C24 26 24 10 32 10 C40 10 40 26 32 30 Z M32 30 V56 M18 34 H46 M26 56 H38"/>`,
+	barrel: `<path ${S} d="M18 10 H46 C50 22 50 42 46 54 H18 C14 42 14 22 18 10 Z M16 22 H48 M16 42 H48 M26 10 C24 24 24 40 26 54 M38 10 C40 24 40 40 38 54"/>`,
+	beaver: `<path ${S} d="M16 40 C16 30 24 26 34 26 C44 26 50 32 50 40 C50 46 44 48 34 48 H22 M16 40 C16 44 18 48 22 48 M16 36 C10 36 6 33 7 29 C8 25 14 23 19 27 M15 25 L16 21 M7 31 V35 M26 48 V53 M40 48 V53"/><circle cx="12" cy="28" r="1.6" ${F}/><ellipse cx="54" cy="46" rx="6" ry="11" transform="rotate(-40 54 46)" ${S}/><path ${S} d="M51 41 L58 51 M49 45 L55 53 M54 39 L60 47"/>`,
+	bed: `<path ${S} d="M6 54 V20 M6 42 H58 V54 M10 30 C10 26 22 26 22 30 V36 H10 Z M26 34 H58 V42 M6 48 H58"/>`,
+	bull: `<path ${S} d="M20 18 C12 18 6 12 6 6 C10 10 14 12 22 12 M44 18 C52 18 58 12 58 6 C54 10 50 12 42 12 M22 12 C26 10 38 10 42 12 L46 28 C46 38 42 44 40 52 H24 C22 44 18 38 18 28 Z M16 24 L8 26 M48 24 L56 26"/><circle cx="27" cy="46" r="1.8" ${F}/><circle cx="37" cy="46" r="1.8" ${F}/><circle cx="25" cy="26" r="1.8" ${F}/><circle cx="39" cy="26" r="1.8" ${F}/>`,
+	caduceus: `<path ${S} d="M32 10 V58 M30 14 C22 8 12 10 6 16 C14 16 20 18 28 22 M34 14 C42 8 52 10 58 16 C50 16 44 18 36 22 M32 26 C22 30 22 36 32 38 C42 40 42 46 32 50 C26 52 28 56 30 58 M32 26 C42 30 42 36 32 38 C22 40 22 46 32 50 C38 52 36 56 34 58"/><circle cx="32" cy="8" r="3" ${F}/>`,
+	camera: `<path ${S} d="M8 22 H22 L26 15 H38 L42 22 H56 V52 H8 Z M46 28 H52 M12 18 H18"/><circle cx="32" cy="37" r="10" ${S}/><circle cx="32" cy="37" r="4" ${S}/>`,
+	cannon: `<path ${S} d="M10 32 L48 18 L51 27 L13 41 Z M48 18 C55 16 58 25 51 27 M6 56 H58"/><circle cx="22" cy="44" r="9" ${S}/><path ${S} d="M22 35 V53 M13 44 H31"/><circle cx="46" cy="52" r="3.5" ${S}/><circle cx="54" cy="52" r="3.5" ${S}/>`,
+	castle: `<path ${S} d="M6 58 V16 H10 V20 H14 V16 H18 V58 M46 58 V16 H50 V20 H54 V16 H58 V58 M18 30 H46 V58 M18 30 V25 H24 V30 M29 30 V25 H35 V30 M40 30 V25 H46 M26 58 V46 C26 40 38 40 38 46 V58 M4 58 H60 M10 30 V36 M54 30 V36"/>`,
+	chandelier: `<path ${S} d="M32 4 V14 M12 24 C12 34 52 34 52 24 M32 14 V40 M12 24 V20 M52 24 V20 M22 30 V24 M42 30 V24 M32 40 L28 46 L32 52 L36 46 Z M12 14 C10 12 12 10 12 8 C12 10 14 12 12 14 M52 14 C50 12 52 10 52 8 C52 10 54 12 52 14 M22 18 C20 16 22 14 22 12 C22 14 24 16 22 18 M42 18 C40 16 42 14 42 12 C42 14 44 16 42 18"/>`,
+	circustent: `<path ${S} d="M8 54 L14 30 L32 12 L50 30 L56 54 Z M32 12 V5 L41 8 L32 11 M14 30 C20 34 26 34 32 30 C38 34 44 34 50 30 M26 54 L32 38 L38 54 M23 32 L19 54 M41 32 L45 54 M4 54 H60"/>`,
+	clock: `<circle cx="32" cy="26" r="17" ${S}/><circle cx="32" cy="26" r="12" ${S}/><path ${S} d="M32 26 V18 M32 26 L38 30 M32 9 V5 M28 5 H36 M32 43 V54 M22 58 H42 M26 54 H38 M15 26 H18 M46 26 H49"/>`,
+	cloisters: `<path ${S} d="M24 58 V20 L32 10 L40 20 V58 M10 58 V36 H54 V58 M4 58 H60 M14 58 V47 C14 42 20 42 20 47 V58 M44 58 V47 C44 42 50 42 50 47 V58 M29 32 V25 C29 21 35 21 35 25 V32 Z M24 20 H40"/>`,
+	deer: `<path ${S} d="M24 30 C24 46 28 54 32 56 C36 54 40 46 40 30 C40 24 24 24 24 30 Z M24 28 L16 26 M40 28 L48 26 M26 24 C22 16 16 14 12 8 M17 15 L12 17 M21 19 L21 11 M38 24 C42 16 48 14 52 8 M47 15 L52 17 M43 19 L43 11"/><circle cx="28" cy="34" r="1.8" ${F}/><circle cx="36" cy="34" r="1.8" ${F}/><circle cx="32" cy="52" r="2.2" ${F}/>`,
+	dinosaur: `<path ${S} d="M4 50 C12 50 14 40 24 38 C32 36 36 38 40 32 C44 26 44 14 50 12 C56 10 60 16 56 18 C52 18 52 24 52 32 C52 42 48 48 40 50 L40 57 M32 50 V57 M24 46 L22 57 M46 46 L48 57 M24 50 C30 52 36 52 40 50"/><circle cx="53" cy="15" r="1.4" ${F}/>`,
+	diver: `<path ${S} d="M4 22 H26 M10 22 V58 M36 18 L45 33 M36 18 L30 9 M36 18 L35 7 M43 29 L49 44 M45 28 L54 40 M26 56 C32 52 38 60 44 56 C50 52 56 58 62 56"/><circle cx="47" cy="37" r="3.4" ${S}/>`,
+	dog: `<path ${S} d="M16 56 V38 C16 30 22 26 30 26 H36 L37 18 C38 12 44 11 47 15 L56 19 C58 21 56 25 52 25 H46 C46 38 44 48 44 56 Z M39 16 C35 18 35 26 37 28 M16 44 C10 42 8 36 10 31 M28 56 V46"/><circle cx="44" cy="18" r="1.7" ${F}/><circle cx="56" cy="21" r="1.7" ${F}/>`,
+	doors: `<path ${S} d="M10 8 H54 V58 H10 Z M32 8 V58 M16 16 H28 V30 H16 Z M36 16 H48 V30 H36 Z M22 44 H14 M18 40 L14 44 L18 48 M42 44 H50 M46 40 L50 44 L46 48"/>`,
+	drum: `<path ${S} d="M10 26 C10 18 54 18 54 26 C54 34 10 34 10 26 Z M10 26 V46 C10 54 54 54 54 46 V26 M14 32 L22 50 L30 34 L38 52 L46 34 L52 48 M40 16 L56 6 M24 16 L8 6"/>`,
+	dynamite: `<rect x="10" y="22" width="38" height="9" rx="4" ${S}/><rect x="10" y="32" width="38" height="9" rx="4" ${S}/><rect x="10" y="42" width="38" height="9" rx="4" ${S}/><path ${S} d="M28 20 V53 M48 26 C56 24 54 14 58 8 M54 3 L56 6 M62 4 L59 6 M61 11 L58 10"/>`,
+	eagle: `<path ${S} d="M32 16 C27 16 25 21 28 25 L32 30 L36 25 C39 21 37 16 32 16 Z M30 28 C22 22 12 22 4 26 C12 28 16 32 18 38 C22 34 26 34 30 36 M34 28 C42 22 52 22 60 26 C52 28 48 32 46 38 C42 34 38 34 34 36 M30 36 L27 52 L32 48 L37 52 L34 36 M32 22 L32 25"/>`,
+	elevator: `<path ${S} d="M14 18 H50 V58 H14 Z M32 24 V58 M20 24 H44 M8 58 H56"/><path ${F} d="M22 13 L27 5 L32 13 Z M34 5 L39 13 L44 5 Z"/>`,
+	elstructure: `<path ${S} d="M4 24 H60 M4 30 H60 M10 24 V12 H40 V24 M14 17 H20 M26 17 H32 M12 30 V58 M32 30 V58 M52 30 V58 M12 36 L32 48 M32 36 L12 48 M32 36 L52 48 M52 36 L32 48 M6 58 H58"/>`,
+	eye: `<path ${S} d="M4 32 C16 14 48 14 60 32 C48 50 16 50 4 32 Z"/><circle cx="32" cy="32" r="9" ${S}/><circle cx="32" cy="32" r="3.5" ${F}/>`,
+	face: `<path ${S} d="M32 6 C18 6 14 18 14 28 C14 44 22 56 32 58 C42 56 50 44 50 28 C50 18 46 6 32 6 Z M22 28 H28 M36 28 H42 M32 30 V40 L29 42 M26 48 C30 50 34 50 38 48 M14 20 C24 16 40 16 50 20"/>`,
+	fan: `<circle cx="32" cy="20" r="4" ${S}/><path ${S} d="M32 6 V16 M28 22 C20 30 10 32 6 30 C8 24 18 20 28 20 M36 22 C44 30 54 32 58 30 C56 24 46 20 36 20 M26 26 C26 34 38 34 38 26 M20 44 C26 40 38 40 44 44 M24 52 C28 49 36 49 40 52"/>`,
+	feather: `<path ${S} d="M52 6 C34 8 18 24 16 46 C30 46 48 32 52 6 Z M52 6 L10 58 M22 38 H30 M28 30 L38 28 M36 22 L44 20"/>`,
+	ferry: `<path ${S} d="M4 40 H60 L54 50 H10 Z M10 40 V32 H54 V40 M16 32 V24 H48 V32 M22 28 H26 M30 28 H34 M38 28 H42 M28 24 V18 H36 V24 M4 58 C12 54 20 62 28 58 C36 54 44 62 52 58 C56 56 60 58 62 58"/>`,
+	flatiron: `<path ${S} d="M24 58 V12 C24 8 28 6 32 6 C36 6 40 8 40 12 V58 M24 12 L12 16 V58 M40 12 L52 16 V58 M24 20 H40 M24 28 H40 M24 36 H40 M24 44 H40 M6 58 H58"/>`,
+	flyover: `<path ${S} d="M4 48 H60 M4 54 H60 M4 28 C20 28 28 16 44 16 H60 M4 34 C20 34 28 22 44 22 H60 M42 22 V48 M54 22 V48 M10 48 V54 M22 48 V54 M34 48 V54"/>`,
+	gem: `<path ${S} d="M18 14 H46 L56 26 L32 56 L8 26 Z M8 26 H56 M18 14 L26 26 L32 14 L38 26 L46 14 M26 26 L32 56 L38 26"/>`,
+	globe: `<circle cx="32" cy="28" r="20" ${S}/><ellipse cx="32" cy="28" rx="9" ry="20" ${S}/><path ${S} d="M12 28 H52 M15 18 H49 M15 38 H49 M32 48 V56 M22 58 H42 M10 10 C2 22 4 40 16 50"/>`,
+	helicopter: `<path ${S} d="M14 34 C14 26 22 22 32 22 H38 C44 22 46 28 46 34 C46 40 40 42 34 42 H22 C18 42 14 40 14 34 Z M46 30 H60 M60 24 V36 M8 14 H56 M32 14 V22 M18 50 H44 M22 42 V50 M38 42 V50 M34 26 H42 V32 H34 Z"/>`,
+	honeycomb: `<path ${S} d="M29 22 L24.5 29.8 L15.5 29.8 L11 22 L15.5 14.2 L24.5 14.2 Z M42.5 29.8 L38 37.6 L29 37.6 L24.5 29.8 L29 22 L38 22 Z M29 37.6 L24.5 45.4 L15.5 45.4 L11 37.6 L15.5 29.8 L24.5 29.8 Z M56 22 L51.5 29.8 L42.5 29.8 L38 22 L42.5 14.2 L51.5 14.2 Z M42.5 45.4 L38 53.2 L29 53.2 L24.5 45.4 L29 37.6 L38 37.6 Z M56 37.6 L51.5 45.4 L42.5 45.4 L38 37.6 L42.5 29.8 L51.5 29.8 Z"/>`,
+	hotel: `<path ${S} d="M14 58 V18 H50 V58 M8 58 H56 M20 26 H26 M30 26 H34 M38 26 H44 M20 34 H26 M30 34 H34 M38 34 H44 M26 58 V48 H38 V58 M22 48 H42 L44 43 H20 Z M32 18 V8 L42 11 L32 14"/>`,
+	mandala: `<circle cx="32" cy="32" r="24" ${S}/><circle cx="32" cy="32" r="13" ${S}/><circle cx="32" cy="32" r="4" ${S}/><path ${S} d="M36 32 L45 32 M34.8 34.8 L41.2 41.2 M32 36 L32 45 M29.2 34.8 L22.8 41.2 M28 32 L19 32 M29.2 29.2 L22.8 22.8 M32 28 L32 19 M34.8 29.2 L41.2 22.8 M44 27 Q58 32 44 37 M44 37 Q50.4 50.4 37 44 M37 44 Q32 58 27 44 M27 44 Q13.6 50.4 20 37 M20 37 Q6 32 20 27 M20 27 Q13.6 13.6 27 20 M27 20 Q32 6 37 20 M37 20 Q50.4 13.6 44 27"/>`,
+	marquee: `<path ${S} d="M8 22 H56 V36 H8 Z M14 36 V58 M50 36 V58 M20 22 L26 10 H38 L44 22 M14 58 H50 M24 58 V44 H40 V58"/><circle cx="14" cy="29" r="1.8" ${F}/><circle cx="20" cy="29" r="1.8" ${F}/><circle cx="26" cy="29" r="1.8" ${F}/><circle cx="32" cy="29" r="1.8" ${F}/><circle cx="38" cy="29" r="1.8" ${F}/><circle cx="44" cy="29" r="1.8" ${F}/><circle cx="50" cy="29" r="1.8" ${F}/>`,
+	meadow: `<path ${S} d="M4 54 H60 M10 54 C10 46 8 42 6 38 M16 54 C16 44 18 40 22 36 M44 54 C44 46 42 42 40 38 M52 54 C52 44 54 40 58 36 M26 31 V54 M38 25 V54 M26 42 C22 38 18 40 18 40 M38 38 C42 34 46 36 46 36"/><circle cx="26" cy="26" r="5" ${S}/><circle cx="38" cy="20" r="5" ${S}/>`,
+	megaphone: `<path ${S} d="M10 26 H20 L48 12 V52 L20 38 H10 Z M20 26 V38 M14 38 L18 50 H24 L22 38 M54 26 C58 30 58 34 54 38 M56 18 C62 26 62 38 56 46"/>`,
+	microphone: `<path ${S} d="M22 12 C22 4 42 4 42 12 V28 C42 36 22 36 22 28 Z M22 18 H42 M22 24 H42 M14 26 C14 42 50 42 50 26 M32 40 V54 M22 58 H42 M32 54 V58"/>`,
+	monument: `<path ${S} d="M27 52 V24 H37 V52 M23 24 H41 M17 58 H47 V52 H17 Z M32 28 V48 M29 24 V16 H35 V24 M25 36 H27 M37 36 H39"/><circle cx="32" cy="11" r="3.6" ${S}/>`,
+	museum: `<path ${S} d="M6 24 L32 8 L58 24 V56 H6 Z M6 24 H58 M4 56 H60 M14 48 V38 H28 V32 H38 V48 Z M38 40 H46 L50 48 H38 M10 48 H54 M18 32 V38"/><circle cx="20" cy="51" r="2.6" ${S}/><circle cx="32" cy="51" r="2.6" ${S}/>`,
+	nametablet: `<path ${S} d="M6 18 H58 V46 H6 Z M11 23 H53 V41 H11 Z M17 30 H47 M17 35 H40 M6 32 H11 M53 32 H58 M32 18 V23 M32 41 V46"/>`,
+	numbertile: `<path ${S} d="M8 10 H56 V54 H8 Z M13 15 H51 V49 H13 Z M21 22 L26 18 V44 M21 44 H31 M44 44 V18 L33 36 H48"/>`,
+	outhouse: `<path ${S} d="M14 58 V20 L32 8 L50 20 V58 Z M10 58 H54 M22 58 V28 H42 V58 M36 44 H38 M14 20 H50"/><path ${F} d="M33 31 C29 33 29 38 33 40 C31 38 31 33 33 31 Z"/>`,
+	pawprint: `<ellipse cx="32" cy="42" rx="12" ry="10" ${S}/><circle cx="16" cy="26" r="5" ${S}/><circle cx="27" cy="17" r="5" ${S}/><circle cx="39" cy="17" r="5" ${S}/><circle cx="49" cy="26" r="5" ${S}/>`,
+	plaque: `<path ${S} d="M10 10 H54 V54 H10 Z M15 15 H49 V49 H15 Z M27 44 C23 40 22 32 26 26 C28 21 37 21 39 27 L42 32 L39 34 L39 38 C39 42 35 44 31 44"/><circle cx="12.5" cy="12.5" r="1.2" ${F}/><circle cx="51.5" cy="12.5" r="1.2" ${F}/><circle cx="12.5" cy="51.5" r="1.2" ${F}/><circle cx="51.5" cy="51.5" r="1.2" ${F}/>`,
+	prism: `<path ${S} d="M32 10 L52 48 H12 Z M2 36 L23 30 M41 30 L62 22 M42.5 33 L62 30 M44 36 L62 38 M4 56 H60"/>`,
+	quilt: `<path ${S} d="M8 8 H56 V56 H8 Z M24 8 V56 M40 8 V56 M8 24 H56 M8 40 H56 M24 24 L40 40 M40 24 L24 40 M8 40 L24 56 M40 8 L56 24 M56 40 L40 56 M8 8 L24 24"/>`,
+	radio: `<path ${S} d="M8 22 H56 V54 H8 Z M16 22 L44 8 M38 26 H50 M38 52 V22 M8 54 V58 M56 54 V58"/><circle cx="23" cy="38" r="9" ${S}/><circle cx="23" cy="38" r="3" ${S}/><circle cx="44" cy="36" r="3.4" ${S}/><circle cx="44" cy="46" r="3.4" ${S}/>`,
+	rocket: `<path ${S} d="M32 4 C42 14 44 28 40 42 H24 C20 28 22 14 32 4 Z M24 32 L14 46 L24 42 M40 32 L50 46 L40 42 M28 46 L26 54 M32 46 V58 M36 46 L38 54"/><circle cx="32" cy="22" r="5" ${S}/>`,
+	rosewindow: `<circle cx="32" cy="32" r="24" ${S}/><circle cx="32" cy="32" r="8" ${S}/><path ${S} d="M40 32 L56 32 M37.7 37.7 L49 49 M32 40 L32 56 M26.3 37.7 L15 49 M24 32 L8 32 M26.3 26.3 L15 15 M32 24 L32 8 M37.7 26.3 L49 15"/><circle cx="46.8" cy="38" r="4" ${S}/><circle cx="38.3" cy="46.7" r="4" ${S}/><circle cx="26" cy="46.8" r="4" ${S}/><circle cx="17.3" cy="38.3" r="4" ${S}/><circle cx="17.2" cy="26" r="4" ${S}/><circle cx="25.7" cy="17.3" r="4" ${S}/><circle cx="38" cy="17.2" r="4" ${S}/><circle cx="46.7" cy="25.7" r="4" ${S}/>`,
+	shield: `<path ${S} d="M32 6 L52 14 V30 C52 44 42 52 32 58 C22 52 12 44 12 30 V14 Z M32 19 L34.6 26.4 L42.5 26.6 L36.3 31.4 L38.5 38.9 L32 34.5 L25.5 38.9 L27.7 31.4 L21.5 26.6 L29.4 26.4 Z"/>`,
+	skylight: `<path ${S} d="M8 38 C8 16 56 16 56 38 Z M8 38 H56 M32 16 V38 M19 20 L23 38 M45 20 L41 38 M11 28 H53 M24 44 L20 56 M32 44 V58 M40 44 L44 56"/>`,
+	skyline: `<path ${S} d="M4 56 H60 M8 56 V34 H16 V56 M16 56 V24 H26 V56 M26 56 V12 H34 V56 M30 12 V6 M34 56 V28 H42 V56 M42 56 V18 H52 V56 M52 56 V38 H58 V56 M20 30 H22 M20 38 H22 M46 24 H48 M46 32 H48 M29 20 H31 M29 28 H31"/>`,
+	spraycan: `<path ${S} d="M20 22 H40 V58 H20 Z M24 22 V16 H36 V22 M28 16 V11 H32 V16 M20 32 H40 M20 48 H40"/><circle cx="42" cy="8" r="1.7" ${F}/><circle cx="48" cy="6" r="1.7" ${F}/><circle cx="46" cy="13" r="1.7" ${F}/><circle cx="53" cy="10" r="1.7" ${F}/><circle cx="51" cy="17" r="1.7" ${F}/><circle cx="57" cy="14" r="1.7" ${F}/>`,
+	stacked: `<path ${S} d="M6 10 H58 V28 H6 Z M6 36 H58 V54 H6 Z M12 28 V18 H40 V28 M17 23 H22 M29 23 H34 M24 54 V44 H52 V54 M30 49 H35 M42 49 H47 M48 28 L52 36"/>`,
+	stainedglass: `<path ${S} d="M14 58 V26 C14 12 50 12 50 26 V58 Z M10 58 H54 M32 14 V58 M14 36 H50 M14 26 L32 36 L50 26 M14 48 L32 36 L50 48"/>`,
+	star: `<path ${S} d="M32 7 L38.5 24.1 L56.7 25 L42.5 36.4 L47.3 54 L32 44 L16.7 54 L21.5 36.4 L7.3 25 L25.5 24.1 Z"/>`,
+	statue: `<path ${S} d="M18 58 H46 V48 H18 Z M22 48 V44 H42 V48 M26 44 L28 22 H36 L38 44 Z M36 24 L44 12 M28 24 L22 32"/><circle cx="32" cy="15" r="5" ${S}/>`,
+	sun: `<circle cx="32" cy="32" r="11" ${S}/><path ${S} d="M48 32 L58 32 M45.9 40 L54.5 45 M40 45.9 L45 54.5 M32 48 L32 58 M24 45.9 L19 54.5 M18.1 40 L9.5 45 M16 32 L6 32 M18.1 24 L9.5 19 M24 18.1 L19 9.5 M32 16 L32 6 M40 18.1 L45 9.5 M45.9 24 L54.5 19"/>`,
+	swing: `<path ${S} d="M6 58 L14 10 L22 58 M42 58 L50 10 L58 58 M14 10 H50 M28 10 V40 M36 10 V40 M24 40 H40 M4 58 H60"/>`,
+	tennis: `<ellipse cx="26" cy="24" rx="13" ry="17" ${S}/><path ${S} d="M18 12 V36 M26 7 V41 M34 12 V36 M13 24 H39 M15 16 H37 M15 32 H37 M26 41 V58 M22 58 H30 M44 42 C48 46 48 50 46 54"/><circle cx="48" cy="48" r="7" ${S}/>`,
+	throne: `<path ${S} d="M18 58 V10 H46 V58 M12 34 H52 V42 H12 Z M16 42 V58 M48 42 V58 M24 16 H40 V28 H24 Z M18 10 L22 4 L26 10 L32 4 L38 10 L42 4 L46 10"/>`,
+	token: `<circle cx="32" cy="32" r="24" ${S}/><circle cx="32" cy="32" r="15" ${S}/><path ${S} d="M25 23 L32 32 L39 23 M32 32 V42"/>`,
+	tophat: `<path ${S} d="M18 44 V14 C18 9 46 9 46 14 V44 M8 46 C8 52 56 52 56 46 C56 42 8 42 8 46 Z M18 36 H46"/>`,
+	torch: `<path ${S} d="M24 30 H40 L35 58 H29 Z M22 30 H42 M24 30 C20 22 28 18 30 8 C34 16 36 12 37 7 C44 16 44 24 40 30 M30 38 H34"/>`,
+	trainboard: `<path ${S} d="M6 12 H58 V44 H6 Z M12 20 H38 M12 28 H42 M12 36 H34 M48 20 H52 M48 28 H52 M48 36 H52 M20 12 V4 M44 12 V4 M18 44 L14 58 M46 44 L50 58"/>`,
+	tram: `<path ${S} d="M4 10 L60 22 M26 14 H38 M32 15 V22 M20 22 H44 V46 H20 Z M20 32 H44 M26 24 V32 M32 24 V32 M38 24 V32 M4 58 C12 54 20 62 28 58 C36 54 44 62 52 58"/>`,
+	triumphalarch: `<path ${S} d="M6 14 H58 V20 H6 Z M8 20 V58 H56 V20 M24 58 V40 C24 30 40 30 40 40 V58 M13 26 V52 M51 26 V52 M4 58 H60 M26 14 V8 H38 V14"/>`,
+	tudor: `<path ${S} d="M10 58 V30 L32 10 L54 30 V58 Z M10 30 H54 M10 44 H54 M22 30 V44 M42 30 V44 M22 30 L32 19 L42 30 M28 58 V49 H36 V58 M14 34 L20 41 M50 34 L44 41 M6 58 H58"/>`
 };
 
 const RULES: [RegExp, string][] = [
@@ -312,7 +388,7 @@ export interface StampDesign {
 
 export function stampFor(id: string, name: string): StampDesign {
 	const h = hashOf(id);
-	const art = STATION_ART[id];
+	const art = stationInfo(id);
 	const icon = art?.icon ?? RULES.find(([re]) => re.test(name))?.[1] ?? FALLBACK[h % FALLBACK.length];
 	const shape = (['circle', 'circle', 'octagon', 'ticket'] as const)[(h >>> 3) % 4];
 	const tilt = ((h >>> 7) % 13) - 6;
