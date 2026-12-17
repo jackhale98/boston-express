@@ -191,6 +191,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			const ts = (vp.timestamp ?? 0) * 1000;
 			// A train silent for a quarter of an hour has finished its run or lost its signal.
 			if (ts && nowMs - ts > 15 * 60_000) continue;
+			// The MTA lists trains waiting to start with a position stamped at their departure time: not running yet.
+			if (ts && ts - nowMs > 60_000) continue;
 			const tu = updates.get(trip.tripId);
 			const rawStop = vp.stopId ?? tu?.stops[0]?.stopId;
 			const stop = rawStop ? (net.childToParent[P(rawStop)] ?? (net.stations[P(rawStop)] ? P(rawStop) : null)) : null;

@@ -41,6 +41,7 @@ describe('New York from GTFS-realtime', () => {
 	const tu = [...sfield(1, 'tu1'), ...sfield(3, [...sfield(1, trip('071450_1..N03R', '1')), ...sfield(2, stu('128N', NOW + 60)), ...sfield(2, stu('101N', NOW + 2400))])];
 	const vp = [...sfield(1, 'vp1'), ...sfield(4, [...sfield(1, trip('071450_1..N03R', '1')), ...vfield(4, 1), ...vfield(5, NOW - 30), ...sfield(7, '127N')])];
 	const southbound = [...sfield(1, 'vp2'), ...sfield(4, [...sfield(1, trip('072000_A..S58R', 'A', '12:00:00', 3)), ...vfield(4, 2), ...vfield(5, NOW - 10), ...sfield(7, 'A27S')])];
+	const waiting = [...sfield(1, 'vp4'), ...sfield(4, [...sfield(1, trip('075000_A..S58R', 'A', '12:30:00', 3)), ...vfield(4, 2), ...vfield(5, NOW + 1800), ...sfield(7, 'A02S')])];
 	const stale = [...sfield(1, 'vp3'), ...sfield(4, [...sfield(1, trip('060000_1..N03R', '1')), ...vfield(4, 1), ...vfield(5, NOW - 3600), ...sfield(7, '137N')])];
 
 	it('decodes trips, positions and New York’s extension', () => {
@@ -51,13 +52,14 @@ describe('New York from GTFS-realtime', () => {
 	});
 
 	it('turns positions into trains at parent stations, headed the right way', () => {
-		const v = nycVehicles([decodeFeed(feed(tu, vp, southbound, stale))], net, {}, NOW * 1000);
+		const v = nycVehicles([decodeFeed(feed(tu, vp, southbound, stale, waiting))], net, {}, NOW * 1000);
 		const one = v['nyc:071450_1..N03R'];
 		expect(one).toMatchObject({ routeId: 'nyc:1', stop: 'nyc:127', status: 'STOPPED_AT', direction: 0, label: '11:54 am' });
 		expect(one.headsign).toMatch(/242|Van Cortlandt/);
 		expect(one.lat).toBeCloseTo(net.stations['nyc:127'].lat, 4);
 		expect(v['nyc:072000_A..S58R']).toMatchObject({ routeId: 'nyc:A', stop: 'nyc:A27', direction: 1, status: 'IN_TRANSIT_TO' });
 		expect(v['nyc:060000_1..N03R']).toBeUndefined(); // an hour silent
+		expect(v['nyc:075000_A..S58R']).toBeUndefined(); // waiting at the terminal to start in half an hour
 	});
 
 	it('remembers the station a train came from', () => {
