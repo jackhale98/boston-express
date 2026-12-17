@@ -18,6 +18,8 @@ export interface Strip {
 
 const VERSION = NETWORK_VERSION;
 const MAX_AGE = 24 * 3600_000;
+/** Networks built by CI change when a job runs, not on the MBTA's clock: look for a new one more often. */
+const STATIC_MAX_AGE = 3 * 3600_000;
 const cacheKey = (cityId: string) => (cityId === 'boston' ? 'bx.network' : `bx.network.${cityId}`);
 
 async function fetchMbtaNetwork(): Promise<Network> {
@@ -63,11 +65,11 @@ class NetworkStore {
 		try {
 			const cached = (await idbGet(cacheKey(id)).catch(() => null)) as Network | null;
 			if (this.for !== id) return;
+			const feeds = cityPack(id).feeds;
 			if (cached && cached.version === VERSION) {
 				this.net = cached;
-				if (!force && Date.now() - cached.fetchedAt < MAX_AGE) return;
+				if (!force && Date.now() - cached.fetchedAt < (feeds.kind === 'mbta' ? MAX_AGE : STATIC_MAX_AGE)) return;
 			}
-			const feeds = cityPack(id).feeds;
 			const fresh = feeds.kind === 'mbta' ? await fetchMbtaNetwork() : await fetchStaticNetwork(feeds.network);
 			if (this.for !== id) return;
 			this.net = fresh;

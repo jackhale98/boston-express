@@ -142,7 +142,8 @@ export class NewYork implements CityLive {
 			const text = await res.text();
 			const net = JSON.parse(text) as Network;
 			if (net.version !== NETWORK_VERSION || net.city !== 'nyc') throw new Error('New York network has the wrong version');
-			if (!this.net || net.fetchedAt !== this.net.fetchedAt) {
+			// Any change counts: a rebuild can add lines (the railroads) without a new timetable date.
+			if (!this.net || text !== this.store.get('network:nyc')) {
 				this.setNetwork(net);
 				this.store.put('network:nyc', text);
 			}

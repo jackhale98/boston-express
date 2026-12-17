@@ -71,9 +71,10 @@ sw.addEventListener('fetch', (event) => {
 		(async () => {
 			const cache = await caches.open(SHELL);
 			const path = url.pathname;
-			// The page itself is network-first so a new deploy shows up on the next open;
-			// hashed build files and icons are cache-first.
-			if (req.mode !== 'navigate' && ASSETS.includes(path)) {
+			// The page itself is network-first so a new deploy shows up on the next open; so are the data
+			// files (networks, the almanac), which the nightly jobs change between app releases. Hashed
+			// build files and icons are cache-first.
+			if (req.mode !== 'navigate' && ASSETS.includes(path) && !path.includes('/data/')) {
 				const hit = await cache.match(path);
 				if (hit) return hit;
 			}
@@ -81,7 +82,11 @@ sw.addEventListener('fetch', (event) => {
 				const res = await fetch(req);
 				return res;
 			} catch {
-				// Offline navigation: serve the app shell; hash routing does the rest.
+				// Offline: the cached data file, or for a navigation the app shell (hash routing does the rest).
+				if (req.mode !== 'navigate') {
+					const hit = await cache.match(path);
+					if (hit) return hit;
+				}
 				const shell = (await cache.match(req)) ?? (await cache.match(abs('')));
 				return shell ?? new Response('Offline', { status: 503 });
 			}
