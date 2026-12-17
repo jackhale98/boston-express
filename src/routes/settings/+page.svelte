@@ -133,7 +133,7 @@
 	{/if}
 
 	<h2>About</h2>
-	<p class="small">Boston Express Co. is an unofficial, open-source app. It isn’t affiliated with or endorsed by the MBTA. Data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and may lag or be wrong, so check official sources before you travel. Map data © OpenStreetMap contributors, tiles by OpenFreeMap.</p>
+	<p class="small">Boston Express Co. is an unofficial, open-source app. It isn’t affiliated with or endorsed by the MBTA. Data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 topographic sheets, in the public domain.</p>
 	<p class="small"><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
 </section>
 

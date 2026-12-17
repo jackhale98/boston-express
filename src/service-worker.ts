@@ -10,9 +10,12 @@ import { version } from '$app/env';
 const sw = self as unknown as ServiceWorkerGlobalScope;
 const SHELL = `shell-${version}`;
 const FONTS = 'fonts-v1';
+const OLDMAP = 'oldmap-v1';
+// The close-up survey tiles (about 10 MB) are cached as they're viewed, never precached.
+const isOldTile = (p: string) => /\/data\/oldmap\/z[1-9]\//.test(p);
 // Manifest paths are relative to the base path; the worker's scope is that base.
 const abs = (p: string) => new URL(p.replace(/^\//, ''), sw.registration.scope).pathname;
-const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs);
+const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs).filter((p) => !isOldTile(p));
 
 sw.addEventListener('install', (event) => {
 	// Add files one by one so a single missing file can't block an update.
@@ -28,7 +31,7 @@ sw.addEventListener('activate', (event) => {
 	event.waitUntil(
 		caches
 			.keys()
-			.then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS).map((k) => caches.delete(k))))
+			.then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS && k !== OLDMAP).map((k) => caches.delete(k))))
 			.then(() => sw.clients.claim())
 	);
 });
@@ -51,6 +54,18 @@ sw.addEventListener('fetch', (event) => {
 		return;
 	}
 	if (url.origin !== sw.location.origin) return;
+	if (isOldTile(url.pathname)) {
+		event.respondWith(
+			caches.open(OLDMAP).then(async (c) => {
+				const hit = await c.match(req);
+				if (hit) return hit;
+				const res = await fetch(req);
+				if (res.ok) c.put(req, res.clone());
+				return res;
+			})
+		);
+		return;
+	}
 
 	event.respondWith(
 		(async () => {

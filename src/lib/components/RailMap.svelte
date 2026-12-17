@@ -123,6 +123,57 @@
 		}
 	});
 
+	// The 1893-1903 USGS survey sheets under the lines, built by the old-map job; optional too.
+	type OldImg = { href: string; level: number; west: number; south: number; east: number; north: number };
+	let old = $state<{ attribution: string; levels: { level: number; pxPerDeg: number }[]; images: OldImg[] } | null>(null);
+	let oldOn = $state(true);
+	onMount(async () => {
+		try {
+			oldOn = localStorage.getItem('bx.oldmap') !== 'off';
+		} catch {
+			/* storage blocked */
+		}
+		try {
+			const res = await fetch(new URL('data/oldmap/index.json', document.baseURI));
+			if (res.ok) old = await res.json();
+		} catch {
+			/* no old map yet */
+		}
+	});
+	function toggleOld() {
+		oldOn = !oldOn;
+		try {
+			localStorage.setItem('bx.oldmap', oldOn ? 'on' : 'off');
+		} catch {
+			/* storage blocked */
+		}
+	}
+	const showOld = $derived(!!old && oldOn);
+	// Always the overview sheet; on top, only the tiles in view at the first level sharp enough for this zoom.
+	const oldTiles = $derived.by(() => {
+		if (!old || !oldOn) return [];
+		const want = ((COS * K) / upp) * (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
+		const levels = [...old.levels].sort((a, b) => a.level - b.level);
+		const pick = levels.find((l) => l.pxPerDeg >= want) ?? levels[levels.length - 1];
+		const west = LON0 + view.x / (COS * K),
+			east = LON0 + (view.x + view.w) / (COS * K),
+			north = LAT0 - view.y / K,
+			south = LAT0 - (view.y + vh) / K;
+		return old.images
+			.filter(
+				(i) =>
+					i.level === 0 ||
+					(pick.level > 0 && i.level === pick.level && i.east > west && i.west < east && i.north > south && i.south < north)
+			)
+			.map((i) => ({
+				href: new URL('data/oldmap/' + i.href, document.baseURI).href,
+				x: px(i.west),
+				y: py(i.north),
+				w: px(i.east) - px(i.west),
+				h: py(i.south) - py(i.north)
+			}));
+	});
+
 	function fit(ids: string[]) {
 		const pts = (ids.length ? ids : stations.filter((s) => !s.commuter).map((s) => s.id))
 			.map((id) => net?.stations[id])
@@ -241,7 +292,15 @@
 		onpointercancel={up}
 		onwheel={wheel}
 	>
-		{#each water as d, i (i)}<path class="water" {d} />{/each}
+		{#if showOld}
+			<g class="old" class:faint={quiet}>
+				{#each oldTiles as t (t.href)}
+					<image href={t.href} x={t.x} y={t.y} width={t.w} height={t.h} preserveAspectRatio="none" />
+				{/each}
+			</g>
+		{:else}
+			{#each water as d, i (i)}<path class="water" {d} />{/each}
+		{/if}
 
 		{#each lines as l, i (i)}
 			<path
@@ -291,7 +350,11 @@
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
 		<button onclick={() => fit(focus)} aria-label="Show the whole area">Fit</button>
 		<button onclick={() => (crOn = !crOn)} aria-pressed={crOn} aria-label="Show Commuter Rail" class="cr">CR</button>
+		{#if old}
+			<button onclick={toggleOld} aria-pressed={oldOn} aria-label="Show the 1903 survey map" class="cr">1903</button>
+		{/if}
 	</div>
+	{#if showOld}<p class="credit">Survey of 1893–1903, U.S. Geological Survey</p>{/if}
 </div>
 
 <style>
@@ -315,6 +378,26 @@
 		fill: color-mix(in srgb, var(--rule) 55%, var(--paper-2));
 		stroke: var(--ink-2);
 		stroke-width: 0.12;
+	}
+	/* The survey sheets, toned to the ledger paper so the lines stay the loudest thing. */
+	.old {
+		filter: grayscale(1) sepia(0.45) contrast(0.85) brightness(1.04);
+		mix-blend-mode: multiply;
+		opacity: 0.62;
+		pointer-events: none;
+	}
+	.old.faint {
+		opacity: 0.4;
+	}
+	.credit {
+		position: absolute;
+		left: 8px;
+		bottom: 4px;
+		margin: 0;
+		font-size: 0.7rem;
+		font-style: italic;
+		color: var(--ink-2);
+		pointer-events: none;
 	}
 	.line {
 		fill: none;
@@ -393,6 +476,9 @@
 	.ctl button:nth-child(3),
 	.ctl button.cr {
 		font-size: 0.85rem;
+	}
+	.ctl button:nth-child(5) {
+		font-size: 0.75rem;
 	}
 	.ctl button.cr[aria-pressed='true'] {
 		background: var(--ink);
