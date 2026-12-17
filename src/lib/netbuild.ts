@@ -77,7 +77,8 @@ export const SHORT: Record<string, string> = {
 	'CR-Lowell': 'LWL',
 	'CR-Needham': 'NDM',
 	'CR-Newburyport': 'NBP',
-	'CR-Providence': 'PVD'
+	'CR-Providence': 'PVD',
+	'Boat-EastBoston': 'EB'
 };
 
 export function modeOf(type: number): Mode {
