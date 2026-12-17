@@ -478,9 +478,11 @@ function catchUp(s: GameState, ctx: Ctx) {
 
 export function routeOptionsFor(s: GameState, ctx: Ctx, from: string, to: string, alerts: AlertView[] = [], kind?: CargoKind): RouteOption[] {
 	const avoidRoutes = new Set<string>();
+	const avoidStops = new Map<string, Set<string>>();
 	for (const a of alerts) {
-		if (a.lifecycle === 'UPCOMING') continue;
-		if (['SUSPENSION', 'SHUTTLE'].includes(a.effect) && !a.stops.length) a.routes.forEach((r) => avoidRoutes.add(r));
+		if (a.lifecycle === 'UPCOMING' || !['SUSPENSION', 'SHUTTLE'].includes(a.effect)) continue;
+		if (!a.stops.length) a.routes.forEach((r) => avoidRoutes.add(r));
+		else for (const r of a.routes) a.stops.forEach((s) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(s));
 	}
 	const noHandling = new Set<string>();
 	for (const a of alerts) {
@@ -489,7 +491,7 @@ export function routeOptionsFor(s: GameState, ctx: Ctx, from: string, to: string
 		if (kind === 'heavy' && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 	}
 	noHandling.delete(from);
-	return options(ctx.net, ctx.graph, from, to, { avoidRoutes, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) });
+	return options(ctx.net, ctx.graph, from, to, { avoidRoutes, avoidStops, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) });
 }
 
 export function etaMinutes(s: GameState, sh: Shipment, now: number): number {

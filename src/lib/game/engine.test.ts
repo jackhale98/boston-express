@@ -178,3 +178,13 @@ describe('pay and board', () => {
 		expect(serviceDay(Date.parse('2026-12-17T15:00:00Z'))).toBe('2026-12-17');
 	});
 });
+
+describe('planning around disruptions', () => {
+	it('will not plan through a suspended stretch', async () => {
+		const { routeOptionsFor } = await import('./engine');
+		const s = newGame(T0);
+		const alert = { id: 'x', effect: 'SHUTTLE', severity: 7, routes: ['B'], stops: ['s5'], short: 'Shuttles', lifecycle: 'NEW' };
+		expect(routeOptionsFor(s, ctx(T0), 's1', 's6', [alert])).toHaveLength(0);
+		expect(routeOptionsFor(s, ctx(T0), 's1', 's4', [alert]).length).toBeGreaterThan(0);
+	});
+});

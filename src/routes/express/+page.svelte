@@ -52,7 +52,7 @@
 		const r = net.routes.find((x) => x.id === leg?.routeId);
 		switch (l.state) {
 			case 'waiting':
-				return `${l.crates} crates waiting at ${name(l.at)} for a ${r?.name ?? ''} train toward ${name(leg.to)}`;
+				return `${l.crates} crates waiting at ${name(l.at)} for the next ${r?.name ?? ''} train toward ${name(leg.to)}`;
 			case 'handling':
 				return `${l.crates} crates changing trains at ${name(l.at)}, ready in ${Math.max(0, Math.ceil((l.readyAt - now) / 60_000))} min`;
 			case 'riding':
@@ -201,7 +201,7 @@
 		<ol class="wirelog">
 			{#each s.log.slice(0, 15) as m, i (i)}
 				<li class="wire {m.kind}">
-					<span class="t num">{new Date(m.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+					<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
 					{m.text}
 				</li>
 			{/each}

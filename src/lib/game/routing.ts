@@ -83,6 +83,8 @@ export function rejectsFor(net: Network, accept: Accept[]): string[] {
 
 export interface PlanOptions {
 	avoidRoutes?: Set<string>;
+	/** Per-route stations a suspension or shuttle covers: no train runs into or out of them on that route. */
+	avoidStops?: Map<string, Set<string>>;
 	noHandling?: Set<string>; // stations where cargo cannot be loaded or unloaded
 	handlingMinutes?: number;
 	penalty?: Map<string, number>; // per-route cost multiplier, used to find alternatives
@@ -143,6 +145,8 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 		}
 		for (const e of g[n.station] ?? []) {
 			if (o.avoidRoutes?.has(e.routeId)) continue;
+			const cut = o.avoidStops?.get(e.routeId);
+			if (cut && (cut.has(n.station) || cut.has(e.to))) continue;
 			const changing = n.route !== e.routeId;
 			if (changing && o.noHandling?.has(n.station)) continue;
 			// Arriving somewhere we cannot unload is fine only if we ride through.
