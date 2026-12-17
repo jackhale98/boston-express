@@ -173,7 +173,12 @@ def elevator_outages(
     alerts: pl.DataFrame, child_to_parent: dict[str, str], window_start: int, window_end: int
 ) -> list[dict]:
     """Hours each station had at least one elevator out, inside [window_start, window_end] (POSIX s)."""
-    a = alerts.filter(pl.col("effect") == "ELEVATOR_CLOSURE")
+    # The archive stores GTFS-realtime effects: elevator closures are ACCESSIBILITY_ISSUE with
+    # effect_detail ELEVATOR_CLOSURE (confirmed from the archive's schema and values).
+    cond = pl.col("effect") == "ELEVATOR_CLOSURE"
+    if "effect_detail" in alerts.columns:
+        cond = cond | (pl.col("effect_detail") == "ELEVATOR_CLOSURE")
+    a = alerts.filter(cond)
     if a.height == 0:
         return []
     # Keep the newest version of each alert's periods.

@@ -106,6 +106,7 @@ def load_child_to_parent() -> dict[str, str]:
 ALERT_COLUMNS = [
     "id",
     "effect",
+    "effect_detail",
     "last_modified_timestamp",
     "closed_timestamp",
     "active_period.start_timestamp",
@@ -118,7 +119,7 @@ ALERT_COLUMNS = [
 def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
     """Scan the (large) alerts archive lazily so only matching row groups are fetched; fall back to
     downloading the whole file if the remote scan is not supported."""
-    filt = (pl.col("effect") == "ELEVATOR_CLOSURE") & (
+    filt = ((pl.col("effect_detail") == "ELEVATOR_CLOSURE") | (pl.col("effect") == "ELEVATOR_CLOSURE")) & (
         pl.col("active_period.end_timestamp").is_null() | (pl.col("active_period.end_timestamp") >= window_start)
     )
     try:
