@@ -4,11 +4,13 @@
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
 	import type { Leg } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
-	import { network } from '#lib/network.svelte.ts';
+	import { network, routeById } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
 	import MarginChart from '#lib/game/ui/MarginChart.svelte';
 	import RouteLadder from '#lib/components/RouteLadder.svelte';
+	import StationPicker from '#lib/components/StationPicker.svelte';
+	import CargoIcon from '#lib/game/ui/CargoIcon.svelte';
 	import {
 		basePay,
 		CARGO,
@@ -33,13 +35,14 @@
 		type Rules,
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
-	import { CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
+	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
 	import { bookingJobs } from '#lib/game/contracts.ts';
 	import { bookingSlots } from '#lib/game/engine/bookings.ts';
-	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { haversineKm } from '#lib/geo.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
 	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
@@ -73,9 +76,111 @@
 	const officesOpen = $derived(unlocked(home, homeTier, 'offices'));
 	const nextOffice = $derived(s ? officeCost(Object.keys(s.offices).length) : 0);
 	let at = $state<string | null>(null);
-	const shown = $derived(at ? available.filter((c) => c.from === at || c.to === at || c.via === at) : available);
+	// The contracts tab lists every job; the station filter belongs to the map on the other tabs.
+	const shown = $derived(available);
 	const openable = $derived(office ? shown.filter((c) => kindTier(city, c.kind) <= tier) : []);
 	const locked = $derived(office ? shown.filter((c) => kindTier(city, c.kind) > tier) : shown);
+
+	// ---- the job list: sorted and filtered, each job a row that opens into its waybill ----
+	type SortKey = 'pay' | 'rate' | 'soon' | 'near';
+	type ShowKey = 'all' | 'special' | 'direct' | 'now';
+	const SORTS: [SortKey, string][] = [
+		['pay', 'Highest pay'],
+		['rate', 'Pay per minute'],
+		['soon', 'Closing soonest'],
+		['near', 'Nearest a station']
+	];
+	const SHOWS: [ShowKey, string][] = [
+		['all', 'Every job'],
+		['special', 'Special jobs'],
+		['direct', 'No changes'],
+		['now', 'Can take now']
+	];
+	const remembered = <T extends string>(key: string, fallback: T, ok: readonly T[]): T => {
+		try {
+			const v = localStorage.getItem(key) as T | null;
+			return v && ok.includes(v) ? v : fallback;
+		} catch {
+			return fallback;
+		}
+	};
+	let sortBy = $state<SortKey>(remembered('bx.jobsort', 'pay', ['pay', 'rate', 'soon', 'near']));
+	let showOnly = $state<ShowKey>(remembered('bx.jobshow', 'all', ['all', 'special', 'direct', 'now']));
+	let nearTo = $state('');
+	$effect(() => {
+		try {
+			localStorage.setItem('bx.jobsort', sortBy);
+			localStorage.setItem('bx.jobshow', showOnly);
+		} catch {
+			/* storage blocked */
+		}
+	});
+	const payOf = (c: Contract) => Math.round(basePay(c, city, tier) * 1.2 * (1 + trustBonus(c.client ? (s?.clients[c.client]?.trust ?? 0) : 0)));
+	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch);
+	// The lines each job would most likely ride, for the row's coloured dashes: planned once per job.
+	const linesMemo = new Map<string, string[]>();
+	function linesOf(c: Contract): string[] {
+		const key = `${c.id}|${network.net?.fetchedAt ?? 0}`;
+		const hit = linesMemo.get(key);
+		if (hit) return hit;
+		const ctx = game.ctx();
+		let ids: string[] = [];
+		if (ctx) {
+			const a = plan(ctx.net, ctx.graph, c.from, c.via ?? c.to);
+			const b = c.via ? plan(ctx.net, ctx.graph, c.via, c.to) : [];
+			ids = [...(a ?? []), ...(b ?? [])].filter((l) => l.routeId !== WALK).map((l) => l.routeId);
+		}
+		linesMemo.set(key, ids);
+		return ids;
+	}
+	/** When a job stops being on offer today, for "closing soonest". */
+	function closesAt(c: Contract): number {
+		if (c.open) return c.open[1];
+		const day = game.day || '';
+		if (c.hours) return Date.parse(`${day}T${String(c.hours[1]).padStart(2, '0')}:00:00-05:00`);
+		if (c.booking) {
+			const due = s?.bookings?.find((b) => b.offer.id === c.booking)?.due;
+			if (due) return Date.parse(`${due}T23:59:00-05:00`);
+		}
+		return Date.parse(`${day}T23:59:00-05:00`) + 3 * 3600_000;
+	}
+	function canTakeNow(c: Contract): boolean {
+		if (!s) return false;
+		const { hour } = bostonClock(now);
+		if (c.hours && (hour < c.hours[0] || hour >= c.hours[1])) return false;
+		if (c.open && (now < c.open[0] || now > c.open[1])) return false;
+		if (c.needs && s.upgrades[c.needs.upgrade] < c.needs.level) return false;
+		return boardJobs < slots(s.upgrades.depot) + (extra?.depot ?? 0);
+	}
+	const listed = $derived.by(() => {
+		let list = openable;
+		if (showOnly === 'special') list = list.filter(special);
+		else if (showOnly === 'direct') list = list.filter((c) => new Set(linesOf(c)).size <= 1);
+		else if (showOnly === 'now') list = list.filter(canTakeNow);
+		const st = sortBy === 'near' && nearTo ? network.net?.stations[nearTo] : undefined;
+		const km = (id: string) => (st && network.net?.stations[id] ? haversineKm(st.lat, st.lon, network.net.stations[id].lat, network.net.stations[id].lon) : 0);
+		const key = (c: Contract): number =>
+			sortBy === 'rate' ? -payOf(c) / Math.max(10, c.bestMin) : sortBy === 'soon' ? closesAt(c) : sortBy === 'near' && st ? km(c.from) : -payOf(c);
+		return [...list].sort((a, b) => key(a) - key(b));
+	});
+	const jobStations = $derived([...new Set(openable.flatMap((c) => [c.from, c.to]))].sort((a, b) => name(a).localeCompare(name(b))));
+	const pickerLines = $derived(
+		(network.net?.routes ?? []).filter((r) => r.mode !== 'bus').map((r) => ({ id: r.id, name: r.name, color: r.color, short: r.short }))
+	);
+	function tagOf(c: Contract): string | null {
+		if (c.rescue) return 'Rescue';
+		if (c.open) return `Rush, until ${clockWords(c.open[1])}`;
+		if (c.booking) {
+			const b = s?.bookings?.find((x) => x.offer.id === c.booking);
+			return `Load ${Number(c.id.split('#load')[1])} of ${b?.offer.loads ?? '?'}`;
+		}
+		if (c.event?.type === 'season') return c.event.reason;
+		if (c.event) return 'Live job';
+		if (c.branch) return 'Your branch';
+		return null;
+	}
+	const frameOf = (c: Contract) =>
+		c.rescue ? 'rescue' : c.open ? 'rush' : c.booking ? 'booking' : c.event?.type === 'season' ? 'season' : c.event ? 'live' : c.branch ? 'branch' : '';
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
@@ -318,7 +423,7 @@
 		</div>
 	</section>
 
-	{#if tab === 'transit' || tab === 'contracts' || tab === 'company'}
+	{#if tab === 'transit' || tab === 'company'}
 		<RailMap
 			height="38vh"
 			{marks}
@@ -341,12 +446,6 @@
 			{#if tab === 'company'}
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" class="k-branch" /></svg>Your branch office</li>
 				<li class="muted">Tap a station to open one there</li>
-			{:else if tab === 'contracts' && openContract}
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Pick up</li>
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-to" /></svg>Deliver</li>
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line" /></svg>The route you picked</li>
-			{:else if tab === 'contracts'}
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Jobs waiting here; tap one</li>
 			{:else if active.length}
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Picked up</li>
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-to" /></svg>Delivering to</li>
@@ -476,84 +575,146 @@
 				<h2 class="bookings-head">Today’s jobs</h2>
 			{/if}
 			<p class="small muted">Every company sees the same board for {dayWords(game.day)}. Pay shown is the most you can earn, on time.</p>
-			{#if at}
-				<p class="filter">
-					Jobs at <b>{name(at)}</b>.
-					<button class="btn small" onclick={() => (at = null)}>Show all</button>
-				</p>
+			{#if openable.length}
+				<div class="sorter">
+					<label>
+						<span class="small muted">Sort</span>
+						<select bind:value={sortBy}>
+							{#each SORTS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+						</select>
+					</label>
+					<label>
+						<span class="small muted">Show</span>
+						<select bind:value={showOnly}>
+							{#each SHOWS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+						</select>
+					</label>
+				</div>
+				{#if sortBy === 'near'}
+					<div class="near">
+						<StationPicker
+							label="Near"
+							bind:value={nearTo}
+							stations={jobStations}
+							lines={pickerLines}
+							linesOf={(id) => network.net?.stations[id]?.routes ?? []}
+							{name}
+						/>
+					</div>
+				{/if}
+				{#if listed.length === 0}<p class="muted">No jobs match. Try showing every job.</p>{/if}
 			{/if}
-			{#if at && shown.length === 0}<p class="muted">No jobs start or end here today.</p>{/if}
-			{#each openable as c (c.id)}
-				{@const client = c.client ? clientById(city, c.client) : undefined}
-				{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
-				<article class="contract" class:rescue={c.rescue} class:live={c.event || c.open} class:branch={c.branch}>
-					{#if c.event}<p class="tag small">{c.event.type === 'season' ? `${c.event.reason}.` : `Live job: ${c.event.reason}.`}</p>{/if}
-					{#if c.booking}<p class="tag small">Long contract: load {Number(c.id.split('#load')[1])} of {s?.bookings?.find((b) => b.offer.id === c.booking)?.offer.loads}.</p>{/if}
-					{#if c.open}<p class="tag small">Rush job: take it by {clockWords(c.open[1])}. Pays 50% more, on a tight window.</p>{/if}
-					{#if c.branch}<p class="tag small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
-					<header>
-						<h3>{c.rescue ? 'Rescue: ' : ''}{c.crates} {c.goods}</h3>
-						<span class="pay num">${Math.round(basePay(c, city, tier) * 1.2 * (1 + trustBonus(trust)))}</span>
-					</header>
-					<p>
-						<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at <a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
-						<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
-					</p>
-					{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
-					{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
-					{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
-					{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
-					{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
-					{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
-					{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
-					{#if c.needs && s.upgrades[c.needs.upgrade] < c.needs.level}
-						<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
-					{/if}
-					<button class="btn small" onclick={() => planFor(c)} aria-expanded={open === c.id}>{open === c.id ? 'Close' : 'Plan a route'}</button>
-					{#if open === c.id}
-						{#if opts.length === 0}
-							<p class="no-way">{why?.text || 'No way through right now. A line may be suspended or an elevator out.'}</p>
-							{#if why?.option}
-								<h3 class="small muted would">The way it would go</h3>
-								<RouteLadder legs={why.option.legs} blocked={why.blocked} />
-							{/if}
-						{:else}
-							<fieldset>
-								<legend class="small muted">Choose how it travels</legend>
-								{#each opts as o, i (i)}
-									<label class="opt">
-										<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
-										<span class="legs">
-											{#each o.legs as l, j (j)}
-												{#if l.routeId === WALK}<span class="cart small">cart</span>{:else}<Chip id={l.routeId} link={false} />{/if}
-											{/each}
+			<div class="jobs">
+				{#each listed as c (c.id)}
+					{@const client = c.client ? clientById(city, c.client) : undefined}
+					{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
+					{@const pay = payOf(c)}
+					{@const tag = tagOf(c)}
+					{@const isOpen = open === c.id}
+					<article class="job {frameOf(c)}" class:open={isOpen}>
+						<button class="row" onclick={() => planFor(c)} aria-expanded={isOpen}>
+							<CargoIcon kind={c.kind} />
+							<span class="what">
+								<span class="title">{c.crates} {c.goods}</span>
+								{#if tag}<span class="stamp">{tag}</span>{/if}
+								<span class="ends small">{name(c.from)} to {name(c.to)}</span>
+								{#if c.booking}
+									{@const b = s.bookings?.find((x) => x.offer.id === c.booking)}
+									{#if b}
+										<span class="pips" aria-hidden="true">
+											{#each Array(b.offer.loads) as _, i (i)}<span class:done={i < b.done} class:riding={i >= b.done && i < b.taken}></span>{/each}
 										</span>
-										<span class="num">~{o.minutes} min</span>
-										<span class="num">${o.tariff}</span>
-										<span class="small meta"
-											><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin)}.
-											<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
-											{#if o.lastCall}
-												<span class="lastcall"
-													>Last trains: service ends around {endOfServiceWords(Date.now())}; this route needs about {o.minutes} min{o.lastCall.status === 'miss'
-														? ', so it won’t make it tonight and will wait for the morning trains'
-														: ', so it’s a close call'}.</span
+									{/if}
+								{:else if c.open}
+									<span class="countdown" aria-hidden="true"
+										><span style:width="{Math.max(0, Math.min(100, ((c.open[1] - now) / (c.open[1] - c.open[0])) * 100))}%"></span></span
+									>
+								{:else}
+									<span class="dashes" aria-hidden="true">
+										{#each linesOf(c) as r, i (i)}<span style:background={routeById(network.net!, r)?.color ?? 'var(--ink)'}></span>{/each}
+									</span>
+								{/if}
+							</span>
+							<span class="money">
+								<b class="num">${pay}</b>
+								{#if c.booking}
+									{@const b = s.bookings?.find((x) => x.offer.id === c.booking)}
+									{#if b}<span class="small muted">+${b.offer.bonus} at the end</span>{/if}
+								{:else}
+									<span class="small muted num">${(pay / Math.max(10, c.bestMin)).toFixed(2)} a min</span>
+								{/if}
+							</span>
+						</button>
+						{#if isOpen}
+							<div class="ticket">
+								<p>
+									<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
+										<a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
+									<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
+								</p>
+								{#if opts[choice]}
+									{@const spare = c.windowMin - opts[choice].minutes}
+									<div class="spare" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / c.windowMin) * 100)}%"></span></div>
+									<p class="small muted">{spare >= 0 ? `About ${spare} min to spare on this route.` : `This route runs about ${-spare} min past the window.`}</p>
+								{/if}
+								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
+								{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
+								{#if c.open}<p class="small">Rush job: take it by {clockWords(c.open[1])}. Pays 50% more, on a tight window.</p>{/if}
+								{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
+								{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
+								{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
+								{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
+								{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
+								{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
+								{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
+								{#if c.needs && s.upgrades[c.needs.upgrade] < c.needs.level}
+									<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
+								{/if}
+								{#if opts.length === 0}
+									<p class="no-way">{why?.text || 'No way through right now. A line may be suspended or an elevator out.'}</p>
+									{#if why?.option}
+										<h3 class="small muted would">The way it would go</h3>
+										<RouteLadder legs={why.option.legs} blocked={why.blocked} />
+									{/if}
+								{:else}
+									<fieldset>
+										<legend class="small muted">Choose how it travels</legend>
+										{#each opts as o, i (i)}
+											<label class="opt">
+												<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
+												<span class="legs">
+													{#each o.legs as l, j (j)}
+														{#if l.routeId === WALK}<span class="cart small">cart</span>{:else}<Chip id={l.routeId} link={false} />{/if}
+													{/each}
+												</span>
+												<span class="num">~{o.minutes} min</span>
+												<span class="num">${o.tariff}</span>
+												<span class="small meta"
+													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin)}.
+													<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
+													{#if o.lastCall}
+														<span class="lastcall"
+															>Last trains: service ends around {endOfServiceWords(Date.now())}; this route needs about {o.minutes} min{o.lastCall.status === 'miss'
+																? ', so it won’t make it tonight and will wait for the morning trains'
+																: ', so it’s a close call'}.</span
+														>
+													{/if}</span
 												>
-											{/if}</span
-										>
-									</label>
-								{/each}
-							</fieldset>
-							{#if opts[choice]}
-								<RouteLadder legs={opts[choice].legs} />
-							{/if}
-							<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff}>
-								Take it for ${opts[choice]?.tariff ?? 0} tariff
-							</button>
+											</label>
+										{/each}
+									</fieldset>
+									{#if opts[choice]}
+										<RouteLadder legs={opts[choice].legs} />
+									{/if}
+									<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff}>
+										Take it for ${opts[choice]?.tariff ?? 0} tariff
+									</button>
+								{/if}
+							</div>
 						{/if}
-					{/if}
-				</article>
-			{/each}
+					</article>
+				{/each}
+			</div>
 			{#if locked.length}
 				<details class="locked">
 					<summary>{office ? `${locked.length} more jobs need a higher charter` : `${locked.length} jobs on today’s board`}</summary>
@@ -564,7 +725,7 @@
 					</ul>
 				</details>
 			{/if}
-			{#if openable.length === 0 && !at && office}
+			{#if openable.length === 0 && office}
 				<p class="muted">You’ve taken every job you can today. A new board is posted when service starts tomorrow.</p>
 			{/if}
 		{:else if tab === 'company'}
@@ -920,27 +1081,197 @@
 		align-items: center;
 		gap: 8px;
 	}
-	.contract {
+	/* ---- the job list ---- */
+	.sorter {
+		display: flex;
+		gap: 10px;
+		margin: 4px 0 10px;
+	}
+	.sorter label {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.sorter select {
+		width: 100%;
+		font: inherit;
+		padding: 8px 10px;
 		border: 2px solid var(--ink);
-		padding: 10px 12px 12px;
-		margin-bottom: 12px;
+		background: var(--paper);
+		color: var(--ink);
+		border-radius: 0;
+	}
+	.near {
+		margin-bottom: 10px;
+	}
+	.jobs {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.job {
+		border: 2px solid var(--ink);
 		background: var(--paper);
 	}
-	.contract.rescue {
-		border-color: var(--oxblood);
-		border-width: 3px;
+	.job .row {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 12px;
+		width: 100%;
+		padding: 10px 12px;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
 	}
-	.contract.live {
+	.job .row:focus-visible {
+		outline: 3px solid var(--brass);
+		outline-offset: -3px;
+	}
+	.what {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.what .title {
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1.1rem;
+		line-height: 1.15;
+	}
+	.what .ends {
+		color: var(--ink-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* A rubber-stamp tag for special work: the job's own ink, a box, a slight tilt. */
+	.stamp {
+		align-self: flex-start;
+		margin: 2px 0 1px;
+		padding: 0 6px;
+		border: 1.5px solid currentColor;
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.02em;
+		transform: rotate(-1.5deg);
+		color: var(--ink-2);
+	}
+	.dashes {
+		display: flex;
+		gap: 3px;
+		margin-top: 5px;
+	}
+	.dashes span {
+		width: 20px;
+		height: 4px;
+	}
+	.pips {
+		display: flex;
+		gap: 3px;
+		margin-top: 5px;
+	}
+	.pips span {
+		flex: 1;
+		max-width: 20px;
+		height: 7px;
+		border: 1.5px solid var(--signal);
+	}
+	.pips span.riding {
+		background: color-mix(in srgb, var(--signal) 35%, transparent);
+	}
+	.pips span.done {
+		background: var(--signal);
+	}
+	.countdown {
+		display: block;
+		height: 5px;
+		margin-top: 6px;
+		background: color-mix(in srgb, var(--brass) 20%, transparent);
+	}
+	.countdown span {
+		display: block;
+		height: 100%;
+		background: var(--brass);
+	}
+	.money {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		text-align: right;
+	}
+	.money b {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 1.35rem;
+		line-height: 1.1;
+	}
+	/* Special work, each in its own frame. */
+	.job.rescue {
+		border-color: var(--oxblood);
+		border-left-width: 8px;
+	}
+	.job.rescue .stamp {
+		color: var(--oxblood);
+	}
+	.job.rush {
 		border-color: var(--brass);
 		border-width: 3px;
 	}
-	.contract.branch {
+	.job.rush .stamp {
+		color: var(--caution);
+	}
+	.job.booking {
+		border-color: var(--signal);
+		border-left: 8px double var(--signal);
+	}
+	.job.booking .stamp {
+		color: var(--signal);
+	}
+	.job.season {
+		border-color: var(--brass);
+		background: color-mix(in srgb, var(--lamp) 22%, var(--paper));
+	}
+	.job.season .stamp {
+		color: var(--below);
+	}
+	.job.live {
+		border-color: var(--harbor);
+		border-left-width: 8px;
+	}
+	.job.live .stamp {
+		color: var(--harbor);
+	}
+	.job.branch {
 		border-style: double;
 		border-width: 4px;
 	}
-	.tag {
-		margin: -2px 0 6px;
-		font-weight: 600;
+	/* The opened waybill: a perforation, then everything about the job. */
+	.ticket {
+		margin: 0 12px;
+		padding: 10px 0 12px;
+		border-top: 2px dashed var(--rule);
+	}
+	.ticket p {
+		margin: 0 0 4px;
+	}
+	.spare {
+		height: 7px;
+		margin: 8px 0 2px;
+		background: color-mix(in srgb, var(--ink) 12%, transparent);
+	}
+	.spare span {
+		display: block;
+		height: 100%;
+		background: var(--signal);
+	}
+	.spare span.tight {
+		background: var(--caution);
 	}
 	.lastcall {
 		display: block;
@@ -982,23 +1313,6 @@
 		display: inline-block;
 		min-width: 8.5em;
 		color: var(--ink-2);
-	}
-	article header {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 8px;
-	}
-	article h3 {
-		margin: 0 0 4px;
-	}
-	.contract p {
-		margin-bottom: 4px;
-	}
-	.pay {
-		font-family: var(--display);
-		font-weight: 800;
-		font-size: 1.4rem;
 	}
 	fieldset {
 		border: 0;
