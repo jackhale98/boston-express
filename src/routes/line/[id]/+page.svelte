@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import Chip from '#lib/components/Chip.svelte';
-	import LiveMap from '#lib/components/LiveMap.svelte';
+	import RailMap from '#lib/components/RailMap.svelte';
 	import Strip from '#lib/components/Strip.svelte';
 	import { live, routeHealth, serviceAlerts } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
@@ -19,7 +19,7 @@
 {#if !route}
 	<section class="pad"><h1>Unknown line</h1></section>
 {:else}
-	{#key id}<LiveMap height="34vh" focus={stations} />{/key}
+	{#key id}<RailMap height="34vh" focus={stations} />{/key}
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
 		<h1>{route.name}</h1>

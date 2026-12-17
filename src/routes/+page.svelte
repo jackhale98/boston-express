@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Chip from '#lib/components/Chip.svelte';
-	import LiveMap from '#lib/components/LiveMap.svelte';
+	import RailMap from '#lib/components/RailMap.svelte';
 	import Strip from '#lib/components/Strip.svelte';
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -20,7 +20,7 @@
 	const healthWord = { normal: 'Running normally', delays: 'Delays', disrupted: 'Disrupted' };
 </script>
 
-<LiveMap />
+<RailMap />
 
 <section class="pad">
 	<h1>The Dispatcher’s Board</h1>

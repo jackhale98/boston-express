@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Chip from '#lib/components/Chip.svelte';
+	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
@@ -22,6 +23,22 @@
 	const active = $derived(s?.shipments.filter((x) => x.status === 'active') ?? []);
 	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 5) ?? []);
 	const available = $derived([...game.rescues, ...game.board].filter((c) => !s?.taken.includes(c.id)));
+	let at = $state<string | null>(null); // station tapped on the map
+	const shown = $derived(at ? available.filter((c) => c.from === at || c.to === at) : available);
+	const openContract = $derived(available.find((c) => c.id === open));
+	const marks = $derived.by(() => {
+		const m: Mark[] = [];
+		if (openContract) {
+			m.push({ station: openContract.from, kind: 'origin' }, { station: openContract.to, kind: 'dest' });
+			return m;
+		}
+		for (const c of available) m.push({ station: c.from, kind: 'origin' });
+		for (const sh of active) {
+			m.push({ station: sh.contract.to, kind: 'dest' });
+			for (const l of sh.lots) if (l.state !== 'riding' && l.state !== 'delivered') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });
+		}
+		return m;
+	});
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
@@ -88,6 +105,20 @@
 			<div><span class="big num">{s.ledger.length}</span><span class="small muted">deliveries</span></div>
 		</div>
 		{#if game.message}<p class="error" role="alert">{game.message}</p>{/if}
+	</section>
+
+	<RailMap
+		height="42vh"
+		{marks}
+		route={openContract && opts[choice] ? opts[choice].legs : []}
+		selected={at}
+		onstation={(id) => (at = at === id ? null : id)}
+	/>
+	<p class="legend small muted pad-x">
+		Green rings are pickups, brass rings are deliveries, a brass square rides on trains carrying your cargo. Tap a station to see its contracts.
+	</p>
+
+	<section class="pad">
 
 		<h2>In transit</h2>
 		{#if active.length === 0}
@@ -121,11 +152,19 @@
 		{/each}
 
 		<h2>Today’s contracts</h2>
+		{#if at}
+			<p class="filter">
+				Showing contracts at <b>{name(at)}</b>.
+				<button class="btn small" onclick={() => (at = null)}>Show all</button>
+				<a class="small" href="#/station/{at}">Station details</a>
+			</p>
+		{/if}
 		<p class="small muted">The same board for every player today, {game.day}. Pay shown is the most you can earn: deliver within the window for full pay and the on-time bonus.</p>
 		{#if available.length === 0}
 			<p class="muted">You’ve taken every contract on today’s board. A new board is posted when service starts tomorrow.</p>
 		{/if}
-		{#each available as c (c.id)}
+		{#if at && shown.length === 0}<p class="muted">No contracts start or end here today.</p>{/if}
+		{#each shown as c (c.id)}
 			<article class="contract" class:rescue={c.rescue}>
 				<header>
 					<h3>{c.rescue ? 'Rescue: ' : ''}{c.crates} {c.goods}</h3>
@@ -226,6 +265,16 @@
 <style>
 	.pad {
 		padding: 16px;
+	}
+	.pad-x {
+		padding: 6px 16px 0;
+		margin: 0;
+	}
+	.filter {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 	}
 	.ledger {
 		display: grid;
