@@ -45,6 +45,7 @@
 		caption: string;
 		/** The station on column 0's rail when it isn't the same station as column 1's. */
 		leftName?: string;
+		leftId?: string;
 	}
 	interface Head {
 		row: number;
@@ -116,7 +117,7 @@
 					: 'Change trains';
 				// Column one's stop is named on the wire when it's a different station from column two's.
 				const leftStation = col === 0 ? g.from : lastEnd.station;
-				changes.push({ row: board, caption, leftName: same ? undefined : name(leftStation) });
+				changes.push({ row: board, caption, leftName: same ? undefined : name(leftStation), leftId: leftStation });
 				pendingWalk = null;
 			}
 			let row = board + 1;
@@ -207,7 +208,7 @@
 					{#if c.kind === 'fold'}
 						<button class="fold-btn" onclick={() => (unfolded = { ...unfolded, [c.leg]: true })}>{c.count} more stops</button>
 					{:else}
-						<span class="name">{name(c.id!)}</span>
+						<a class="name" href="#/station/{c.id}">{name(c.id!)}</a>
 						{#if c.note}<span class="note">{c.note}</span>{/if}
 						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}
 					{/if}
@@ -218,7 +219,7 @@
 			<!-- Above and below the wire hold the same two texts, one hidden in each, so the wire sits exactly halfway, level with the dots. -->
 			<div class="change" style:grid-row={x.row + 1} style:grid-column="2" role="listitem">
 				<div class="half above">
-					<span class="left">{x.leftName ?? ''}</span>
+					<span class="left">{#if x.leftName}<a href="#/station/{x.leftId}">{x.leftName}</a>{/if}</span>
 					<span class="caption" aria-hidden="true">{x.caption}</span>
 				</div>
 				<span class="wire" aria-hidden="true"></span>

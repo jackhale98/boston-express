@@ -49,7 +49,7 @@
 		<span class="small muted">{CARGO[sh.contract.kind].label}{sh.service && sh.service !== 'standard' ? `, ${SERVICE[sh.service].name.toLowerCase()}` : ''}</span>
 	</header>
 	<p class="trip">
-		{name(sh.contract.from)} to <b>{name(sh.contract.to)}</b>{#if sh.contract.via}, dropping first at {name(sh.contract.via)}{/if}.
+		<a class="stn" href="#/station/{sh.contract.from}">{name(sh.contract.from)}</a> to <b><a class="stn" href="#/station/{sh.contract.to}">{name(sh.contract.to)}</a></b>{#if sh.contract.via}, dropping first at <a class="stn" href="#/station/{sh.contract.via}">{name(sh.contract.via)}</a>{/if}.
 		{#if client}<span class="muted">For {client.name}.</span>{/if}
 	</p>
 
@@ -81,7 +81,7 @@
 				<span class="crate" class:moving={lot.state === 'riding'} style:left="{(w.index / Math.max(1, route.length - 1)) * 100}%" title="{lot.crates} crates"></span>
 			{/each}
 		</div>
-		<div class="ends small muted"><span>{name(route[0])}</span><span>{name(route[route.length - 1])}</span></div>
+		<div class="ends small muted"><a class="stn" href="#/station/{route[0]}">{name(route[0])}</a><a class="stn" href="#/station/{route[route.length - 1]}">{name(route[route.length - 1])}</a></div>
 	{/if}
 
 	<ul class="lots">

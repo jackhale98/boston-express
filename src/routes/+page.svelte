@@ -422,7 +422,7 @@
 						<span class="pay num">${Math.round(basePay(c, city, tier) * 1.2 * (1 + trustBonus(trust)))}</span>
 					</header>
 					<p>
-						{name(c.from)} to <b>{name(c.to)}</b>{#if c.via}, first drop at {name(c.via)}{/if}.
+						<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at <a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
 						<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
 					</p>
 					{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
