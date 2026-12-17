@@ -31,6 +31,7 @@
 	role="img"
 	aria-label={ghost ? `${name}, not stamped yet` : `${name} stamp${when ? `, ${when}` : ''}`}
 >
+	{#if !ghost && d.note}<title>{d.note}</title>{/if}
 	<defs>
 		<!-- Uneven ink: a little displacement and speckle, like a hand-pressed rubber stamp. -->
 		<filter id="{uid}-ink" x="-5%" y="-5%" width="110%" height="110%">
