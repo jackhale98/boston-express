@@ -161,10 +161,13 @@
 
 <style>
 	/* The whole screen: masthead, the page in its own scrolling frame, the tabs. Nothing floats. */
+	/* Pinned to the screen's edges rather than sized by 100dvh: an installed iPhone app with a see-through
+	   status bar reports a viewport height short by the status bar, which left a blank strip under the tabs. */
 	.shell {
+		position: fixed;
+		inset: 0;
 		display: flex;
 		flex-direction: column;
-		height: 100dvh;
 		overflow: hidden;
 	}
 	.scroll {
