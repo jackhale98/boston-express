@@ -146,12 +146,14 @@ function play(st: Strategy, seed: number): Result {
 			alerts.push({ a: { id: `s${d}`, effect: r() < 0.5 ? 'SUSPENSION' : 'SHUTTLE', severity: 7, routes: [line], stops: pat.stops.slice(i, i + 3), short: 'Service suspended', lifecycle: 'NEW' }, from, to: from + 45 * 60_000 });
 		}
 		if (r() < 0.3) alerts.push({ a: { id: `e${d}`, effect: 'ELEVATOR_CLOSURE', severity: 3, routes: [], stops: ['Dtx'], short: 'Elevator out', lifecycle: 'NEW' }, from: dayStart, to: dayStart + 86_400_000 });
-		const sessions = [
+		const sessions = away(d + 1)
+			? []
+			: [
 			[dayStart + 3 * 3600_000, dayStart + 3.67 * 3600_000], // 8:00 to 8:40
 			[dayStart + 13 * 3600_000, dayStart + 13.75 * 3600_000], // 18:00 to 18:45
 			...(LATE ? [[dayStart + 18.9 * 3600_000, dayStart + 19.3 * 3600_000]] : []) // 11:54 pm to 12:18 am: last call
 		];
-		const lateSession = LATE ? sessions[2] : null;
+		const lateSession = LATE ? (sessions[2] ?? null) : null;
 		// Every 20 s while the player is at the screen, every minute otherwise: a train in transit is
 		// still caught leaving its stop, so the coarser step only blurs timings a little.
 		const step = (t: number) => (sessions.some(([a, b]) => t >= a - 60_000 && t < b) ? 20_000 : 60_000);

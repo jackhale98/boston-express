@@ -118,7 +118,6 @@
 		return out;
 	});
 	const anyWaiting = $derived(active.some((sh) => sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
-	const anyAboard = $derived(cargo.length > 0);
 	const mapRoute = $derived(tab === 'contracts' && openContract && opts[choice] ? opts[choice].legs : tab === 'transit' ? inTransitRoute : []);
 	const mapFocus = $derived(
 		tab === 'transit' && active.length
@@ -131,7 +130,8 @@
 		active.flatMap((sh) =>
 			sh.lots.filter((l) => l.state === 'riding' && l.vehicleId && l.vehicleId !== 'cart').map((l) => ({ vehicle: l.vehicleId!, label: `${l.crates} ${sh.contract.goods}` }))
 		)
-	);
+	);	const anyAboard = $derived(cargo.length > 0);
+
 	// RailMap's newest props (quiet, withCommuter, follow, cargo) are passed through here.
 	function showOnMap(f: { vehicle?: string; station?: string }) {
 		follow = f;
