@@ -2,7 +2,7 @@
 	import Chip from '#lib/components/Chip.svelte';
 	import LiveMap from '#lib/components/LiveMap.svelte';
 	import Strip from '#lib/components/Strip.svelte';
-	import { elevatorOutages, live, routeHealth } from '#lib/live.svelte.ts';
+	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 
 	const net = $derived(network.net!);
@@ -15,7 +15,7 @@
 		for (const v of Object.values(live.vehicles)) m[v.routeId] = (m[v.routeId] ?? 0) + 1;
 		return m;
 	});
-	const serviceAlerts = $derived(live.alerts.filter((a) => a.routes.length && a.effect !== 'ELEVATOR_CLOSURE' && a.effect !== 'ESCALATOR_CLOSURE' && a.lifecycle !== 'UPCOMING'));
+	const serviceAlerts = $derived(service(live.alerts).filter((a) => a.routes.length));
 	const lifts = $derived(elevatorOutages(live.alerts));
 	const healthWord = { normal: 'Running normally', delays: 'Delays', disrupted: 'Disrupted' };
 </script>

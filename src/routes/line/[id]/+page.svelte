@@ -3,13 +3,13 @@
 	import Chip from '#lib/components/Chip.svelte';
 	import LiveMap from '#lib/components/LiveMap.svelte';
 	import Strip from '#lib/components/Strip.svelte';
-	import { live, routeHealth } from '#lib/live.svelte.ts';
+	import { live, routeHealth, serviceAlerts } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
 	const route = $derived(routeById(net, id));
-	const alerts = $derived(live.alerts.filter((a) => a.routes.includes(id) && a.lifecycle !== 'UPCOMING'));
+	const alerts = $derived(serviceAlerts(live.alerts, id));
 	const trains = $derived(Object.values(live.vehicles).filter((v) => v.routeId === id));
 	const stations = $derived(Object.values(net.stations).filter((s) => s.routes.includes(id)).map((s) => s.id));
 	const health = $derived(routeHealth(live.alerts, id));

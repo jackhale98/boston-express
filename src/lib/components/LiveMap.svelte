@@ -176,7 +176,8 @@
 				ready = true;
 			});
 		} catch (e) {
-			failed = (e as Error)?.message || 'unknown error';
+			const msg = (e as Error)?.message ?? '';
+			failed = /webgl/i.test(msg) ? 'it needs WebGL2, which this browser has turned off' : msg || 'unknown error';
 		}
 	});
 

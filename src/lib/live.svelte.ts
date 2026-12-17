@@ -43,6 +43,28 @@ export interface Alert {
 export const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE', 'CANCELLATION']);
 export const SLOWING = new Set(['DELAY', 'DETOUR', 'SERVICE_CHANGE', 'TRACK_CHANGE', 'POLICE_ACTIVITY', 'STATION_ISSUE']);
 export const ACCESS = new Set(['ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'ACCESS_ISSUE']);
+/** Effects that change how trains run; everything else (escalators, bike cages, parking) is a station notice. */
+export const SERVICE = new Set([
+	...BLOCKING,
+	...SLOWING,
+	'SCHEDULE_CHANGE',
+	'MODIFIED_SERVICE',
+	'NO_SERVICE',
+	'SNOW_ROUTE',
+	'EXTRA_SERVICE'
+]);
+
+/** Service-affecting alerts, newest first, with repeated headers removed. */
+export function serviceAlerts(alerts: Alert[], routeId?: string): Alert[] {
+	const seen = new Set<string>();
+	return alerts.filter((a) => {
+		if (!SERVICE.has(a.effect) || a.lifecycle === 'UPCOMING') return false;
+		if (routeId && !a.routes.includes(routeId)) return false;
+		if (seen.has(a.header)) return false;
+		seen.add(a.header);
+		return true;
+	});
+}
 
 class Live {
 	vehicles = $state<Record<string, Vehicle>>({});
