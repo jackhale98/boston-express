@@ -29,6 +29,9 @@ import { scheduleDay, vehiclesAt } from './trains.ts';
 const DAYS = Number(process.argv[2] ?? 14);
 /** LATE=1 adds a short last-call session just before the trains stop. */
 const LATE = process.env.LATE === '1';
+/** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
+const AWAY = (process.env.AWAY ?? '').split('-').map(Number);
+const away = (day: number) => AWAY.length === 2 && day >= AWAY[0] && day <= AWAY[1];
 const net = cityNet();
 const graph = buildGraph(net);
 const START = Date.parse('2026-12-14T10:00:00Z'); // Monday 05:00 Boston
@@ -79,6 +82,13 @@ interface Result {
 	events: number;
 	spentOnGoals: number;
 	lateTaken: string[];
+	/** Per day: delivery profit, spent on upgrades, spent on branches, rent and closures. */
+	daily: { profit: number; upgrades: number; branches: number; rent: number; closed: number }[];
+	/** By mode used: jobs, on time, profit. */
+	modes: Record<string, { n: number; onTime: number; profit: number }>;
+	/** Choices made per session (jobs taken + things bought), and sessions with nothing to do. */
+	decisions: number[];
+	idleSessions: number;
 }
 
 function play(st: Strategy, seed: number): Result {
@@ -102,8 +112,13 @@ function play(st: Strategy, seed: number): Result {
 		milestones: [],
 		events: 0,
 		spentOnGoals: 0,
-		lateTaken: []
+		lateTaken: [],
+		daily: [],
+		modes: {},
+		decisions: [],
+		idleSessions: 0
 	};
+	const modeOf = new Map<string, string>();
 	const seen = { tier: 0, branches: 0, medals: 0, milestones: 0, upgrades: 0 };
 	const apply = (ev: GameEvent, now: number) => {
 		try {
@@ -143,16 +158,34 @@ function play(st: Strategy, seed: number): Result {
 			const blocked = new Set(live.filter((a) => a.effect === 'SUSPENSION' && !a.stops.length).flatMap((a) => a.routes));
 			const vs = vehiclesAt(runs, now, blocked).filter((v) => !live.some((a) => (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') && a.routes.includes(v.routeId) && v.stop && a.stops.includes(v.stop)));
 			const paidBefore = s.ledger.length;
+			const cashBefore = s.cash,
+				branchesBefore = s.branches.length;
 			apply({ type: 'tick', vehicles: vs, alerts: live }, now);
+			for (const l of s.ledger.slice(paidBefore)) {
+				today.profit += l.payout - l.tariff;
+				const m = modeOf.get(l.contractId) ?? 'rail';
+				const e = (res.modes[m] ??= { n: 0, onTime: 0, profit: 0 });
+				e.n++;
+				e.onTime += l.onTime ? 1 : 0;
+				e.profit += l.payout - l.tariff;
+			}
+			// What the tick took that deliveries didn't give: rent (and fittings sold if a branch closed).
+			const paidIn = s.ledger.slice(paidBefore).reduce((a, l) => a + l.payout, 0);
+			if (s.cash < cashBefore + paidIn) today.rent += cashBefore + paidIn - s.cash;
+			if (s.branches.length < branchesBefore) today.closed += branchesBefore - s.branches.length;
 			if (!paidBefore && s.ledger.length) res.firstPayMin = Math.round((now - START) / 60_000);
 			const inSession = sessions.some(([a, b]) => now >= a && now < b);
 			if (!inSession || (now - dayStart) % (5 * 60_000) !== 0) continue;
+			const sessionIx = sessions.findIndex(([a, b]) => now >= a && now < b);
+			const choose = () => sessionChoices.set(sessionIx, (sessionChoices.get(sessionIx) ?? 0) + 1);
 			// Act: reroute anything held, buy upgrades, take work.
 			for (const sh of s.shipments) if (sh.status === 'active' && sh.stranded) apply({ type: 'reroute', shipmentId: sh.id, avoidRoutes: live.flatMap((a) => a.routes) }, now);
 			for (const k of PRIORITY[st]) {
 				if (upgradeTier(k) > s.tier || s.upgrades[k] >= UPGRADES[k].max) continue;
 				const cost = upgradeCost(k, s.upgrades[k]);
 				if (s.cash - cost >= 40 && apply({ type: 'buy', upgrade: k }, now)) {
+					today.upgrades += cost;
+					choose();
 					res.firstUpgradeMin ??= Math.round((now - START) / 60_000);
 					break;
 				}
@@ -170,7 +203,11 @@ function play(st: Strategy, seed: number): Result {
 						.filter((x) => !owned.has(x.id) && x.routes.some((rt) => isCityRail(net.routes.find((q) => q.id === rt)?.mode ?? 'bus')))
 						.sort((a, b) => b.routes.length * 50 + (counts.get(b.id) ?? 0) - (a.routes.length * 50 + (counts.get(a.id) ?? 0)));
 					const pickAt = st === 'cheapest' ? cands[cands.length - 1] : cands[0];
-					if (pickAt && apply({ type: 'open-branch', station: pickAt.id }, now)) res.spentOnGoals += cost;
+					if (pickAt && apply({ type: 'open-branch', station: pickAt.id }, now)) {
+						res.spentOnGoals += cost;
+						today.branches += cost;
+						choose();
+					}
 				}
 			}
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: 'Red' }, now);
@@ -197,6 +234,8 @@ function play(st: Strategy, seed: number): Result {
 				const o = pickOption(st, opts, c);
 				if (o.tariff > s.cash) continue;
 				if (apply({ type: 'accept', contract: c, option: o, alerts: live }, now)) {
+					choose();
+					modeOf.set(c.id, o.legs.some((l) => l.mode === 'ferry') ? 'boat' : o.legs.some((l) => l.mode === 'bus') ? 'bus' : 'rail');
 				if (lateSession && now >= lateSession[0]) res.lateTaken.push(c.id);
 				break;
 			}
@@ -204,6 +243,13 @@ function play(st: Strategy, seed: number): Result {
 		}
 		res.cash.push(s.cash);
 		res.branches.push(s.branches.length);
+		res.daily.push(today);
+		void branchesAtStart;
+		for (let i = 0; i < sessions.length; i++) {
+			const n = sessionChoices.get(i) ?? 0;
+			res.decisions.push(n);
+			if (!n) res.idleSessions++;
+		}
 		res.tierDays.forEach((v, i) => {
 			if (v === null && s.tier >= i) res.tierDays[i] = d + 1;
 		});
@@ -327,6 +373,12 @@ for (const st of strategies) {
 	const late = r0.news.filter((n) => n.day > 10);
 	const lateGaps = late.map((n, i) => n.day - (i ? late[i - 1].day : 10));
 	console.log(`  days with something new: ${r0.news.length} of ${DAYS}; after day 10 longest gap ${Math.max(0, ...lateGaps, DAYS - (late.at(-1)?.day ?? 10))} days`);
-	console.log(`  news (seed 1): ${r0.news.map((n) => `d${n.day} ${n.what}`).join('; ')}\n`);
+	console.log(`  news (seed 1): ${r0.news.map((n) => `d${n.day} ${n.what}`).join('; ')}`);
+	const wk = (xs: number[]) => Array.from({ length: Math.ceil(xs.length / 7) }, (_, w) => Math.round(xs.slice(w * 7, w * 7 + 7).reduce((a, b) => a + b, 0) / Math.min(7, xs.length - w * 7)));
+	console.log(`  per day, week by week (seed 1): profit ${wk(r0.daily.map((x) => x.profit)).join(' ')} | upgrades ${wk(r0.daily.map((x) => x.upgrades)).join(' ')} | branches ${wk(r0.daily.map((x) => x.branches)).join(' ')} | rent ${wk(r0.daily.map((x) => x.rent)).join(' ')}`);
+	console.log(`  branches closed for rent (seed 1): ${r0.daily.reduce((a, x) => a + x.closed, 0)}${AWAY.length === 2 ? `; cash before/after away: $${r0.cash[AWAY[0] - 2]} / $${r0.cash[AWAY[1] - 1]}, branches ${r0.branches[AWAY[0] - 2]} / ${r0.branches[AWAY[1] - 1]}` : ''}`);
+	console.log(`  by mode (seed 1): ${Object.entries(r0.modes).map(([m, e]) => `${m} ${e.n} jobs, ${Math.round((100 * e.onTime) / e.n)}% on time, $${Math.round(e.profit / e.n)} each`).join('; ')}`);
+	const dec = r0.decisions;
+	console.log(`  choices per session (seed 1): median ${[...dec].sort((a, b) => a - b)[Math.floor(dec.length / 2)]}, sessions with nothing to do ${r0.idleSessions} of ${dec.length}\n`);
 }
 void WAIT;

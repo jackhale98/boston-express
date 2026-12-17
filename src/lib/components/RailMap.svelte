@@ -28,7 +28,8 @@
 	}: {
 		height?: string;
 		focus?: string[];
-		route?: Leg[];
+		/** Legs to draw over the network; `faded` legs are the part already ridden. */
+		route?: (Leg & { faded?: boolean })[];
 		marks?: Mark[];
 		selected?: string | null;
 		onstation?: (id: string) => void;
@@ -123,6 +124,7 @@
 	);
 	const routePath = $derived(
 		route.map((l) => ({
+			faded: !!l.faded,
 			walk: l.routeId === 'WALK',
 			mode: l.mode,
 			color: l.routeId === 'WALK' ? 'var(--ink-2)' : l.mode === 'ferry' ? 'var(--harbor)' : (color.get(l.routeId) ?? 'var(--ink)'),
@@ -255,12 +257,18 @@
 		});
 	});
 	let fitted = false;
+	let fittedTo = '';
 	$effect(() => {
-		if (!fitted && stations.length && width > 0) {
+		const key = focus.join(',');
+		if (!stations.length || width <= 0) return;
+		// Fit once on load, and again whenever what the map is about changes (not while following a train).
+		if (!fitted || (key !== fittedTo && !follow)) {
 			fitted = true;
-			fit(focus);
+			fittedTo = key;
+			untrack(() => fit(focus));
 		}
 	});
+	let layersOpen = $state(false);
 
 	// ---- gestures ----
 	const pointers = new Map<number, { x: number; y: number }>();
@@ -416,6 +424,7 @@
 				class="line"
 				stroke={r.color}
 				stroke-width={(r.walk ? 2.4 : r.mode === 'bus' ? 3.6 : 5) * upp}
+				opacity={r.faded ? 0.35 : 1}
 				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : r.mode === 'ferry' ? `${8 * upp} ${4 * upp}` : undefined}
 			/>
 		{/each}
@@ -462,16 +471,17 @@
 	<div class="ctl">
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 0.6)} aria-label="Zoom in">+</button>
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
-		<button onclick={() => fit(focus)} aria-label="Show the whole area">Fit</button>
-		<button onclick={() => (crOn = !crOn)} aria-pressed={crOn} aria-label="Show Commuter Rail" class="cr">CR</button>
-		{#if hasBoats}
-			<button onclick={() => (boatsOn = !boatsOn)} aria-pressed={boatsOn} aria-label="Show ferry routes" class="cr word">Boats</button>
-		{/if}
-		{#if hasBuses}
-			<button onclick={() => (busesOn = !busesOn)} aria-pressed={busesOn} aria-label="Show the Silver Line and frequent buses when zoomed in" class="cr word">Buses</button>
-		{/if}
-		{#if old}
-			<button onclick={toggleOld} aria-pressed={oldOn} aria-label="Show the 1903 survey map" class="cr">1903</button>
+		<button onclick={() => fit(focus)} aria-label="Show the whole area" class="word">Fit</button>
+		<button onclick={() => (layersOpen = !layersOpen)} aria-expanded={layersOpen} aria-controls="map-layers" aria-label="What the map shows">
+			<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 2 7l8 4 8-4z M2 10.5l8 4 8-4 M2 14l8 4 8-4" /></svg>
+		</button>
+		{#if layersOpen}
+			<div class="layers" id="map-layers" role="group" aria-label="What the map shows">
+				<label><input type="checkbox" bind:checked={crOn} />Commuter Rail</label>
+				{#if hasBoats}<label><input type="checkbox" bind:checked={boatsOn} />Ferries</label>{/if}
+				{#if hasBuses}<label><input type="checkbox" bind:checked={busesOn} />Silver Line and buses</label>{/if}
+				{#if old}<label><input type="checkbox" checked={oldOn} onchange={toggleOld} />The 1903 survey</label>{/if}
+			</div>
 		{/if}
 	</div>
 	{#if showOld}<p class="credit">Survey of {(old?.year ?? '1893-1903').replace('-', '–')}, U.S. Geological Survey</p>{/if}
@@ -586,35 +596,64 @@
 		position: absolute;
 		right: 10px;
 		bottom: 10px;
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
+		display: grid;
 		gap: 6px;
+		justify-items: end;
 	}
-	.ctl button {
+	.ctl > button {
 		width: 40px;
 		height: 40px;
+		display: grid;
+		place-items: center;
+		padding: 0;
 		border: 2px solid var(--ink);
 		background: var(--paper);
+		color: var(--ink);
 		border-radius: 3px;
 		font-family: var(--display);
 		font-weight: 800;
 		font-size: 1.1rem;
 		cursor: pointer;
 	}
-	.ctl button:nth-child(3),
-	.ctl button.cr {
-		font-size: 0.85rem;
+	.ctl > button.word {
+		font-size: 0.9rem;
 	}
-	.ctl button.word {
-		width: auto;
-		min-width: 40px;
-		padding: 0 6px;
-		font-size: 0.85rem;
-	}
-	.ctl button.cr[aria-pressed='true'] {
+	.ctl > button[aria-expanded='true'] {
 		background: var(--ink);
 		color: var(--paper);
+	}
+	.ctl svg {
+		width: 20px;
+		height: 20px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linejoin: round;
+	}
+	.layers {
+		position: absolute;
+		right: 48px;
+		bottom: 0;
+		display: grid;
+		gap: 2px;
+		padding: 8px 12px;
+		background: var(--paper);
+		border: 2px solid var(--ink);
+		border-radius: 3px;
+		white-space: nowrap;
+		font-size: 0.95rem;
+	}
+	.layers label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 36px;
+		cursor: pointer;
+	}
+	.layers input {
+		width: 18px;
+		height: 18px;
+		accent-color: var(--ink);
 	}
 	.name.strong {
 		font-weight: 600;

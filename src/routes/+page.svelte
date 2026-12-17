@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
+	import type { Leg } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
@@ -86,11 +87,34 @@
 		if (tab === 'contracts') for (const c of openable) m.push({ station: c.from, kind: 'origin' });
 		for (const b of s?.branches ?? []) m.push({ station: b.station, kind: 'branch' });
 		for (const sh of active) {
-			m.push({ station: sh.contract.to, kind: 'dest' });
+			m.push({ station: sh.contract.from, kind: 'origin' }, { station: sh.contract.to, kind: 'dest' });
 			for (const l of sh.lots) if (l.state === 'waiting' || l.state === 'handling') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });
 		}
 		return m;
 	});
+	// Each shipment's way across the map: the part still to ride in its line colours, the part behind it faint.
+	const inTransitRoute = $derived.by(() => {
+		const out: (Leg & { faded?: boolean })[] = [];
+		const seen = new Set<string>();
+		for (const sh of active)
+			for (const lot of sh.lots)
+				lot.legs.forEach((l, i) => {
+					const faded = lot.state === 'delivered' || i < lot.leg;
+					const key = `${sh.id}|${l.routeId}|${l.from}|${l.to}|${faded}`;
+					if (seen.has(key)) return;
+					seen.add(key);
+					out.push({ ...l, faded });
+				});
+		return out;
+	});
+	const mapRoute = $derived(tab === 'contracts' && openContract && opts[choice] ? opts[choice].legs : tab === 'transit' ? inTransitRoute : []);
+	const mapFocus = $derived(
+		tab === 'transit' && active.length
+			? [...new Set(inTransitRoute.flatMap((l) => l.stops))]
+			: tab === 'contracts' && openContract
+				? [...new Set([openContract.from, openContract.to, ...(opts[choice]?.legs.flatMap((l) => l.stops) ?? [])])]
+				: []
+	);
 	const cargo = $derived(
 		active.flatMap((sh) =>
 			sh.lots.filter((l) => l.state === 'riding' && l.vehicleId && l.vehicleId !== 'cart').map((l) => ({ vehicle: l.vehicleId!, label: `${l.crates} ${sh.contract.goods}` }))
@@ -214,7 +238,8 @@
 		<RailMap
 			height="38vh"
 			{marks}
-			route={tab === 'contracts' && openContract && opts[choice] ? opts[choice].legs : []}
+			route={mapRoute}
+			focus={mapFocus}
 			selected={at}
 			onstation={(id) => {
 				at = at === id ? null : id;
@@ -231,7 +256,9 @@
 				? 'Green rings are pickups. Tap one to see its jobs.'
 				: tab === 'company'
 					? 'Squares are your branch offices. Tap a station to open one there.'
-					: 'Brass rings are deliveries, dark rings are cargo waiting, and a brass square rides on each train carrying your goods.'}
+					: active.length
+						? 'Each shipment runs from its green ring to its brass ring along the coloured line, faint where it has already been. A brass square rides on the train carrying it; dark rings are cargo waiting to board.'
+						: 'Take a job and its way across the city shows here.'}
 		</p>
 	{/if}
 
