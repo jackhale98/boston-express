@@ -81,10 +81,16 @@
 
 {#if route && rows.length}
 	<div class="strip" style:--line={route.color} style:--rows={rows.length}>
-		<div class="heads">
-			<span>To {route.directionDestinations[0]} <b class="num">{counts[0]}</b></span>
-			<span>To {route.directionDestinations[1]} <b class="num">{counts[1]}</b></span>
-		</div>
+		<!-- Which lane is which: left of the line runs down the page, right of it runs up. -->
+		<ul class="heads">
+			{#each [0, 1] as d (d)}
+				<li>
+					<svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d={d === 0 ? 'M6 1v12M1.5 8.5 6 13l4.5-4.5' : 'M6 15V3M1.5 7.5 6 3l4.5 4.5'} /></svg>
+					<span class="dest">To {route.directionDestinations[d]}</span>
+					<span class="n">{counts[d as 0 | 1]} {counts[d as 0 | 1] === 1 ? 'train' : 'trains'}, {d === 0 ? 'left of the line' : 'right of the line'}</span>
+				</li>
+			{/each}
+		</ul>
 		<div class="body" style:height="{rows.length * ROW}px">
 			<div class="rail"></div>
 			{#each rows as r, i (i)}
@@ -128,17 +134,38 @@
 		position: relative;
 	}
 	.heads {
+		list-style: none;
+		margin: 0 0 10px;
+		padding: 0;
 		display: grid;
-		grid-template-columns: var(--lane) var(--lane);
-		gap: 18px;
+		gap: 4px;
+	}
+	.heads li {
+		display: grid;
+		grid-template-columns: 16px minmax(0, 1fr);
+		column-gap: 8px;
+		align-items: baseline;
+	}
+	.arrow {
+		width: 12px;
+		height: 16px;
+		align-self: center;
+		fill: none;
+		stroke: var(--line);
+		stroke-width: 2.2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.dest {
 		font-family: var(--display);
 		font-weight: 700;
-		font-size: 0.95rem;
-		color: var(--ink-2);
-		margin-bottom: 6px;
+		font-size: 1.05rem;
+		overflow-wrap: anywhere;
 	}
-	.heads span:last-child {
-		text-align: left;
+	.n {
+		grid-column: 2;
+		font-size: 0.8rem;
+		color: var(--ink-2);
 	}
 	.body {
 		position: relative;
