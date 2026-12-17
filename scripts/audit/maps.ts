@@ -103,6 +103,13 @@ const all: string[] = [];
 const ny = JSON.parse(readFileSync('static/data/cities/nyc/network.json', 'utf8')) as Network;
 all.push(...audit('nyc', ny));
 const bos = await boston();
-if (bos) all.push(...audit('boston', bos));
+if (bos) {
+	all.push(...audit('boston', bos));
+	// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure.
+	const { STATION_ART } = await import('../../src/lib/stationArt.ts');
+	const missing = Object.values(bos.stations).filter((st) => !STATION_ART[st.id]);
+	console.log(`boston passport: ${Object.keys(bos.stations).length - missing.length} of ${Object.keys(bos.stations).length} stations have a card`);
+	for (const st of missing) console.log(`  no card: ${st.id} | ${st.name} | ${st.lat.toFixed(4)},${st.lon.toFixed(4)} | ${st.routes.join(',')}`);
+}
 for (const p of all) console.log(`  ${p}`);
 process.exit(all.length ? 1 : 0);
