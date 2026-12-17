@@ -2,7 +2,7 @@
 
 A slow freight game played against the live MBTA. You run an express company in the 1890s style; your crates ride the real trains that are running now, so a broken elevator, a shuttle-bus diversion or a packed rush-hour train is your problem too. It is played in real time, a few minutes at a time, and it keeps running while you're away when the company is synced to the Dispatcher.
 
-The engine is one pure function, `settle(state, event, ctx)` in `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, and `catchup` after time away. Saves carry `ENGINE_VERSION` (now 4); `migrate()` brings older saves forward without losing anything.
+The engine is one pure function, `settle(state, event, ctx)` in `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, and `catchup` after time away. Saves carry `ENGINE_VERSION` (now 5); `migrate()` brings older saves forward without losing anything.
 
 ## The loop
 
@@ -41,17 +41,21 @@ The cheap option is genuinely slower and often misses full pay (57% of the time 
 
 ## Progression
 
-Seven tiers, each adding a kind of freight and a rule, not just bigger numbers:
+Nine tiers, each adding a kind of freight and a rule, not just bigger numbers:
 
 | Tier | Needs | Adds |
 | --- | --- | --- |
 | City cartage | | Parcels, morning newspapers (5–10 am), theatre programmes (4–8 pm) |
 | Heavy freight | 8 deliveries | Heavy goods (need working elevators), fragile glass (cracks a little at each change), bulk |
-| Perishables | 22 deliveries, 14 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
-| Mainline | 38 deliveries, 24 reputation | Commuter Rail long hauls |
-| Mail routes | 56 deliveries, 5 lines used | Standing routes that run every few hours and pay while you're away |
-| Dispatcher rules | 76 deliveries, 8 mail runs | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
-| Rescue division | 98 deliveries, 3 rescue jobs | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
+| Street routes | 16 deliveries, 8 on time | The Silver Line and the MBTA's frequent bus routes, stopping at stations and major terminals only. Cheap, small loads, the most exposed to traffic, detours and snow; cargo can ride shuttle buses past closed track. Street parcels from terminals no train reaches |
+| Perishables | 26 deliveries, 16 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
+| Mainline | 42 deliveries, 26 reputation | Commuter Rail long hauls |
+| Harbor | 52 deliveries, 5 lines used | MBTA ferries: a long wait, the cheapest tariff, 2.5 times a train's load. Harbor freight (salt cod, granite, cranberries, coal) from landings with a sailing that day; seasonal routes only in season; a cancelled day of sailings holds cargo |
+| Mail routes | 64 deliveries, 6 lines used | Standing routes that run every few hours and pay while you're away |
+| Dispatcher rules | 84 deliveries, 8 mail runs | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
+| Rescue division | 106 deliveries, 3 rescue jobs | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
+
+Buses and boats can only be booked once the company holds that tier. Ferries are placed from the day's timetable when they don't report live positions, and are shown as "by the timetable". Saves from before these tiers (engine 4) move onto the new ladder and are told what came with them.
 
 Upgrades cost base × 1.15^level × (1 + level):
 
@@ -96,7 +100,6 @@ In a 60-day simulation, money goes into branches instead of piling up, and somet
 
 ## Coming next
 
-- **Harbor:** MBTA ferries as their own tier. They are slow, cheap, carry a lot, and reach places no train does; seasonal routes only run in season.
-- **Street routes:** the Silver Line and the MBTA's frequent bus routes, stopping only at stations and major bus terminals. They are cheap and carry little, and they are the most exposed to traffic and snow.
+- **Boats and buses in the Almanac**, from the Dispatcher's own trip records (hub to hub for buses; ferries only if they report live).
 - **Friend groups** with invite codes and daily and weekly boards, using the seeded daily board for fairness.
 - **Other cities:** the engine, map and server are city-agnostic. A city needs its own data feed, content (stamps, clients, wording), old survey map and tuning.
