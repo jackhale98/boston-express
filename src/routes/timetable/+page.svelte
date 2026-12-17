@@ -5,26 +5,35 @@
 
 	const net = $derived(network.net!);
 	let q = $state('');
-	// 'all', 'city', 'commuter', or one route id.
+	// 'all', a group ('city', 'commuter', 'ferry', 'bus'), or one route id.
 	let mode = $state('all');
-	const cityRoutes = $derived(net.routes.filter((r) => r.mode !== 'commuter'));
+	const GROUPS = ['all', 'city', 'commuter', 'ferry', 'bus'];
+	const cityRoutes = $derived(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light'));
 	const crRoutes = $derived(net.routes.filter((r) => r.mode === 'commuter'));
+	const boatRoutes = $derived(net.routes.filter((r) => r.mode === 'ferry'));
+	const busRoutes = $derived(net.routes.filter((r) => r.mode === 'bus'));
+	const modeOf = $derived(new Map(net.routes.map((r) => [r.id, r.mode])));
+	const order = $derived(new Map(net.routes.map((r, i) => [r.id, i])));
+	const has = (s: { routes: string[] }, ...modes: string[]) => s.routes.some((r) => modes.includes(modeOf.get(r) ?? ''));
 	const list = $derived(
 		Object.values(net.stations)
 			.filter((s) => {
-				const cr = s.routes.every((r) => r.startsWith('CR-'));
-				if (mode === 'city' && cr) return false;
-				if (mode === 'commuter' && !s.routes.some((r) => r.startsWith('CR-'))) return false;
-				if (mode !== 'all' && mode !== 'city' && mode !== 'commuter' && !s.routes.includes(mode)) return false;
+				if (mode === 'city' && !has(s, 'subway', 'light')) return false;
+				if (mode === 'commuter' && !has(s, 'commuter')) return false;
+				if (mode === 'ferry' && !has(s, 'ferry')) return false;
+				if (mode === 'bus' && !has(s, 'bus')) return false;
+				if (!GROUPS.includes(mode) && !s.routes.includes(mode)) return false;
 				return !q || s.name.toLowerCase().includes(q.toLowerCase());
 			})
 			.sort((a, b) => a.name.localeCompare(b.name))
 	);
+	/** Rail first, then boats, then buses: a busy terminal's chips lead with its trains. */
+	const chipsFor = (routes: string[]) => [...routes].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999)).slice(0, 5);
 </script>
 
 <section class="pad">
 	<h1>The Timetable</h1>
-	<p class="muted">Every rail station: departures, elevators, service by hour and your passport stamps.</p>
+	<p class="muted">Every station, ferry landing and bus terminal we follow: departures, elevators, service by hour and your passport stamps.</p>
 	<div class="controls">
 		<input type="search" placeholder="Find a station" bind:value={q} aria-label="Find a station" />
 		<select bind:value={mode} aria-label="Which stations">
@@ -34,9 +43,21 @@
 			<optgroup label="Subway and light rail">
 				{#each cityRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 			</optgroup>
+			{#if boatRoutes.length}<option value="ferry">Ferries</option>{/if}
+			{#if busRoutes.length}<option value="bus">Silver Line and frequent buses</option>{/if}
 			<optgroup label="Commuter Rail">
 				{#each crRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 			</optgroup>
+			{#if boatRoutes.length}
+				<optgroup label="Ferries">
+					{#each boatRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+				</optgroup>
+			{/if}
+			{#if busRoutes.length}
+				<optgroup label="Silver Line and frequent buses">
+					{#each busRoutes as r (r.id)}<option value={r.id}>{r.desc ? `${r.name}, ${r.desc}` : r.name}</option>{/each}
+				</optgroup>
+			{/if}
 		</select>
 	</div>
 	<p class="small muted">{list.length} stations</p>
@@ -45,7 +66,7 @@
 			<li>
 				<a href="#/station/{s.id}">{s.name}</a>
 				{#if passport.stamps[s.id]}<span class="stamp" title="In your passport">stamped</span>{/if}
-				<span class="chips">{#each s.routes.slice(0, 5) as r (r)}<Chip id={r} link={false} />{/each}</span>
+				<span class="chips">{#each chipsFor(s.routes) as r (r)}<Chip id={r} link={false} />{/each}</span>
 			</li>
 		{/each}
 	</ul>
@@ -53,7 +74,7 @@
 	<h2>Lines</h2>
 	<ul>
 		{#each net.routes as r (r.id)}
-			<li><a href="#/line/{r.id}">{r.name}</a> <span class="chips"><Chip id={r.id} link={false} /></span></li>
+			<li><a href="#/line/{r.id}">{r.desc ? `${r.name}, ${r.desc}` : r.name}</a> <span class="chips"><Chip id={r.id} link={false} /></span></li>
 		{/each}
 	</ul>
 </section>

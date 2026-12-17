@@ -6,7 +6,7 @@
 	import TimeSeries, { type SeriesPoint } from '#lib/components/TimeSeries.svelte';
 	import WeekGrid from '#lib/components/WeekGrid.svelte';
 	import { live } from '#lib/live.svelte.ts';
-	import { legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
+	import { isCityRail, legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
 	import { buildGraph, plan } from '#lib/game/routing.ts';
 	import { revealSection } from '#lib/tabs.ts';
 	import { haversineKm } from '#lib/geo.ts';
@@ -216,7 +216,13 @@
 	// Any two subway stations: the route comes from the game's planner (fewest minutes, changes
 	// included); each leg's riding time from its line's records, plus the wait at each change.
 	const subwayNet = $derived(
-		net ? { ...net, routes: net.routes.filter((r) => r.mode !== 'commuter'), patterns: net.patterns.filter((p) => !p.routeId.startsWith('CR-')) } : null
+		net
+			? {
+					...net,
+					routes: net.routes.filter((r) => isCityRail(r.mode)),
+					patterns: net.patterns.filter((p) => isCityRail(net.routes.find((r) => r.id === p.routeId)?.mode ?? 'bus'))
+				}
+			: null
 	);
 	const subwayGraph = $derived(subwayNet ? buildGraph(subwayNet) : null);
 	const allStations = $derived(
@@ -383,7 +389,7 @@
 	// ---------- spacing right now ----------
 	const spacing = $derived(
 		net.routes
-			.filter((r) => r.mode !== 'commuter')
+			.filter((r) => isCityRail(r.mode))
 			.map((r) => {
 				const main = stripFor(net, r.id).main;
 				let run = 0;

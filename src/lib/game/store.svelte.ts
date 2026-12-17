@@ -24,7 +24,8 @@ import {
 	type RouteOption,
 	type Shipment
 } from './engine.ts';
-import { conditions, weekOf } from './meta.ts';
+import { ferriesOff } from '../feed';
+import { conditions, T, weekOf } from './meta.ts';
 import { buildGraph, type Graph } from './routing.ts';
 
 const SAVE_KEY = 'bx.game';
@@ -39,6 +40,7 @@ class Game {
 	branchJobs = $state<Contract[]>([]);
 	private liveAt = 0;
 	private branchKey = '';
+	private boardKey = '';
 	/** A short, well-paid first job, offered until the company's first delivery. */
 	starter = $state<Contract | null>(null);
 	offers = $state<MailRoute[]>([]);
@@ -58,7 +60,8 @@ class Game {
 			this.graph = buildGraph(net);
 			this.graphFor = net.fetchedAt;
 		}
-		return { net, graph: this.graph, now: Date.now(), stamps: new Set(Object.keys(passport.stamps)) };
+		const now = Date.now();
+		return { net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
 	}
 
 	async init() {
@@ -76,13 +79,20 @@ class Game {
 		const c = this.ctx();
 		if (!c) return;
 		const day = serviceDay(c.now);
+		// Harbor work follows the day's timetable: seasonal boats post jobs only on days they sail.
+		const f = live.ferries;
+		const idle = f && f.day === day ? c.net.routes.filter((r) => r.mode === 'ferry' && !f.first[r.id]).map((r) => r.id) : undefined;
+		const boardKey = `${day}|${idle?.join(',') ?? '-'}`;
+		if (boardKey !== this.boardKey) {
+			this.boardKey = boardKey;
+			this.board = dailyBoard(c.net, c.graph, day, { ferriesIdle: idle });
+		}
 		if (day !== this.day) {
 			this.day = day;
-			this.board = dailyBoard(c.net, c.graph, day);
 			this.starter = starterContract(c.net, c.graph, day);
 			this.offers = mailOffers(c.net, c.graph, weekOf(day));
 		}
-		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, (this.state?.tier ?? 0) >= 6 ? 3 : 2);
+		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, (this.state?.tier ?? 0) >= T.rescue ? 3 : 2);
 		// Live jobs follow the trains, but planning routes costs a little: once a minute is plenty.
 		if (c.now - this.liveAt > 60_000) {
 			this.liveAt = c.now;

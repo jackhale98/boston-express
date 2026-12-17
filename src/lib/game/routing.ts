@@ -1,9 +1,10 @@
 // Route planning over the real network. Pure functions: no Svelte, no network calls,
 // so the browser, the Cloudflare Dispatcher and the balance simulator all run the same code.
 import { haversineKm } from '../geo.ts';
-import type { Mode as NetMode, Network } from '../network.svelte';
+import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
+export { legMinutes };
 
-/** Rail modes plus 'walk': a porter's cart or wagon between two nearby stations. */
+/** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
 export type Mode = NetMode | 'walk';
 export const WALK = 'WALK';
 
@@ -61,16 +62,11 @@ export interface RouteOption {
 	lastCall?: { status: 'close' | 'miss'; minutesLeft: number };
 }
 
-/** Expected wait for the next train, minutes. */
-export const WAIT: Record<Mode, number> = { subway: 5, light: 7, commuter: 40, walk: 0 };
+/** Expected wait for the next train, boat or bus, minutes. Boats sail about hourly; frequent buses come often but bunch. */
+export const WAIT: Record<Mode, number> = { subway: 5, light: 7, commuter: 40, ferry: 30, bus: 8, walk: 0 };
 
-/** Typical minutes between adjacent stations, from distance and mode. */
-export function legMinutes(km: number, mode: Mode): number {
-	if (mode === 'walk') return Math.max(3, km * 14 + 1); // a loaded cart at about 4 km/h
-	if (mode === 'commuter') return Math.max(3, km * 1.1 + 1);
-	if (mode === 'light') return Math.max(1.5, km * 2.6 + 0.6);
-	return Math.max(1.5, km * 1.9 + 0.6);
-}
+/** Crates aboard compared with a train: a boat's hold takes plenty, a bus has room by the driver. */
+export const CAPACITY_MUL: Record<Mode, number> = { subway: 1, light: 1, commuter: 1, ferry: 2.5, bus: 0.4, walk: 1 };
 
 // ---------- reliability ----------
 
@@ -94,22 +90,45 @@ export function setReliability(table: Record<string, number>) {
 	reliabilityTable = { ...DEFAULT_RELIABILITY, ...table };
 }
 export function reliability(routeId: string): number {
-	return reliabilityTable[routeId] ?? (routeId.startsWith('CR-') ? 0.86 : 0.88);
+	return reliabilityTable[routeId] ?? defaultReliability(routeId);
 }
+/** MBTA ferry ids start "Boat-"; bus ids are route numbers (the Silver Line too: 741, 742 and so on). */
+export const isBoatRoute = (routeId: string) => routeId.startsWith('Boat-');
+export const isBusRoute = (routeId: string) => /^\d+$/.test(routeId);
+
+/** Boats keep good time unless the weather turns; buses share the street with everyone else. */
+function defaultReliability(routeId: string): number {
+	if (routeId.startsWith('CR-')) return 0.86;
+	if (isBoatRoute(routeId)) return 0.9;
+	if (isBusRoute(routeId)) return 0.74;
+	return 0.88;
+}
+
+/** How much snow takes off each mode's dependability: buses most, then streetcars and boats. */
+export const SNOW_HIT: Record<Mode, number> = { subway: 0.02, light: 0.07, commuter: 0.04, ferry: 0.08, bus: 0.18, walk: 0.05 };
+/** Extra riding time in snow, as a share of the usual. */
+export const SNOW_SLOW: Record<Mode, number> = { subway: 0, light: 0.1, commuter: 0.05, ferry: 0.1, bus: 0.35, walk: 0.2 };
 
 // ---------- graph ----------
 
 export interface GraphOptions {
 	/** Metres within which stations are linked by porter's cart (needs the Wagons upgrade). */
 	walkRadiusM?: number;
+	/** Modes to plan on. Rail only unless boats or buses are asked for. */
+	modes?: NetMode[];
+	/** Routes left out entirely: boats with no sailing left today, say. */
+	offRoutes?: Iterable<string>;
 }
 
 export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 	const g: Graph = {};
 	const modeOf = new Map(net.routes.map((r) => [r.id, r.mode]));
+	const modes = new Set(o.modes ?? RAIL_MODES);
+	const off = new Set(o.offRoutes ?? []);
 	const seen = new Set<string>();
 	for (const p of net.patterns) {
 		const mode = modeOf.get(p.routeId) ?? 'subway';
+		if (!modes.has(mode) || off.has(p.routeId)) continue;
 		for (let i = 0; i < p.stops.length - 1; i++) {
 			const a = p.stops[i],
 				b = p.stops[i + 1];
@@ -119,7 +138,8 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 			const sa = net.stations[a],
 				sb = net.stations[b];
 			if (!sa || !sb) continue;
-			const km = haversineKm(sa.lat, sa.lon, sb.lat, sb.lon);
+			// Buses carry the along-the-street distance of the kerbside stops folded into each hop.
+			const km = p.hopKm?.[i] ?? haversineKm(sa.lat, sa.lon, sb.lat, sb.lon);
 			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: legMinutes(km, mode) });
 		}
 	}
@@ -181,6 +201,11 @@ export interface PlanOptions {
 	penalty?: Map<string, number>; // per-route cost multiplier, used to find alternatives
 	transferPenalty?: number; // extra minutes charged per change of train in the search only
 	modeWeight?: Partial<Record<Mode, number>>; // multiply riding cost by mode in the search only
+}
+
+/** What the weather is doing to the network: snow slows buses most and makes every leg less sure. */
+export interface Weather {
+	snow?: boolean;
 }
 
 interface Node {
@@ -297,8 +322,9 @@ export interface TariffOptions {
  * and slower, the Mattapan trolley cheapest; Commuter Rail is fastest per kilometre and dearest.
  */
 export const TARIFF = {
-	perKm: { subway: 1.5, light: 0.85, commuter: 1.0, walk: 0 } as Record<Mode, number>,
-	boarding: { subway: 1, light: 0.5, commuter: 9, walk: 3 } as Record<Mode, number>,
+	// Boats and buses are the cheap ways about: slow, and the bus is the least dependable of all.
+	perKm: { subway: 1.5, light: 0.85, commuter: 1.0, ferry: 0.4, bus: 0.5, walk: 0 } as Record<Mode, number>,
+	boarding: { subway: 1, light: 0.5, commuter: 9, ferry: 3, bus: 0.5, walk: 3 } as Record<Mode, number>,
 	/** A small fee per change of train: the porters' time, not the main cost. */
 	transfer: 1
 };
@@ -342,14 +368,18 @@ export interface RiskAlert {
 	lifecycle: string;
 }
 
-/** Chance the trip runs well over its estimate: each line's unreliability, live trouble, and every change. */
-export function riskFor(legs: Leg[], alerts: RiskAlert[] = []): number {
+/** Chance the trip runs well over its estimate: each line's unreliability, live trouble, weather, and every change. */
+export function riskFor(legs: Leg[], alerts: RiskAlert[] = [], weather: Weather = {}): number {
 	let ok = 1;
 	for (const l of legs) {
 		let r = reliability(l.routeId);
+		if (weather.snow) r -= SNOW_HIT[l.mode];
 		for (const a of alerts) {
 			if (a.lifecycle === 'UPCOMING' || !a.routes.includes(l.routeId)) continue;
 			if (a.effect === 'DELAY') r -= 0.04 * Math.max(1, a.severity / 3);
+			if (a.effect === 'DETOUR') r -= l.mode === 'bus' ? 0.1 : 0.03;
+			// A cancelled sailing means waiting for the next boat, an hour or more.
+			if (a.effect === 'CANCELLATION') r -= l.mode === 'ferry' ? 0.2 : 0.05;
 			if (a.effect === 'SHUTTLE' || a.effect === 'SUSPENSION') r -= 0.25;
 		}
 		ok *= Math.max(0.2, r);
@@ -371,7 +401,7 @@ export function options(
 	g: Graph,
 	from: string,
 	to: string,
-	o: PlanOptions & TariffOptions & { alerts?: RiskAlert[] } = {}
+	o: PlanOptions & TariffOptions & { alerts?: RiskAlert[]; weather?: Weather } = {}
 ): RouteOption[] {
 	const handling = o.handlingMinutes ?? 4;
 	// Searches with different tastes: fastest, fewest changes, the cheap streetcar, the quick heavy
@@ -383,7 +413,11 @@ export function options(
 		{ modeWeight: { light: 1.8 } },
 		{ modeWeight: { commuter: 0.55 } },
 		{ modeWeight: { commuter: 6 } },
-		{ modeWeight: { walk: 0.6 } }
+		{ modeWeight: { walk: 0.6 } },
+		// The slow, cheap ways round: by bus, by boat, or neither.
+		{ modeWeight: { bus: 0.6, subway: 1.4 } },
+		{ modeWeight: { ferry: 0.5 } },
+		{ modeWeight: { bus: 3, ferry: 3 } }
 	];
 	const cands: RouteOption[] = [];
 	const sigs = new Set<string>();
@@ -410,14 +444,15 @@ export function options(
 export function makeOption(
 	net: Network,
 	legs: Leg[],
-	o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[]; service?: Service } = {}
+	o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[]; service?: Service; weather?: Weather } = {}
 ): RouteOption {
 	const service = o.service ?? 'standard';
 	const handling = service === 'priority' ? Math.min(PRIORITY_HANDLING, o.handlingMinutes ?? 4) : (o.handlingMinutes ?? 4);
 	const rail = legs.filter((l) => l.routeId !== WALK);
 	let minutes = estimateMinutes(legs, handling);
 	if (service === 'economy') minutes += economyDelay(legs, handling);
-	let risk = riskFor(legs, o.alerts);
+	if (o.weather?.snow) minutes += Math.round(legs.reduce((m, l) => m + l.minutes * SNOW_SLOW[l.mode], 0));
+	let risk = riskFor(legs, o.alerts, o.weather);
 	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);
 	if (service === 'priority') risk = Math.max(0.02, risk * 0.75);
 	const base = tariffFor(net, legs, o);

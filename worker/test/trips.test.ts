@@ -61,3 +61,50 @@ describe('stop events and trips', () => {
 		expect(bostonMinutes(Date.parse('2026-12-17T06:30:00Z'))).toBe(90);
 	});
 });
+
+describe('boats and buses', () => {
+	it('records a bus at the hubs only, however many kerbside stops it passes', async () => {
+		const { normalizeVehicles } = await import('../../src/lib/feed');
+		const net = {
+			routes: [{ id: '28', mode: 'bus' }],
+			stations: { 'place-nubn': { lat: 42.329, lon: -71.084, routes: ['28'] }, 'place-rugg': { lat: 42.336, lon: -71.089, routes: ['28'] } },
+			childToParent: { 'nub-1': 'place-nubn', 'st-rugg': 'place-rugg', 'place-nubn': 'place-nubn', 'place-rugg': 'place-rugg' },
+			passThrough: { '28|k1': 'place-nubn', '28|k2': 'place-nubn', '28|k3': 'place-rugg' }
+		};
+		const doc = (stop: string, status: string, t: number) => ({
+			data: [
+				{
+					id: 'y1',
+					type: 'vehicle',
+					attributes: { label: '1801', latitude: 42.3, longitude: -71.08, current_status: status, direction_id: 0, updated_at: new Date(t).toISOString() },
+					relationships: { route: { data: { id: '28', type: 'route' } }, stop: { data: { id: stop, type: 'stop' } }, trip: { data: { id: 'bt1', type: 'trip' } } }
+				}
+			]
+		});
+		const open = new Map<string, OpenTrip>();
+		let prev = {};
+		const now = Date.now();
+		const steps: [string, string][] = [
+			['k1', 'STOPPED_AT'],
+			['k2', 'STOPPED_AT'],
+			['nub-1', 'STOPPED_AT'],
+			['k3', 'STOPPED_AT'],
+			['st-rugg', 'STOPPED_AT']
+		];
+		steps.forEach(([stop, status], i) => {
+			prev = normalizeVehicles(doc(stop, status, now + i * 60_000), net, prev);
+			advanceTrips(open, Object.values(prev), now + i * 60_000);
+		});
+		const done = advanceTrips(open, [], now + 10 * 60_000 + TRIP_TIMEOUT_MS);
+		expect(done).toHaveLength(1);
+		expect(done[0].stops.map(([s]) => s)).toEqual(['place-nubn', 'place-rugg']);
+	});
+
+	it('records nothing for boats placed from the timetable', () => {
+		const open = new Map<string, OpenTrip>();
+		const boat = (over: Partial<Vehicle>) => v({ id: 'tt:s1', routeId: 'Boat-F1', tripId: 's1', source: 'timetable', ...over });
+		advanceTrips(open, [boat({ stop: 'hing' })], T0);
+		advanceTrips(open, [boat({ stop: 'a5', prevStop: 'hing', updatedAt: T0 + 1800_000 })], T0 + 1800_000);
+		expect(open.size).toBe(0);
+	});
+});

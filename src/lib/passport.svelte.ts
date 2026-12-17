@@ -2,6 +2,7 @@
 // never stored; only the stamp (station, time, optional train) is kept, on this device.
 import { haversineKm } from './geo';
 import type { Network } from './network.svelte';
+import { isRail } from './netbuild';
 
 import { mergeBooks, type Book, type Stamp } from './book';
 export type { Stamp };
@@ -37,7 +38,10 @@ class Passport {
 		);
 		let best: string | null = null;
 		let bestD = Infinity;
+		// Stamps are for rail stations: ferry landings and bus terminals have none.
+		const rail = new Set(net.routes.filter((r) => isRail(r.mode)).map((r) => r.id));
 		for (const s of Object.values(net.stations)) {
+			if (!s.routes.some((r) => rail.has(r))) continue;
 			const d = haversineKm(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon);
 			if (d < bestD) {
 				bestD = d;

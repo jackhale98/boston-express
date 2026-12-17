@@ -28,8 +28,13 @@
 
 	async function loadDeps(stop: string) {
 		try {
+			// Bus stops at the kerb outside are folded into the station: ask about them too.
+			const kerb = Object.entries(net.childToParent)
+				.filter(([c, p]) => p === stop && c !== stop && !c.startsWith('place-'))
+				.map(([c]) => c)
+				.slice(0, 40);
 			const doc = await get('/predictions', {
-				'filter[stop]': stop,
+				'filter[stop]': [stop, ...kerb].join(','),
 				include: 'trip',
 				sort: 'departure_time',
 				'fields[prediction]': 'departure_time,arrival_time,direction_id,status',

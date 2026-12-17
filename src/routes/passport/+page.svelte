@@ -2,7 +2,7 @@
 	import Chip from '#lib/components/Chip.svelte';
 	import StationStamp from '#lib/components/StationStamp.svelte';
 	import { live } from '#lib/live.svelte.ts';
-	import { network, stripFor } from '#lib/network.svelte.ts';
+	import { isCityRail, isRail, network, stripFor } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { stationInfo } from '#lib/stationArt.ts';
 
@@ -38,7 +38,7 @@
 	// The book: one page per line, stations in line order.
 	const books = $derived(
 		net.routes
-			.filter((r) => r.id !== 'CR-Foxboro')
+			.filter((r) => r.id !== 'CR-Foxboro' && isRail(r.mode))
 			.map((r) => {
 				const s = stripFor(net, r.id);
 				const ids = [...s.main, ...s.branches.flatMap((b) => b.stops)];
@@ -56,9 +56,9 @@
 	const total = $derived(Object.keys(passport.stamps).length);
 	const inkFor = (id: string) => {
 		const rs = net.routes.filter((x) => net.stations[id]?.routes.includes(x.id));
-		return (rs.find((x) => x.mode !== 'commuter') ?? rs[0])?.color ?? '#7d2121';
+		return (rs.find((x) => isCityRail(x.mode)) ?? rs.find((x) => isRail(x.mode)) ?? rs[0])?.color ?? '#7d2121';
 	};
-	const lineName = (id: string) => net.routes.find((x) => net.stations[id]?.routes.includes(x.id))?.name ?? '';
+	const lineName = (id: string) => net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? '';
 </script>
 
 <section class="pad">

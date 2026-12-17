@@ -22,6 +22,8 @@ export interface Vehicle {
 	updatedAt: number;
 	carriages: Carriage[];
 	occupancy: string | null;
+	/** Set on boats placed from the published timetable because none report a live position. */
+	source?: 'timetable';
 }
 export interface Alert {
 	id: string;
@@ -35,13 +37,16 @@ export interface Alert {
 	stops: string[]; // parent station ids
 	facility: boolean;
 	updatedAt: number;
+	/** Individual trips named by the alert (a cancelled sailing, say). */
+	trips?: string[];
 }
 
 /** The subset of the network the normalisers need. `Network` from network.svelte.ts satisfies it. */
 export interface FeedNet {
-	routes: { id: string }[];
+	routes: { id: string; mode?: string; seasonal?: boolean }[];
 	stations: Record<string, { lat: number; lon: number; routes: string[] }>;
 	childToParent: Record<string, string>;
+	passThrough?: Record<string, string>;
 }
 
 interface Res {
@@ -63,6 +68,16 @@ export const VEHICLE_PARAMS: Record<string, string> = {
 		'label,latitude,longitude,bearing,current_status,direction_id,updated_at,carriages,occupancy_status',
 	'fields[trip]': 'headsign'
 };
+
+/**
+ * The vehicles request for a loaded network: one call naming every route on it, so the chosen buses
+ * come along without the other local buses. Without a network, the rail-only request.
+ */
+export function vehicleParams(net: FeedNet | null): Record<string, string> {
+	if (!net?.routes.length) return VEHICLE_PARAMS;
+	const { 'filter[route_type]': _, ...rest } = VEHICLE_PARAMS;
+	return { ...rest, 'filter[route]': net.routes.map((r) => r.id).join(',') };
+}
 export const ALERT_PARAMS: Record<string, string> = {
 	'filter[activity]': 'ALL',
 	'filter[datetime]': 'NOW',
@@ -109,7 +124,15 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 		// A train that hasn't reported for a quarter of an hour has finished for the night or lost its signal.
 		if (a.updated_at && now - Date.parse(a.updated_at) > 15 * 60_000) continue;
 		const tripId = rel(v, 'trip');
-		let stop = parentOfStop(net, rel(v, 'stop'));
+		const rawStop = rel(v, 'stop');
+		let stop = parentOfStop(net, rawStop);
+		let status = a.current_status;
+		// A bus at a kerbside stop the network skips is on its way to the next kept station.
+		const via = rawStop ? net.passThrough?.[`${routeId}|${rawStop}`] : undefined;
+		if (!stop && via) {
+			stop = via;
+			status = 'IN_TRANSIT_TO';
+		}
 		if (!stop && a.latitude) stop = nearest(net, a.latitude, a.longitude, routeId);
 		const p = prev[v.id];
 		next[v.id] = {
@@ -120,7 +143,7 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 			lat: a.latitude,
 			lon: a.longitude,
 			bearing: a.bearing ?? 0,
-			status: a.current_status,
+			status,
 			stop,
 			prevStop: p ? (p.stop !== stop ? p.stop : p.prevStop) : null,
 			headsign: (tripId && trips.get(tripId)?.attributes.headsign) || p?.headsign || '',
@@ -145,8 +168,10 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet): Alert[] {
 		const routes = new Set<string>();
 		const stops = new Set<string>();
 		let facility = false;
+		const trips = new Set<string>();
 		for (const e of a.informed_entity ?? []) {
 			if (e.route && routeIds.has(e.route)) routes.add(e.route);
+			if (e.trip && e.route && routeIds.has(e.route)) trips.add(e.trip);
 			const p = e.stop ? parentOfStop(net, e.stop) : null;
 			if (p) stops.add(p);
 			if (e.facility) facility = true;
@@ -163,7 +188,8 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet): Alert[] {
 			routes: [...routes],
 			stops: [...stops],
 			facility,
-			updatedAt: Date.parse(a.updated_at)
+			updatedAt: Date.parse(a.updated_at),
+			...(trips.size ? { trips: [...trips] } : {})
 		});
 	}
 	out.sort((a, b) => b.severity - a.severity);
@@ -176,4 +202,187 @@ export interface LiveSnapshot {
 	alertsAt: number;
 	vehicles: Vehicle[];
 	alerts: Alert[];
+	/** Today's ferry sailings in brief, so clients know which boats run and until when. */
+	ferries?: FerryService | null;
+}
+
+// ---------- timetabled boats ----------
+
+/** One scheduled sailing: its landings in order, with arrival and departure times (epoch ms). */
+export interface Sailing {
+	tripId: string;
+	routeId: string;
+	direction: number;
+	headsign: string;
+	stops: string[];
+	arr: number[];
+	dep: number[];
+}
+export interface Timetable {
+	day: string; // service day, YYYY-MM-DD
+	fetchedAt: number;
+	routes: string[]; // routes asked about
+	sailings: Sailing[];
+}
+/** Which ferry routes sail today, and their first and last departures (epoch ms). */
+export interface FerryService {
+	day: string;
+	first: Record<string, number>;
+	last: Record<string, number>;
+}
+
+/** Routes whose vehicles may not report positions: run from the timetable when none do. */
+export const timetabledRoutes = (net: FeedNet) => net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id);
+
+/** Boston service day: boats after midnight still belong to yesterday until 3 am. */
+export function serviceDayOf(now: number): string {
+	return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+		new Date(now - 3 * 3600_000)
+	);
+}
+
+export function timetableParams(routeIds: string[], day: string): Record<string, string> {
+	return {
+		'filter[route]': routeIds.join(','),
+		'filter[date]': day,
+		// No fields[schedule]: the trip, stop and route relationships must come back with each row.
+		include: 'trip',
+		'fields[trip]': 'headsign'
+	};
+}
+
+export function normalizeTimetable(doc: FeedDoc, net: FeedNet, day: string, routes: string[], now: number): Timetable {
+	const trips = new Map<string, Res>();
+	for (const r of doc.included ?? []) if (r.type === 'trip') trips.set(r.id, r);
+	const rows = new Map<string, { routeId: string; direction: number; seq: number; stop: string; arr: number; dep: number }[]>();
+	for (const s of doc.data) {
+		const tripId = rel(s, 'trip');
+		const routeId = rel(s, 'route');
+		const stop = parentOfStop(net, rel(s, 'stop'));
+		const a = s.attributes;
+		const arr = Date.parse(a.arrival_time ?? a.departure_time);
+		const dep = Date.parse(a.departure_time ?? a.arrival_time);
+		if (!tripId || !routeId || !stop || !Number.isFinite(arr) || !Number.isFinite(dep)) continue;
+		const list = rows.get(tripId) ?? [];
+		list.push({ routeId, direction: a.direction_id ?? 0, seq: a.stop_sequence ?? list.length, stop, arr, dep });
+		rows.set(tripId, list);
+	}
+	const sailings: Sailing[] = [];
+	for (const [tripId, list] of rows) {
+		list.sort((x, y) => x.seq - y.seq);
+		const kept = list.filter((r, i) => i === 0 || r.stop !== list[i - 1].stop);
+		if (kept.length < 2) continue;
+		sailings.push({
+			tripId,
+			routeId: kept[0].routeId,
+			direction: kept[0].direction,
+			headsign: trips.get(tripId)?.attributes.headsign ?? '',
+			stops: kept.map((r) => r.stop),
+			arr: kept.map((r) => r.arr),
+			dep: kept.map((r) => r.dep)
+		});
+	}
+	sailings.sort((a, b) => a.dep[0] - b.dep[0]);
+	return { day, fetchedAt: now, routes, sailings };
+}
+
+export function ferryService(tt: Timetable | null): FerryService | null {
+	if (!tt) return null;
+	const first: Record<string, number> = {};
+	const last: Record<string, number> = {};
+	for (const s of tt.sailings) {
+		first[s.routeId] = Math.min(first[s.routeId] ?? Infinity, s.dep[0]);
+		last[s.routeId] = Math.max(last[s.routeId] ?? 0, s.dep[s.dep.length - 2]);
+	}
+	return { day: tt.day, first, last };
+}
+
+/** "7:40 am", Boston time: how a timetabled boat is named. */
+export function clockWords(ms: number): string {
+	const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
+	const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
+	const m = parts.find((p) => p.type === 'minute')?.value ?? '00';
+	return `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+/** Minutes a boat waits at its first landing before sailing, and at least at every other landing. */
+const BOARDING_MIN = 10;
+const CALL_MIN = 2;
+
+/**
+ * Boats placed where the timetable says they are, for routes with no live vehicle in `live`. Each is
+ * stopped at a landing (loading) or on its way to the next one, so the game catches them exactly as it
+ * catches a reporting train. Sailings cancelled or suspended by an alert are left out.
+ */
+export function timetableVehicles(tt: Timetable | null, net: FeedNet, now: number, live: Vehicle[], alerts: Alert[] = []): Vehicle[] {
+	if (!tt) return [];
+	const reporting = new Set(live.map((v) => v.routeId));
+	const cancelled = new Set<string>();
+	const suspended = new Set<string>();
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		if (a.effect === 'CANCELLATION') a.trips?.forEach((t) => cancelled.add(t));
+		if (a.effect === 'SUSPENSION' || (a.effect === 'CANCELLATION' && !a.trips?.length && !a.stops.length)) a.routes.forEach((r) => suspended.add(r));
+	}
+	const out: Vehicle[] = [];
+	for (const s of tt.sailings) {
+		if (reporting.has(s.routeId) || suspended.has(s.routeId) || cancelled.has(s.tripId)) continue;
+		const n = s.stops.length;
+		if (now < s.dep[0] - BOARDING_MIN * 60_000 || now > s.arr[n - 1] + CALL_MIN * 60_000) continue;
+		let k = 0;
+		let stopped = false;
+		for (let i = 0; i < n; i++) {
+			const from = i === 0 ? s.dep[0] - BOARDING_MIN * 60_000 : s.arr[i];
+			const to = i === n - 1 ? s.arr[i] + CALL_MIN * 60_000 : Math.max(s.dep[i], s.arr[i] + CALL_MIN * 60_000);
+			if (now >= from && now < to) {
+				k = i;
+				stopped = true;
+				break;
+			}
+			if (i < n - 1 && now >= to && now < s.arr[i + 1]) {
+				k = i + 1;
+				break;
+			}
+		}
+		const at = net.stations[s.stops[k]];
+		const prev = k > 0 ? net.stations[s.stops[k - 1]] : null;
+		let lat = at?.lat ?? 0,
+			lon = at?.lon ?? 0;
+		if (!stopped && prev && at) {
+			const left = Math.max(s.dep[k - 1], s.arr[k - 1] + CALL_MIN * 60_000);
+			const f = Math.min(1, Math.max(0, (now - left) / Math.max(60_000, s.arr[k] - left)));
+			lat = prev.lat + (at.lat - prev.lat) * f;
+			lon = prev.lon + (at.lon - prev.lon) * f;
+		}
+		const label = clockWords(s.dep[0]);
+		out.push({
+			id: `tt:${s.tripId}`,
+			label,
+			routeId: s.routeId,
+			direction: s.direction,
+			lat,
+			lon,
+			bearing: 0,
+			status: stopped ? 'STOPPED_AT' : 'IN_TRANSIT_TO',
+			stop: s.stops[k],
+			prevStop: k > 0 ? s.stops[k - 1] : null,
+			headsign: s.headsign,
+			tripId: s.tripId,
+			updatedAt: now,
+			carriages: [],
+			occupancy: null,
+			source: 'timetable'
+		});
+	}
+	return out;
+}
+
+/**
+ * Ferry routes not to plan on now: ones with no sailing left today. Without a timetable, the seasonal
+ * routes are left out and the year-round ones assumed to sail.
+ */
+export function ferriesOff(net: FeedNet, service: FerryService | null | undefined, now: number, slackMin = 20): string[] {
+	const boats = net.routes.filter((r) => r.mode === 'ferry');
+	if (!service) return boats.filter((r) => r.seasonal).map((r) => r.id);
+	return boats.filter((r) => !(service.last[r.id] && service.last[r.id] > now + slackMin * 60_000)).map((r) => r.id);
 }

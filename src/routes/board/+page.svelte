@@ -5,14 +5,19 @@
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { bostonClock } from '#lib/game/meta.ts';
+	import { clockWords } from '#lib/feed.ts';
 	import { revealSection } from '#lib/tabs.ts';
 
 	const net = $derived(network.net!);
-	const city = $derived(net.routes.filter((r) => r.mode !== 'commuter'));
+	const city = $derived(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light'));
 	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
+	const boats = $derived(net.routes.filter((r) => r.mode === 'ferry'));
+	const buses = $derived(net.routes.filter((r) => r.mode === 'bus'));
 	let selected = $state('Red');
+	let selectedStreet = $state('');
+	const street = $derived(selectedStreet || buses[0]?.id || boats[0]?.id || '');
 
-	type Section = 'lines' | 'commuter' | 'alerts';
+	type Section = 'lines' | 'commuter' | 'street' | 'alerts';
 	let section = $state<Section>(((): Section => {
 		try {
 			return (sessionStorage.getItem('bx.board') as Section) || 'lines';
@@ -37,11 +42,26 @@
 		for (const v of Object.values(live.vehicles)) m[v.routeId] = (m[v.routeId] ?? 0) + 1;
 		return m;
 	});
+	/** Routes whose boats are placed from the timetable, not reported live. */
+	const timetabled = $derived(new Set(Object.values(live.vehicles).filter((v) => v.source === 'timetable').map((v) => v.routeId)));
+	const unit = (n: number | undefined, one: string, many = one + 's') => `${n ?? 0} ${n === 1 ? one : many}`;
+	/** How a ferry is doing today, in words, from the day's timetable when we have it. */
+	function sailing(id: string, seasonal?: boolean): string {
+		const f = live.ferries;
+		if (!f) return seasonal ? 'Seasonal' : '';
+		const first = f.first[id],
+			last = f.last[id];
+		if (!first) return 'Not sailing today';
+		const now = live.updatedAt || Date.now();
+		if (now < first) return `First boat ${clockWords(first)}`;
+		if (now > last) return 'Done for the day';
+		return `Last boat ${clockWords(last)}`;
+	}
 	const serviceAlerts = $derived(service(live.alerts).filter((a) => a.routes.length));
 	const lifts = $derived(elevatorOutages(live.alerts));
 	const healthWord = { normal: 'Running normally', delays: 'Delays', disrupted: 'Disrupted' };
 	const crTrouble = $derived(commuter.filter((r) => routeHealth(live.alerts, r.id) !== 'normal').length);
-	const trains = (n: number | undefined) => `${n ?? 0} ${n === 1 ? 'train' : 'trains'}`;
+	const trains = (n: number | undefined) => unit(n, 'train');
 	// Between the last trains and the first, an empty line is closed for the night, not running normally.
 	const overnight = $derived.by(() => {
 		const c = bostonClock(live.updatedAt || Date.now());
@@ -59,6 +79,9 @@
 	<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
 		Commuter Rail{#if crTrouble}<span class="badge">{crTrouble}</span>{/if}
 	</button>
+	{#if boats.length || buses.length}
+		<button role="tab" aria-selected={section === 'street'} onclick={() => show('street')}>Boats and buses</button>
+	{/if}
 	<button role="tab" aria-selected={section === 'alerts'} onclick={() => show('alerts')}>
 		Alerts<span class="badge quiet">{serviceAlerts.length + lifts.length}</span>
 	</button>
@@ -103,10 +126,55 @@
 				</li>
 			{/each}
 		</ul>
+	{:else if section === 'street'}
+		{#if boats.length}
+			<h2 class="first">Ferries</h2>
+			<ul class="health">
+				{#each boats as r (r.id)}
+					{@const h = routeHealth(live.alerts, r.id)}
+					{@const when = sailing(r.id, r.seasonal)}
+					<li>
+						<Chip id={r.id} />
+						<a href="#/line/{r.id}">{r.name}</a>
+						<span class="state">
+							<b class="health-{h}" class:night={when === 'Not sailing today' || when === 'Done for the day'}>{h === 'normal' && when ? when : healthWord[h]}</b>
+							<span class="muted small num">{unit(counts[r.id], 'boat')}{timetabled.has(r.id) ? ', by the timetable' : counts[r.id] ? ', live' : ''}</span>
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if buses.length}
+			<h2 class:first={!boats.length}>Silver Line and frequent buses</h2>
+			<ul class="health">
+				{#each buses as r (r.id)}
+					{@const h = routeHealth(live.alerts, r.id)}
+					<li>
+						<Chip id={r.id} />
+						<a href="#/line/{r.id}">{r.desc ?? r.name}</a>
+						<span class="state">
+							<b class="health-{h}" class:night={h === 'normal' && !counts[r.id] && overnight}>{word(h, counts[r.id])}</b>
+							<span class="muted small num">{unit(counts[r.id], 'bus', 'buses')}</span>
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
+		<h2>On the route</h2>
+		<p class="muted small">Buses are shown at stations and the big terminals only, not every kerbside stop.</p>
+		<div class="picker" role="tablist" aria-label="Choose a boat or bus route">
+			{#each [...boats, ...buses] as r (r.id)}
+				<button role="tab" aria-selected={street === r.id} onclick={() => (selectedStreet = r.id)} style:--c={r.color} aria-label={r.name}>{r.short}</button>
+			{/each}
+		</div>
+		{#key street}
+			<Strip routeId={street} />
+		{/key}
 	{:else}
 		<h2 class="first">Service alerts</h2>
 		{#if serviceAlerts.length === 0}
-			<p class="muted">No service alerts on the rail lines right now.</p>
+			<p class="muted">No service alerts on the lines, boats or buses we follow right now.</p>
 		{:else}
 			<ul class="alerts">
 				{#each serviceAlerts as a (a.id)}
@@ -143,7 +211,8 @@
 		top: calc(env(safe-area-inset-top) + 56px);
 		z-index: 10;
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
 		background: var(--paper);
 		border-bottom: 2px solid var(--ink);
 	}
@@ -154,7 +223,9 @@
 		background: transparent;
 		font-family: var(--display);
 		font-weight: 700;
-		font-size: 1.1rem;
+		font-size: 1.05rem;
+		line-height: 1.1;
+		text-align: center;
 		color: var(--ink-2);
 		cursor: pointer;
 		display: flex;

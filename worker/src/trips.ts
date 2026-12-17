@@ -67,7 +67,8 @@ export function advanceTrips(open: Map<string, OpenTrip>, vehicles: Vehicle[], n
 	for (const t of open.values()) tripOfVehicle.set(t.vehicle, t.tripId);
 
 	for (const v of vehicles) {
-		if (!v.tripId) continue;
+		// Boats placed from the timetable didn't really report: nothing to record.
+		if (!v.tripId || v.source === 'timetable') continue;
 		const before = tripOfVehicle.get(v.id);
 		const changedTrip = Boolean(before && before !== v.tripId);
 		if (before && before !== v.tripId) {

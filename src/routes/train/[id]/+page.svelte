@@ -24,17 +24,25 @@
 
 <section class="pad">
 	{#if !v || !route}
-		<h1>Train not reporting</h1>
-		<p>This train has finished its trip or stopped sending its position. <a href="#/board">Back to the board</a></p>
+		<h1>Not reporting</h1>
+		<p>This train, boat or bus has finished its trip or stopped sending its position. <a href="#/board">Back to the board</a></p>
 	{:else}
 		<p><Chip id={route.id} /></p>
-		<h1>{route.mode === 'commuter' ? 'Train' : 'Car'} <span class="num">{v.label}</span></h1>
+		{#if v.source === 'timetable'}
+			<h1>The <span class="num">{v.label}</span> boat</h1>
+		{:else}
+			<h1>{route.mode === 'commuter' ? 'Train' : route.mode === 'ferry' ? 'Boat' : route.mode === 'bus' ? 'Bus' : 'Car'} <span class="num">{v.label}</span></h1>
+		{/if}
 		<p>
 			To <b>{v.headsign || route.directionDestinations[v.direction]}</b>,
 			{v.status === 'STOPPED_AT' ? 'stopped at' : v.status === 'INCOMING_AT' ? 'arriving at' : 'heading for'}
 			{#if v.stop}<a href="#/station/{v.stop}">{net.stations[v.stop]?.name}</a>{:else}an unknown stop{/if}.
 		</p>
-		<p class="small muted">Position updated {Math.round((Date.now() - v.updatedAt) / 1000)}s ago.</p>
+		{#if v.source === 'timetable'}
+			<p class="small muted">Placed from the published timetable: this route isn't reporting live positions.</p>
+		{:else}
+			<p class="small muted">Position updated {Math.round((Date.now() - v.updatedAt) / 1000)}s ago.</p>
+		{/if}
 
 		{#if cargo.length}
 			<div class="waybill">

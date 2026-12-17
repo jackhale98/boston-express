@@ -3,7 +3,7 @@
 	// Pan with a finger or mouse, pinch or scroll to zoom, tap a station to act on it.
 	import { onMount, untrack } from 'svelte';
 	import { live } from '../live.svelte';
-	import { network } from '../network.svelte';
+	import { isCityRail, network } from '../network.svelte';
 	import { game } from '../game/store.svelte';
 	import type { Leg } from '../game/routing';
 
@@ -20,6 +20,8 @@
 		selected = null,
 		onstation,
 		withCommuter = false,
+		withBoats = true,
+		withBuses = false,
 		quiet = false,
 		follow = null,
 		cargo: cargoLabels = []
@@ -32,6 +34,10 @@
 		onstation?: (id: string) => void;
 		/** Start with Commuter Rail shown (it can always be toggled on the map). */
 		withCommuter?: boolean;
+		/** Start with ferry routes shown. */
+		withBoats?: boolean;
+		/** Start with the Silver Line and frequent buses shown (drawn only when zoomed in). */
+		withBuses?: boolean;
 		/** Game view: the network fades back; only marked stations, the planned route and your cargo stand out. */
 		quiet?: boolean;
 		/** Keep the view centred on a moving train, or on a station. */
@@ -56,15 +62,23 @@
 
 	const net = $derived(network.net);
 	let crOn = $state(untrack(() => withCommuter));
-	const routes = $derived(net?.routes.filter((r) => r.mode !== 'commuter' || crOn) ?? []);
+	let boatsOn = $state(untrack(() => withBoats));
+	let busesOn = $state(untrack(() => withBuses));
+	const hasBoats = $derived(!!net?.routes.some((r) => r.mode === 'ferry'));
+	const hasBuses = $derived(!!net?.routes.some((r) => r.mode === 'bus'));
+	const routes = $derived(
+		net?.routes.filter((r) => (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn : true)) ?? []
+	);
+	const modeOf = $derived(new Map(net?.routes.map((r) => [r.id, r.mode]) ?? []));
 	const terminals = $derived(new Set((net?.patterns ?? []).flatMap((p) => [p.stops[0], p.stops[p.stops.length - 1]])));
 	const routeStops = $derived(new Set(route.flatMap((l) => [l.from, l.to])));
 	const lines = $derived(
 		routes.flatMap((r) =>
 			(net?.shapes[r.id] ?? []).map((pts) => ({
 				id: r.id,
-				color: r.color,
+				color: r.mode === 'ferry' ? 'var(--harbor)' : r.color,
 				commuter: r.mode === 'commuter',
+				mode: r.mode,
 				d: 'M' + pts.map(([lon, lat]) => `${px(lon).toFixed(2)} ${py(lat).toFixed(2)}`).join('L')
 			}))
 		)
@@ -78,7 +92,10 @@
 						x: px(s.lon),
 						y: py(s.lat),
 						hub: s.routes.length > 1,
-						commuter: s.routes.every((r) => r.startsWith('CR-'))
+						commuter: s.routes.every((r) => r.startsWith('CR-')),
+						city: s.routes.some((r) => isCityRail(modeOf.get(r) ?? 'bus')),
+						// Only a bus stops here: shown when buses are shown and the map is zoomed in.
+						busOnly: s.routes.every((r) => modeOf.get(r) === 'bus')
 					}))
 			: []
 	);
@@ -93,13 +110,22 @@
 	const cargoText = $derived(new Map(cargoLabels.map((c) => [c.vehicle, c.label])));
 	const trains = $derived(
 		Object.values(live.vehicles)
-			.filter((v) => routes.some((r) => r.id === v.routeId))
-			.map((v) => ({ v, x: px(v.lon), y: py(v.lat), cargo: cargo.has(v.id) || cargoText.has(v.id), text: cargoText.get(v.id) }))
+			.filter((v) => routes.some((r) => r.id === v.routeId) || cargo.has(v.id) || cargoText.has(v.id))
+			.map((v) => ({
+				v,
+				x: px(v.lon),
+				y: py(v.lat),
+				bus: modeOf.get(v.routeId) === 'bus',
+				timetable: v.source === 'timetable',
+				cargo: cargo.has(v.id) || cargoText.has(v.id),
+				text: cargoText.get(v.id)
+			}))
 	);
 	const routePath = $derived(
 		route.map((l) => ({
 			walk: l.routeId === 'WALK',
-			color: l.routeId === 'WALK' ? 'var(--ink-2)' : (color.get(l.routeId) ?? 'var(--ink)'),
+			mode: l.mode,
+			color: l.routeId === 'WALK' ? 'var(--ink-2)' : l.mode === 'ferry' ? 'var(--harbor)' : (color.get(l.routeId) ?? 'var(--ink)'),
 			d:
 				'M' +
 				l.stops
@@ -192,7 +218,7 @@
 	});
 
 	function fit(ids: string[]) {
-		const pts = (ids.length ? ids : stations.filter((s) => !s.commuter).map((s) => s.id))
+		const pts = (ids.length ? ids : stations.filter((s) => s.city).map((s) => s.id))
 			.map((id) => net?.stations[id])
 			.filter(Boolean) as { lat: number; lon: number }[];
 		if (!pts.length) return;
@@ -359,22 +385,38 @@
 		{/if}
 
 		{#each lines as l, i (i)}
-			<path
-				d={l.d}
-				class="line"
-				stroke={l.color}
-				stroke-width={(l.commuter ? 1.4 : quiet ? 2.2 : 3) * upp}
-				stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
-				opacity={route.length ? 0.22 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
-			/>
+			{#if l.mode === 'bus'}
+				<!-- Buses only when zoomed in, and never in the quiet game view unless on the planned route. -->
+				{#if near && !quiet}
+					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={route.length ? 0.22 : 0.7} />
+				{/if}
+			{:else if l.mode === 'ferry'}
+				<path
+					d={l.d}
+					class="line"
+					stroke={l.color}
+					stroke-width={(quiet ? 1.4 : 1.8) * upp}
+					stroke-dasharray={`${7 * upp} ${5 * upp}`}
+					opacity={route.length ? 0.22 : quiet ? 0.3 : 0.85}
+				/>
+			{:else}
+				<path
+					d={l.d}
+					class="line"
+					stroke={l.color}
+					stroke-width={(l.commuter ? 1.4 : quiet ? 2.2 : 3) * upp}
+					stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
+					opacity={route.length ? 0.22 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
+				/>
+			{/if}
 		{/each}
 		{#each routePath as r, i (i)}
 			<path
 				d={r.d}
 				class="line"
 				stroke={r.color}
-				stroke-width={(r.walk ? 2.4 : 5) * upp}
-				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : undefined}
+				stroke-width={(r.walk ? 2.4 : r.mode === 'bus' ? 3.6 : 5) * upp}
+				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : r.mode === 'ferry' ? `${8 * upp} ${4 * upp}` : undefined}
 			/>
 		{/each}
 
@@ -382,7 +424,7 @@
 			{@const m = markOf.get(s.id)}
 			{@const branch = branchAt.has(s.id)}
 			{@const key = s.hub || terminals.has(s.id)}
-			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || (!quiet && (key || near))}
+			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || (!quiet && (s.busOnly ? near : key || near))}
 			{#if shown}
 				<g data-station={s.id} class="stn" class:sel={selected === s.id}>
 					{#if branch}
@@ -402,9 +444,15 @@
 		{/each}
 
 		{#each trains as t (t.v.id)}
-			{#if !quiet || t.cargo}
+			{#if t.cargo || (!quiet && (!t.bus || near))}
 				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)">
-					<circle r={(t.cargo ? 5 : view.w > 80 ? 2.6 : 3.6) * upp} class="lamp" stroke={color.get(t.v.routeId)} stroke-width={(t.cargo ? 2.4 : 1.6) * upp} />
+					<circle
+						r={(t.cargo ? 5 : t.bus ? 2.4 : view.w > 80 ? 2.6 : 3.6) * upp}
+						class="lamp"
+						class:timetable={t.timetable}
+						stroke={modeOf.get(t.v.routeId) === 'ferry' ? 'var(--harbor)' : color.get(t.v.routeId)}
+						stroke-width={(t.cargo ? 2.4 : 1.6) * upp}
+					/>
 					{#if t.cargo}<rect x={4 * upp} y={-11 * upp} width={8 * upp} height={8 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
 					{#if t.text}<text x={14 * upp} y={-4 * upp} font-size={12 * upp} stroke-width={3 * upp} class="name cargo-name">{t.text}</text>{/if}
 				</g>
@@ -416,6 +464,12 @@
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
 		<button onclick={() => fit(focus)} aria-label="Show the whole area">Fit</button>
 		<button onclick={() => (crOn = !crOn)} aria-pressed={crOn} aria-label="Show Commuter Rail" class="cr">CR</button>
+		{#if hasBoats}
+			<button onclick={() => (boatsOn = !boatsOn)} aria-pressed={boatsOn} aria-label="Show ferry routes" class="cr word">Boats</button>
+		{/if}
+		{#if hasBuses}
+			<button onclick={() => (busesOn = !busesOn)} aria-pressed={busesOn} aria-label="Show the Silver Line and frequent buses when zoomed in" class="cr word">Buses</button>
+		{/if}
 		{#if old}
 			<button onclick={toggleOld} aria-pressed={oldOn} aria-label="Show the 1903 survey map" class="cr">1903</button>
 		{/if}
@@ -520,6 +574,10 @@
 	.lamp {
 		fill: var(--lamp);
 	}
+	/* A boat placed from the timetable: an open lamp, since nobody reported it. */
+	.lamp.timetable {
+		fill: var(--paper);
+	}
 	.crate {
 		fill: var(--brass);
 		stroke: var(--slate);
@@ -530,6 +588,7 @@
 		bottom: 10px;
 		display: flex;
 		flex-direction: column;
+		align-items: flex-end;
 		gap: 6px;
 	}
 	.ctl button {
@@ -547,8 +606,11 @@
 	.ctl button.cr {
 		font-size: 0.85rem;
 	}
-	.ctl button:nth-child(5) {
-		font-size: 0.75rem;
+	.ctl button.word {
+		width: auto;
+		min-width: 40px;
+		padding: 0 6px;
+		font-size: 0.85rem;
 	}
 	.ctl button.cr[aria-pressed='true'] {
 		background: var(--ink);

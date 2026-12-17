@@ -24,7 +24,7 @@
 		type Rules,
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
-	import { CLIENTS, clientById, kindTier, rankFor, TIERS, trustBonus, upgradeTier } from '#lib/game/meta.ts';
+	import { CLIENTS, clientById, kindTier, rankFor, T, TIERS, trustBonus, upgradeTier } from '#lib/game/meta.ts';
 	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { BRANCH_PAY, BRANCH_TIER, branchCost, branchUpkeep, medalReward, MILESTONES, totalUpkeep } from '#lib/game/company.ts';
 
@@ -165,7 +165,12 @@
 	const dateWords = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' });
 	const nextBranch = $derived(s ? branchCost(s.branches.length) : 0);
 	const canBranchAt = $derived(!!(s && at && tier >= BRANCH_TIER && !s.branches.some((b) => b.station === at)));
-	const lines = $derived(net.routes.filter((r) => r.mode !== 'commuter' || (s?.tier ?? 0) >= 3));
+	// Lines the company can charter: Commuter Rail, buses and boats come with their charters.
+	const lines = $derived(
+		net.routes.filter((r) =>
+			r.mode === 'commuter' ? tier >= T.mainline : r.mode === 'bus' ? tier >= T.street : r.mode === 'ferry' ? tier >= T.harbor : true
+		)
+	);
 	let rules = $state<Rules>({ reroute: false, liftOut: false, crowdLimit: null });
 	$effect(() => {
 		if (s) rules = { ...s.rules };
@@ -217,6 +222,7 @@
 			}}
 			quiet
 			withCommuter
+			withBoats={tier >= T.harbor}
 			{follow}
 			{cargo}
 		/>
@@ -275,7 +281,7 @@
 					{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
 					{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
 					{#if c.kind === 'mainline'}<p class="small muted">Commuter Rail runs hours apart. Check the departures before you commit.</p>{/if}
-					{#if c.rescue}<p class="small muted">A line is down. Pays {tier >= 6 ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
+					{#if c.rescue}<p class="small muted">A line is down. Pays {tier >= T.rescue ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
 					{#if c.needs && s.upgrades[c.needs.upgrade] < c.needs.level}
 						<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
 					{/if}
@@ -435,7 +441,7 @@
 					</li>
 				{/each}
 			</ul>
-			{#if tier >= 3}
+			{#if tier >= T.mainline}
 				<details class="locked">
 					<summary>Commuter Rail medals</summary>
 					<ul class="medals">
@@ -450,7 +456,7 @@
 			{/if}
 
 			<h2>Dispatcher rules</h2>
-			{#if tier < 5}
+			{#if tier < T.rules}
 				<p class="muted small">Comes with the Dispatcher rules charter. Then your dispatcher acts on these while you’re away.</p>
 			{:else}
 				<label class="rule"><input type="checkbox" bind:checked={rules.reroute} /> Reroute around suspensions and closures by myself</label>
@@ -468,7 +474,7 @@
 			{/if}
 
 			<h2>Mail routes</h2>
-			{#if tier < 4}
+			{#if tier < T.mail}
 				<p class="muted small">Comes with the Mail routes charter: standing routes that run every few hours and pay while you’re away.</p>
 			{:else}
 				<p class="small">You can run {mailSlots(s)} route{mailSlots(s) === 1 ? '' : 's'}; a bigger depot adds more. Signing costs ${MAIL_SIGNING_FEE}.</p>
