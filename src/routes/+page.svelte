@@ -355,6 +355,9 @@
 		if (!d) return 'today';
 		return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 	}
+	function shortDay(d: string) {
+		return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+	}
 	function trustWords(t: number) {
 		return t >= 6 ? 'Trusted: 20% premium and roomier windows' : t >= 3 ? 'Regular: 10% premium' : t > 0 ? 'Getting to know you' : 'New';
 	}
@@ -542,31 +545,59 @@
 			{/if}
 			{#if office && (heldHere.length || bookingOffered.length)}
 				<h2 class="bookings-head">Long contracts</h2>
+				<!-- Open for a company that has never signed one; folded away after that. -->
+				<details class="explain" open={!s.bookings?.length && !s.log.some((e) => e.code.startsWith('booking'))}>
+					<summary>How long contracts work</summary>
+					<p>
+						A client books a run of loads between two stations. Each load is an ordinary job that pays as usual, and up to two can ride at once.
+						Deliver them all within the contract’s days for a bonus on top; it’s halved if fewer than three in four were on time.
+					</p>
+					<p>
+						Let the days run out and there’s no bonus, and the client trusts you less. You can hold one contract at a time, two once you have the
+						Dispatcher rules charter. New contracts are posted every Monday.
+					</p>
+				</details>
 				{#each heldHere as b (b.offer.id)}
 					{@const o = b.offer}
 					<div class="booking held">
-						<p><b>{clientName(o.client) ?? 'A client'}</b>: {o.loads} loads of {o.goods}, {name(o.from)} to {name(o.to)}, {o.purpose}.</p>
+						<div class="b-head">
+							<CargoIcon kind={o.kind} size={26} />
+							<div class="b-what">
+								<b>{o.loads} loads of {o.goods}</b>
+								<span class="small muted">{name(o.from)} to {name(o.to)}</span>
+							</div>
+							<div class="b-money"><b class="num">+${o.bonus}</b><span class="small muted">by {shortDay(b.due)}</span></div>
+						</div>
 						<div class="loads" aria-hidden="true">
 							{#each Array(o.loads) as _, i (i)}<span class:done={i < b.done} class:riding={i >= b.done && i < b.taken}></span>{/each}
 						</div>
-						<p class="small">
-							{b.done} of {o.loads} delivered{b.done ? `, ${b.onTime} on time` : ''}{b.taken > b.done ? `, ${b.taken - b.done} on the way` : ''}. Finish by {dayWords(b.due)}
-							for the <span class="num">${o.bonus}</span> bonus.{#if b.taken < o.loads && b.taken - b.done < 2} The next load is among the jobs below.{/if}
+						<p class="small muted">
+							{b.done} of {o.loads} delivered{b.done ? `, ${b.onTime} on time` : ''}{b.taken > b.done ? `, ${b.taken - b.done} on the way` : ''}.
 						</p>
 					</div>
 				{/each}
 				{#each bookingOffered as o (o.id)}
 					{@const kindOk = kindTier(city, o.kind) <= tier}
 					<div class="booking">
-						<p><b>{clientName(o.client) ?? 'A client'}</b> wants {o.loads} loads of {o.goods} taken from {name(o.from)} to {name(o.to)}, {o.purpose}.</p>
-						<p class="small muted">
-							Within {o.days} days of signing. Each load pays as a job, and <span class="num">${o.bonus}</span> more comes when the last is in: half of it if
-							fewer than three in four were on time. Let it lapse and the client trusts you less.
-						</p>
+						<div class="b-head">
+							<CargoIcon kind={o.kind} size={26} />
+							<div class="b-what">
+								<b>{o.loads} loads of {o.goods}</b>
+								<span class="small muted">{name(o.from)} to {name(o.to)}</span>
+							</div>
+							<div class="b-money"><b class="num">+${o.bonus}</b><span class="small muted">{o.days} days</span></div>
+						</div>
+						<details class="explain">
+							<summary>For {clientName(o.client) ?? 'a client'}, {o.purpose}</summary>
+							<p class="small">
+								Take the loads one or two at a time from {name(o.from)} to {name(o.to)}. Each pays as a job. Finish all {o.loads} within {o.days} days of
+								signing and {clientName(o.client) ?? 'the client'} adds <span class="num">${o.bonus}</span>.
+							</p>
+						</details>
 						{#if !kindOk}
 							<p class="small">{CARGO[o.kind].label} needs the {city.ladder[kindTier(city, o.kind)]?.name} charter.</p>
 						{:else if !bookingRoom}
-							<p class="small">Finish your long contract before signing another{unlocked(home, homeTier, 'rules') ? '' : '; the Dispatcher rules charter lets you hold two'}.</p>
+							<p class="small muted">You already hold {unlocked(home, homeTier, 'rules') ? 'two long contracts' : 'a long contract'}.</p>
 						{:else}
 							<button class="btn small" onclick={() => game.dispatch({ type: 'sign-booking', offer: o })}>Sign the contract</button>
 						{/if}
@@ -1574,6 +1605,44 @@
 	}
 	.booking p {
 		margin: 0 0 6px;
+	}
+	.b-head {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
+	}
+	.b-what {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.b-what b {
+		font-family: var(--display);
+		font-size: 1.05rem;
+	}
+	.b-money {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+	.b-money b {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 1.2rem;
+		color: var(--signal);
+	}
+	.explain {
+		margin: 4px 0 8px;
+	}
+	.explain summary {
+		cursor: pointer;
+		color: var(--ink-2);
+		font-size: 0.9rem;
+	}
+	.explain p {
+		margin: 6px 0 0;
+		font-size: 0.92rem;
 	}
 	.loads {
 		display: flex;
