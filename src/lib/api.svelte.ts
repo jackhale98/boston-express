@@ -44,7 +44,8 @@ export function get<A = Record<string, any>>(path: string, params: Record<string
 async function request<A>(path: string, params: Record<string, string>): Promise<Doc<A>> {
 	if (apiKey()) {
 		try {
-			return await fetchDoc<A>(new URL(`${SERVER_URL}/mbta${path}?${new URLSearchParams(params)}`), path);
+			// A Dispatcher that's slow to answer is treated as down: the MBTA itself is quicker than waiting.
+			return await fetchDoc<A>(new URL(`${SERVER_URL}/mbta${path}?${new URLSearchParams(params)}`), path, 8000);
 		} catch (e) {
 			if (e instanceof RateLimited) throw e;
 			proxyDownUntil = Date.now() + 5 * 60_000; // go direct for a while
@@ -55,13 +56,13 @@ async function request<A>(path: string, params: Record<string, string>): Promise
 	return fetchDoc<A>(url, path);
 }
 
-async function fetchDoc<A>(url: URL, path: string): Promise<Doc<A>> {
+async function fetchDoc<A>(url: URL, path: string, timeoutMs?: number): Promise<Doc<A>> {
 	const now = Date.now();
 	usage.recent = [...usage.recent.filter((t) => now - t < 60_000), now];
 	usage.last = now;
 
 	// 'no-cache' lets the browser revalidate with If-Modified-Since; MBTA does not count 304s.
-	const res = await fetch(url, { cache: 'no-cache' });
+	const res = await fetch(url, { cache: 'no-cache', ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
 	if (res.status === 429) {
 		usage.limited = true;
 		throw new RateLimited('MBTA rate limit reached');

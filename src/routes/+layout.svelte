@@ -3,6 +3,7 @@
 	import Fanfare from '#lib/components/Fanfare.svelte';
 	import '../app.css';
 	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -33,10 +34,29 @@
 			}
 		});
 		const t = setInterval(() => (now = Date.now()), 5000);
+		// iPhone keeps the fixed bars (masthead and tabs) where they were when a page gets shorter under a
+		// scrolled view (a tab switch, a section closing), so they float mid-screen until the next scroll.
+		// Scrolling to where the page now ends puts them back.
+		let tall = document.documentElement.scrollHeight;
+		const ro = new ResizeObserver(() => {
+			const h = document.documentElement.scrollHeight;
+			if (h < tall) {
+				const end = Math.max(0, h - window.innerHeight);
+				if (window.scrollY >= end - 1) window.scrollTo({ top: end, behavior: 'instant' as ScrollBehavior });
+			}
+			tall = h;
+		});
+		ro.observe(document.body);
 		return () => {
 			clearInterval(t);
+			ro.disconnect();
 			live.stop();
 		};
+	});
+	// A new page starts at the top, and the bars are placed again once it has drawn.
+	afterNavigate((nav) => {
+		if (nav.type === 'popstate') return;
+		requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }));
 	});
 
 	const tabs = [

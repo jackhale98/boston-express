@@ -2,7 +2,7 @@
 	import { followId } from '#lib/goto.ts';
 	import { page } from '$app/state';
 	import { onDestroy } from 'svelte';
-	import { get, indexIncluded, relId } from '#lib/api.svelte.ts';
+	import { get, indexIncluded, relId, type Doc } from '#lib/api.svelte.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import HourBars from '#lib/components/HourBars.svelte';
 	import { elevatorOutages, live } from '#lib/live.svelte.ts';
@@ -31,6 +31,8 @@
 	}
 	let deps = $state<Dep[]>([]);
 	let depError = $state('');
+	/** The station whose departures are on screen: until the first answer comes, the list says it's looking. */
+	let depsFor = $state('');
 	/** Scheduled departures per hour today, by line (one direction each). */
 	let hoursByRoute = $state<Map<string, number[]> | null>(null);
 	/** The line the page is narrowed to; every line when null. Busy stations list a lot. */
@@ -61,6 +63,7 @@
 		} catch (e) {
 			depError = (e as Error).message;
 		}
+		depsFor = stop;
 	}
 
 	async function loadDeps(stop: string) {
@@ -75,61 +78,70 @@
 			const stops = [stop, ...kerb].join(',');
 			const routes = station.routes.join(',');
 			const now = Date.now();
-			const [pred, sched] = await Promise.all([
-				get('/predictions', {
-					'filter[stop]': stops,
-					'filter[route]': routes,
-					include: 'trip',
-					'fields[prediction]': 'departure_time,direction_id,status',
-					'fields[trip]': 'headsign',
-					'page[limit]': '150'
-				}),
-				get('/schedules', {
-					'filter[stop]': stops,
-					'filter[route]': routes,
-					'filter[date]': serviceDay(now),
-					'filter[min_time]': serviceClock(now - 60_000),
-					'filter[max_time]': serviceClock(now + 3 * 3600_000),
-					include: 'trip',
-					'fields[schedule]': 'departure_time,direction_id',
-					sort: 'departure_time',
-					'fields[trip]': 'headsign',
-					'page[limit]': '200'
-				}).catch(() => null)
-			]);
-			const byTrip = new Map<string, Dep>();
-			// Trips with a live prediction, even one that no longer leaves (skipped or cancelled): their
-			// timetable entry doesn't count.
-			const predicted = new Set<string>();
-			const add = (doc: typeof pred, scheduled: boolean) => {
-				const inc = indexIncluded(doc);
-				for (const p of doc.data) {
-					const t = p.attributes.departure_time as string | null;
-					const trip = relId(p, 'trip') ?? p.id;
-					if (!scheduled) predicted.add(trip);
-					else if (predicted.has(trip)) continue;
-					// The API repeats a prediction once per stop asked about; the first is enough.
-					if (!t || (scheduled && byTrip.has(trip)) || (!scheduled && byTrip.get(trip)?.scheduled === false)) continue;
-					byTrip.set(trip, {
-						trip,
-						routeId: relId(p, 'route') ?? '',
-						direction: p.attributes.direction_id,
-						headsign: inc.get(`trip:${trip}`)?.attributes.headsign ?? '',
-						at: Date.parse(t),
-						status: scheduled ? null : p.attributes.status,
-						scheduled
-					});
-				}
-			};
-			add(pred, false);
-			if (sched) add(sched, true);
-			deps = [...byTrip.values()]
-				.filter((d) => d.at > now - 60_000 && net.routes.some((r) => r.id === d.routeId))
-				.sort((x, y) => x.at - y.at);
-			depError = '';
+			// Live predictions show as soon as they come; the timetable fills in behind them.
+			const predP = get('/predictions', {
+				'filter[stop]': stops,
+				'filter[route]': routes,
+				include: 'trip',
+				'fields[prediction]': 'departure_time,direction_id,status',
+				'fields[trip]': 'headsign',
+				'page[limit]': '150'
+			});
+			const schedP = get('/schedules', {
+				'filter[stop]': stops,
+				'filter[route]': routes,
+				'filter[date]': serviceDay(now),
+				'filter[min_time]': serviceClock(now - 60_000),
+				'filter[max_time]': serviceClock(now + 3 * 3600_000),
+				include: 'trip',
+				'fields[schedule]': 'departure_time,direction_id',
+				sort: 'departure_time',
+				'fields[trip]': 'headsign',
+				'page[limit]': '200'
+			}).catch(() => null);
+			const pred = await predP;
+			// Nothing live (a railroad station between trains): wait for the timetable rather than say nothing leaves.
+			if (pred.data.length) show(pred, null, now);
+			if (stop !== id) return;
+			const sched = await schedP;
+			if (stop === id) show(pred, sched, now);
 		} catch (e) {
 			depError = (e as Error).message;
+			depsFor = stop;
 		}
+	}
+	function show(pred: Doc, sched: Doc | null, now: number) {
+		const byTrip = new Map<string, Dep>();
+		// Trips with a live prediction, even one that no longer leaves (skipped or cancelled): their
+		// timetable entry doesn't count.
+		const predicted = new Set<string>();
+		const add = (doc: typeof pred, scheduled: boolean) => {
+			const inc = indexIncluded(doc);
+			for (const p of doc.data) {
+				const t = p.attributes.departure_time as string | null;
+				const trip = relId(p, 'trip') ?? p.id;
+				if (!scheduled) predicted.add(trip);
+				else if (predicted.has(trip)) continue;
+				// The API repeats a prediction once per stop asked about; the first is enough.
+				if (!t || (scheduled && byTrip.has(trip)) || (!scheduled && byTrip.get(trip)?.scheduled === false)) continue;
+				byTrip.set(trip, {
+					trip,
+					routeId: relId(p, 'route') ?? '',
+					direction: p.attributes.direction_id,
+					headsign: inc.get(`trip:${trip}`)?.attributes.headsign ?? '',
+					at: Date.parse(t),
+					status: scheduled ? null : p.attributes.status,
+					scheduled
+				});
+			}
+		};
+		add(pred, false);
+		if (sched) add(sched, true);
+		deps = [...byTrip.values()]
+			.filter((d) => d.at > now - 60_000 && net.routes.some((r) => r.id === d.routeId))
+			.sort((x, y) => x.at - y.at);
+		depError = '';
+		depsFor = id;
 	}
 	async function loadSchedule(stop: string) {
 		hoursByRoute = null;
@@ -158,8 +170,9 @@
 
 	$effect(() => {
 		if (!station) return;
-		loadDeps(id);
-		loadSchedule(id);
+		// The day's hour-by-hour timetable is the heavy ask; it waits until the departures are in.
+		const at = id;
+		loadDeps(at).finally(() => at === id && loadSchedule(at));
 		if (timer) clearInterval(timer);
 		timer = setInterval(() => !document.hidden && loadDeps(id), 30_000);
 	});
@@ -232,6 +245,8 @@
 		<h2>Departures</h2>
 		{#if depError}
 			<p class="muted">Departures are unavailable right now ({depError}).</p>
+		{:else if depsFor !== id}
+			<p class="muted">Looking up departures…</p>
 		{:else if groups.length === 0}
 			<p class="muted">{only ? `No ${routeById(net, only)?.name ?? 'trains'} leave from here in the next three hours.` : 'Nothing leaves from here in the next three hours.'}</p>
 		{:else}

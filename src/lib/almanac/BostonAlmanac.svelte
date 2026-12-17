@@ -10,6 +10,7 @@
 	import { isCityRail, legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
 	import { buildGraph, passageBetween, PASSAGES, plan, WALK } from '#lib/game/routing.ts';
 	import { revealSection } from '#lib/tabs.ts';
+	import { serviceDay } from '#lib/game/contracts.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import {
 		byWeek,
@@ -94,15 +95,17 @@
 		return rows;
 	});
 	// Single days and hours: only the last 90 days are kept day by day.
+	// A day still running (the data job can catch it part-published) is never the quietest day.
+	const doneDays = $derived(netw ? netw.days.filter((d) => d[0] < serviceDay(Date.now())) : []);
 	const recent = $derived.by(() => {
-		if (!netw?.days.length) return null;
-		const ds = [...netw.days].map((d) => d[0]).sort();
+		if (!doneDays.length) return null;
+		const ds = doneDays.map((d) => d[0]).sort();
 		return { from: ds[0], to: ds.at(-1)! };
 	});
 	const ledger90 = $derived.by((): LedgerRow[] => {
 		if (!netw) return [];
 		const t = netw.totals;
-		const days = [...netw.days].sort((a, b) => b[1] - a[1]);
+		const days = [...doneDays].sort((a, b) => b[1] - a[1]);
 		const busy = days[0],
 			quiet = days.at(-1);
 		const h = netw.hours.reduce((best, v, i, a) => (v > a[best] ? i : best), 0);
@@ -178,7 +181,7 @@
 	const waitMax = $derived(Math.max(1, ...(netw?.peak_waits.slice(0, 8) ?? []).map((w) => w.p90)));
 	const weeks = $derived.by((): SeriesPoint[] => {
 		if (!netw) return [];
-		const w = byWeek(netw.days);
+		const w = byWeek(doneDays);
 		// Drop a partial first or last week so the line isn't pulled by a stub of a day or two.
 		const full = w.filter((x, i) => (i > 0 && i < w.length - 1) || x.trips > (Math.max(...w.map((y) => y.trips)) * 4) / 7);
 		return full.map((x) => ({ key: x.start, label: shortDate(x.start), long: `Week of ${shortDate(x.start)}`, value: x.share, note: `${thousands(x.trips)} trips` }));
@@ -935,10 +938,12 @@
 	.entry {
 		flex-wrap: wrap;
 	}
+	/* The figure keeps to the right; a long note wraps under it rather than pushing it onto a line of its own. */
 	.entry dd {
-		margin: 0;
+		margin: 0 0 0 auto;
 		text-align: right;
-		flex: none;
+		flex: 0 1 auto;
+		min-width: 0;
 	}
 	.entry .note {
 		display: block;

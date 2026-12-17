@@ -77,11 +77,19 @@ def index_rows() -> list[tuple[date, str]] | None:
     return _INDEX
 
 
+def running_service_day() -> date:
+    """The MBTA's service day in progress: Boston time, with the small hours counted to the day before."""
+    from zoneinfo import ZoneInfo
+
+    return (datetime.now(ZoneInfo("America/New_York")) - timedelta(hours=3)).date()
+
+
 def daily_urls(days: int) -> list[tuple[date, str]]:
     """Newest `days` service dates from the published index, falling back to URL construction."""
     rows = index_rows()
     if rows is not None:
-        return rows[:days]
+        # The index lists the service day still running, part-published: leave it until it's over.
+        return [(d, u) for d, u in rows if d < running_service_day()][:days]
     today = datetime.now(timezone.utc).date()
     return [(today - timedelta(days=i), DAILY.format(d=(today - timedelta(days=i)).isoformat())) for i in range(1, days + 1)]
 

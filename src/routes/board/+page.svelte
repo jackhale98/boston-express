@@ -1,7 +1,6 @@
 <script lang="ts">
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap from '#lib/components/RailMap.svelte';
-	import Strip from '#lib/components/Strip.svelte';
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { bostonClock, cityPack } from '#lib/game/meta.ts';
@@ -14,11 +13,7 @@
 	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
 	const boats = $derived(net.routes.filter((r) => r.mode === 'ferry'));
 	const buses = $derived(net.routes.filter((r) => r.mode === 'bus'));
-	let picked = $state('');
 	// The Red Line in Boston; elsewhere the city's first line.
-	const selected = $derived(city.some((r) => r.id === picked) ? picked : (city.find((r) => r.id === 'Red') ?? city[0])?.id ?? '');
-	let selectedStreet = $state('');
-	const street = $derived(selectedStreet || buses[0]?.id || boats[0]?.id || '');
 
 	type Section = 'lines' | 'commuter' | 'street' | 'alerts';
 	let section = $state<Section>(((): Section => {
@@ -112,15 +107,6 @@
 			{/each}
 		</ul>
 
-		<h2>On the line</h2>
-		<div class="picker" role="tablist" aria-label="Choose a line">
-			{#each city as r (r.id)}
-				<button role="tab" aria-selected={selected === r.id} onclick={() => (picked = r.id)} style:--c={r.color} aria-label={r.name}>{r.short}</button>
-			{/each}
-		</div>
-		{#key selected}
-			<Strip routeId={selected} />
-		{/key}
 	{:else if section === 'commuter'}
 		<ul class="health">
 			{#each commuter as r (r.id)}
@@ -170,16 +156,6 @@
 			</ul>
 		{/if}
 
-		<h2>On the route</h2>
-		<p class="muted small">Buses are shown at stations and the big terminals only, not every kerbside stop.</p>
-		<div class="picker" role="tablist" aria-label="Choose a boat or bus route">
-			{#each [...boats, ...buses] as r (r.id)}
-				<button role="tab" aria-selected={street === r.id} onclick={() => (selectedStreet = r.id)} style:--c={r.color} aria-label={r.name}>{r.short}</button>
-			{/each}
-		</div>
-		{#key street}
-			<Strip routeId={street} />
-		{/key}
 	{:else}
 		<h2 class="first">Service alerts</h2>
 		{#if serviceAlerts.length === 0}
@@ -288,26 +264,6 @@
 	}
 	h2.first {
 		margin-top: 0.2em;
-	}
-	.picker {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		margin-bottom: 14px;
-	}
-	.picker button {
-		min-width: 44px;
-		height: 36px;
-		border: 2px solid var(--c);
-		background: transparent;
-		border-radius: 18px;
-		font-family: var(--display);
-		font-weight: 800;
-		cursor: pointer;
-	}
-	.picker button[aria-selected='true'] {
-		background: var(--c);
-		color: #fff;
 	}
 	.alerts {
 		list-style: none;
