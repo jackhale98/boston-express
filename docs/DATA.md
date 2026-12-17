@@ -168,3 +168,54 @@ Outputs, all small JSON (sizes are kept under about 200 KB each):
 | `water.json` | Water polygons for the map; islands are cut out with zero-width bridges so each polygon is one path |
 
 The app sums segment medians for any two stations on a line; the range combines segment spreads as independent (square root of the sum of squares), which is an approximation. The workflow caches downloaded days between runs, so a nightly run fetches only the newest day. History files are committed to `main` each night, which grows the repository by a few hundred kilobytes a day; moving them to a separate data branch is an easy later change if that matters.
+
+## Historical base map
+
+The map can lie over four U.S. Geological Survey topographic sheets from the 1890s and 1900s. They are built once by `.github/workflows/oldmap.yml`, which runs `scripts/etl/oldmap.py` whenever that script changes, or on demand from the Actions tab. The workflow commits `static/data/oldmap/` and starts the Pages deploy. It is not nightly, because the sheets never change.
+
+**Source and licence.** The sheets come from the [USGS Historical Topographic Map Collection](https://www.usgs.gov/programs/national-geospatial-program/historical-topographic-maps-preserving-past). They are listed by [The National Map products API](https://tnmaccess.nationalmap.gov/api/v1/products) and served as georeferenced GeoTIFFs from `prd-tnm.s3.amazonaws.com`. [USGS states](https://www.usgs.gov/faqs/are-us-topo-maps-copyrighted) that every topographic map it has produced is in the public domain, and it asks to be credited as the source. The app should show "Base map: U.S. Geological Survey, 1893-1903" wherever the layer appears; `index.json` carries that attribution.
+
+| Quadrangle (15', 1:62,500) | Edition | Covers | GeoTIFF |
+| --- | --- | --- | --- |
+| Boston | 1903 | 71°15'-71°00' W, 42°15'-42°30' N | `MA_Boston_352497_1903_62500_geo.tif` |
+| Boston Bay | 1903 | 71°00'-70°45' W, 42°15'-42°30' N | `MA_Boston Bay_352517_1903_62500_geo.tif` |
+| Dedham | 1894 | 71°15'-71°00' W, 42°00'-42°15' N | `MA_Dedham_352573_1894_62500_geo.tif` |
+| Abington | 1893 | 71°00'-70°45' W, 42°00'-42°15' N | `MA_Abington_352424_1893_62500_geo.tif` |
+
+The 1903 Boston sheets show the Tremont Street subway (1897) and the Main Line Elevated (1901). The southern pair were not resurveyed until 1919-20, so their 1893-94 editions are the nearest. The collection holds several scans of most editions; the script pins the lowest scan id, so builds are repeatable. `python scripts/etl/oldmap.py --discover` lists the current candidates from the API.
+
+**Processing.**
+
+1. Warp each sheet to longitude and latitude (EPSG:4326) with GDAL, through rasterio.
+2. Keep only the pixels inside the sheet's neatline. The neatline is the quadrangle's corners in the sheet's own datum, moved to WGS 84, so the white collar, title and legend never reach the mosaic.
+3. Join the sheets on one grid over the extent 71.25°-70.90° W, 42.15°-42.50° N, which runs from Riverside to Lynn and from Braintree to Malden. Rows are stretched by 1/cos(42.36°), so pixels are square in the app's equirectangular projection. Anything outside the sheets is filled with a paper colour.
+4. Cut a JPEG pyramid at quality 70, in 1024-pixel tiles.
+
+**Output** (`static/data/oldmap/`, about 11 MB in all, estimated from a run on synthetic sheets):
+
+| Level | Size (px) | Pixels per degree of longitude | Files | Estimated size |
+| --- | --- | --- | --- | --- |
+| 0 | 1536 x 2079 | 4,389 | `z0.jpg` | 0.4-0.7 MB |
+| 1 | 3072 x 4158 | 8,777 | `z1/<row>-<col>.jpg`, 15 tiles | 2-3 MB |
+| 2 | 6144 x 8315 | 17,554, about the scans' own resolution | `z2/<row>-<col>.jpg`, 54 tiles | 7-11 MB |
+
+`index.json`:
+
+```json
+{
+  "attribution": "U.S. Geological Survey",
+  "source": "USGS Historical Topographic Map Collection, 15-minute (1:62,500) quadrangles",
+  "license": "Public domain (USGS)",
+  "year": "1893-1903",
+  "sheets": [{ "name": "Boston", "year": 1903, "url": "https://prd-tnm…", "west": -71.25, "south": 42.25, "east": -71.0, "north": 42.5 }],
+  "extent": { "west": -71.25, "south": 42.15, "east": -70.9, "north": 42.5 },
+  "levels": [{ "level": 0, "width": 1536, "height": 2079, "pxPerDeg": 4388.6 }],
+  "images": [{ "href": "z0.jpg", "level": 0, "west": -71.25, "south": 42.15, "east": -70.9, "north": 42.5 }]
+}
+```
+
+Every `images[].href` is relative to `data/oldmap/`. Each image's bounds are plain longitude and latitude, so a client places it with the same projection it uses for stations: an SVG `<image>` from (west, north) to (east, south) with `preserveAspectRatio="none"`. Tiles of one level share edges exactly.
+
+The client should always draw level 0. On top of it, it should draw the lowest level whose `pxPerDeg` is at least the screen's pixels per degree of longitude times `devicePixelRatio`, and fetch only the tiles that overlap the view.
+
+The service worker precaches every file under `static/`. It should skip `data/oldmap/z1/` and `data/oldmap/z2/` and cache those tiles as they load, as it already does for fonts; otherwise installing the app would download the whole pyramid.

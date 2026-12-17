@@ -1,0 +1,8 @@
+# The historical base map (scripts/etl/oldmap.py). Kept apart from requirements.txt so the
+# nightly Almanac job does not install GDAL.
+rasterio>=1.4
+pyproj>=3.6
+pillow>=10
+numpy>=1.26
+requests>=2.31
+pytest>=8
