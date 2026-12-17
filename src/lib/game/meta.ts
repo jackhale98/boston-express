@@ -161,12 +161,17 @@ export function combine(cs: Condition[]) {
 
 // ---------- ranks ----------
 
+/**
+ * Ranks for the week's profit (since Monday). A good first day makes Agent; a strong early week makes
+ * Director; President takes most of a week at a grown company's pace (about $2,300 a day in the simulator
+ * by the second week).
+ */
 export const RANKS: { name: string; min: number }[] = [
 	{ name: 'Clerk', min: 0 },
-	{ name: 'Agent', min: 150 },
-	{ name: 'Superintendent', min: 500 },
-	{ name: 'Director', min: 1200 },
-	{ name: 'President', min: 2500 }
+	{ name: 'Agent', min: 750 },
+	{ name: 'Superintendent', min: 2500 },
+	{ name: 'Director', min: 6000 },
+	{ name: 'President', min: 14000 }
 ];
 export function rankFor(profit: number) {
 	let r = RANKS[0];

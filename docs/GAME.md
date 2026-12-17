@@ -121,7 +121,7 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
   | Foxboro event trains | | 2× |
   | Late Commuter Rail | | 1.3× |
 - **Rush jobs:** a short parcel job posted about every 45 minutes from 6 am to 9:45 pm, open for an hour, so one or two are always on offer during the day. They pay 1.5× on a tight window (0.95× the best time plus 3 minutes), are open from the first charter, and are the same for every company. Improvements cost 20% more since they arrived, which keeps the pace of upgrades where it was.
-- **Daily objectives** (three a day, seeded) and a **weekly rank** from Clerk to President.
+- **Daily objectives** (three a day, seeded) and a **weekly rank** from Clerk to President, by profit since Monday: Agent at $750, Superintendent $2,500, Director $6,000, President $14,000.
 
 ## Tuning principles
 

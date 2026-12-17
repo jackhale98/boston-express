@@ -35,7 +35,8 @@
 	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened']);
 	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'mail-signed']);
 	const SEEN_KEY = 'bx.cheered';
-	const RANK_KEY = 'bx.rank';
+	// Versioned with the rank thresholds, so a change to them starts the week's count afresh.
+	const RANK_KEY = 'bx.rank.2';
 	/** News older than this when the app opens is left to the telegraph. */
 	const FRESH_MS = 24 * 3600_000;
 
