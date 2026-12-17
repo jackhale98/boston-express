@@ -100,13 +100,6 @@
 		</ul>
 		<div class="body" style:height="{rows.length * ROW}px">
 			<div class="rail"></div>
-			<!-- Faint arrows down each lane, like the arrows painted on a road, so the direction is never in doubt. -->
-			{#each rows as _, i (i)}
-				{#if i % 3 === 1}
-					<svg class="lane-arrow d0" style:top="{i * ROW + ROW / 2 - 8}px" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1v12M1.5 8.5 6 13l4.5-4.5" /></svg>
-					<svg class="lane-arrow d1" style:top="{i * ROW + ROW / 2 - 8}px" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15V3M1.5 7.5 6 3l4.5 4.5" /></svg>
-				{/if}
-			{/each}
 			{#each rows as r, i (i)}
 				<div class="row" style:top="{i * ROW}px">
 					{#if r.kind === 'station'}
@@ -136,9 +129,19 @@
 				</a>
 			{/each}
 		</div>
-		{#if counts.bunched}
-			<p class="small muted note">{counts.bunched} {noun(counts.bunched)} running bunched (within one station of each other).</p>
-		{/if}
+		<!-- What the marks mean: a key under the strip, naming only what is on it now. -->
+		<ul class="key small muted">
+			<li><span class="lamp" aria-hidden="true"></span>{route.mode === 'ferry' ? 'A boat' : route.mode === 'bus' ? 'A bus' : 'A train'}; the triangle points the way it's going</li>
+			{#if counts.bunched}
+				<li class="bunched"><span class="lamp" aria-hidden="true"></span>{counts.bunched} bunched, within a station of the one ahead</li>
+			{/if}
+			{#if placed.some((p) => p.v.source === 'timetable')}
+				<li class="timetable"><span class="lamp" aria-hidden="true"></span>Placed by the timetable, not reported live</li>
+			{/if}
+			{#if placed.some((p) => cargoVehicles.has(p.v.id))}
+				<li><span class="crate" aria-hidden="true"></span>Carrying your cargo</li>
+			{/if}
+		</ul>
 	</div>
 {:else if net}
 	<p class="muted">No stations found for this line.</p>
@@ -271,24 +274,6 @@
 		left: calc(var(--lane) + 26px);
 		width: var(--lane);
 	}
-	.lane-arrow {
-		position: absolute;
-		width: 12px;
-		height: 16px;
-		fill: none;
-		stroke: var(--line);
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-		opacity: 0.35;
-		pointer-events: none;
-	}
-	.lane-arrow.d0 {
-		left: calc(var(--lane) / 2 - 6px);
-	}
-	.lane-arrow.d1 {
-		left: calc(var(--lane) + 26px + var(--lane) / 2 - 6px);
-	}
 	.dir {
 		width: 8px;
 		height: 10px;
@@ -335,7 +320,16 @@
 	.cargo .label {
 		font-weight: 600;
 	}
-	.note {
-		margin-top: 6px;
+	.key {
+		list-style: none;
+		margin: 10px 0 0;
+		padding: 0;
+		display: grid;
+		gap: 6px;
+	}
+	.key li {
+		display: flex;
+		align-items: center;
+		gap: 10px;
 	}
 </style>

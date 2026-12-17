@@ -37,6 +37,7 @@
 		type Waits,
 		compareMonths,
 		monthName,
+		recordTotals,
 		monthShort
 	} from '#lib/history.ts';
 
@@ -59,20 +60,30 @@
 		const busy = days[0],
 			quiet = days.at(-1);
 		const h = netw.hours.reduce((best, v, i, a) => (v > a[best] ? i : best), 0);
-		const weighted = netw.days.filter((d) => d[2] !== null);
-		const wsum = weighted.reduce((s, d) => s + d[1], 0);
-		const share = wsum ? weighted.reduce((s, d) => s + d[1] * (d[2] as number), 0) / wsum : null;
 		const ms = months?.months ?? [];
 		const sparkTrips = ms.length >= 3 ? ms.map((m) => (m.days ? m.trips / m.days : null)) : undefined;
 		const sparkShare = ms.length >= 3 ? ms.map((m) => m.share) : undefined;
-		const rows: { k: string; v: string; note?: string; spark?: (number | null)[]; sparkLabel?: string }[] = [
-			{ k: 'Trips run', v: thousands(t.trips), note: `about ${thousands(Math.round(t.trips / t.days))} a day`, spark: sparkTrips, sparkLabel: 'Trips a day, month by month' },
-			{ k: 'Stops made at stations', v: thousands(t.stops) },
-			{ k: 'Stations served', v: thousands(t.stations) }
-		];
-		if (t.trains !== null) rows.push({ k: 'Trains seen, by lead car', v: thousands(t.trains) });
-		if (t.cars !== null) rows.push({ k: 'Cars seen', v: thousands(t.cars) });
-		if (share !== null) rows.push({ k: 'Departures on schedule', v: pct(share), spark: sparkShare, sparkLabel: 'Share on schedule, month by month' });
+		const r = record;
+		const rows: { k: string; v: string; note?: string; spark?: (number | null)[]; sparkLabel?: string }[] = [];
+		if (r && r.months >= 2) {
+			// The whole record, back to the start of the archive.
+			rows.push({ k: 'Trips run', v: thousands(r.trips), note: `about ${thousands(Math.round(r.trips / r.days))} a day`, spark: sparkTrips, sparkLabel: 'Trips a day, month by month' });
+			rows.push({ k: 'Stops made at stations', v: thousands(r.stops) });
+			if (r.share !== null) rows.push({ k: 'Departures on schedule', v: pct(r.share), spark: sparkShare, sparkLabel: 'Share on schedule, month by month' });
+			if (r.best) rows.push({ k: 'Best month for timekeeping', v: pct(r.best.share as number), note: monthName(r.best.month) });
+			if (r.worst) rows.push({ k: 'Worst month', v: pct(r.worst.share as number), note: monthName(r.worst.month) });
+			if (r.busiestMonth) rows.push({ k: 'Busiest month', v: thousands(Math.round(r.busiestMonth.trips / r.busiestMonth.days)), note: `trips a day in ${monthName(r.busiestMonth.month)}` });
+			if (r.busiestStation) rows.push({ k: 'Busiest station', v: name(r.busiestStation[0]), note: `about ${thousands(Math.round(r.busiestStation[1]))} departures a day` });
+		} else {
+			const weighted = netw.days.filter((d) => d[2] !== null);
+			const wsum = weighted.reduce((s, d) => s + d[1], 0);
+			const share = wsum ? weighted.reduce((s, d) => s + d[1] * (d[2] as number), 0) / wsum : null;
+			rows.push({ k: 'Trips run', v: thousands(t.trips), note: `about ${thousands(Math.round(t.trips / t.days))} a day` });
+			rows.push({ k: 'Stops made at stations', v: thousands(t.stops) });
+			if (share !== null) rows.push({ k: 'Departures on schedule', v: pct(share) });
+		}
+		rows.push({ k: 'Stations served', v: thousands(t.stations) });
+		if (t.cars !== null) rows.push({ k: 'Cars in service', v: thousands(t.cars), note: 'seen in the last 90 days' });
 		if (busy) rows.push({ k: 'Busiest day', v: thousands(busy[1]), note: `trips on ${longDate(busy[0])}` });
 		if (quiet && quiet !== busy) rows.push({ k: 'Quietest day', v: thousands(quiet[1]), note: `trips on ${longDate(quiet[0])}` });
 		if (netw.hours[h] > 0) rows.push({ k: 'Busiest hour', v: hourWords(h), note: `about ${thousands(Math.round(netw.hours[h]))} stops a day` });
@@ -175,6 +186,7 @@
 
 	// ---------- month by month ----------
 	let months = $state<MonthsFile | null>(null);
+	const record = $derived(recordTotals(months?.months ?? []));
 	const ms = $derived(months?.months ?? []);
 	const cmp = $derived(compareMonths(ms));
 	const cmpText = $derived.by(() => {
@@ -486,6 +498,9 @@
 	<div bind:this={sectionBody}>
 	{#if part === 'network'}
 	<h2>The network in numbers</h2>
+	{#if netw && record && record.months >= 2}
+		<p class="small muted">Since {monthName(record.since)}, {record.months} months of the MBTA’s records. Single days and hours are from the last 90 days.</p>
+	{/if}
 	{#if !netw}
 		<p class="muted">The busiest stations, when trains keep time, where they lose it and the fleet appear after tonight’s data run.</p>
 	{:else}

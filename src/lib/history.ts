@@ -82,6 +82,68 @@ export function compareMonths(months: MonthRecord[]): { now: MonthRecord; then: 
 	return prev ? { now, then: prev, yearAgo: false } : null;
 }
 
+/** The whole monthly record in a few numbers, for the Almanac's ledger. */
+export interface RecordTotals {
+	since: string; // first month, YYYY-MM
+	months: number;
+	days: number;
+	trips: number;
+	stops: number;
+	share: number | null; // on schedule, weighted by trips
+	best: MonthRecord | null; // best full month for timekeeping
+	worst: MonthRecord | null;
+	busiestMonth: MonthRecord | null; // most trips a day, full months
+	elevatorHours: number | null;
+	busiestStation: [string, number] | null; // [station, departures a day over the record]
+}
+export function recordTotals(months: MonthRecord[]): RecordTotals | null {
+	const ms = months.filter((m) => m.days > 0);
+	if (!ms.length) return null;
+	const sum = (f: (m: MonthRecord) => number) => ms.reduce((a, m) => a + f(m), 0);
+	const timed = ms.filter((m) => m.share !== null);
+	const tripsTimed = timed.reduce((a, m) => a + m.trips, 0);
+	// Months recorded on most days count as whole months; a month a few days short is still a fair month.
+	const whole = (m: MonthRecord) => m.days >= 25;
+	const full = timed.filter(whole);
+	const byShare = [...full].sort((a, b) => (b.share as number) - (a.share as number));
+	// A month far above the usual count is a fault in the archive (duplicated trips), not a busy month.
+	const perDay = ms.map((m) => m.trips / m.days).sort((a, b) => a - b);
+	const median = perDay[Math.floor(perDay.length / 2)];
+	const fullAll = ms.filter((m) => whole(m) && m.trips / m.days <= median * 1.6);
+	const busiestMonth = fullAll.length ? fullAll.reduce((a, m) => (m.trips / m.days > a.trips / a.days ? m : a)) : null;
+	const lifts = ms.filter((m) => m.elevator_hours !== null);
+	// A station's departures a day over the record: its daily figure weighted by the days of each month it led.
+	const station = new Map<string, { dep: number; days: number }>();
+	for (const m of ms)
+		for (const [id, perDay] of m.busiest) {
+			const e = station.get(id) ?? { dep: 0, days: 0 };
+			e.dep += perDay * m.days;
+			e.days += m.days;
+			station.set(id, e);
+		}
+	const total = sum((m) => m.days);
+	let busiestStation: [string, number] | null = null;
+	for (const [id, e] of station) {
+		// Only stations in the top list for most of the record, so one busy month can't win.
+		if (e.days < total * 0.6) continue;
+		const v = e.dep / e.days;
+		if (!busiestStation || v > busiestStation[1]) busiestStation = [id, v];
+	}
+	return {
+		since: ms[0].month,
+		months: ms.length,
+		days: total,
+		trips: sum((m) => m.trips),
+		stops: sum((m) => m.stops),
+		share: tripsTimed ? timed.reduce((a, m) => a + m.trips * (m.share as number), 0) / tripsTimed : null,
+		best: byShare[0] ?? null,
+		worst: byShare.length > 1 ? byShare.at(-1)! : null,
+		busiestMonth,
+		elevatorHours: lifts.length ? lifts.reduce((a, m) => a + (m.elevator_hours as number), 0) : null,
+		busiestStation
+	};
+}
+
 const cache = new Map<string, Promise<unknown>>();
 
 /** Fetch a history file; resolves to null when it hasn't been generated yet. */

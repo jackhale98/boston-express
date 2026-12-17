@@ -77,7 +77,7 @@
 <div class="sections" role="tablist" aria-label="Board sections">
 	<button role="tab" aria-selected={section === 'lines'} onclick={() => show('lines')}>Subway</button>
 	<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
-		Commuter Rail{#if crTrouble}<span class="badge">{crTrouble}</span>{/if}
+		Commuter Rail{#if crTrouble}<span class="badge" title="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions" aria-label="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions">{crTrouble}</span>{/if}
 	</button>
 	{#if boats.length || buses.length}
 		<button role="tab" aria-selected={section === 'street'} onclick={() => show('street')}>Boats and buses</button>
