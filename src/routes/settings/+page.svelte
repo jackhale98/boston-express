@@ -3,6 +3,40 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
+	import { disablePush, enablePush, refreshPushState, server, SERVER_URL } from '#lib/server.svelte.ts';
+	import { disableSync, enableSync, sync, syncWanted } from '#lib/sync.svelte.ts';
+	import { onMount } from 'svelte';
+
+	let syncBusy = $state(false);
+	let syncNote = $state('');
+	onMount(() => {
+		if (SERVER_URL) refreshPushState();
+	});
+	async function turnOn() {
+		syncBusy = true;
+		syncNote = '';
+		try {
+			await enableSync();
+			await enablePush();
+			syncNote = 'On. Your company now runs on the Dispatcher, and this device gets a notification when cargo is held or delivered.';
+		} catch (e) {
+			syncNote = (e as Error).message;
+		} finally {
+			syncBusy = false;
+		}
+	}
+	async function turnOff() {
+		syncBusy = true;
+		try {
+			await disablePush();
+			disableSync();
+			syncNote = 'Off. Your company runs only while the app is open.';
+		} catch (e) {
+			syncNote = (e as Error).message;
+		} finally {
+			syncBusy = false;
+		}
+	}
 
 	let key = $state((() => {
 		try {
@@ -68,6 +102,26 @@
 	<h2>Timetable data</h2>
 	<p class="small">Network fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString() : 'never'}.</p>
 	<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
+
+	{#if SERVER_URL}
+		<h2>Keep my company running while the app is closed</h2>
+		<p>
+			The Dispatcher watches the trains for you, moves your cargo while your phone is locked, and sends a notification when
+			a shipment is held or delivered.
+		</p>
+		<p class="small muted">On iPhone, add the app to your Home Screen first; notifications only reach installed web apps there.</p>
+		{#if sync.on || syncWanted()}
+			<p class="small">
+				Running on the Dispatcher{server.pushOn ? ', with notifications on this device' : ''}.
+				{#if sync.at}Last synced {new Date(sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}.{/if}
+			</p>
+			<button class="btn small" disabled={syncBusy} onclick={turnOff}>Stop running it on the Dispatcher</button>
+		{:else}
+			<button class="btn small" disabled={syncBusy} onclick={turnOn}>{syncBusy ? 'Connecting…' : 'Keep it running'}</button>
+		{/if}
+		{#if syncNote}<p class="small">{syncNote}</p>{/if}
+		{#if sync.error}<p class="small muted">Last problem: {sync.error}</p>{/if}
+	{/if}
 
 	<h2>Your company</h2>
 	{#if !confirmReset}

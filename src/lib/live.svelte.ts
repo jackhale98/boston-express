@@ -1,43 +1,11 @@
-// Live vehicles and alerts. The demo polls (one request per resource per interval, paused while the
-// app is hidden). The Cloudflare Worker will later replace this with one shared stream for everyone.
-import { apiKey, get, indexIncluded, relId, RateLimited } from './api.svelte';
-import { network, nearestStation, parentOf } from './network.svelte';
+// Live vehicles and alerts. With a Dispatcher server configured (VITE_SERVER_URL) every client reads
+// one shared, edge-cached /live snapshot; without it the app polls the MBTA directly, paused while hidden.
+import { apiKey, get, RateLimited } from './api.svelte';
+import { ALERT_PARAMS, normalizeAlerts, normalizeVehicles, VEHICLE_PARAMS, type Alert, type Vehicle } from './feed';
+import { network } from './network.svelte';
+import { fetchLive, SERVER_URL } from './server.svelte';
 
-export interface Carriage {
-	label: string;
-	occupancy: string | null;
-	pct: number | null;
-}
-export interface Vehicle {
-	id: string;
-	label: string;
-	routeId: string;
-	direction: number;
-	lat: number;
-	lon: number;
-	bearing: number;
-	status: 'STOPPED_AT' | 'INCOMING_AT' | 'IN_TRANSIT_TO';
-	stop: string | null; // parent station id
-	prevStop: string | null; // last different parent station we saw it at
-	headsign: string;
-	tripId: string | null;
-	updatedAt: number;
-	carriages: Carriage[];
-	occupancy: string | null;
-}
-export interface Alert {
-	id: string;
-	header: string;
-	short: string;
-	effect: string;
-	severity: number;
-	cause: string;
-	lifecycle: string;
-	routes: string[];
-	stops: string[]; // parent station ids
-	facility: boolean;
-	updatedAt: number;
-}
+export type { Alert, Carriage, Vehicle } from './feed';
 
 /** Effects that stop trains (game: cargo is stranded) vs. ones that slow them. */
 export const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE', 'CANCELLATION']);
@@ -77,7 +45,12 @@ class Live {
 	private aTimer: ReturnType<typeof setTimeout> | null = null;
 	private listeners = new Set<() => void>();
 
+	/** 'server' while the shared Dispatcher snapshot is working, otherwise 'mbta'. */
+	source = $state<'server' | 'mbta'>(SERVER_URL ? 'server' : 'mbta');
+	private serverFailedAt = 0;
+
 	get interval() {
+		if (this.source === 'server') return 10_000;
 		return apiKey() ? 10_000 : 15_000;
 	}
 
@@ -132,49 +105,34 @@ class Live {
 		if (this.running && !document.hidden) this.aTimer = setTimeout(() => this.pollAlerts(), 60_000);
 	}
 
+	/** Try the shared snapshot first (it carries alerts too); fall back to the MBTA for a few minutes. */
+	private async fromServer(): Promise<boolean> {
+		if (!SERVER_URL || Date.now() - this.serverFailedAt < 5 * 60_000) return false;
+		try {
+			const snap = await fetchLive();
+			if (snap.at <= this.updatedAt) return true; // nothing new since our last look
+			const next: Record<string, Vehicle> = {};
+			for (const v of snap.vehicles) next[v.id] = v;
+			this.vehicles = next;
+			this.alerts = snap.alerts;
+			this.alertsAt = snap.alertsAt;
+			this.updatedAt = snap.at;
+			this.source = 'server';
+			for (const fn of this.listeners) fn();
+			return true;
+		} catch {
+			this.serverFailedAt = Date.now();
+			this.source = 'mbta';
+			return false;
+		}
+	}
+
 	async refreshVehicles() {
 		const net = network.net;
 		if (!net) return;
-		const doc = await get('/vehicles', {
-			'filter[route_type]': '0,1,2',
-			include: 'trip',
-			'fields[vehicle]':
-				'label,latitude,longitude,bearing,current_status,direction_id,updated_at,carriages,occupancy_status',
-			'fields[trip]': 'headsign'
-		});
-		const inc = indexIncluded(doc);
-		const next: Record<string, Vehicle> = {};
-		for (const v of doc.data) {
-			const a = v.attributes;
-			const routeId = relId(v, 'route');
-			if (!routeId || !net.routes.some((r) => r.id === routeId)) continue;
-			const tripId = relId(v, 'trip');
-			let stop = parentOf(net, relId(v, 'stop'));
-			if (!stop && a.latitude) stop = nearestStation(net, a.latitude, a.longitude, routeId);
-			const prev = this.vehicles[v.id];
-			next[v.id] = {
-				id: v.id,
-				label: a.label,
-				routeId,
-				direction: a.direction_id,
-				lat: a.latitude,
-				lon: a.longitude,
-				bearing: a.bearing ?? 0,
-				status: a.current_status,
-				stop,
-				prevStop: prev ? (prev.stop !== stop ? prev.stop : prev.prevStop) : null,
-				headsign: (tripId && inc.get(`trip:${tripId}`)?.attributes.headsign) || prev?.headsign || '',
-				tripId,
-				updatedAt: Date.parse(a.updated_at),
-				carriages: (a.carriages ?? []).map((c: any) => ({
-					label: c.label,
-					occupancy: c.occupancy_status,
-					pct: c.occupancy_percentage ?? null
-				})),
-				occupancy: a.occupancy_status
-			};
-		}
-		this.vehicles = next;
+		if (await this.fromServer()) return;
+		const doc = await get('/vehicles', VEHICLE_PARAMS);
+		this.vehicles = normalizeVehicles(doc, net, this.vehicles);
 		this.updatedAt = Date.now();
 		for (const fn of this.listeners) fn();
 	}
@@ -182,41 +140,9 @@ class Live {
 	async refreshAlerts() {
 		const net = network.net;
 		if (!net) return;
-		const doc = await get('/alerts', {
-			'filter[activity]': 'ALL',
-			'filter[datetime]': 'NOW',
-			'fields[alert]': 'header,short_header,effect,severity,cause,lifecycle,informed_entity,updated_at'
-		});
-		const routeIds = new Set(net.routes.map((r) => r.id));
-		const out: Alert[] = [];
-		for (const al of doc.data) {
-			const a = al.attributes;
-			const routes = new Set<string>();
-			const stops = new Set<string>();
-			let facility = false;
-			for (const e of a.informed_entity ?? []) {
-				if (e.route && routeIds.has(e.route)) routes.add(e.route);
-				const p = e.stop ? parentOf(net, e.stop) : null;
-				if (p) stops.add(p);
-				if (e.facility) facility = true;
-			}
-			if (!routes.size && !stops.size) continue;
-			out.push({
-				id: al.id,
-				header: a.header,
-				short: a.short_header || a.header,
-				effect: a.effect,
-				severity: a.severity ?? 0,
-				cause: a.cause,
-				lifecycle: a.lifecycle,
-				routes: [...routes],
-				stops: [...stops],
-				facility,
-				updatedAt: Date.parse(a.updated_at)
-			});
-		}
-		out.sort((a, b) => b.severity - a.severity);
-		this.alerts = out;
+		if (this.source === 'server' && Date.now() - this.alertsAt < 120_000) return; // came with /live
+		const doc = await get('/alerts', ALERT_PARAMS);
+		this.alerts = normalizeAlerts(doc, net);
 		this.alertsAt = Date.now();
 	}
 }

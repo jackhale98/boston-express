@@ -1,0 +1,56 @@
+-- Boston Express Co. Dispatcher: D1 schema (cold, queryable data).
+-- Hot state (latest snapshot, open trips) lives in the Dispatcher Durable Object's own SQLite.
+
+CREATE TABLE IF NOT EXISTS players (
+  id          TEXT PRIMARY KEY,            -- random 128-bit id, hex
+  secret_hash TEXT NOT NULL,               -- SHA-256 of the device-held secret, hex
+  created_at  INTEGER NOT NULL,
+  last_seen   INTEGER NOT NULL
+);
+
+-- The whole game state as one gzip(JSON) blob with a revision for optimistic concurrency.
+CREATE TABLE IF NOT EXISTS saves (
+  player_id  TEXT PRIMARY KEY REFERENCES players(id),
+  rev        INTEGER NOT NULL,
+  engine     INTEGER NOT NULL,
+  state      BLOB NOT NULL,
+  active     INTEGER NOT NULL DEFAULT 0,   -- 1 while the player has shipments in flight
+  updated_at INTEGER NOT NULL
+);
+-- The alarm only ever loads players with cargo moving.
+CREATE INDEX IF NOT EXISTS saves_active ON saves(active) WHERE active = 1;
+
+CREATE TABLE IF NOT EXISTS devices (
+  id          TEXT PRIMARY KEY,            -- SHA-256 of the push endpoint, hex
+  player_id   TEXT NOT NULL REFERENCES players(id),
+  endpoint    TEXT NOT NULL,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS devices_player ON devices(player_id);
+
+-- One row per finished trip, rolling 60 days.
+CREATE TABLE IF NOT EXISTS trips (
+  service_day TEXT NOT NULL,
+  trip_id     TEXT NOT NULL,
+  route_id    TEXT NOT NULL,
+  direction   INTEGER NOT NULL,
+  vehicle     TEXT,
+  stops       TEXT NOT NULL,               -- JSON [[stationId, arriveEpochS], ...]
+  PRIMARY KEY (service_day, trip_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS trips_route_day ON trips(route_id, service_day);
+
+-- Leaderboard hook: one comparable result per player per seeded daily board.
+CREATE TABLE IF NOT EXISTS day_results (
+  service_day TEXT NOT NULL,
+  player_id   TEXT NOT NULL REFERENCES players(id),
+  engine      INTEGER NOT NULL,
+  profit      INTEGER NOT NULL,
+  delivered   INTEGER NOT NULL,
+  on_time     INTEGER NOT NULL,
+  detail      TEXT NOT NULL,
+  PRIMARY KEY (service_day, player_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS day_results_rank ON day_results(service_day, profit DESC);

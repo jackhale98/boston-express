@@ -1,0 +1,15 @@
+import type { Dispatcher } from './dispatcher';
+
+export interface Env {
+	DB: D1Database;
+	DISPATCHER: DurableObjectNamespace<Dispatcher>;
+	/** Comma-separated origins allowed by CORS. */
+	ALLOWED_ORIGINS: string;
+	TICK_SECONDS: string;
+	/** Optional override of https://api-v3.mbta.com, for local tests against a fake feed. */
+	MBTA_BASE?: string;
+	VAPID_SUBJECT: string;
+	MBTA_API_KEY?: string;
+	VAPID_PUBLIC_KEY?: string;
+	VAPID_PRIVATE_KEY?: string;
+}

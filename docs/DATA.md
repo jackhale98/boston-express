@@ -18,24 +18,42 @@ Request budget per open app: about 5 to 7 requests a minute, under the MBTA's 20
 
 Limit: with a shared key, every player's browser still calls the MBTA. At ~7 requests a minute each, the 1,000/min key limit is reached around 140 simultaneous players. That is fine for a demo and is the reason the server below exists.
 
-## Next: the Dispatcher (Cloudflare Worker + Durable Object + D1)
+## The Dispatcher (Cloudflare Worker + Durable Object + D1)
 
-The account is on Workers Paid, so cron triggers and D1's daily caps are no longer constraints. The Dispatcher still runs on a **Durable Object alarm** rather than a cron trigger, because an alarm can fire every 30 seconds (cron's floor is one minute) and keeps the hot state in the same object. Each `setAlarm()` costs one row write: 2,880 a day.
+Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 1:30 and 4:45 am Boston time, when no trains run, the alarm sleeps.
 
 ```
-MBTA V3 API ──(1 request / 30 s, with key)──> Dispatcher Durable Object
-                                                │  hot state in its own SQLite:
-                                                │  last vehicles, open trips, in-flight shipments
-                                                ├──> D1: finished trips, saves, results (cold, queryable)
-                                                ├──> Web Push to players whose cargo changed
-                                                └──> /live snapshot (edge-cached 10 s) ──> every client
+MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──> Dispatcher Durable Object
+                                                │  in memory: latest vehicles and alerts, open trips, active players
+                                                │  its own SQLite: network, snapshot (every 60 s), open-trip checkpoint (every 5 min)
+                                                ├──> D1: finished trips, saves, push devices (cold, queryable)
+                                                ├──> shared game engine settle() for every player with cargo moving
+                                                ├──> Web Push (VAPID, aes128gcm) when cargo is held or delivered
+                                                └──> GET /live snapshot (5 s cache) ──> every client
 ```
 
-- **Fan-out**: clients read one edge-cached `/live` snapshot from the Worker instead of calling the MBTA. MBTA traffic becomes constant (about 2 to 6 requests a minute) whatever the player count.
-- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs in the Durable Object, so shipments advance while phones are closed.
-- **Stop events** are derived in the Durable Object (vehicle moved from stop A to B) and kept in its SQLite only while a trip is open. A finished trip is written to D1 as **one row**.
+- **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, falling back to direct MBTA polling for 5 minutes after a failure). MBTA traffic is about 5 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
+- **One writer**: every player request goes through the single Durable Object, so saves never race the alarm.
+- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm for players with active shipments. A save is written to D1 only when something besides the clock changed (or every 10 minutes).
+- **Stop events**: a station is recorded when a train is seen stopped there, or when it is first seen having left it if a poll missed the dwell (`worker/src/trips.ts`, unit-tested). A trip finishes when its vehicle starts a new trip or goes quiet for 10 minutes; then it is written to D1 as **one row**.
 
-### D1 schema (planned)
+### HTTP API
+
+| Method and path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /live` | none | `{at, alertsAt, vehicles, alerts}`, `Cache-Control: max-age=5` |
+| `GET /health` | none | Counters for monitoring |
+| `GET /push/key` | none | VAPID public key for `pushManager.subscribe` |
+| `POST /players` | none (10 an hour per IP) | Creates `{id, secret}`; only the SHA-256 of the secret is stored |
+| `GET /save`, `PUT /save` | `Bearer id.secret` | Whole save; `PUT` takes `{state, stamps, baseRev}` and answers 409 with the server copy if `baseRev` is stale |
+| `POST /events` | `Bearer id.secret` | `{events, stamps}`: `accept`, `buy`, `reroute` applied server-side; returns `{rev, state, errors}` |
+| `POST /push/subscribe`, `DELETE /push/subscribe` | `Bearer id.secret` | Register or remove this device for notifications |
+
+CORS allows `ALLOWED_ORIGINS` (the Pages site and local dev).
+
+### D1 schema
+
+Applied from `worker/schema.sql` (database `boston-express`). Compared with the plan below, `saves` also has an `active` flag with a partial index, so the alarm loads only players with cargo moving, and the blob stores `{state, stamps}` so the server applies the same passport bonus as the device.
 
 ```sql
 -- One row per player. No email or name required; a device-held secret proves ownership.
@@ -108,16 +126,19 @@ Workers Paid includes 50 million row writes and 25 billion row reads a month. Th
 | Finished trips (~4,000) plus their index | ~8,000 |
 | Saves (~20 actions a player, batched) | ~10,000 |
 | Day results (one a player) plus index | ~1,000 |
-| Alarm (`setAlarm`, Durable Object storage) | ~2,900 |
-| **Total** | **~22,000** |
+| Alarm (`setAlarm` every 15 s) and Durable Object checkpoints | ~7,500 |
+| **Total** | **~26,500** |
 
-At this size that is roughly 660,000 writes a month, about 1.3% of the included 50 million.
+At this size that is roughly 800,000 writes a month, under 2% of the included 50 million.
 
 ### Sync protocol
 
-1. Client keeps playing offline against IndexedDB.
-2. On open and after each player action: `PUT /save {rev, state}`. Server accepts if `rev` matches, returns the new rev.
-3. On conflict the server's copy wins for shipments it settled; the client's wins for purchases made since. The merge lives in the engine and is unit-tested.
+Sync is opt-in from Settings ("Keep my company running while the app is closed"), which also turns on notifications. Code: `src/lib/sync.svelte.ts`.
+
+1. First time: the device creates a player and uploads its company (`PUT /save` with `baseRev: null`). If the server already has one (another device), the device adopts the server copy.
+2. The server copy is authoritative. Player actions (`accept`, `buy`, `reroute`) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.
+3. On open, on returning to the app, and every minute, the device pulls `GET /save` and adopts it if the revision changed, which brings in everything the Dispatcher settled while the phone was locked.
+4. The device keeps ticking locally for a responsive screen; the next pull replaces that with the server's result.
 
 ## Almanac data
 

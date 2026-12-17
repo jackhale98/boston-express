@@ -1,0 +1,30 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "boston-express",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	"upload_source_maps": true,
+	"observability": { "enabled": true },
+	"durable_objects": {
+		"bindings": [{ "name": "DISPATCHER", "class_name": "Dispatcher" }]
+	},
+	// SQLite-backed Durable Object, declared with the current `exports` form (not legacy `migrations`).
+	"exports": {
+		"Dispatcher": { "type": "durable-object", "storage": "sqlite" }
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "boston-express",
+			"database_id": "f2262af7-1194-4061-ab1e-e7f7808e75ed"
+		}
+	],
+	// Watchdog only: the Dispatcher's own alarm does the real work every TICK_SECONDS.
+	"triggers": { "crons": ["*/5 * * * *"] },
+	"vars": {
+		"ALLOWED_ORIGINS": "https://jackhale98.github.io,http://localhost:5173,http://localhost:4173",
+		"TICK_SECONDS": "15",
+		"VAPID_SUBJECT": "https://github.com/jackhale98/boston-express"
+	}
+	// Secrets (set by .github/workflows/worker.yml): MBTA_API_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
+}
