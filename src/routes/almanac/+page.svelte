@@ -7,6 +7,7 @@
 	import WeekGrid from '#lib/components/WeekGrid.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
+	import { buildGraph, plan } from '#lib/game/routing.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import {
 		byWeek,
@@ -25,6 +26,8 @@
 		stationsOf,
 		TRUNKS,
 		tripByHour,
+		tripTime,
+		trunkOf,
 		type Elevators,
 		type Lines,
 		type Manifest,
@@ -209,36 +212,97 @@
 	const nowHour = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })).getHours();
 
 	// ---------- trip-time explorer ----------
-	let tripLine = $state('Red');
-	let from = $state('');
-	let to = $state('');
-	let segments = $state<Segments | null>(null);
-	const lineStations = $derived(stationsOf(net, tripLine));
-	$effect(() => {
-		// Default to the line's two ends whenever the line changes.
-		const s = stationsOf(net, tripLine);
-		const main = stripFor(net, firstRoute(tripLine)).main;
-		from = main[0] ?? s[0] ?? '';
-		to = main.at(-1) ?? s.at(-1) ?? '';
+	// Any two subway stations: the route comes from the game's planner (fewest minutes, changes
+	// included); each leg's riding time from its line's records, plus the wait at each change.
+	const subwayNet = $derived(
+		net ? { ...net, routes: net.routes.filter((r) => r.mode !== 'commuter'), patterns: net.patterns.filter((p) => !p.routeId.startsWith('CR-')) } : null
+	);
+	const subwayGraph = $derived(subwayNet ? buildGraph(subwayNet) : null);
+	const allStations = $derived(
+		[...new Set(TRUNKS.flatMap((t) => (net ? stationsOf(net, t) : [])))].sort((a, b) => name(a).localeCompare(name(b)))
+	);
+	let from = $state('place-alfcl');
+	let to = $state('place-lake');
+	const segCache = $state<Record<string, Segments | null>>({});
+	const waitCache = $state<Record<string, Waits | null>>({});
+	interface TripLeg {
+		trunk: string;
+		routeId: string;
+		dir: number;
+		stops: string[];
+	}
+	const tripLegs = $derived.by((): TripLeg[] | null => {
+		if (!subwayNet || !subwayGraph || !from || !to || from === to) return null;
+		const legs = plan(subwayNet, subwayGraph, from, to);
+		if (!legs) return null;
+		const out: TripLeg[] = [];
+		for (const l of legs) {
+			const trunk = trunkOf(l.routeId);
+			const p = pathBetween(subwayNet, trunk, l.from, l.to);
+			if (!p) return null;
+			out.push({ trunk, routeId: l.routeId, dir: p.dir, stops: p.stops });
+		}
+		return out;
 	});
 	$effect(() => {
-		segments = null;
-		const t = tripLine;
-		loadHistory<Segments>(`segments/${t}.json`).then((s) => {
-			if (tripLine === t) segments = s;
-		});
+		for (const t of new Set((tripLegs ?? []).map((l) => l.trunk))) {
+			if (!(t in segCache)) {
+				segCache[t] = null;
+				loadHistory<Segments>(`segments/${t}.json`).then((x) => (segCache[t] = x));
+			}
+			if (!(t in waitCache)) {
+				waitCache[t] = null;
+				loadHistory<Waits>(`waits/${t}.json`).then((x) => (waitCache[t] = x));
+			}
+		}
 	});
-	const path = $derived(from && to && from !== to ? pathBetween(net, tripLine, from, to) : null);
+	const tripLoaded = $derived(!!tripLegs && tripLegs.every((l) => segCache[l.trunk]));
+	const tripWeekend = new Date().getDay() % 6 === 0;
+	/** Riding time for every leg, plus half the typical gap (and up to the one-in-ten gap) at each change. */
+	function tripAt(h: number) {
+		if (!tripLegs) return null;
+		let lo = 0,
+			mid = 0,
+			hi = 0;
+		for (let i = 0; i < tripLegs.length; i++) {
+			const l = tripLegs[i];
+			const seg = segCache[l.trunk];
+			const r = seg ? tripTime(seg, l.dir, l.stops, h) : null;
+			if (!r) return null;
+			lo += r.lo;
+			mid += r.mid;
+			hi += r.hi;
+			if (i > 0) {
+				const w = waitCache[l.trunk]?.[l.stops[0]]?.[String(l.dir)];
+				const gap = (tripWeekend ? w?.we : w?.wd)?.[h];
+				if (gap) {
+					mid += gap[0] / 2;
+					hi += gap[1];
+				} else {
+					mid += 240;
+					hi += 600;
+				}
+			}
+		}
+		return { lo, mid, hi };
+	}
 	const tripRows = $derived.by((): (RangeRow | null)[] => {
-		if (!segments || !path) return [];
-		const byHour = tripByHour(segments, path.dir, path.stops);
+		if (!tripLoaded) return [];
 		return HOURS.map((h) => {
-			const r = byHour[h];
+			const r = tripAt(h);
 			return r ? { label: hourLabel(h), lo: r.lo / 60, mid: r.mid / 60, hi: r.hi / 60 } : null;
 		});
 	});
 	const tripNowAt = $derived(tripRows[HOURS.indexOf(nowHour)] ? nowHour : HOURS[tripRows.findIndex(Boolean)]);
 	const tripNow = $derived(tripNowAt === undefined ? null : tripRows[HOURS.indexOf(tripNowAt)]);
+	const legWords = $derived(
+		(tripLegs ?? []).map((l, i) => {
+			const r = routeById(net, l.routeId);
+			const toward = r?.directionDestinations[l.dir] ?? '';
+			const line = r?.name ?? trunkName(l.trunk);
+			return `${i === 0 ? 'Take' : `at ${name(l.stops[0])}, change to`} the ${line}${toward ? ` toward ${toward}` : ''}, ${l.stops.length - 1} stop${l.stops.length === 2 ? '' : 's'} to ${name(l.stops.at(-1)!)}`;
+		})
+	);
 	function swap() {
 		[from, to] = [to, from];
 	}
@@ -586,38 +650,36 @@
 	<h3>How long a trip takes</h3>
 	<div class="controls">
 		<label>
-			<span class="small muted">Line</span>
-			<select bind:value={tripLine}>{#each trunks as t (t)}<option value={t}>{trunkName(t)}</option>{/each}</select>
-		</label>
-		<label>
 			<span class="small muted">From</span>
-			<select bind:value={from}>{#each lineStations as s (s)}<option value={s}>{name(s)}</option>{/each}</select>
+			<select bind:value={from}>{#each allStations as st (st)}<option value={st}>{name(st)}</option>{/each}</select>
 		</label>
 		<button class="btn small swap" onclick={swap} aria-label="Swap from and to">Swap</button>
 		<label>
 			<span class="small muted">To</span>
-			<select bind:value={to}>{#each lineStations as s (s)}<option value={s}>{name(s)}</option>{/each}</select>
+			<select bind:value={to}>{#each allStations as st (st)}<option value={st}>{name(st)}</option>{/each}</select>
 		</label>
 	</div>
 	{#if from === to}
 		<p class="muted">Pick two different stations.</p>
-	{:else if !path}
-		<p class="muted">No single train runs from {name(from)} to {name(to)}. Try a station on the same branch.</p>
-	{:else if !segments}
-		<p class="muted">{ready ? 'Loading this line’s records…' : 'No records yet for this line.'}</p>
+	{:else if !tripLegs}
+		<p class="muted">The subway doesn’t connect {name(from)} and {name(to)}.</p>
+	{:else if !tripLoaded}
+		<p class="muted">{ready ? 'Loading the records for this trip…' : 'No records yet for these lines.'}</p>
 	{:else if !tripRows.some(Boolean)}
 		<p class="muted">Not enough recorded trips between these stations yet.</p>
 	{:else}
+		<p class="small">{legWords.join('; ')}.</p>
 		{#if tripNow}
 			<p class="lead">
-				Around {hourWords(tripNowAt!)}, a typical ride takes <b class="num">{Math.round(tripNow.mid)} min</b>. A fast one takes
+				Around {hourWords(tripNowAt!)}, a typical trip takes <b class="num">{Math.round(tripNow.mid)} min</b>. A quick one takes
 				{Math.round(tripNow.lo ?? tripNow.mid)} min; a slow one, {Math.round(tripNow.hi)} min.
 			</p>
 		{/if}
-		<RangeChart rows={tripRows} label="Riding time from {name(from)} to {name(to)} by hour of day" />
+		<RangeChart rows={tripRows} label="Trip time from {name(from)} to {name(to)} by hour of day" />
 		<p class="small muted">
-			Riding time from arriving at {name(from)} to arriving at {name(to)}, {path.stops.length - 1} stops. Dot: typical ride.
-			Line: fastest one in ten to slowest one in ten. Waiting for the train is not included.
+			From arriving at {name(from)} to arriving at {name(to)}{tripLegs.length > 1 ? `, with ${tripLegs.length - 1} change${tripLegs.length > 2 ? 's' : ''}` : ''}.
+			{#if tripLegs.length > 1}Each change adds the typical wait for the next train ({tripWeekend ? 'weekends' : 'weekdays'}), but not the walk between platforms.{/if}
+			Dot: typical trip. Line: quickest one in ten to slowest one in ten. Waiting for the first train is not included.
 		</p>
 	{/if}
 
