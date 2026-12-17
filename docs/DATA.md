@@ -2,25 +2,24 @@
 
 How Boston Express Co. gets MBTA data to players, and where everything is stored. The goal: one upstream request serves every player, the phone never downloads raw archives, and the free tiers stay comfortable as the player count grows.
 
-## Today: static demo (GitHub Pages only)
+## How the app gets its data
+
+The public site carries **no MBTA key**. With `VITE_SERVER_URL` set (the repository variable `SERVER_URL`), every MBTA request goes through the Dispatcher: live trains and alerts from its shared `/live` snapshot, and everything else (the network, predictions, schedules) through its read-only `/mbta/*` pass-through, which adds the server's key and keeps answers for a few seconds (an hour for the network). If the Dispatcher can't be reached, or its snapshot is more than four minutes old, the app reads the MBTA directly without a key for five minutes (20 requests a minute is plenty for one person), then tries the server again.
 
 | Data | Source | How often | Where it lives |
 | --- | --- | --- | --- |
-| Network: routes, stations, canonical stop patterns, shapes | V3 API `/routes` + one `/route_patterns` call with stops and shapes included | Once a day per device | IndexedDB (`bx.network`), shapes thinned ~5x |
-| Live vehicles (with trip headsign) | `/vehicles?filter[route_type]=0,1,2&include=trip` with sparse fields | Every 10 s with a key, 15 s without; paused while the app is hidden | Memory |
-| Alerts, including elevator closures | `/alerts?filter[activity]=ALL&filter[datetime]=NOW` | Every 60 s, paused while hidden | Memory |
-| Station departures | `/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
-| Scheduled service by hour | `/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
-| Game save | Local engine | Actions save at once; ticks batch to one write every 20 s and on hide | IndexedDB (`bx.game`) |
-| Passport stamps | Local | On check-in | localStorage (`bx.passport`) |
+| Network: routes, stations, canonical stop patterns, shapes | `/mbta/routes` + one `/mbta/route_patterns` call with stops and shapes included | Once a day per device | IndexedDB (`bx.network`), shapes thinned ~5x |
+| Live vehicles and alerts | Dispatcher `/live` | Every 10 s; paused while the app is hidden | Memory |
+| Station departures | `/mbta/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
+| Scheduled service by hour | `/mbta/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
+| Game save | Local engine, and the Dispatcher when syncing | Actions save at once; ticks batch to one write every 20 s and on hide | IndexedDB (`bx.game`), D1 `saves` |
+| Ticket book (stamps) | Local, merged across a company's devices | On check-in | localStorage (`bx.passport`), inside the D1 save |
 
-Request budget per open app: about 5 to 7 requests a minute, under the MBTA's 20/min keyless limit. Identical in-flight requests are shared, the key goes in the query string to avoid CORS preflights, and `cache: 'no-cache'` lets the browser revalidate with `If-Modified-Since` (304s don't count against the limit).
-
-Limit: with a shared key, every player's browser still calls the MBTA. At ~7 requests a minute each, the 1,000/min key limit is reached around 140 simultaneous players. That is fine for a demo and is the reason the server below exists.
+Vehicles that haven't reported for 15 minutes are dropped, so trains that have finished for the night leave the board instead of sitting at their last stop.
 
 ## The Dispatcher (Cloudflare Worker + Durable Object + D1)
 
-Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 1:30 and 4:45 am Boston time, when no trains run, the alarm sleeps.
+Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 1:30 and 4:45 am Boston time the alarm slows to every two minutes rather than stopping, so the snapshot never freezes with the night's last trains on it.
 
 ```
 MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──> Dispatcher Durable Object
@@ -48,6 +47,11 @@ MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──>
 | `GET /save`, `PUT /save` | `Bearer id.secret` | Whole save; `PUT` takes `{state, stamps, baseRev}` and answers 409 with the server copy if `baseRev` is stale |
 | `POST /events` | `Bearer id.secret` | `{events, stamps}`: `accept`, `buy`, `reroute` applied server-side; returns `{rev, state, errors}` |
 | `POST /push/subscribe`, `DELETE /push/subscribe` | `Bearer id.secret` | Register or remove this device for notifications |
+| `GET /mbta/<path>` | none | Read-only MBTA pass-through for an allowlist of paths (vehicles, alerts, predictions, schedules, routes, route_patterns, stops, trips, shapes, lines, facilities); adds the server key, caches 8 s for live feeds, 5 min for schedules, 1 h for the network |
+| `GET /account` | `Bearer id.secret` | `{passkeys, devices}` for this company |
+| `POST /passkeys/register/options`, `POST /passkeys/register/verify` | `Bearer id.secret` | Save a passkey for this company (WebAuthn; the relying party is the page's own host) |
+| `POST /passkeys/login/options`, `POST /passkeys/login/verify` | none | Sign a new device in with a passkey; returns that device's own `{id, secret}` |
+| `POST /link`, `POST /link/redeem` | `Bearer id.secret` / none (20 tries an hour per IP) | A one-time, ten-minute code (8 unambiguous characters) that joins another device to the company |
 
 CORS allows `ALLOWED_ORIGINS` (the Pages site and local dev).
 
@@ -131,14 +135,19 @@ Workers Paid includes 50 million row writes and 25 billion row reads a month. Th
 
 At this size that is roughly 800,000 writes a month, under 2% of the included 50 million.
 
+### Accounts across devices
+
+A company is still created anonymously on its first device. Passkeys and link codes only let more devices join it (`worker/src/accounts.ts`, tested against a software authenticator). Each joined device gets its own secret in the `sessions` table, so signing in elsewhere never logs another device out. Passkeys live in the `passkeys` table (credential id, COSE public key, counter, whether the passkey is synced by a password manager). Challenges and link codes are kept for minutes in the Durable Object's own storage and can be used once. The relying party is the page's host, so passkeys are tied to `jackhale98.github.io`; moving to another domain would need everyone to add a passkey again.
+
 ### Sync protocol
 
 Sync is opt-in from Settings ("Keep my company running while the app is closed"), which also turns on notifications. Code: `src/lib/sync.svelte.ts`.
 
 1. First time: the device creates a player and uploads its company (`PUT /save` with `baseRev: null`). If the server already has one (another device), the device adopts the server copy.
-2. The server copy is authoritative. Player actions (`accept`, `buy`, `reroute`) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.
+2. The server copy is authoritative. Player actions (taking a job, buying, rerouting, chartering, rules, mail routes, branch offices) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.
 3. On open, on returning to the app, and every minute, the device pulls `GET /save` and adopts it if the revision changed, which brings in everything the Dispatcher settled while the phone was locked.
 4. The device keeps ticking locally for a responsive screen; the next pull replaces that with the server's result.
+5. The ticket book travels with the company: every save and event carries the device's stamps, the server keeps the union, and devices merge what comes back, so a stamp collected on one phone appears on the others.
 
 ## Almanac data
 
@@ -181,6 +190,10 @@ The 90-day files are rebuilt from scratch every night. `history/months.json` is 
 
 **Each night.** The days in the 90-day window that aren't on record yet are folded in (normally just yesterday). Then the job walks back through the archive from the earliest day on record, `--backfill` service days per run (20 by default), using the archive's `index.csv` to know which days exist. Backfill downloads go to a scratch folder and are deleted as soon as they're folded in, so they never enter the Actions cache. When the index has no older days, `data/almanac-state/meta.json` records `archive_start` and the backfill stops; without the index, seven missing days in a row count as the start. Each backfill day is one LAMP file (a few to a few tens of MB), so 20 days add a few minutes; the workflow's timeout is 90 minutes. Elevator hours per month come from the same alerts archive as `elevators.json`; months before the archive's first alert get no elevator figure rather than zero.
 
+**All at once.** `.github/workflows/backfill.yml` walks the record back to the start of the archive in one sitting: chunks of 120 days (`build_history.py --backfill-only`), committing after each chunk so a long run never loses its work, then a Pages deploy. It runs when that file changes, or from the Actions tab. Downloads run six at a time. Days in older files with no station or line are left out rather than filed under nothing.
+
+**Elevator hours.** An elevator alert with no end date counts until it was closed; if it was taken down without being closed, it ends when it was last seen in the archive. Only alerts still present at the newest part of the archive run to today.
+
 **`months.json`** (about 1.3 KB a month, so about 50 KB for three years):
 
 ```
@@ -196,7 +209,7 @@ The 90-day files are rebuilt from scratch every night. `history/months.json` is 
 
 ## Historical base map
 
-The map can lie over four U.S. Geological Survey topographic sheets from the 1890s and 1900s. They are built once by `.github/workflows/oldmap.yml`, which runs `scripts/etl/oldmap.py` whenever that script changes, or on demand from the Actions tab. The workflow commits `static/data/oldmap/` and starts the Pages deploy. It is not nightly, because the sheets never change.
+The map can lie over nine U.S. Geological Survey topographic sheets from the 1890s and 1900s. They are built once by `.github/workflows/oldmap.yml`, which runs `scripts/etl/oldmap.py` whenever that script changes, or on demand from the Actions tab. The workflow commits `static/data/oldmap/` and starts the Pages deploy. It is not nightly, because the sheets never change.
 
 **Source and licence.** The sheets come from the [USGS Historical Topographic Map Collection](https://www.usgs.gov/programs/national-geospatial-program/historical-topographic-maps-preserving-past). They are listed by [The National Map products API](https://tnmaccess.nationalmap.gov/api/v1/products) and served as georeferenced GeoTIFFs from `prd-tnm.s3.amazonaws.com`. [USGS states](https://www.usgs.gov/faqs/are-us-topo-maps-copyrighted) that every topographic map it has produced is in the public domain, and it asks to be credited as the source. The app should show "Base map: U.S. Geological Survey, 1893-1903" wherever the layer appears; `index.json` carries that attribution.
 
@@ -207,22 +220,24 @@ The map can lie over four U.S. Geological Survey topographic sheets from the 189
 | Dedham | 1894 | 71°15'-71°00' W, 42°00'-42°15' N | `MA_Dedham_352573_1894_62500_geo.tif` |
 | Abington | 1893 | 71°00'-70°45' W, 42°00'-42°15' N | `MA_Abington_352424_1893_62500_geo.tif` |
 
+Those four are pinned. Around them the build asks the TNM API for the edition nearest 1903 of every other 15-minute quadrangle in the wider extent (Lowell 1893, Lawrence 1893, Salem 1893, Framingham 1894 and Franklin 1893 on the last run); a sheet that fails to download is left as plain paper rather than failing the build.
+
 The 1903 Boston sheets show the Tremont Street subway (1897) and the Main Line Elevated (1901). The southern pair were not resurveyed until 1919-20, so their 1893-94 editions are the nearest. The collection holds several scans of most editions; the script pins the lowest scan id, so builds are repeatable. `python scripts/etl/oldmap.py --discover` lists the current candidates from the API.
 
 **Processing.**
 
 1. Warp each sheet to longitude and latitude (EPSG:4326) with GDAL, through rasterio.
 2. Keep only the pixels inside the sheet's neatline. The neatline is the quadrangle's corners in the sheet's own datum, moved to WGS 84, so the white collar, title and legend never reach the mosaic.
-3. Join the sheets on one grid over the extent 71.25°-70.90° W, 42.15°-42.50° N, which runs from Riverside to Lynn and from Braintree to Malden. Rows are stretched by 1/cos(42.36°), so pixels are square in the app's equirectangular projection. Anything outside the sheets is filled with a paper colour.
+3. Join the sheets on one grid over the extent 71.50°-70.75° W, 42.00°-42.75° N, which covers the subway and the inner Commuter Rail. Rows are stretched by 1/cos(42.36°), so pixels are square in the app's equirectangular projection. Anything outside the sheets is filled with a paper colour.
 4. Cut a JPEG pyramid at quality 70, in 1024-pixel tiles.
 
-**Output** (`static/data/oldmap/`, about 11 MB in all, estimated from a run on synthetic sheets):
+**Output** (`static/data/oldmap/`, 35.7 MB on the last run):
 
-| Level | Size (px) | Pixels per degree of longitude | Files | Estimated size |
-| --- | --- | --- | --- | --- |
-| 0 | 1536 x 2079 | 4,389 | `z0.jpg` | 0.4-0.7 MB |
-| 1 | 3072 x 4158 | 8,777 | `z1/<row>-<col>.jpg`, 15 tiles | 2-3 MB |
-| 2 | 6144 x 8315 | 17,554, about the scans' own resolution | `z2/<row>-<col>.jpg`, 54 tiles | 7-11 MB |
+| Level | Size (px) | Files | Size |
+| --- | --- | --- | --- |
+| 0 | 2048 x 2772 | `z0.jpg` | 1.6 MB |
+| 1 | 4096 x 5543 | `z1/<row>-<col>.jpg`, 24 tiles | 6.1 MB |
+| 2 | 10240 x 13858 | `z2/<row>-<col>.jpg`, 140 tiles | 28 MB |
 
 `index.json`:
 
@@ -243,4 +258,4 @@ Every `images[].href` is relative to `data/oldmap/`. Each image's bounds are pla
 
 The client should always draw level 0. On top of it, it should draw the lowest level whose `pxPerDeg` is at least the screen's pixels per degree of longitude times `devicePixelRatio`, and fetch only the tiles that overlap the view.
 
-The service worker precaches every file under `static/`. It should skip `data/oldmap/z1/` and `data/oldmap/z2/` and cache those tiles as they load, as it already does for fonts; otherwise installing the app would download the whole pyramid.
+The service worker precaches `index.json` but none of the images; they are cached as they are viewed. The map fades the survey's edges into the paper, and its credit takes the years from `index.json`.

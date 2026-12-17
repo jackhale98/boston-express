@@ -1,6 +1,6 @@
 # Design rules
 
-The look is an 1890s express office: ledger-green paper, slate dispatch boards, brass lamps, waybills, rubber stamps and telegraph slips. The logo is a railroad herald: a BX monogram in a lamp-yellow ring on a brass banner. The test for every screen is that it could only belong to this app.
+The look is an 1890s express office: ledger-green paper, slate dispatch boards, brass lamps, waybills, rubber stamps and telegraph slips. The logo is an early Boston streetcar head-on, pole on the wire and headlamp lit, in a slate roundel with a brass ring. It has no lettering; the company name sits beside it, as on a letterhead. The same drawing makes the favicon and the Home Screen icons (`static/icon*.png`, a separate maskable version with more margin). The test for every screen is that it could only belong to this app.
 
 ## Tokens
 
@@ -12,6 +12,9 @@ The look is an 1890s express office: ledger-green paper, slate dispatch boards, 
 | Lamp | `#f0dc9c` | Anything live: train markers, telegraph |
 | Brass | `#a8822f` | Our cargo, focus rings, chart bars |
 | Oxblood | `#7d2121` | Stamps, held cargo, closures |
+| Signal | `#2e6b3f` | On track |
+| Caution | `#a5661a` | Cutting it close |
+| Above / below | blue and amber (`--above`, `--below`) | Diverging charts only (stations against the network average). Green against oxblood failed the colour-blindness check, so it is never used as a pair |
 
 Night shift swaps paper to slate and ink to lamp-yellow; it is chosen, not inverted.
 
@@ -19,7 +22,15 @@ Type: two families only. Big Shoulders Display for headings, numbers and stamps;
 
 ## The one bold thing
 
-The line strip: each line drawn as a printed timetable column with trains as lanterns. Everything around it stays quiet.
+In the app, the line strip: each line drawn as a printed timetable column with trains as lanterns, arrows down each lane showing which way it runs. On the front page, the 1903 survey of Boston with today's lines on it and a way-bill pinned over the harbour, filled in from a train running now. Everything around them stays quiet.
+
+## Patterns
+
+- **Section tabs** (board, Almanac, Office) stick under the masthead. Switching jumps straight to the top of the new section if you'd scrolled past it, and the new content fades in for a moment; no long smooth scroll over changing content.
+- **Charts** follow the dataviz method: one series in brass, a sequential single hue, values in ink beside the bar end (never paper on brass), no text under 13 px on a 390 px phone, station names wrap rather than truncate, and every chart has "Show as a table".
+- **The map** is drawn by the app (no tiles, no WebGL). Zoomed out it shows hubs and terminals only; the game's map is quiet (faint line colours, only your stations and trains), and station names are placed most important first, skipping any that would overlap.
+- **Stamps** measure themselves: lettering shrinks to fit its frame (condensing very long names), long names on octagons take two lines, and each picture is scaled to its frame from its own measured extent.
+- **The survey map** sits under the lines in a sepia multiply, its edges fade into the paper, and the 1903 button turns it off.
 
 ## Avoiding the generated look
 

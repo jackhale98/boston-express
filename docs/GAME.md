@@ -1,0 +1,102 @@
+# The game: Boston Express Co.
+
+A slow freight game played against the live MBTA. You run an express company in the 1890s style; your crates ride the real trains that are running now, so a broken elevator, a shuttle-bus diversion or a packed rush-hour train is your problem too. It is played in real time, a few minutes at a time, and it keeps running while you're away when the company is synced to the Dispatcher.
+
+The engine is one pure function, `settle(state, event, ctx)` in `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, and `catchup` after time away. Saves carry `ENGINE_VERSION` (now 4); `migrate()` brings older saves forward without losing anything.
+
+## The loop
+
+1. **Take a job.** A board of contracts is posted every service day (the day turns over at 3 am Boston time). It is seeded by the date, so every company sees the same board. That is the hook for a fair daily leaderboard (`daySummary`, `weekSummary`). Each job names goods, crates, a client, a pickup and a delivery station, and a full-pay window based on the fastest route.
+2. **Pick the route.** The planner (`src/lib/game/routing.ts`) offers up to three options that each win on something: time, cost or risk. No option is offered if another beats it on all three (tested). Each route comes in three service levels:
+   - **Economy**, 0.55× the tariff: waits a handling spell before boarding and at every change.
+   - **Standard.**
+   - **Priority loading**, 1.6× plus $3: changes trains in a minute and gets on packed trains.
+3. **Watch it ride.** Lots board the next suitable train by vehicle id and move with it. The shipment card says where every crate is and whether it will make the window ("On track, about 9 min to spare", "Cutting it close", "Running late, pay drops to about $X"). Without a telegraph office the arrival estimate is a ±35% range; each level narrows it, and live predictions tighten it further.
+4. **Get paid.** Pay follows an OpenTTD-style time factor: full pay inside the window with an on-time bonus, then falling with lateness to an insurance floor. Clients remember you: trust 3 adds 10%, trust 6 adds 20% and roomier windows. Stations in your ticket book add 10% to jobs that start or end there.
+
+## Prices
+
+Tariffs are priced by distance and the speed of the service, not by the number of changes:
+
+- **Heavy rail:** $1.50 a km.
+- **Green Line:** $0.85 a km.
+- **Mattapan trolley:** less again.
+- **Commuter Rail:** $9 plus $1 a km.
+- **A change of train:** $1.
+- **Dependable lines:** a small premium.
+
+The cheap option is genuinely slower and often misses full pay (57% of the time in simulation). The fast option costs more up front.
+
+## Trouble on the network
+
+- **Suspensions and shuttle buses** block a leg; cargo waiting for them is held until rerouted (Dispatcher rules can reroute automatically).
+- **Station closures** block loading at that station only.
+- **Elevator outages** stop heavy freight loading or changing there, unless you have a freight hoist or a branch office there.
+- **Packed trains** carry less, unless you paid for priority loading.
+- **Weather and conditions:**
+  - Rush hour pays 1.15× but cuts capacity to 0.75×.
+  - Snow pays 1.2× and lengthens windows by 1.25×.
+  - Late night pays 1.1× and lengthens windows by 1.1×.
+- **End of service.** The delivery clock keeps running after the last trains (about 12:30 am, 1 am on Friday and Saturday nights; an approximation until per-line last-train times are used). Cargo can't move until service resumes around 5:30 am. The route picker warns when a job is a close call ("Last trains: service ends around 12:30 am; this route needs about 38 min"), and shipments say "Racing the last trains" and, if they miss, when they'll move and what they'll pay.
+
+## Progression
+
+Seven tiers, each adding a kind of freight and a rule, not just bigger numbers:
+
+| Tier | Needs | Adds |
+| --- | --- | --- |
+| City cartage | | Parcels, morning newspapers (5–10 am), theatre programmes (4–8 pm) |
+| Heavy freight | 8 deliveries | Heavy goods (need working elevators), fragile glass (cracks a little at each change), bulk |
+| Perishables | 22 deliveries, 14 on time | Fish and flowers that lose value fast, VIP express, two-stop parcels; branch offices |
+| Mainline | 38 deliveries, 24 reputation | Commuter Rail long hauls |
+| Mail routes | 56 deliveries, 5 lines used | Standing routes that run every few hours and pay while you're away |
+| Dispatcher rules | 76 deliveries, 8 mail runs | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
+| Rescue division | 98 deliveries, 3 rescue jobs | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
+
+Upgrades cost base × 1.15^level × (1 + level):
+
+| Upgrade | Base | Levels | Effect |
+| --- | --- | --- | --- |
+| Porters | $60 | 6 | More crates per lot; handling at changes from 5 minutes down to 1 |
+| Depot | $110 | 5 | More shipments in flight at once |
+| Telegraph office | $80 | 5 | On-time bonus; tighter arrival estimates; live predictions; sees upcoming alerts |
+| Insurance | $90 | 3 | Late-pay floor from 25% upward; refunds |
+| Wagons | $150 | 4 | Cart links between nearby stations; past shuttle buses |
+| Freight hoist | $130 | 3 | Heavy freight past a broken elevator, at a time cost |
+| Cold storage | $110 | 4 | Longer windows for perishables and VIP |
+| Charters | $180 | 5 | One line of your choice: more capacity, cheaper tariffs |
+
+## The long game
+
+- **Branch offices** at real stations, from the Perishables tier.
+  - The first costs $400 and each next one 1.4× the last.
+  - Rent is $12 a day for the first, plus $4 for each one after.
+  - Each branch posts two jobs a day.
+  - Work through a branch pays 15% more and changes there take a minute.
+  - If rent can't be paid, the newest branch closes and returns 40% of its cost, so cash can never lock the game.
+- **Line medals:** serve every station on a line, subway or Commuter Rail. A medal pays a bonus and adds 5% to jobs that ride that line, up to 20% across all your medals.
+- **Company history:** 34 dated milestones, ending with "every station on the network".
+- **Live jobs from the news,** the same for every company for the same alert on the same day:
+
+  | Event | Job | Pay |
+  | --- | --- | --- |
+  | Elevator out | Heavy freight, needs a hoist | 1.6× |
+  | Shuttle buses | Needs wagons | 1.7× |
+  | Packed trains | | 1.4× |
+  | Snow | Salt and coal | 1.5× |
+  | Foxboro event trains | | 2× |
+  | Late Commuter Rail | | 1.3× |
+- **Daily objectives** (three a day, seeded) and a **weekly rank** from Clerk to President.
+
+In a 60-day simulation, money goes into branches instead of piling up, and something new arrives about every 3.5 days.
+
+## Balance simulator
+
+`node scripts/sim/run.ts [days]` replays synthetic days of trains through the real engine, with injected suspensions and elevator outages, for bot strategies (fastest, cheapest, safest, value). `STRATS=` picks strategies; `LATE=1` adds a session just before midnight. It reports when each tier and upgrade arrived, on-time rates by cargo kind, cash by day, route-choice statistics (how often the cheapest option is also the fastest) and what was new each day. Long runs take a while; give them a timeout.
+
+## Coming next
+
+- **Harbor:** MBTA ferries as their own tier. They are slow, cheap, carry a lot, and reach places no train does; seasonal routes only run in season.
+- **Street routes:** the Silver Line and the MBTA's frequent bus routes, stopping only at stations and major bus terminals. They are cheap and carry little, and they are the most exposed to traffic and snow.
+- **Friend groups** with invite codes and daily and weekly boards, using the seeded daily board for fairness.
+- **Other cities:** the engine, map and server are city-agnostic. A city needs its own data feed, content (stamps, clients, wording), old survey map and tuning.

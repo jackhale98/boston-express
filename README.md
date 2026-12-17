@@ -1,33 +1,63 @@
 # Boston Express Co.
 
-A live MBTA rail board, station statistics, a station passport, and a slow-burn freight game played on the real trains. Installable PWA, hosted on GitHub Pages. Unofficial and not affiliated with the MBTA.
+A slow freight game played on Boston's real trains, with a live board, a station ticket book and an almanac of the MBTA. An installable web app on GitHub Pages, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
 
-**Live:** https://jackhale98.github.io/boston-express/
+**Play:** https://jackhale98.github.io/boston-express/ (first-time visitors see the front page at `/welcome/`)
 
 ## What's in it
 
-- **Board**: survey-style map of every subway, light rail and Commuter Rail train; line health; a timetable-strip view of each line with bunching; service alerts and elevator outages.
-- **Timetable**: every station with departures, accessibility, and scheduled service by hour; line and train pages with car numbers and crowding.
-- **Almanac**: spacing between trains right now. Historical analysis from MBTA LAMP data is next.
-- **Passport**: check in at stations you visit (location read once, never stored); collections per line.
-- **Express**: take contracts from a daily board (the same for every player), choose a route, and your cargo rides real trains by vehicle ID. Suspensions strand it, broken elevators block heavy freight, crowded trains carry less.
+- **Office** (the home screen): take jobs from a daily board that's the same for every player, pick a route and a service level, and follow your crates on the real trains. Upgrades, seven tiers, branch offices at real stations, line medals, a company history, and urgent jobs posted by real trouble on the network. See [docs/GAME.md](docs/GAME.md).
+- **Board:** every subway and Commuter Rail train on a map drawn over the USGS survey of 1893–1903, line health, each line as a timetable strip, and service alerts.
+- **Passport:** check in at a station to collect its stamp. All 256 stations have their own stamp, hidden until collected; turn one over for when the station opened and what's nearby. Stamped stations pay 10% more in the game.
+- **Almanac:** the MBTA's own train records as charts, in four parts: the network (month by month back through the archive, when trains keep time, week by week), stations, lines, and a trip planner between any two subway stations.
+- **Timetable:** departures, accessibility and service by hour for every station, with a line filter.
 
 ## Develop
 
 ```sh
 npm install
 npm run dev
-npm test        # game engine tests
+npm test        # game engine and app tests
 npm run check   # types
 ```
 
-Optional: put `VITE_MBTA_API_KEY=…` in `.env`. In production the workflow reads the `MBTA_API_KEY` repository secret. Without a key the app polls within the MBTA's keyless limit.
+Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 requests a minute, plenty for one person). With it, everything goes through the Dispatcher.
+
+- `worker/`: `npm test`, `npx tsc --noEmit`.
+- `scripts/etl/`: `python -m pytest scripts/etl/tests`.
+
+## Deploy
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `deploy.yml` | Push to `main` | Tests, builds and publishes the site to GitHub Pages |
+| `worker.yml` | Changes under `worker/` | Applies the D1 schema and deploys the Dispatcher |
+| `data.yml` | Nightly at 09:17 UTC, and when the ETL changes | Rebuilds the Almanac (last 90 days plus the monthly record) and redeploys |
+| `backfill.yml` | When the file changes, or by hand | Walks the monthly record back to the start of the MBTA's archive in one run |
+| `oldmap.yml` | When `scripts/etl/oldmap.py` changes, or by hand | Builds the 1893–1903 survey map tiles |
+
+**Repository secrets:**
+- `MBTA_API_KEY`, used by the server only. The public site carries no key.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
+
+**Repository variable:** `SERVER_URL` (the Worker's address).
 
 ## Layout
 
-- `src/lib/game/` — the pure game engine (`settle()`), routing and the seeded contract board, with tests.
-- `src/lib/network.svelte.ts`, `live.svelte.ts`, `api.svelte.ts` — MBTA data.
-- `docs/DATA.md` — fetching, storage and the planned Cloudflare Dispatcher.
-- `docs/DESIGN.md` — visual rules.
+- `src/lib/game/`: the pure game engine (`settle()`), route planning and prices, contracts, the late game (`company.ts`) and its UI, with tests.
+- `src/lib/network.svelte.ts`, `live.svelte.ts`, `api.svelte.ts`, `feed.ts`: MBTA data, shared with the server.
+- `src/lib/components/`: the map (`RailMap`), line strips, stamps, charts.
+- `worker/`: the Dispatcher. A Durable Object watches the trains and settles every company, with D1 storage, Web Push, passkey accounts and the MBTA pass-through.
+- `scripts/etl/`: Almanac and survey-map builders. `scripts/sim/`: the balance simulator.
+- `static/welcome/`: the front page.
 
-Data: MBTA V3 API under the MassDOT Developers License Agreement. Map © OpenStreetMap contributors, tiles by OpenFreeMap.
+**Docs:**
+- [docs/GAME.md](docs/GAME.md): game design and numbers.
+- [docs/DATA.md](docs/DATA.md): data, the server and storage.
+- [docs/DESIGN.md](docs/DESIGN.md): visual rules.
+
+**Credits:**
+- Train data from the MBTA V3 API under the MassDOT Developers License Agreement.
+- Base map from the U.S. Geological Survey, 1893–1903 (public domain).
+- Water and shoreline © OpenStreetMap contributors.
