@@ -86,3 +86,24 @@ def test_elevator_outages_merge_and_clip():
 
 def test_merge_intervals():
     assert H.merge_intervals([(5, 8), (0, 3), (2, 6)]) == [(0, 8)]
+
+
+def test_elevator_alert_taken_down_without_closing_ends_when_last_seen():
+    day = 86400
+    alerts = pl.DataFrame(
+        {
+            "id": [1, 2],
+            "effect": ["ACCESSIBILITY_ISSUE"] * 2,
+            "effect_detail": ["ELEVATOR_CLOSURE"] * 2,
+            # Alert 1 was last touched on day 10 and never closed; alert 2 is still current on day 40.
+            "last_modified_timestamp": [10 * day, 40 * day],
+            "closed_timestamp": [None, None],
+            "active_period.start_timestamp": [5 * day, 30 * day],
+            "active_period.end_timestamp": [None, None],
+            "informed_entity.stop_id": ["place-x", "place-y"],
+            "informed_entity.facility_id": ["e1", "e2"],
+        }
+    )
+    rows = {r["station"]: r["hours"] for r in H.elevator_outages(alerts, {}, 0, 41 * day)}
+    assert rows["place-x"] == 5 * 24  # day 5 to day 10, not to the end of the window
+    assert rows["place-y"] == 11 * 24  # still open: runs to the window's end

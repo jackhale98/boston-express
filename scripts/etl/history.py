@@ -384,11 +384,19 @@ def station_outage_intervals(alerts: pl.DataFrame, child_to_parent: dict[str, st
     if a.height == 0:
         return {}
     # Keep the newest version of each alert's periods.
-    latest = a.group_by("id").agg(pl.col("last_modified_timestamp").max().alias("lm"))
+    seen_col = "seen_timestamp" if "seen_timestamp" in a.columns else "last_modified_timestamp"
+    latest = a.group_by("id").agg(pl.col("last_modified_timestamp").max().alias("lm"), pl.col(seen_col).max().alias("seen"))
     a = a.join(latest, on="id").filter(pl.col("last_modified_timestamp") == pl.col("lm"))
+    # An open-ended alert that is no longer in the newest part of the archive has ended: it was taken
+    # down rather than closed. Only alerts still present at the end run to the window's end.
+    newest = int(latest["seen"].max() or window_end)
+    slack = 2 * 3600 if seen_col == "seen_timestamp" else 3 * 86400
+    a = a.with_columns(
+        pl.when(pl.col("seen") >= newest - slack).then(pl.lit(window_end)).otherwise(pl.col("seen")).alias("open_end")
+    )
     a = a.with_columns(
         pl.coalesce(
-            pl.col("active_period.end_timestamp"), pl.col("closed_timestamp"), pl.lit(window_end)
+            pl.col("active_period.end_timestamp"), pl.col("closed_timestamp"), pl.col("open_end")
         ).alias("end"),
         pl.col("active_period.start_timestamp").alias("start"),
     ).filter(pl.col("start").is_not_null())

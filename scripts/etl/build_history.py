@@ -136,6 +136,19 @@ ALERT_COLUMNS = [
 ]
 
 
+# When the archive says when each row was observed, an alert that stops appearing has ended even
+# if it was never marked closed. The column name isn't documented, so take whichever exists.
+SEEN_COLUMNS = ("feed_timestamp", "header_timestamp", "header.timestamp", "timestamp", "snapshot_timestamp")
+
+
+def alert_columns(lf: pl.LazyFrame) -> list:
+    names = set(lf.collect_schema().names())
+    seen = next((c for c in SEEN_COLUMNS if c in names), None)
+    log(f"  alerts archive observation column: {seen or 'none'}")
+    cols = [c for c in ALERT_COLUMNS if c in names]
+    return cols + ([pl.col(seen).alias("seen_timestamp")] if seen else [])
+
+
 def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
     """Scan the (large) alerts archive lazily so only matching row groups are fetched; fall back to
     downloading the whole file if the remote scan is not supported."""
@@ -143,7 +156,8 @@ def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
         pl.col("active_period.end_timestamp").is_null() | (pl.col("active_period.end_timestamp") >= window_start)
     )
     try:
-        return pl.scan_parquet(ALERTS).select(ALERT_COLUMNS).filter(filt).collect()
+        lf = pl.scan_parquet(ALERTS)
+        return lf.select(alert_columns(lf)).filter(filt).collect()
     except Exception as e:
         log(f"  remote scan failed ({e}); downloading the alerts archive")
     path = cache / "alerts.parquet"
@@ -167,7 +181,7 @@ def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
         log(f"  accessibility details: {details.to_series().to_list()}")
     except Exception as e:  # diagnostics must never break the build
         log(f"  could not describe the archive: {e}")
-    out = lf.select(ALERT_COLUMNS).filter(filt).collect()
+    out = lf.select(alert_columns(lf)).filter(filt).collect()
     log(f"  elevator rows in window: {out.height}")
     return out
 
