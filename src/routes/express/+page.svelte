@@ -108,6 +108,8 @@
 	</section>
 
 	<RailMap
+		quiet
+		withCommuter
 		height="42vh"
 		{marks}
 		route={openContract && opts[choice] ? opts[choice].legs : []}

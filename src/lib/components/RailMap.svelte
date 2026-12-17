@@ -19,7 +19,8 @@
 		marks = [],
 		selected = null,
 		onstation,
-		modes = ['subway', 'light', 'commuter'],
+		withCommuter = false,
+		quiet = false,
 		follow = null,
 		cargo: cargoLabels = []
 	}: {
@@ -29,7 +30,10 @@
 		marks?: Mark[];
 		selected?: string | null;
 		onstation?: (id: string) => void;
-		modes?: string[];
+		/** Start with Commuter Rail shown (it can always be toggled on the map). */
+		withCommuter?: boolean;
+		/** Game view: the network fades back; only marked stations, the planned route and your cargo stand out. */
+		quiet?: boolean;
 		/** Keep the view centred on a moving train, or on a station. */
 		follow?: { vehicle?: string; station?: string } | null;
 		/** Labels for trains carrying the player's goods. */
@@ -51,7 +55,10 @@
 	const upp = $derived(view.w / Math.max(1, width)); // map units per screen pixel
 
 	const net = $derived(network.net);
-	const routes = $derived(net?.routes.filter((r) => modes.includes(r.mode)) ?? []);
+	let crOn = $state(untrack(() => withCommuter));
+	const routes = $derived(net?.routes.filter((r) => r.mode !== 'commuter' || crOn) ?? []);
+	const terminals = $derived(new Set((net?.patterns ?? []).flatMap((p) => [p.stops[0], p.stops[p.stops.length - 1]])));
+	const routeStops = $derived(new Set(route.flatMap((l) => [l.from, l.to])));
 	const lines = $derived(
 		routes.flatMap((r) =>
 			(net?.shapes[r.id] ?? []).map((pts) => ({
@@ -217,17 +224,9 @@
 		zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015));
 	}
 
-	const showNames = $derived(view.w < 70);
+	const near = $derived(view.w < 36); // close enough to show every station
+	const close = $derived(view.w < 16); // close enough to name every station
 	const markOf = $derived(new Map(marks.map((m) => [m.station, m.kind])));
-	const grid = $derived.by(() => {
-		// Survey grid every 0.01 degrees of latitude (about 1.1 km), drawn only near the view.
-		const step = view.w > 160 ? 50 : view.w > 60 ? 20 : 10;
-		const xs: number[] = [],
-			ys: number[] = [];
-		for (let x = Math.floor(view.x / step) * step; x < view.x + view.w; x += step) xs.push(x);
-		for (let y = Math.floor(view.y / step) * step; y < view.y + vh; y += step) ys.push(y);
-		return { xs, ys };
-	});
 </script>
 
 <div class="wrap" style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
@@ -242,53 +241,56 @@
 		onpointercancel={up}
 		onwheel={wheel}
 	>
-		<g class="grid">
-			{#each grid.xs as x (x)}<line x1={x} x2={x} y1={view.y} y2={view.y + vh} />{/each}
-			{#each grid.ys as y (y)}<line x1={view.x} x2={view.x + view.w} y1={y} y2={y} />{/each}
-		</g>
 		{#each water as d, i (i)}<path class="water" {d} />{/each}
 
 		{#each lines as l, i (i)}
 			<path
 				d={l.d}
 				class="line"
-				class:commuter={l.commuter}
-				stroke={l.color}
-				stroke-width={(l.commuter ? 2 : 4) * upp}
-				stroke-dasharray={l.commuter ? `${6 * upp} ${4 * upp}` : undefined}
-				opacity={route.length ? 0.35 : 1}
+				stroke={quiet || route.length ? 'var(--rule)' : l.color}
+				stroke-width={(l.commuter ? 1.4 : quiet ? 2.2 : 3) * upp}
+				stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
+				opacity={l.commuter && !quiet ? 0.75 : 1}
 			/>
 		{/each}
 		{#each routePath as r, i (i)}
-			<path d={r.d} class="line" stroke={r.color} stroke-width={8 * upp} />
+			<path d={r.d} class="line" stroke={r.color} stroke-width={5 * upp} />
 		{/each}
 
 		{#each stations as s (s.id)}
 			{@const m = markOf.get(s.id)}
-			<g data-station={s.id} class="stn" class:sel={selected === s.id}>
-				<circle cx={s.x} cy={s.y} r={(s.hub ? 5 : s.commuter ? 3 : 3.6) * upp} class="dot" stroke-width={1.4 * upp} />
-				<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
-				{#if m}
-					<circle cx={s.x} cy={s.y} r={10 * upp} class="mark {m}" stroke-width={3 * upp} />
-				{/if}
-				{#if (showNames && (s.hub || view.w < 30 || m)) || selected === s.id}
-					<text x={s.x + 8 * upp} y={s.y + 4 * upp} font-size={12 * upp} stroke-width={3 * upp} class="name">{s.name}</text>
-				{/if}
-			</g>
+			{@const key = s.hub || terminals.has(s.id)}
+			{@const shown = m || selected === s.id || routeStops.has(s.id) || (!quiet && (key || near))}
+			{#if shown}
+				<g data-station={s.id} class="stn" class:sel={selected === s.id}>
+					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(key ? 1.5 : 1.1) * upp} />
+					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
+					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} />{/if}
+					{#if m || selected === s.id || routeStops.has(s.id) || (!quiet && ((near && key) || close))}
+						<text x={s.x + 9 * upp} y={s.y + 4 * upp} font-size={(m ? 12.5 : 11.5) * upp} stroke-width={3 * upp} class="name" class:strong={m}>{s.name}</text>
+					{/if}
+				</g>
+			{:else}
+				<!-- Still tappable when hidden, so a station can be picked without zooming in. -->
+				<circle data-station={s.id} cx={s.x} cy={s.y} r={8 * upp} fill="transparent" class="stn" />
+			{/if}
 		{/each}
 
 		{#each trains as t (t.v.id)}
-			<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)">
-				<circle r={5.5 * upp} class="lamp" stroke={color.get(t.v.routeId)} stroke-width={2.6 * upp} />
-				{#if t.cargo}<rect x={4 * upp} y={-11 * upp} width={8 * upp} height={8 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
-				{#if t.text}<text x={14 * upp} y={-4 * upp} font-size={12 * upp} stroke-width={3 * upp} class="name cargo-name">{t.text}</text>{/if}
-			</g>
+			{#if !quiet || t.cargo}
+				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)">
+					<circle r={(t.cargo ? 5 : view.w > 80 ? 2.6 : 3.6) * upp} class="lamp" stroke={color.get(t.v.routeId)} stroke-width={(t.cargo ? 2.4 : 1.6) * upp} />
+					{#if t.cargo}<rect x={4 * upp} y={-11 * upp} width={8 * upp} height={8 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
+					{#if t.text}<text x={14 * upp} y={-4 * upp} font-size={12 * upp} stroke-width={3 * upp} class="name cargo-name">{t.text}</text>{/if}
+				</g>
+			{/if}
 		{/each}
 	</svg>
 	<div class="ctl">
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 0.6)} aria-label="Zoom in">+</button>
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
 		<button onclick={() => fit(focus)} aria-label="Show the whole area">Fit</button>
+		<button onclick={() => (crOn = !crOn)} aria-pressed={crOn} aria-label="Show Commuter Rail" class="cr">CR</button>
 	</div>
 </div>
 
@@ -308,11 +310,6 @@
 		height: 100%;
 		display: block;
 		cursor: grab;
-	}
-	.grid line {
-		stroke: var(--rule);
-		stroke-width: 0.15;
-		opacity: 0.6;
 	}
 	.water {
 		fill: color-mix(in srgb, var(--rule) 55%, var(--paper-2));
@@ -393,8 +390,16 @@
 		font-size: 1.1rem;
 		cursor: pointer;
 	}
-	.ctl button:last-child {
+	.ctl button:nth-child(3),
+	.ctl button.cr {
 		font-size: 0.85rem;
+	}
+	.ctl button.cr[aria-pressed='true'] {
+		background: var(--ink);
+		color: var(--paper);
+	}
+	.name.strong {
+		font-weight: 600;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.train {
