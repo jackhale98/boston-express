@@ -138,6 +138,13 @@ def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
         log(f"  archive schema: {dict(lf.collect_schema())}")
         effects = lf.select(pl.col("effect").value_counts(sort=True)).head(12).collect()
         log(f"  effects: {effects.to_series().to_list()}")
+        details = (
+            lf.filter(pl.col("effect") == "ACCESSIBILITY_ISSUE")
+            .select(pl.col("effect_detail").value_counts(sort=True))
+            .head(12)
+            .collect()
+        )
+        log(f"  accessibility details: {details.to_series().to_list()}")
     except Exception as e:  # diagnostics must never break the build
         log(f"  could not describe the archive: {e}")
     out = lf.select(ALERT_COLUMNS).filter(filt).collect()
