@@ -154,6 +154,8 @@ Sources, from [performancedata.mbta.com](https://performancedata.mbta.com), with
 | `lamp/tableau/rail/LAMP_static_stops.parquet` | `stop_id`, `parent_station`, `static_version_key` |
 | OpenStreetMap via the Overpass API | water, bay and riverbank areas, and the coastline (sea is the side to the right of the coastline) |
 
+When the daily files carry `vehicle_label` (lead car, as `1517` or `3824-3717`) and `vehicle_consist` (cars joined by `|`), the network summary counts trains and cars; without them those figures are left empty. The script logs the daily file's columns on the first day it reads, and tolerates columns that appear on some days and not others.
+
 `parent_station` holds the parent stop id (`place-…`), matching the app's station ids. The data dictionary calls it a stop name, but LAMP's code fills it from `stops.parent_station`.
 
 Outputs, all small JSON (sizes are kept under about 200 KB each):
@@ -165,6 +167,7 @@ Outputs, all small JSON (sizes are kept under about 200 KB each):
 | `history/segments/<line>.json` | Per direction and pair of consecutive stations: arrival-to-arrival seconds by hour, 10th, 50th and 90th percentiles |
 | `history/waits/<line>.json` | Per station and direction, weekdays and weekends: median and 90th percentile gap between departures, by hour |
 | `history/elevators.json` | Stations ranked by hours with at least one elevator out, last 90 days |
+| `history/network.json` | The whole network in one file (about 10 KB): totals (trips, stops, stations, trains by lead car, cars), trips and on-schedule share per day, average stops per clock hour, a 7 × 24 on-schedule grid by weekday and hour, the 15 busiest stations, the 10 most and least dependable stations, the 10 longest typical rush-hour gaps, the 10 slowest stretches of track (hours lost against a good run), and per-line trips and fleet |
 | `water.json` | Water polygons for the map; islands are cut out with zero-width bridges so each polygon is one path |
 
 The app sums segment medians for any two stations on a line; the range combines segment spreads as independent (square root of the sum of squares), which is an approximation. The workflow caches downloaded days between runs, so a nightly run fetches only the newest day. History files are committed to `main` each night, which grows the repository by a few hundred kilobytes a day; moving them to a separate data branch is an easy later change if that matters.
