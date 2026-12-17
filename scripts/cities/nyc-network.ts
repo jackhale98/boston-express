@@ -72,8 +72,10 @@ function build(sys: System) {
 				? `nyc:${sys.key}${ferry ? 'p' : ''}-${id}`
 				: `nyc:${sys.key}${id}`;
 	const stops = csv(sys.dir, 'stops.txt');
-	const routesTxt = csv(sys.dir, 'routes.txt');
-	const trips = csv(sys.dir, 'trips.txt');
+	// NYC Ferry's feed also carries its free Rockaway shuttle buses (route_type 3): boats only.
+	const routesTxt = csv(sys.dir, 'routes.txt').filter((r) => !ferry || !r.route_type || r.route_type === '4' || r.route_type.startsWith('12'));
+	const kept = new Set(routesTxt.map((r) => r.route_id));
+	const trips = csv(sys.dir, 'trips.txt').filter((t) => kept.has(t.route_id));
 	const stopTimes = csv(sys.dir, 'stop_times.txt');
 	// Shapes are optional (the ferries' feeds may have none): a line without them is drawn stop to stop.
 	let shapesTxt: Record<string, string>[] = [];

@@ -59,7 +59,10 @@ for (const st of csv('stop_times.txt')) {
 	if (!t) continue;
 	(times.get(st.trip_id) ?? times.set(st.trip_id, []).get(st.trip_id)!).push([Number(st.stop_sequence), st.stop_id, secs(t)]);
 }
+// Boats only: NYC Ferry's feed also carries its Rockaway shuttle buses (route_type 3).
+const boats = new Set(csv('routes.txt').filter((r) => !r.route_type || r.route_type === '4' || r.route_type.startsWith('12')).map((r) => r.route_id));
 const trips = csv('trips.txt')
+	.filter((t) => boats.has(t.route_id))
 	.flatMap((t) => {
 		const list = times.get(t.trip_id);
 		if (!list || list.length < 2) return [];
