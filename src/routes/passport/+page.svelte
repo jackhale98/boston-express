@@ -82,14 +82,14 @@
 	{#if peek && net.stations[peek]}
 		{@const st = passport.stamps[peek]}
 		<div class="peek">
-			<StationStamp id={peek} name={net.stations[peek].name} color={inkFor(peek)} date={st?.firstAt ?? null} line={lineName(peek)} size={220} />
+			<StationStamp id={peek} name={net.stations[peek].name} color={inkFor(peek)} date={st?.firstAt ?? null} line={lineName(peek)} ghost={!st} size={220} />
 			<div>
 				<h2>{net.stations[peek].name}</h2>
 				{#if st}
 					<p>Stamped {new Date(st.firstAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, {st.visits} visit{st.visits === 1 ? '' : 's'}.</p>
 					{#if st.trains.length}<p class="small">Trains logged here: {st.trains.map((t) => t.label).join(', ')}.</p>{/if}
 				{:else}
-					<p class="muted">Not collected yet. Visit to stamp it in your book.</p>
+					<p class="muted">Not collected yet. Visit to reveal its stamp.</p>
 				{/if}
 				<p class="row"><a href="#/station/{peek}">Station details</a> <button class="btn small" onclick={() => (peek = null)}>Close</button></p>
 			</div>
@@ -97,7 +97,7 @@
 	{/if}
 
 	<h2>Your book</h2>
-	<p class="small muted">{total} station{total === 1 ? '' : 's'} stamped so far. Tap any stamp to see it up close.</p>
+	<p class="small muted">{total} station{total === 1 ? '' : 's'} stamped so far. Each station has its own stamp, revealed when you visit.</p>
 	<div class="tabs" role="tablist" aria-label="Choose a line">
 		{#each books as b (b.r.id)}
 			<button role="tab" aria-selected={page === b.r.id} onclick={() => (page = b.r.id)} title={b.r.name}>

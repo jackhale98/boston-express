@@ -45,7 +45,11 @@
 	</defs>
 
 	<g filter={ghost ? undefined : `url(#${uid}-ink)`}>
-		{#if d.shape === 'circle'}
+		{#if ghost}
+			<!-- Not collected: an empty blank so the art stays a surprise. -->
+			<circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="6 8" />
+			<text x="100" y="112" text-anchor="middle" class="name" font-size="34">?</text>
+		{:else if d.shape === 'circle'}
 			<circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5" />
 			<circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6" />
@@ -77,7 +81,8 @@
 		overflow: visible;
 	}
 	svg.ghost {
-		opacity: 0.18;
+		opacity: 0.35;
+		color: var(--ink-2) !important;
 	}
 	text {
 		fill: currentColor;
