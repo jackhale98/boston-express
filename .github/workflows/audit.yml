@@ -1,0 +1,31 @@
+name: Audit the maps
+
+# Checks every line the app draws in every city (scripts/audit/maps.ts): track to draw, track that runs past
+# its stations, stations on the map, patterns both ways. Runs when the audit or the network code changes,
+# after New York's network is rebuilt, and on demand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/audit/**'
+      - 'src/lib/netbuild.ts'
+      - 'static/data/cities/*/network.json'
+      - '.github/workflows/audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  maps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Audit every line in every city
+        env:
+          MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
+        run: node scripts/audit/maps.ts
