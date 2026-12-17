@@ -130,6 +130,10 @@ describe('the railroads from GTFS-realtime', () => {
 		expect(v['nyc:LIGO1']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102', direction: 0, headsign: 'Babylon' });
 		const d = nycDepartures([decodeFeed(feed(tu))], rail, NOW * 1000, undefined, undefined, ids);
 		expect(d['nyc:LI102']?.[0]).toMatchObject({ routeId: 'nyc:CR-LI1', direction: 0 });
+		// Metro-North-style: the position's trip is a train number, matched to its update by the train's label.
+		const tuMn = [...sfield(1, 'u4'), ...sfield(3, [...sfield(1, plain('2026-12-17_1244', '')), ...sfield(3, sfield(2, '1244')), ...sfield(2, stu('102', NOW + 60)), ...sfield(2, stu('27', NOW + 1500))])];
+		const vpMn = [...sfield(1, 'v4'), ...sfield(4, [...sfield(1, plain('1244', '')), ...vfield(5, NOW - 10), ...sfield(8, sfield(2, '1244'))])];
+		expect(nycVehicles([decodeFeed(feed(tuMn, vpMn))], rail, {}, NOW * 1000, ids)['nyc:LI1244']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102' });
 		// A trip whose stops match no line is still left out.
 		const stray = [...sfield(1, 'u3'), ...sfield(3, [...sfield(1, plain('X', '')), ...sfield(2, stu('999', NOW + 60))])];
 		const vs = [...sfield(1, 'v3'), ...sfield(4, [...sfield(1, plain('X', '')), ...vfield(5, NOW - 10)])];

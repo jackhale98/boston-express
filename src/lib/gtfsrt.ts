@@ -75,9 +75,21 @@ export interface RtStopTime {
 }
 export interface RtEntity {
 	id: string;
-	trip?: { trip: RtTrip; stops: RtStopTime[]; timestamp?: number };
-	vehicle?: { trip?: RtTrip; stopId?: string; status?: number; timestamp?: number; seq?: number };
+	trip?: { trip: RtTrip; stops: RtStopTime[]; timestamp?: number; train?: RtTrain };
+	vehicle?: { trip?: RtTrip; stopId?: string; status?: number; timestamp?: number; seq?: number; train?: RtTrain };
 	alert?: { routes: string[]; stops: string[]; effect?: number; cause?: number; header: string; description: string; start?: number; end?: number };
+}
+
+/** A VehicleDescriptor: the railroads name their trains here (Metro-North's positions carry only this and a train number). */
+export interface RtTrain {
+	id?: string;
+	label?: string;
+}
+function trainOf(b: Field | undefined): RtTrain | undefined {
+	if (!b) return undefined;
+	const fs = msg(b);
+	const t = { id: str(one(fs, 1)) || undefined, label: str(one(fs, 2)) || undefined };
+	return t.id || t.label ? t : undefined;
 }
 
 function tripOf(fs: Field[]): RtTrip {
@@ -115,14 +127,15 @@ export function decodeFeed(buf: Uint8Array): { timestamp?: number; entities: RtE
 					const st = msg(s);
 					return { stopId: str(one(st, 4)), arrival: timeOf(msg(one(st, 2))), departure: timeOf(msg(one(st, 3))) };
 				}),
-				timestamp: num(one(t, 4))
+				timestamp: num(one(t, 4)),
+				train: trainOf(one(t, 3))
 			};
 		}
 		const vp = one(fs, 4);
 		if (vp) {
 			const v = msg(vp);
 			const trip = one(v, 1);
-			ent.vehicle = { trip: trip ? tripOf(msg(trip)) : undefined, seq: num(one(v, 3)), status: num(one(v, 4)), timestamp: num(one(v, 5)), stopId: str(one(v, 7)) || undefined };
+			ent.vehicle = { trip: trip ? tripOf(msg(trip)) : undefined, seq: num(one(v, 3)), status: num(one(v, 4)), timestamp: num(one(v, 5)), stopId: str(one(v, 7)) || undefined, train: trainOf(one(v, 8)) };
 		}
 		const al = one(fs, 5);
 		if (al) {
@@ -272,12 +285,27 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 		diag.skips[why] = (diag.skips[why] ?? 0) + 1;
 		if (diag.sample.length < 4) {
 			const vp = e.vehicle;
-			diag.sample.push(`${why}: route ${vp?.trip?.routeId ?? '-'} stop ${vp?.stopId ?? '-'} trip ${vp?.trip?.tripId ?? '-'} ts ${vp?.timestamp ?? '-'}`);
+			diag.sample.push(
+				`${why}: route ${vp?.trip?.routeId ?? '-'} stop ${vp?.stopId ?? '-'} trip ${vp?.trip?.tripId ?? '-'} train ${vp?.train?.id ?? '-'}/${vp?.train?.label ?? '-'} ts ${vp?.timestamp ?? '-'} update ${vp?.trip ? (updateFor(vp, vp.trip.tripId) ? 'found' : 'none') : '-'}`
+			);
+			if (diag.sample.length === 1) {
+				const u = [...updates.values()][0];
+				if (u) diag.sample.push(`an update: trip ${u.trip.tripId} route ${u.trip.routeId || '-'} train ${u.train?.id ?? '-'}/${u.train?.label ?? '-'} stops ${u.stops.length} first ${u.stops[0]?.stopId ?? '-'}`);
+			}
 		}
 	};
 	const routeIds = new Set(net.routes.map((r) => r.id));
 	const updates = new Map<string, NonNullable<RtEntity['trip']>>();
-	for (const f of feeds) for (const e of f.entities) if (e.trip) updates.set(e.trip.trip.tripId, e.trip);
+	// The same train by its name too: Metro-North's positions give a train number where its updates give a trip id.
+	const byTrain = new Map<string, NonNullable<RtEntity['trip']>>();
+	for (const f of feeds)
+		for (const e of f.entities)
+			if (e.trip) {
+				updates.set(e.trip.trip.tripId, e.trip);
+				for (const k of [e.trip.train?.id, e.trip.train?.label, e.trip.trip.trainId]) if (k) byTrain.set(k, e.trip);
+			}
+	const updateFor = (vp: NonNullable<RtEntity['vehicle']>, tripId: string) =>
+		updates.get(tripId) ?? byTrain.get(vp.train?.label ?? '') ?? byTrain.get(vp.train?.id ?? '') ?? byTrain.get(tripId);
 	const next: Record<string, Vehicle> = {};
 	for (const f of feeds) {
 		for (const e of f.entities) {
@@ -288,7 +316,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				skip('no trip', e);
 				continue;
 			}
-			const tu = updates.get(trip.tripId);
+			const tu = updateFor(vp, trip.tripId);
 			const routeId = routeFor(net, ids, trip, tu, routeIds);
 			if (!routeId) {
 				skip('route', e);
