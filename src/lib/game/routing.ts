@@ -33,13 +33,32 @@ export interface Leg {
 	/** Headsigns of same-line trains that do not serve this leg (e.g. Ashmont trains for a Braintree leg). */
 	reject: string[];
 }
+/**
+ * How the cargo is handled, chosen per shipment. Economy waits its turn at the freight door: a
+ * handling spell before it first boards and twice the handling at every change, so good porters make
+ * it cheaper to run. Priority loading pays for the porters' first call: one-minute changes and a place
+ * on packed trains.
+ */
+export type Service = 'economy' | 'standard' | 'priority';
+export const SERVICE: Record<Service, { name: string; tariffMul: number; extra: number }> = {
+	economy: { name: 'Economy', tariffMul: 0.55, extra: 0 },
+	standard: { name: 'Standard', tariffMul: 1, extra: 0 },
+	priority: { name: 'Priority loading', tariffMul: 1.6, extra: 3 }
+};
+export const PRIORITY_HANDLING = 1;
+/** Extra minutes economy cargo spends waiting its turn: once before boarding, and again at each change. */
+export const economyDelay = (legs: Leg[], handling: number) => handling * legs.length;
+
 export interface RouteOption {
+	service?: Service;
 	legs: Leg[];
 	minutes: number; // door to door estimate incl. waits and handling
 	tariff: number;
 	transfers: number;
 	risk: number; // 0..1 chance the trip runs well over its estimate
 	label: string;
+	/** Late at night: the route finishes close to, or after, the last trains. */
+	lastCall?: { status: 'close' | 'miss'; minutesLeft: number };
 }
 
 /** Expected wait for the next train, minutes. */
@@ -272,24 +291,40 @@ export interface TariffOptions {
 	charterLevel?: number;
 }
 
-/** Freight tariff charged up front: subway is cheap per stop, Commuter Rail is priced by distance. */
+/**
+ * Freight tariff charged up front, priced by speed rather than by changes: each kilometre costs more
+ * on faster, more reliable service. Heavy rail is quick and dear, the Green Line streetcars cheaper
+ * and slower, the Mattapan trolley cheapest; Commuter Rail is fastest per kilometre and dearest.
+ */
+export const TARIFF = {
+	perKm: { subway: 1.5, light: 0.85, commuter: 1.0, walk: 0 } as Record<Mode, number>,
+	boarding: { subway: 1, light: 0.5, commuter: 9, walk: 3 } as Record<Mode, number>,
+	/** A small fee per change of train: the porters' time, not the main cost. */
+	transfer: 1
+};
+const legKm = (net: Network, l: Leg) => {
+	let km = 0;
+	for (let i = 1; i < l.stops.length; i++) {
+		const a = net.stations[l.stops[i - 1]],
+			b = net.stations[l.stops[i]];
+		if (a && b) km += haversineKm(a.lat, a.lon, b.lat, b.lon);
+	}
+	return km;
+};
 export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): number {
 	let t = 0;
 	for (const l of legs) {
-		const stops = l.stops.length - 1;
-		let leg: number;
-		if (l.mode === 'commuter') {
-			const a = net.stations[l.from],
-				b = net.stations[l.to];
-			leg = 10 + 0.9 * haversineKm(a.lat, a.lon, b.lat, b.lon);
-		} else if (l.mode === 'walk') leg = 4;
-		else if (l.mode === 'light') leg = 1 + 0.8 * stops;
-		else leg = 2 + 1 * stops;
+		const mode = l.routeId === 'Mattapan' ? 'light' : l.mode;
+		let perKm = TARIFF.perKm[mode];
+		if (l.routeId === 'Mattapan') perKm *= 0.7;
+		// More dependable lines charge a little more for the same distance.
+		const dependable = l.mode === 'walk' ? 1 : 0.7 + 0.35 * reliability(l.routeId);
+		let leg = TARIFF.boarding[l.mode] + perKm * legKm(net, l) * dependable;
 		if (o.charterLine && l.routeId === o.charterLine) leg *= 1 - 0.06 * (o.charterLevel ?? 0);
 		t += leg;
 	}
-	t += 2 * Math.max(0, legs.length - 1); // transfer handling fee
-	return Math.round(t);
+	t += TARIFF.transfer * Math.max(0, legs.length - 1);
+	return Math.max(1, Math.round(t));
 }
 
 export function estimateMinutes(legs: Leg[], handling: number): number {
@@ -339,9 +374,13 @@ export function options(
 	o: PlanOptions & TariffOptions & { alerts?: RiskAlert[] } = {}
 ): RouteOption[] {
 	const handling = o.handlingMinutes ?? 4;
+	// Searches with different tastes: fastest, fewest changes, the cheap streetcar, the quick heavy
+	// rail, Commuter Rail or not, and carts. The tariff then prices each by speed.
 	const variants: PlanOptions[] = [
 		{},
 		{ transferPenalty: 25 },
+		{ modeWeight: { subway: 1.9, commuter: 2.5 } },
+		{ modeWeight: { light: 1.8 } },
 		{ modeWeight: { commuter: 0.55 } },
 		{ modeWeight: { commuter: 6 } },
 		{ modeWeight: { walk: 0.6 } }
@@ -353,7 +392,7 @@ export function options(
 		const sig = legs.map((l) => `${l.routeId}:${l.from}:${l.to}`).join('/');
 		if (sigs.has(sig)) return;
 		sigs.add(sig);
-		cands.push(makeOption(net, legs, { ...o, handlingMinutes: handling }));
+		for (const service of ['standard', 'economy', 'priority'] as Service[]) cands.push(makeOption(net, legs, { ...o, handlingMinutes: handling, service }));
 	};
 	for (const v of variants) add(plan(net, g, from, to, { ...o, ...v }));
 	// Alternatives that avoid the lines already used.
@@ -368,15 +407,50 @@ export function options(
 	return choose(cands);
 }
 
-export function makeOption(net: Network, legs: Leg[], o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[] } = {}): RouteOption {
+export function makeOption(
+	net: Network,
+	legs: Leg[],
+	o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[]; service?: Service } = {}
+): RouteOption {
+	const service = o.service ?? 'standard';
+	const handling = service === 'priority' ? Math.min(PRIORITY_HANDLING, o.handlingMinutes ?? 4) : (o.handlingMinutes ?? 4);
+	const rail = legs.filter((l) => l.routeId !== WALK);
+	let minutes = estimateMinutes(legs, handling);
+	if (service === 'economy') minutes += economyDelay(legs, handling);
+	let risk = riskFor(legs, o.alerts);
+	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);
+	if (service === 'priority') risk = Math.max(0.02, risk * 0.75);
+	const base = tariffFor(net, legs, o);
 	return {
+		service,
 		legs,
-		minutes: estimateMinutes(legs, o.handlingMinutes ?? 4),
-		tariff: tariffFor(net, legs, o),
+		minutes,
+		tariff: Math.max(1, Math.round(base * SERVICE[service].tariffMul + SERVICE[service].extra)),
 		transfers: legs.length - 1,
-		risk: riskFor(legs, o.alerts),
+		risk,
 		label: ''
 	};
+}
+
+/**
+ * One plain sentence comparing an option with the others: what it saves, what it costs, and whether
+ * it can still make the full-pay window.
+ */
+export function tradeoffWords(o: RouteOption, all: RouteOption[], windowMin: number): string {
+	const parts: string[] = [];
+	const fastest = all.reduce((a, b) => (b.minutes < a.minutes ? b : a), all[0]);
+	const cheapest = all.reduce((a, b) => (b.tariff < a.tariff ? b : a), all[0]);
+	if (all.length > 1) {
+		if (o !== fastest && o.minutes > fastest.minutes) parts.push(`about ${o.minutes - fastest.minutes} min slower than the fastest`);
+		if (o !== cheapest && o.tariff > cheapest.tariff) parts.push(`$${o.tariff - cheapest.tariff} more than the cheapest`);
+		if (o === cheapest && o !== fastest && fastest.tariff > o.tariff) parts.push(`saves $${fastest.tariff - o.tariff}`);
+	}
+	const spare = windowMin - o.minutes;
+	if (spare < 0) parts.push('too slow for full pay');
+	else if (spare < Math.max(3, windowMin * 0.12) || o.risk >= 0.3) parts.push('may miss full pay');
+	else parts.push(`about ${spare} min to spare`);
+	const s = parts.join(', ');
+	return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** Keep options that no other option beats on every count and that differ from each other in two ways. */
@@ -400,8 +474,10 @@ export function choose(cands: RouteOption[]): RouteOption[] {
 			if (r.minutes === fastest) tags.push('Fastest');
 			if (r.tariff === cheapest) tags.push('Cheapest');
 			if (r.risk === safest) tags.push('Safest');
-			if (r.transfers === fewest && out.length > 1) tags.push('Fewest changes');
-			r.label = tags.join(', ') || 'A middle way';
+			if (r.transfers === fewest && out.length > 1 && new Set(out.map((x) => x.transfers)).size > 1) tags.push('fewest changes');
+			const svc = SERVICE[r.service ?? 'standard'].name;
+			const t = tags.join(', ').toLowerCase();
+			r.label = t ? `${svc}: ${t}` : svc;
 		}
 	}
 	return out;

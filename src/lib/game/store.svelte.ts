@@ -4,7 +4,7 @@ import { get } from '../api.svelte';
 import { live } from '../live.svelte';
 import { network } from '../network.svelte';
 import { passport } from '../passport.svelte';
-import { dailyBoard, mailOffers, rescueContracts, serviceDay, starterContract } from './contracts.ts';
+import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, serviceDay, starterContract } from './contracts.ts';
 import {
 	ENGINE_VERSION,
 	GameError,
@@ -33,6 +33,12 @@ class Game {
 	state = $state<GameState | null>(null);
 	board = $state<Contract[]>([]);
 	rescues = $state<Contract[]>([]);
+	/** Jobs created by what's happening on the network right now: same for every company. */
+	live = $state<Contract[]>([]);
+	/** Jobs posted by the company's own branch offices. */
+	branchJobs = $state<Contract[]>([]);
+	private liveAt = 0;
+	private branchKey = '';
 	/** A short, well-paid first job, offered until the company's first delivery. */
 	starter = $state<Contract | null>(null);
 	offers = $state<MailRoute[]>([]);
@@ -77,6 +83,17 @@ class Game {
 			this.offers = mailOffers(c.net, c.graph, weekOf(day));
 		}
 		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, (this.state?.tier ?? 0) >= 6 ? 3 : 2);
+		// Live jobs follow the trains, but planning routes costs a little: once a minute is plenty.
+		if (c.now - this.liveAt > 60_000) {
+			this.liveAt = c.now;
+			this.live = liveContracts(c.net, c.graph, day, live.alerts, Object.values(live.vehicles), c.now);
+		}
+		const st = this.state;
+		const key = st ? `${day}|${st.tier}|${st.branches.map((b) => b.station).join(',')}|${st.served.length}` : '';
+		if (st && key !== this.branchKey) {
+			this.branchKey = key;
+			this.branchJobs = branchContracts(c.net, c.graph, day, st);
+		}
 	}
 
 	tick() {

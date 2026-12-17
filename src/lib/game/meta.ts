@@ -199,7 +199,9 @@ export const OBJECTIVES: ObjectiveTemplate[] = [
 	{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, minTier: 1 },
 	{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, minTier: 2 },
 	{ id: 'commuter', text: 'Send something by Commuter Rail', reward: 70, minTier: 3 },
-	{ id: 'rescue', text: 'Complete a rescue job', reward: 80, minTier: 0 }
+	{ id: 'rescue', text: 'Complete a rescue job', reward: 80, minTier: 0 },
+	{ id: 'event', text: 'Seize a live job', reward: 60, minTier: 1 },
+	{ id: 'branch', text: 'Deliver a job posted by one of your branches', reward: 70, minTier: 3 }
 ];
 
 export const RANKS: { name: string; min: number }[] = [

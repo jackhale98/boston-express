@@ -8,6 +8,9 @@
 	import {
 		basePay,
 		CARGO,
+		endOfServiceWords,
+		linesFor,
+		milestoneStats,
 		mailSlots,
 		MAIL_SIGNING_FEE,
 		objectiveMet,
@@ -22,7 +25,8 @@
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
 	import { CLIENTS, clientById, kindTier, rankFor, TIERS, trustBonus, upgradeTier } from '#lib/game/meta.ts';
-	import { riskWord, WALK } from '#lib/game/routing.ts';
+	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { BRANCH_PAY, BRANCH_TIER, branchCost, branchUpkeep, medalReward, MILESTONES, totalUpkeep } from '#lib/game/company.ts';
 
 	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
 	let tab = $state<Tab>('contracts');
@@ -34,7 +38,9 @@
 	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 6) ?? []);
 	const boardJobs = $derived(active.filter((x) => x.contract.kind !== 'mail').length);
 	const available = $derived(
-		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.board].filter((c) => !s?.taken.includes(c.id))
+		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.live, ...game.branchJobs, ...game.board].filter(
+			(c) => !s?.taken.includes(c.id)
+		)
 	);
 	const tier = $derived(s?.tier ?? 0);
 	let at = $state<string | null>(null);
@@ -67,12 +73,18 @@
 	let follow = $state<{ vehicle?: string; station?: string } | null>(null);
 	const marks = $derived.by(() => {
 		const m: Mark[] = [];
+		if (tab === 'company') {
+			for (const b of s?.branches ?? []) m.push({ station: b.station, kind: 'branch' });
+			if (at) m.push({ station: at, kind: 'here' });
+			return m;
+		}
 		if (tab === 'contracts' && openContract) {
 			m.push({ station: openContract.from, kind: 'origin' }, { station: openContract.to, kind: 'dest' });
 			if (openContract.via) m.push({ station: openContract.via, kind: 'here' });
 			return m;
 		}
 		if (tab === 'contracts') for (const c of openable) m.push({ station: c.from, kind: 'origin' });
+		for (const b of s?.branches ?? []) m.push({ station: b.station, kind: 'branch' });
 		for (const sh of active) {
 			m.push({ station: sh.contract.to, kind: 'dest' });
 			for (const l of sh.lots) if (l.state === 'waiting' || l.state === 'handling') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });
@@ -131,6 +143,28 @@
 	}
 
 	const allUpgrades = Object.keys(UPGRADES) as UpgradeKey[];
+
+	// ---- the long game ----
+	const medalRows = $derived.by(() => {
+		if (!s) return [];
+		const served = new Set(s.served);
+		const won = new Map(s.medals.map((m) => [m.routeId, m.t]));
+		return linesFor(net).map((l) => ({ ...l, have: l.stations.filter((x) => served.has(x)).length, won: won.get(l.id) }));
+	});
+	const history = $derived.by(() => {
+		if (!s) return { done: [], next: [] };
+		const x = milestoneStats(s, net);
+		const at = new Map(s.milestones.map((m) => [m.id, m.t]));
+		return {
+			done: MILESTONES.filter((m) => at.has(m.id)).map((m) => ({ ...m, t: at.get(m.id)! })).sort((a, b) => b.t - a.t),
+			next: MILESTONES.filter((m) => !at.has(m.id))
+				.slice(0, 3)
+				.map((m) => ({ ...m, p: m.progress?.(x) }))
+		};
+	});
+	const dateWords = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' });
+	const nextBranch = $derived(s ? branchCost(s.branches.length) : 0);
+	const canBranchAt = $derived(!!(s && at && tier >= BRANCH_TIER && !s.branches.some((b) => b.station === at)));
 	const lines = $derived(net.routes.filter((r) => r.mode !== 'commuter' || (s?.tier ?? 0) >= 3));
 	let rules = $state<Rules>({ reroute: false, liftOut: false, crowdLimit: null });
 	$effect(() => {
@@ -171,7 +205,7 @@
 		</div>
 	</section>
 
-	{#if tab === 'transit' || tab === 'contracts'}
+	{#if tab === 'transit' || tab === 'contracts' || tab === 'company'}
 		<RailMap
 			height="38vh"
 			{marks}
@@ -179,7 +213,7 @@
 			selected={at}
 			onstation={(id) => {
 				at = at === id ? null : id;
-				if (at) tab = 'contracts';
+				if (at && tab !== 'company') tab = 'contracts';
 			}}
 			quiet
 			withCommuter
@@ -187,7 +221,11 @@
 			{cargo}
 		/>
 		<p class="legend small muted pad-x">
-			{tab === 'contracts' ? 'Green rings are pickups. Tap one to see its jobs.' : 'Brass rings are deliveries, dark rings are cargo waiting, and a brass square rides on each train carrying your goods.'}
+			{tab === 'contracts'
+				? 'Green rings are pickups. Tap one to see its jobs.'
+				: tab === 'company'
+					? 'Squares are your branch offices. Tap a station to open one there.'
+					: 'Brass rings are deliveries, dark rings are cargo waiting, and a brass square rides on each train carrying your goods.'}
 		</p>
 	{/if}
 
@@ -220,7 +258,9 @@
 			{#each openable as c (c.id)}
 				{@const client = c.client ? clientById(c.client) : undefined}
 				{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
-				<article class="contract" class:rescue={c.rescue}>
+				<article class="contract" class:rescue={c.rescue} class:live={c.event} class:branch={c.branch}>
+					{#if c.event}<p class="tag small">Live job: {c.event.reason}.</p>{/if}
+					{#if c.branch}<p class="tag small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 					<header>
 						<h3>{c.rescue ? 'Rescue: ' : ''}{c.crates} {c.goods}</h3>
 						<span class="pay num">${Math.round(basePay(c, tier) * 1.2 * (1 + trustBonus(trust)))}</span>
@@ -236,6 +276,9 @@
 					{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
 					{#if c.kind === 'mainline'}<p class="small muted">Commuter Rail runs hours apart. Check the departures before you commit.</p>{/if}
 					{#if c.rescue}<p class="small muted">A line is down. Pays {tier >= 6 ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
+					{#if c.needs && s.upgrades[c.needs.upgrade] < c.needs.level}
+						<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
+					{/if}
 					<button class="btn small" onclick={() => planFor(c)} aria-expanded={open === c.id}>{open === c.id ? 'Close' : 'Plan a route'}</button>
 					{#if open === c.id}
 						{#if opts.length === 0}
@@ -254,8 +297,15 @@
 										<span class="num">~{o.minutes} min</span>
 										<span class="num">${o.tariff}</span>
 										<span class="small meta"
-											><span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>. {o.label}.
-											{o.minutes > c.windowMin ? ' Too slow for full pay.' : ''}</span
+											><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin)}.
+											<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
+											{#if o.lastCall}
+												<span class="lastcall"
+													>Last trains: service ends around {endOfServiceWords(Date.now())}; this route needs about {o.minutes} min{o.lastCall.status === 'miss'
+														? ', so it won’t make it tonight and will wait for the morning trains'
+														: ', so it’s a close call'}.</span
+												>
+											{/if}</span
 										>
 									</label>
 								{/each}
@@ -343,6 +393,62 @@
 				</select>
 			{/if}
 
+			<h2>Branch offices</h2>
+			{#if tier < BRANCH_TIER}
+				<p class="muted small">Come with the {TIERS[BRANCH_TIER].name} charter. A branch posts its own jobs every day, pays {Math.round(BRANCH_PAY * 100)}% more on work that starts or ends there, and its clerks change trains in a minute, broken elevator or not.</p>
+			{:else}
+				<p class="small">
+					A branch posts two jobs a day: one local consignment and one to the nearest station on its lines you’ve never served. Work through it pays
+					{Math.round(BRANCH_PAY * 100)}% more, and changes there take a minute. Each costs more than the last, and rent is due every day.
+				</p>
+				{#if s.branches.length}
+					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalUpkeep(s.branches.length)} a day.</p>
+					{#each s.branches as b, i (b.station)}
+						<div class="upgrade">
+							<div>
+								<h3>{name(b.station)}</h3>
+								<p class="small muted">Opened {dateWords(b.openedAt)}. Rent ${branchUpkeep(i)} a day.</p>
+							</div>
+							<button class="btn small" onclick={() => game.dispatch({ type: 'close-branch', station: b.station })}>Close</button>
+						</div>
+					{/each}
+				{/if}
+				{#if canBranchAt && at}
+					<p class="filter">
+						<button class="btn primary" disabled={s.cash < nextBranch} onclick={() => game.dispatch({ type: 'open-branch', station: at! })}>
+							Open a branch at {name(at)} for ${nextBranch}
+						</button>
+					</p>
+					<p class="small muted">Rent would rise to ${totalUpkeep(s.branches.length + 1)} a day.</p>
+				{:else}
+					<p class="small muted">Tap a station on the map to open your next branch there, for ${nextBranch}.</p>
+				{/if}
+			{/if}
+
+			<h2>Line medals</h2>
+			<p class="small">Serve every station on a line, picking up or delivering, to win its medal: a bonus, and 5% more on every job that rides it.</p>
+			<ul class="medals">
+				{#each medalRows.filter((l) => !l.commuter) as l (l.id)}
+					<li class:won={l.won}>
+						<b>{l.name}</b>
+						<span class="small">{l.won ? `Won ${dateWords(l.won)}` : `${l.have} of ${l.stations.length} stations, $${medalReward(l.stations.length)} when done`}</span>
+					</li>
+				{/each}
+			</ul>
+			{#if tier >= 3}
+				<details class="locked">
+					<summary>Commuter Rail medals</summary>
+					<ul class="medals">
+						{#each medalRows.filter((l) => l.commuter) as l (l.id)}
+							<li class:won={l.won}>
+								<b>{l.name}</b>
+								<span class="small">{l.won ? `Won ${dateWords(l.won)}` : `${l.have} of ${l.stations.length} stations`}</span>
+							</li>
+						{/each}
+					</ul>
+				</details>
+			{/if}
+
 			<h2>Dispatcher rules</h2>
 			{#if tier < 5}
 				<p class="muted small">Comes with the Dispatcher rules charter. Then your dispatcher acts on these while you’re away.</p>
@@ -406,6 +512,24 @@
 			<p>
 				<span class="big num">${week}</span> profit since Monday. Rank: <b>{rank.name}</b>{#if rank.next}, ${rank.toNext} more to {rank.next}{/if}.
 			</p>
+
+			<h2>Company history</h2>
+			{#if history.next.length}
+				<ul class="objectives">
+					{#each history.next as m (m.id)}
+						<li><span class="tick" aria-hidden="true"></span> {m.text}{#if m.p}: {m.p[0]} of {m.p[1]}{/if}. <span class="muted">{m.reward ? `Bonus $${m.reward}.` : ''}</span></li>
+					{/each}
+				</ul>
+			{/if}
+			{#if history.done.length}
+				<ol class="history">
+					{#each history.done as m (m.id)}
+						<li><span class="t num">{dateWords(m.t)}</span> {m.text}.</li>
+					{/each}
+				</ol>
+			{:else}
+				<p class="muted small">Your company’s history starts with its first delivery.</p>
+			{/if}
 
 			<h2>The telegraph</h2>
 			{#if notifyState === 'default'}
@@ -516,6 +640,59 @@
 	.contract.rescue {
 		border-color: var(--oxblood);
 		border-width: 3px;
+	}
+	.contract.live {
+		border-color: var(--brass);
+		border-width: 3px;
+	}
+	.contract.branch {
+		border-style: double;
+		border-width: 4px;
+	}
+	.tag {
+		margin: -2px 0 6px;
+		font-weight: 600;
+	}
+	.lastcall {
+		display: block;
+		color: var(--oxblood);
+		font-weight: 600;
+	}
+	.medals {
+		list-style: none;
+		padding: 0;
+		margin: 0 0 12px;
+	}
+	.medals li {
+		display: flex;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.medals li.won b::before {
+		content: '';
+		display: inline-block;
+		width: 10px;
+		height: 10px;
+		margin-right: 6px;
+		background: var(--brass);
+		border: 1.5px solid var(--ink);
+		transform: rotate(45deg);
+	}
+	.history {
+		list-style: none;
+		padding: 0;
+		margin: 0 0 12px;
+	}
+	.history li {
+		padding: 4px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.history .t {
+		display: inline-block;
+		min-width: 8.5em;
+		color: var(--ink-2);
 	}
 	article header {
 		display: flex;

@@ -8,7 +8,7 @@ import { getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Playe
 import type { Book } from './book';
 
 const SYNC_KEY = 'bx.sync';
-const PLAYER_EVENTS = new Set(['accept', 'buy', 'reroute']);
+const PLAYER_EVENTS = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch']);
 
 export const sync = $state({ on: false, at: 0, error: '' });
 

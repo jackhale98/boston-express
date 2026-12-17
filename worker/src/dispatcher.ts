@@ -21,7 +21,7 @@ const NIGHT_END = 285; // 4:45 am
 const NETWORK_MAX_AGE = 24 * 3600_000;
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;
-const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute']);
+const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch']);
 
 interface PlayerDoc {
 	rev: number;
