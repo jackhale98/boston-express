@@ -74,13 +74,33 @@ sw.addEventListener('fetch', (event) => {
 	);
 });
 
+// Push from the Dispatcher: cargo held or delivered while the app was closed.
+sw.addEventListener('push', (event) => {
+	let d: { title?: string; body?: string; tag?: string; url?: string } = {};
+	try {
+		d = event.data?.json() ?? {};
+	} catch {
+		d = { body: event.data?.text() };
+	}
+	event.waitUntil(
+		sw.registration.showNotification(d.title ?? 'Boston Express Co.', {
+			body: d.body ?? '',
+			tag: d.tag ?? 'bx',
+			icon: 'icon-192.png',
+			badge: 'icon-192.png',
+			data: { url: d.url ?? '#/express' }
+		})
+	);
+});
+
 sw.addEventListener('notificationclick', (event) => {
 	event.notification.close();
+	const url = `${sw.registration.scope}${event.notification.data?.url ?? '#/express'}`;
 	event.waitUntil(
 		sw.clients.matchAll({ type: 'window' }).then((list) => {
-			const open = list[0];
-			if (open) return open.focus();
-			return sw.clients.openWindow(`${sw.registration.scope}#/express`);
+			const open = list[0] as WindowClient | undefined;
+			if (open) return open.navigate(url).then((c) => c?.focus());
+			return sw.clients.openWindow(url);
 		})
 	);
 });

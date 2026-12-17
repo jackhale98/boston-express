@@ -4,7 +4,7 @@
 import { game } from './game/store.svelte';
 import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
-import { getSave, postEvents, putSave, server, SERVER_URL } from './server.svelte';
+import { getSave, postEvents, putSave, server, SERVER_URL } from './dispatcher.svelte';
 
 const SYNC_KEY = 'bx.sync';
 const PLAYER_EVENTS = new Set(['accept', 'buy', 'reroute']);

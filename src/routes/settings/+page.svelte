@@ -3,7 +3,7 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
-	import { disablePush, enablePush, refreshPushState, server, SERVER_URL } from '#lib/server.svelte.ts';
+	import { disablePush, enablePush, refreshPushState, server, SERVER_URL } from '#lib/dispatcher.svelte.ts';
 	import { disableSync, enableSync, sync, syncWanted } from '#lib/sync.svelte.ts';
 	import { onMount } from 'svelte';
 

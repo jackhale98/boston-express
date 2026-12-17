@@ -7,6 +7,7 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import { usage } from '#lib/api.svelte.ts';
 	import Logo from '#lib/components/Logo.svelte';
+	import { startSync } from '#lib/sync.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -22,7 +23,7 @@
 		network.load().then(() => {
 			if (network.net) {
 				live.start();
-				game.init();
+				game.init().then(() => startSync());
 			}
 		});
 		const t = setInterval(() => (now = Date.now()), 5000);

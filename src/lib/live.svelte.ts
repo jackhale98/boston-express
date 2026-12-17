@@ -3,7 +3,7 @@
 import { apiKey, get, RateLimited } from './api.svelte';
 import { ALERT_PARAMS, normalizeAlerts, normalizeVehicles, VEHICLE_PARAMS, type Alert, type Vehicle } from './feed';
 import { network } from './network.svelte';
-import { fetchLive, SERVER_URL } from './server.svelte';
+import { fetchLive, SERVER_URL } from './dispatcher.svelte';
 
 export type { Alert, Carriage, Vehicle } from './feed';
 

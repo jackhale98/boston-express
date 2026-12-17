@@ -30,6 +30,8 @@ jobs:
           BASE_PATH: /${{ github.event.repository.name }}
           # Optional. Without it the app polls within the MBTA's keyless limit.
           VITE_MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
+          # The Dispatcher Worker's URL (repository variable). Empty keeps the app calling the MBTA directly.
+          VITE_SERVER_URL: ${{ vars.SERVER_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build
