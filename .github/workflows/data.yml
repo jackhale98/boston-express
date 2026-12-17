@@ -1,0 +1,76 @@
+name: Refresh Almanac data
+
+# Nightly: rebuild the Almanac's history files from MBTA LAMP data and the map's water layer
+# from OpenStreetMap, commit them under static/data/, then start the Pages deploy.
+# A push made with GITHUB_TOKEN does not trigger other workflows, but a workflow_dispatch
+# does, so this job asks deploy.yml (which already accepts workflow_dispatch) to run.
+
+on:
+  schedule:
+    - cron: '17 9 * * *' # 4:17 or 5:17 am in Boston, after LAMP publishes the previous day
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Service days of history to include
+        default: '90'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/etl/requirements.txt
+
+      - name: Install
+        run: pip install -r scripts/etl/requirements.txt
+
+      - name: Test the transformations
+        run: python -m pytest -q scripts/etl/tests
+
+      - name: Cache downloaded LAMP days
+        uses: actions/cache@v4
+        with:
+          path: .etl-cache/subway
+          key: lamp-subway-${{ github.run_id }}
+          restore-keys: lamp-subway-
+
+      - name: Build history and water layer
+        run: python scripts/etl/build_history.py --days "${{ github.event.inputs.days || '90' }}" --out static/data --cache .etl-cache
+
+      - name: Drop cached days older than the window
+        run: find .etl-cache/subway -name '*.parquet' -mtime +100 -delete || true
+
+      - name: Commit if anything changed
+        id: commit
+        run: |
+          git config user.name "boston-express-data"
+          git config user.email "actions@users.noreply.github.com"
+          git add static/data
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No data changes."
+          else
+            git commit -m "Almanac data for $(date -u +%Y-%m-%d)"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy the site with the new data
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
