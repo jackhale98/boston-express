@@ -138,6 +138,7 @@
 	.book .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 0.8fr); gap: 36px; align-items: center; }
 	.book h2 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); margin-bottom: 16px; }
 	.bookcopy p + p { margin-top: 12px; }
+	.bookcopy h2 { margin-bottom: 16px; }
 	.page { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--paper-2); border: 2px solid var(--ink); padding: 16px; }
 	.page svg { width: 100%; height: auto; aspect-ratio: 1; }
 	.page .ghost { color: var(--ink-2); opacity: 0.4; }
@@ -152,18 +153,31 @@
 	.deps i { font: 800 1.1rem/1 var(--display); font-style: normal; color: var(--oxblood); }
 
 	/* The bonus kit. */
-	.kit { padding: 76px 0 70px; }
-	.kit > .wrap > h2 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); margin-bottom: 30px; }
-	.kit .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px; }
-	.kit h3 { font-size: 1.7rem; margin: 14px 0 6px; }
-	.kit .pic { height: 150px; border: 2px solid var(--ink); background: var(--paper-2); overflow: hidden; display: flex; align-items: center; justify-content: center; }
-	.kit .pic img { width: 100%; height: 100%; object-fit: cover; object-position: 30% 40%; }
-	.stamps { gap: 6px; }
-	.stamps svg { width: 78px; height: 78px; }
-	.stamps .real { color: var(--oxblood); transform: rotate(-5deg); width: 108px; height: 108px; }
-	.stamps .ghost { color: var(--ink-2); opacity: 0.45; }
-	.bars { display: flex; align-items: end; gap: 5px; height: 100px; padding: 0 18px; }
-	.bars i { width: 12px; background: var(--brass); }
+	.kit { padding: 72px 0 76px; border-top: 2px solid var(--ink); }
+	.kit h2 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); margin-bottom: 32px; }
+	.kit .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+	.kit figure { margin: 0; }
+	.kit .pic { height: 210px; border: 2px solid var(--ink); background: var(--paper-2); overflow: hidden; }
+	.kit .pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 40%; }
+	.kit figcaption { padding-top: 14px; }
+	.kit h3 { font-size: 1.7rem; margin-bottom: 4px; }
+	.kit .where { font: 700 1rem/1 var(--display); color: var(--lamp); margin-bottom: 10px; }
+	.kit .depart { background: var(--slate); padding: 14px 16px; }
+	.depart ol, .chart ol { list-style: none; margin: 0; padding: 0; }
+	.depart li { display: flex; align-items: center; gap: 4px; padding: 7px 0; border-top: 1px solid rgba(240, 220, 156, 0.2); color: var(--paper); }
+	.depart li:first-child { border-top: 0; }
+	.depart b { font: 600 1rem/1 var(--body); flex: 1; }
+	.depart i { font: 800 1.15rem/1 var(--display); font-style: normal; color: var(--lamp); }
+	.chart { padding: 14px 16px; }
+	.chart .where { color: var(--ink-2); }
+	.chart li { display: grid; grid-template-columns: 9.6em minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 7px; font-size: 0.82rem; }
+	.chart li b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.chart li span { display: block; height: 20px; width: var(--w); background: var(--brass); position: relative; border-radius: 0 3px 3px 0; }
+	.chart li i { position: absolute; right: 5px; top: 2px; font: 700 0.85rem/16px var(--display); font-style: normal; color: var(--paper); }
+	.tally { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 0.95rem; }
+	.tally b { font: 900 1.6rem/1 var(--display); }
+	.meter { flex: 1; max-width: 160px; height: 8px; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; }
+	.meter i { display: block; height: 100%; background: var(--oxblood); min-width: 4px; }
 
 	.last { border-top: 2px solid var(--ink); padding: 64px 0 56px; text-align: center; }
 	.last h2 { font-size: clamp(2.4rem, 6vw, 4.2rem); margin: 0 auto 26px; max-width: 12em; }
@@ -175,7 +189,8 @@
 	footer p { max-width: 60em; }
 
 	@media (max-width: 900px) {
-		.beats ol, .kit .cols { grid-template-columns: 1fr; gap: 46px; }
+		.beats ol { grid-template-columns: 1fr; gap: 46px; }
+		.kit .cols { grid-template-columns: 1fr; gap: 40px; }
 		.grow .wrap, .book .wrap { grid-template-columns: 1fr; gap: 30px; }
 		.back { max-width: 22em; }
 		.plate .wrap { position: static; padding: 0; }
@@ -295,9 +310,10 @@
 	<section class="book">
 		<div class="wrap">
 			<div class="bookcopy">
-				<h2>Stamp your ticket book</h2>
-				<p>Check in at a station and stamp your book. All 256 stamps are drawn for their stations, and each one stays hidden until you’ve been there.</p>
-				<p>Stations you’ve stamped become your local agents: jobs that start or end there pay 10% more.</p>
+				<h2>Collect all 256 stations</h2>
+				<p>Check in on the platform and your ticket book gets that station’s stamp. 256 of them, from Alewife to Wickford Junction. How many can you get?</p>
+				<p>Every station you stamp becomes a local agent for your company: jobs that start or end there pay 10% more.</p>
+				<p class="tally"><b>3</b> of 256 collected <span class="meter"><i style="width:1.2%"></i></span></p>
 			</div>
 			<div class="page" aria-label="A page of the ticket book: three stamps collected, three still hidden">
 				<svg class="real" viewBox="0 0 200 200" role="img" aria-label="South Station stamp" style="color:#7d2121;transform:rotate(-4deg)"><defs><path id="t-sstat" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-sstat" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-sstat" startOffset="50%" text-anchor="middle">SOUTH STATION</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-sstat" startOffset="50%" text-anchor="middle">OCT 3, 2026</textPath></text><g transform="translate(61.9 61.9) scale(1.190)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M22 58 V24 L32 10 L42 24 V58 Z M18 58 H46"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M32 28 V32 L35 34 M28 46 H36 V58 H28 Z"/></g></svg><svg class="real" viewBox="0 0 200 200" role="img" aria-label="Park Street stamp" style="color:#00843d;transform:rotate(3deg)"><defs><path id="t-pktrm" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-pktrm" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-pktrm" startOffset="50%" text-anchor="middle">PARK STREET</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-pktrm" startOffset="50%" text-anchor="middle">NOV 14, 2026</textPath></text><g transform="translate(62.3 62.3) scale(1.178)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M8 30 L16 18 H48 L56 30 Z M12 30 V56 H52 V30 M6 56 H58 M24 56 V40 H40 V56 M18 36 V48 M46 36 V48 M30 18 V12 H34 V18"/></g></svg><svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg><svg class="real" viewBox="0 0 200 200" role="img" aria-label="Alewife stamp" style="color:#da291c;transform:rotate(-2deg)"><defs><path id="t-alfcl" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-alfcl" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-alfcl" startOffset="50%" text-anchor="middle">ALEWIFE</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-alfcl" startOffset="50%" text-anchor="middle">DEC 1, 2026</textPath></text><g transform="translate(61.9 61.9) scale(1.190)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M10 32 C20 18 38 18 48 32 C38 46 20 46 10 32 Z M48 32 L58 22 L58 42 Z"/><circle cx="20" cy="29" r="2.4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M30 24 C33 30 33 34 30 40"/></g></svg><svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg><svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg>
@@ -306,7 +322,7 @@
 				<h3>South Station</h3>
 				<p class="opened">Opened January 1, 1899</p>
 				<p>Its clock is the largest hand-wound clock mechanism still working in New England.</p>
-				<p class="muted">Turn any stamp you’ve collected over for its story.</p>
+				<p class="muted">Each stamp you collect comes with its station’s story.</p>
 			</div>
 		</div>
 	</section>
@@ -315,19 +331,35 @@
 		<div class="wrap">
 			<h2>Plus the whole railway in your pocket</h2>
 			<div class="cols">
-				<div>
-					<div class="pic"><img src="map-small.jpg" alt="" loading="lazy" /></div>
-					<h3>The board</h3>
-					<p>Every train, live, on the old survey.</p>
-				</div>
-				<div>
-					<div class="pic" aria-hidden="true"><div class="deps"><span><b>Braintree</b><i>2 min</i></span><span><b>Ashmont</b><i>6 min</i></span><span><b>Alewife</b><i>9 min</i></span></div></div>
-					<h3>Timetables</h3>
-					<p>The next trains from any station, live.</p>
-				</div>
-					<h3>The almanac</h3>
-					<p>90 days of MBTA records, in plain English.</p>
-				</div>
+				<figure>
+					<div class="pic"><img src="map-small.jpg" alt="Today’s lines drawn on the 1903 survey" loading="lazy" /></div>
+					<figcaption><h3>The board</h3><p>Every train, live, on the old survey.</p></figcaption>
+				</figure>
+				<figure>
+					<div class="pic depart" aria-label="An example departure board for Park Street">
+						<p class="where">Park Street</p>
+						<ol>
+							<li><span class="chip" style="background:#da291c">RL</span><b>Ashmont</b><i>2 min</i></li>
+							<li><span class="chip" style="background:#00843d">B</span><b>Boston College</b><i>3 min</i></li>
+							<li><span class="chip" style="background:#da291c">RL</span><b>Alewife</b><i>5 min</i></li>
+							<li><span class="chip" style="background:#00843d">E</span><b>Heath Street</b><i>7 min</i></li>
+						</ol>
+					</div>
+					<figcaption><h3>Timetables</h3><p>The next trains from any station.</p></figcaption>
+				</figure>
+				<figure>
+					<div class="pic chart" aria-label="Busiest stations, departures a day">
+						<p class="where">Busiest stations, departures a day</p>
+						<ol id="busy">
+							<li><b>Park Street</b><span style="--w:100%"><i>1,116</i></span></li>
+							<li><b>Government Center</b><span style="--w:97.8%"><i>1,091</i></span></li>
+							<li><b>North Station</b><span style="--w:75.5%"><i>842</i></span></li>
+							<li><b>Downtown Crossing</b><span style="--w:71.9%"><i>802</i></span></li>
+							<li><b>Haymarket</b><span style="--w:67.5%"><i>754</i></span></li>
+						</ol>
+					</div>
+					<figcaption><h3>The almanac</h3><p>90 days of MBTA records, drawn as charts.</p></figcaption>
+				</figure>
 			</div>
 		</div>
 	</section>
@@ -430,6 +462,18 @@
 				/* Leave the printed example in place. */
 			}
 		}
+
+		// The almanac sample: the real busiest stations from last night's data.
+		Promise.all([fetch('../data/history/network.json').then((r) => r.json()), fetch('stations.json').then((r) => r.json())])
+			.then(([net, nm]) => {
+				const top = (net.busiest || []).slice(0, 5);
+				if (!top.length) return;
+				const max = top[0].per_day;
+				document.getElementById('busy').innerHTML = top
+					.map((b) => `<li><b>${esc(nm[b.station] || b.station)}</b><span style="--w:${((b.per_day / max) * 100).toFixed(1)}%"><i>${Math.round(b.per_day).toLocaleString('en-US')}</i></span></li>`)
+					.join('');
+			})
+			.catch(() => {});
 
 		fetch('stations.json')
 			.then((r) => r.json())
