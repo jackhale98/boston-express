@@ -118,13 +118,21 @@
 	$effect(() => {
 		if (!dlg) return;
 		if (shown && !dlg.open) dlg.showModal();
-		if (!shown && dlg.open) dlg.close();
+		if (!shown && dlg.open) {
+			dlg.close();
+			resync();
+		}
 		if (shown && rung !== shown.key) {
 			rung = shown.key;
 			ring(shown.kind === 'new-charter' || shown.kind === 'promoted' ? 3 : 2);
 			buzz([40, 60, 90]);
 		}
 	});
+
+	/** iPhone can leave the fixed bars where they were drawn under the dialog: scrolling to where the page already is puts them back. */
+	function resync() {
+		requestAnimationFrame(() => window.scrollTo({ top: window.scrollY, behavior: 'instant' as ScrollBehavior }));
+	}
 
 	function next() {
 		queue = queue.slice(1);
@@ -200,7 +208,10 @@
 	}
 </script>
 
-<dialog bind:this={dlg} class="fanfare" aria-labelledby="fanfare-head" onclose={() => shown && next()} oncancel={(e) => (e.preventDefault(), next())}>
+<dialog bind:this={dlg} class="fanfare" aria-labelledby="fanfare-head" onclose={() => {
+		if (shown) next();
+		resync();
+	}} oncancel={(e) => (e.preventDefault(), next())}>
 	{#if shown}
 		{#key shown.key}
 			<div class="burst" aria-hidden="true"></div>
@@ -250,14 +261,24 @@
 {/if}
 
 <style>
+	/* The dialog covers the screen exactly and clips the rays inside it: nothing may stick out past the
+	   viewport, or iPhone grows the page under it and leaves the fixed bars adrift once it closes. */
 	.fanfare {
 		border: 0;
 		padding: 0;
+		margin: 0;
 		background: transparent;
-		overflow: visible;
-		max-width: min(92vw, 420px);
-		width: 100%;
 		color: var(--ink);
+		max-width: none;
+		max-height: none;
+		width: 100%;
+		height: 100%;
+		overflow: hidden;
+	}
+	.fanfare[open] {
+		display: flex;
+		align-items: center;
+		justify-content: center;
 	}
 	.fanfare::backdrop {
 		background: color-mix(in srgb, var(--slate) 78%, transparent);
@@ -265,7 +286,11 @@
 	/* Poster rays behind the certificate, turning once as it lands. */
 	.burst {
 		position: absolute;
-		inset: -60%;
+		left: 50%;
+		top: 50%;
+		width: 150vmax;
+		height: 150vmax;
+		margin: -75vmax 0 0 -75vmax;
 		z-index: 0;
 		pointer-events: none;
 		background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--lamp) 30%, transparent) 0deg 7deg, transparent 7deg 18deg);
@@ -287,6 +312,7 @@
 	}
 	.cert {
 		position: relative;
+		width: min(92vw, 420px);
 		z-index: 1;
 		background: var(--paper);
 		border: 2px solid var(--brass);
