@@ -48,6 +48,12 @@
 	let page = $state('Red');
 	const book = $derived(books.find((b) => b.r.id === page) ?? books[0]);
 	let peek = $state<string | null>(null);
+	let sheet = $state<HTMLDialogElement>();
+	$effect(() => {
+		if (!sheet) return;
+		if (peek && !sheet.open) sheet.showModal();
+		if (!peek && sheet.open) sheet.close();
+	});
 	let flipped = $state(false);
 	$effect(() => {
 		void peek;
@@ -85,6 +91,8 @@
 		{/if}
 	</div>
 
+	<!-- A stamp opens over the book, so the page stays where you were. -->
+	<dialog bind:this={sheet} class="stamp-sheet" onclose={() => (peek = null)} onclick={(e) => e.target === sheet && (peek = null)} aria-label={peek && net.stations[peek] ? net.stations[peek].name : 'Stamp'}>
 	{#if peek && net.stations[peek]}
 		{@const st = passport.stamps[peek]}
 		{@const info = stationInfo(peek)}
@@ -123,10 +131,11 @@
 				{:else}
 					<p class="muted">Not collected yet. Visit to reveal its stamp.</p>
 				{/if}
-				<p class="row"><a href="#/station/{peek}">Station details</a> <button class="btn small" onclick={() => (peek = null)}>Close</button></p>
+				<p class="row"><a href="#/station/{peek}" onclick={() => (peek = null)}>Station details</a> <button class="btn small" onclick={() => (peek = null)}>Close</button></p>
 			</div>
 		</div>
 	{/if}
+	</dialog>
 
 	<h2>Your book</h2>
 	<p class="small muted">{total} station{total === 1 ? '' : 's'} stamped so far. Each station has its own stamp, revealed when you visit.</p>
@@ -173,15 +182,24 @@
 		border: 2px solid var(--ink);
 		background: var(--paper);
 	}
+	.stamp-sheet {
+		width: min(92vw, 560px);
+		max-height: 90vh;
+		padding: 20px;
+		border: 2px solid var(--ink);
+		border-radius: 6px;
+		background: var(--paper);
+		color: var(--ink);
+		overflow-y: auto;
+	}
+	.stamp-sheet::backdrop {
+		background: color-mix(in srgb, var(--ink) 55%, transparent);
+	}
 	.peek {
 		display: grid;
 		grid-template-columns: auto 1fr;
 		gap: 16px;
 		align-items: center;
-		border-top: 2px solid var(--ink);
-		border-bottom: 2px solid var(--ink);
-		padding: 16px 0;
-		margin: 8px 0 16px;
 	}
 	.peek h2 {
 		margin-top: 0;
