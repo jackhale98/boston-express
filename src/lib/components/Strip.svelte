@@ -93,6 +93,13 @@
 		</ul>
 		<div class="body" style:height="{rows.length * ROW}px">
 			<div class="rail"></div>
+			<!-- Faint arrows down each lane, like the arrows painted on a road, so the direction is never in doubt. -->
+			{#each rows as _, i (i)}
+				{#if i % 3 === 1}
+					<svg class="lane-arrow d0" style:top="{i * ROW + ROW / 2 - 8}px" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1v12M1.5 8.5 6 13l4.5-4.5" /></svg>
+					<svg class="lane-arrow d1" style:top="{i * ROW + ROW / 2 - 8}px" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15V3M1.5 7.5 6 3l4.5 4.5" /></svg>
+				{/if}
+			{/each}
 			{#each rows as r, i (i)}
 				<div class="row" style:top="{i * ROW}px">
 					{#if r.kind === 'station'}
@@ -115,6 +122,7 @@
 					title="{route.name} {p.v.label} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
 				>
 					<span class="lamp"></span>
+					<svg class="dir" viewBox="0 0 8 10" aria-hidden="true"><path d={p.v.direction === 0 ? 'M0 2h8L4 9z' : 'M0 8h8L4 1z'} /></svg>
 					{#if !p.quiet}<span class="label num">{p.v.label.split('-')[0]}</span>{/if}
 					{#if cargoVehicles.has(p.v.id)}<span class="crate" aria-label="Carrying your cargo"></span>{/if}
 				</a>
@@ -254,6 +262,33 @@
 	.train.d1 {
 		left: calc(var(--lane) + 26px);
 		width: var(--lane);
+	}
+	.lane-arrow {
+		position: absolute;
+		width: 12px;
+		height: 16px;
+		fill: none;
+		stroke: var(--line);
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		opacity: 0.35;
+		pointer-events: none;
+	}
+	.lane-arrow.d0 {
+		left: calc(var(--lane) / 2 - 6px);
+	}
+	.lane-arrow.d1 {
+		left: calc(var(--lane) + 26px + var(--lane) / 2 - 6px);
+	}
+	.dir {
+		width: 8px;
+		height: 10px;
+		fill: var(--line);
+		flex: none;
+	}
+	.train.d0 .dir {
+		order: 3;
 	}
 	.label {
 		white-space: nowrap;

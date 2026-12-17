@@ -126,7 +126,13 @@
 
 	// The 1893-1903 USGS survey sheets under the lines, built by the old-map job; optional too.
 	type OldImg = { href: string; level: number; west: number; south: number; east: number; north: number };
-	let old = $state<{ attribution: string; levels: { level: number; pxPerDeg: number }[]; images: OldImg[] } | null>(null);
+	let old = $state<{
+		attribution: string;
+		year?: string;
+		extent?: { west: number; south: number; east: number; north: number };
+		levels: { level: number; pxPerDeg: number }[];
+		images: OldImg[];
+	} | null>(null);
 	let oldOn = $state(true);
 	onMount(async () => {
 		try {
@@ -150,6 +156,16 @@
 		}
 	}
 	const showOld = $derived(!!old && oldOn);
+	// The survey's edges fade into the paper instead of stopping in a hard line.
+	const oldFrame = $derived.by(() => {
+		const e = old?.extent;
+		if (!e) return null;
+		const x = px(e.west),
+			y = py(e.north),
+			w = px(e.east) - x,
+			h = py(e.south) - y;
+		return { x, y, w, h, f: Math.min(w, h) * 0.06 };
+	});
 	// Always the overview sheet; on top, only the tiles in view at the first level sharp enough for this zoom.
 	const oldTiles = $derived.by(() => {
 		if (!old || !oldOn) return [];
@@ -321,6 +337,21 @@
 					<image href={t.href} x={t.x} y={t.y} width={t.w} height={t.h} preserveAspectRatio="none" />
 				{/each}
 			</g>
+			{#if oldFrame}
+				{@const o = oldFrame}
+				<defs>
+					<linearGradient id="fade-l" x1="0" x2="1"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
+					<linearGradient id="fade-r" x1="1" x2="0"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
+					<linearGradient id="fade-t" y1="0" y2="1" x1="0" x2="0"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
+					<linearGradient id="fade-b" y1="1" y2="0" x1="0" x2="0"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
+				</defs>
+				<g class="fade" pointer-events="none">
+					<rect x={o.x - 0.5} y={o.y} width={o.f} height={o.h} fill="url(#fade-l)" />
+					<rect x={o.x + o.w - o.f + 0.5} y={o.y} width={o.f} height={o.h} fill="url(#fade-r)" />
+					<rect x={o.x} y={o.y - 0.5} width={o.w} height={o.f} fill="url(#fade-t)" />
+					<rect x={o.x} y={o.y + o.h - o.f + 0.5} width={o.w} height={o.f} fill="url(#fade-b)" />
+				</g>
+			{/if}
 		{:else}
 			{#each water as d, i (i)}<path class="water" {d} />{/each}
 		{/if}
@@ -383,7 +414,7 @@
 			<button onclick={toggleOld} aria-pressed={oldOn} aria-label="Show the 1903 survey map" class="cr">1903</button>
 		{/if}
 	</div>
-	{#if showOld}<p class="credit">Survey of 1893–1903, U.S. Geological Survey</p>{/if}
+	{#if showOld}<p class="credit">Survey of {(old?.year ?? '1893-1903').replace('-', '–')}, U.S. Geological Survey</p>{/if}
 </div>
 
 <style>

@@ -52,11 +52,12 @@ TNM_API = "https://tnmaccess.nationalmap.gov/api/v1/products"
 S3 = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Maps/HistoricalTopo/GeoTIFF/MA/"
 
 # The rail core and the inner Commuter Rail ring: Riverside to Lynn, Braintree to Malden.
-EXTENT = (-71.25, 42.15, -70.90, 42.50)  # west, south, east, north
+EXTENT = (-71.50, 42.00, -70.75, 42.75)  # west, south, east, north: the subway and the inner Commuter Rail
+CORE = (-71.25, 42.15, -70.90, 42.50)  # the city, covered by the pinned sheets alone
 LAT0 = 42.36  # the app's projection centre; rows are stretched by 1 / cos(LAT0)
 # Pixel width of the whole extent at each level. The scans hold roughly 15,000-18,000 pixels per
 # degree, so the top level (6144 / 0.35 deg = 17,554 px/deg) is about full resolution.
-WIDTHS = (1536, 3072, 6144)
+WIDTHS = (2048, 4096, 10240)
 TILE = 1024
 QUALITY = 70
 
@@ -70,10 +71,11 @@ class Sheet:
     south: float
     east: float
     north: float
+    href: str = ""  # full download address, when discovered rather than pinned
 
     @property
     def url(self) -> str:
-        return S3 + self.file.replace(" ", "%20")
+        return self.href or S3 + self.file.replace(" ", "%20")
 
 
 # Pinned editions, from the TNM products API (see --discover). 1903 for the two sheets that hold
@@ -274,7 +276,14 @@ def build(out: Path, cache: Path, sheets=SHEETS, extent=EXTENT, widths=WIDTHS, t
     for sh in sheets:
         if not overlaps((sh.west, sh.south, sh.east, sh.north), extent):
             continue
-        n = warp_into(mosaic, extent, xres, yres, sh, download(sh, cache))
+        try:
+            path = download(sh, cache)
+        except Exception as err:  # noqa: BLE001 - a missing outer sheet leaves plain paper, not a failed build
+            if sh in SHEETS:
+                raise
+            print(f"  skipped {sh.name}: {err}", flush=True)
+            continue
+        n = warp_into(mosaic, extent, xres, yres, sh, path)
         print(f"  {sh.name}: {n} px", flush=True)
 
     if out.exists():
@@ -311,6 +320,39 @@ def build(out: Path, cache: Path, sheets=SHEETS, extent=EXTENT, widths=WIDTHS, t
     return index
 
 
+def sheets_for(extent=EXTENT, pinned=SHEETS) -> tuple:
+    """The pinned sheets, plus the edition nearest 1903 of every other 15-minute quadrangle in
+    `extent`, from the TNM products API. If the API can't be reached, the pinned sheets alone."""
+    out = list(pinned)
+    have = {(round(s.west, 3), round(s.south, 3)) for s in pinned}
+    try:
+        import requests
+
+        w, s_, e, n = extent
+        r = requests.get(TNM_API, params={"datasets": "Historical Topographic Maps", "bbox": f"{w},{s_},{e},{n}",
+                                          "prodFormats": "GeoTIFF", "q": "62500", "max": 500, "outputFormat": "JSON"},
+                         timeout=120)
+        r.raise_for_status()
+        items = r.json().get("items", [])
+    except Exception as err:  # noqa: BLE001 - the city still builds from the pinned sheets
+        print(f"  TNM API unavailable ({err}); using the pinned sheets only", flush=True)
+        return tuple(out)
+    urls = {}
+    for it in items:
+        u = (it.get("urls") or {}).get("GeoTIFF") or it.get("downloadURL") or ""
+        urls[u.rsplit("/", 1)[-1].replace("%20", " ")] = u
+    for ed in pick_editions(items):
+        box = (ed["west"], ed["south"], ed["east"], ed["north"])
+        if None in box or abs((box[2] - box[0]) - 0.25) > 0.01 or not overlaps(box, extent):
+            continue
+        if (round(box[0], 3), round(box[1], 3)) in have:
+            continue
+        have.add((round(box[0], 3), round(box[1], 3)))
+        out.append(Sheet(ed["name"], ed["year"], ed["file"], *box, href=urls.get(ed["file"], "")))
+        print(f"  found {ed['name']} {ed['year']}", flush=True)
+    return tuple(out)
+
+
 def discover(extent=EXTENT) -> None:
     import requests
 
@@ -332,7 +374,7 @@ def main(argv=None) -> int:
     if a.discover:
         discover()
         return 0
-    build(a.out, a.cache)
+    build(a.out, a.cache, sheets=sheets_for())
     return 0
 
 

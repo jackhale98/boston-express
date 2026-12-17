@@ -83,8 +83,8 @@ def test_pick_editions_nearest_year_then_lowest_scan():
     assert picked[1]["name"] == "Dedham" and picked[1]["year"] == 1894
 
 
-def test_pinned_sheets_tile_the_extent():
-    w, s, e, n = oldmap.EXTENT
+def test_pinned_sheets_tile_the_city():
+    w, s, e, n = oldmap.CORE
     for lon in (w + 0.001, -71.0005, -70.9995, e - 0.001):
         for lat in (s + 0.001, 42.2495, 42.2505, n - 0.001):
             hits = [sh for sh in oldmap.SHEETS if sh.west <= lon < sh.east and sh.south <= lat < sh.north]
