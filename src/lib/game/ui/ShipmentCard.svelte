@@ -68,7 +68,7 @@
 	<ul class="lots">
 		{#each lots as { lot, w } (lot.id)}
 			<li>
-				<span>{lots.length > 1 ? `${lot.crates} crates: ` : ''}{w.text}.{#if w.next && lot.state === 'riding'} Next stop {w.next}{w.stopsLeft > 1 ? `, ${w.stopsLeft} stops to go` : ''}.{/if}</span>
+				<span>{lots.length > 1 ? `${lot.crates} crates: ` : ''}{w.text}.{#if w.next && lot.state === 'riding'}{' '}Next stop {w.next}{w.stopsLeft > 1 ? `, ${w.stopsLeft} stops to go` : ''}.{/if}</span>
 				{#if lot.state !== 'delivered'}
 					<button class="link" onclick={() => onfollow(w.follow)}>Show on map</button>
 				{/if}

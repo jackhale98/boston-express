@@ -96,17 +96,29 @@
 	const inTransitRoute = $derived.by(() => {
 		const out: (Leg & { faded?: boolean })[] = [];
 		const seen = new Set<string>();
+		const push = (shId: string, l: Leg, faded: boolean) => {
+			if (l.stops.length < 2) return;
+			const key = `${shId}|${l.routeId}|${l.stops[0]}|${l.stops.at(-1)}|${faded}`;
+			if (seen.has(key)) return;
+			seen.add(key);
+			out.push({ ...l, faded });
+		};
 		for (const sh of active)
 			for (const lot of sh.lots)
 				lot.legs.forEach((l, i) => {
-					const faded = lot.state === 'delivered' || i < lot.leg;
-					const key = `${sh.id}|${l.routeId}|${l.from}|${l.to}|${faded}`;
-					if (seen.has(key)) return;
-					seen.add(key);
-					out.push({ ...l, faded });
+					if (lot.state === 'delivered' || i < lot.leg) return push(sh.id, l, true);
+					// The leg it is riding now: split at the train, faint behind it and bold ahead.
+					const v = i === lot.leg && lot.state === 'riding' && lot.vehicleId ? live.vehicles[lot.vehicleId] : undefined;
+					const k = v?.stop ? l.stops.indexOf(v.stop) : -1;
+					if (k > 0) {
+						push(sh.id, { ...l, stops: l.stops.slice(0, k + 1) }, true);
+						push(sh.id, { ...l, stops: l.stops.slice(k) }, false);
+					} else push(sh.id, l, false);
 				});
 		return out;
 	});
+	const anyWaiting = $derived(active.some((sh) => sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
+	const anyAboard = $derived(cargo.length > 0);
 	const mapRoute = $derived(tab === 'contracts' && openContract && opts[choice] ? opts[choice].legs : tab === 'transit' ? inTransitRoute : []);
 	const mapFocus = $derived(
 		tab === 'transit' && active.length
@@ -267,11 +279,15 @@
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Picked up</li>
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-to" /></svg>Delivering to</li>
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h10" class="k-line k-a" /><path d="M12 12h10" class="k-line" /></svg>Still to ride, in each line’s colour</li>
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line k-done" /></svg>Already ridden</li>
-				<li>
+				{#if inTransitRoute.some((l) => l.faded)}
+					<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line k-done" /></svg>Already ridden</li>
+				{/if}
+				{#if anyAboard}<li>
 					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5" class="k-lamp" /><rect x="13" y="3" width="8" height="8" class="k-crate" /></svg>Your cargo aboard
-				</li>
-				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-wait" /></svg>Waiting to board</li>
+				</li>{/if}
+				{#if anyWaiting}
+					<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-wait" /></svg>Waiting to board</li>
+				{/if}
 			{:else}
 				<li class="muted">Take a job and its route across the city shows here.</li>
 			{/if}
@@ -671,6 +687,10 @@
 	}
 	.count {
 		display: inline-block;
+		margin-left: 6px;
+		padding: 0 0.35em;
+		line-height: 1.4;
+		text-align: center;
 		min-width: 1.4em;
 		border-radius: 0.7em;
 		background: var(--brass);
