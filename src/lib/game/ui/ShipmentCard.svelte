@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CargoIcon from './CargoIcon.svelte';
 	// One waybill: where every crate is right now, whether it will make its window, and what to do.
 	import { live } from '../../live.svelte';
 	import { network } from '../../network.svelte';
@@ -45,6 +46,7 @@
 
 <article class="waybill {statusClass}">
 	<header>
+		<CargoIcon kind={sh.contract.kind} size={30} />
 		<h3>{sh.contract.crates} {sh.contract.goods}</h3>
 		<span class="small muted">{CARGO[sh.contract.kind].label}{sh.service && sh.service !== 'standard' ? `, ${SERVICE[sh.service].name.toLowerCase()}` : ''}</span>
 	</header>
@@ -133,12 +135,15 @@
 	}
 	header {
 		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 8px;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 10px;
+	}
+	header .small {
+		flex-basis: 100%;
 	}
 	h3 {
-		margin: 0 0 4px;
+		margin: 0;
 	}
 	.trip {
 		margin-bottom: 6px;

@@ -486,6 +486,7 @@
 						<li>
 							<button class="transit-row {p?.status ?? 'ontrack'}" onclick={() => (openId = sh.id)} aria-haspopup="dialog">
 								<span class="flag" aria-hidden="true"></span>
+								<CargoIcon kind={sh.contract.kind} size={26} />
 								<span class="what">
 									<b>{sh.contract.crates} {sh.contract.goods}</b>
 									<span class="small muted">{name(sh.contract.from)} to {name(sh.contract.to)}</span>
@@ -525,7 +526,10 @@
 				<h2>Recently delivered</h2>
 				<ul class="done">
 					{#each done as sh (sh.id)}
-						<li>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></li>
+						<li>
+							<CargoIcon kind={sh.contract.kind} size={20} />
+							<span>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></span>
+						</li>
 					{/each}
 				</ul>
 			{/if}
@@ -689,7 +693,7 @@
 								</p>
 								{#if opts[choice]}
 									{@const spare = c.windowMin - opts[choice].minutes}
-									<div class="spare" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / c.windowMin) * 100)}%"></span></div>
+									<div class="spare-bar" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / c.windowMin) * 100)}%"></span></div>
 									<p class="small muted">{spare >= 0 ? `About ${spare} min to spare on this route.` : `This route runs about ${-spare} min past the window.`}</p>
 								{/if}
 								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
@@ -761,7 +765,10 @@
 					<summary>{office ? `${locked.length} more jobs need a higher charter` : `${locked.length} jobs on today’s board`}</summary>
 					<ul>
 						{#each locked as c (c.id)}
-							<li>{CARGO[c.kind].label}: {c.crates} {c.goods}, {name(c.from)} to {name(c.to)}.{office ? ` Needs ${city.ladder[kindTier(city, c.kind)].name}.` : ''}</li>
+							<li>
+								<CargoIcon kind={c.kind} size={20} />
+								<span>{CARGO[c.kind].label}: {c.crates} {c.goods}, {name(c.from)} to {name(c.to)}.{office ? ` Needs ${city.ladder[kindTier(city, c.kind)].name}.` : ''}</span>
+							</li>
 						{/each}
 					</ul>
 				</details>
@@ -1122,6 +1129,13 @@
 		align-items: center;
 		gap: 8px;
 	}
+	/* Lists with a cargo stamp at the start of each line. */
+	.done li,
+	.locked li {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
 	/* ---- the job list ---- */
 	.took {
 		position: fixed;
@@ -1321,17 +1335,18 @@
 	.ticket p {
 		margin: 0 0 4px;
 	}
-	.spare {
+	/* The waybill's spare-time bar (not the In transit rows' "min to spare" text, which is .spare). */
+	.spare-bar {
 		height: 7px;
 		margin: 8px 0 2px;
 		background: color-mix(in srgb, var(--ink) 12%, transparent);
 	}
-	.spare span {
+	.spare-bar span {
 		display: block;
 		height: 100%;
 		background: var(--signal);
 	}
-	.spare span.tight {
+	.spare-bar span.tight {
 		background: var(--caution);
 	}
 	.lastcall {
@@ -1576,7 +1591,7 @@
 	}
 	.transit-row {
 		display: grid;
-		grid-template-columns: 10px minmax(0, 1fr) minmax(96px, 34%);
+		grid-template-columns: 10px auto minmax(0, 1fr) minmax(96px, 34%);
 		align-items: center;
 		gap: 10px;
 		width: 100%;
