@@ -18,6 +18,7 @@ import {
 	type Vehicle
 } from './feed';
 import { network } from './network.svelte';
+import { city } from './city.svelte';
 import { fetchLive, SERVER_URL } from './dispatcher.svelte';
 
 export type { Alert, Carriage, FerryService, Vehicle } from './feed';
@@ -126,11 +127,36 @@ class Live {
 		if (this.running && !document.hidden) this.aTimer = setTimeout(() => this.pollAlerts(), 60_000);
 	}
 
-	/** Try the shared snapshot first (it carries alerts too); fall back to the MBTA for a few minutes. */
+	/** Forget the last city's trains and alerts, and read the city now on screen. */
+	reset() {
+		this.vehicles = {};
+		this.alerts = [];
+		this.updatedAt = 0;
+		this.alertsAt = 0;
+		this.ferries = null;
+		this.timetable = null;
+		this.timetableTriedAt = 0;
+		this.reported = {};
+		this.serverFailedAt = 0;
+		this.error = '';
+		if (this.running && !document.hidden) {
+			this.pollVehicles();
+			this.pollAlerts();
+		}
+	}
+
+	/** Try the shared snapshot first (it carries alerts too); Boston falls back to the MBTA for a few minutes. */
 	private async fromServer(): Promise<boolean> {
-		if (!SERVER_URL || Date.now() - this.serverFailedAt < 5 * 60_000) return false;
+		const id = city.id;
+		// Only Boston can be read directly; any other city waits for the Dispatcher.
+		if (!SERVER_URL) {
+			if (!city.mbta) throw new Error(`${city.pack.name}'s trains come through the Dispatcher, and none is set up`);
+			return false;
+		}
+		if (city.mbta && Date.now() - this.serverFailedAt < 5 * 60_000) return false;
 		try {
-			const snap = await fetchLive();
+			const snap = await fetchLive(id);
+			if (id !== city.id) return true; // the city changed while we waited: drop this one
 			// A snapshot more than a few minutes old means the Dispatcher is behind: read the MBTA directly.
 			if (Date.now() - snap.at > 4 * 60_000) throw new Error('Dispatcher snapshot is stale');
 			if (snap.at <= this.updatedAt) return true; // nothing new since our last look
@@ -144,7 +170,8 @@ class Live {
 			this.source = 'server';
 			for (const fn of this.listeners) fn();
 			return true;
-		} catch {
+		} catch (e) {
+			if (!city.mbta) throw e;
 			this.serverFailedAt = Date.now();
 			this.source = 'mbta';
 			return false;
@@ -153,7 +180,7 @@ class Live {
 
 	async refreshVehicles() {
 		const net = network.net;
-		if (!net) return;
+		if (!net || (net.city ?? 'boston') !== city.id) return;
 		if (await this.fromServer()) return;
 		const doc = await get('/vehicles', vehicleParams(net));
 		this.reported = normalizeVehicles(doc, net, this.reported);
@@ -182,7 +209,7 @@ class Live {
 
 	async refreshAlerts() {
 		const net = network.net;
-		if (!net) return;
+		if (!net || !city.mbta || (net.city ?? 'boston') !== city.id) return;
 		if (this.source === 'server' && Date.now() - this.alertsAt < 120_000) return; // came with /live
 		const doc = await get('/alerts', ALERT_PARAMS);
 		this.alerts = normalizeAlerts(doc, net);

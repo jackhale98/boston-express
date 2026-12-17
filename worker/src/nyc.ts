@@ -2,7 +2,7 @@
 // alerts from the MTA's GTFS-realtime feeds, which need no key. Boston's feed lives in dispatcher.ts;
 // this is the same job for the second city, kept apart so each city's failures stay its own.
 import type { Alert, LiveSnapshot, Vehicle } from '../../src/lib/feed';
-import { decodeFeed, NYC_ALERTS_URL, NYC_FEEDS, nycAlerts, nycFeedUrl, nycVehicles } from '../../src/lib/gtfsrt';
+import { decodeFeed, NYC_ALERTS_URL, NYC_FEEDS, nycAlerts, nycDepartures, nycFeedUrl, nycVehicles, type Departure } from '../../src/lib/gtfsrt';
 import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
@@ -44,6 +44,9 @@ export class NewYork implements CityLive {
 	liveJson = '';
 	offers = new OfferBook();
 	lastError = '';
+	/** The next departures from each station, from the last round of trip updates; kept in memory only. */
+	departures: Record<string, Departure[]> = {};
+	departuresAt = 0;
 	private netCheckedAt = 0;
 
 	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
@@ -79,6 +82,10 @@ export class NewYork implements CityLive {
 					const failedRoutes = feeds.length - ok.length;
 					const fresh = nycVehicles(ok, this.net, this.vehicles, now);
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
+					const deps = nycDepartures(ok, this.net, now);
+					// A feed that failed keeps its lines' departures out until it answers again; the rest are fresh.
+					this.departures = failedRoutes ? { ...this.departures, ...deps } : deps;
+					this.departuresAt = now;
 					this.at = now;
 					changed = true;
 				}

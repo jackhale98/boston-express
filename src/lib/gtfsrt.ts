@@ -263,3 +263,52 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 	}
 	return out;
 }
+
+/** A departure from a station, as the station page lists them. */
+export interface Departure {
+	trip: string;
+	routeId: string;
+	direction: number;
+	headsign: string;
+	/** Epoch ms. */
+	at: number;
+}
+
+/**
+ * The next departures from every station, from the trip updates' predicted times: up to `ahead` ms ahead
+ * and `perStation` per station. A train's last stop is an arrival, not a departure, so it is left out.
+ */
+export function nycDepartures(
+	feeds: { entities: RtEntity[] }[],
+	net: Network,
+	nowMs: number,
+	ahead = 2 * 3600_000,
+	perStation = 40
+): Record<string, Departure[]> {
+	const routeIds = new Set(net.routes.map((r) => r.id));
+	const by: Record<string, Departure[]> = {};
+	for (const f of feeds) {
+		for (const e of f.entities) {
+			const tu = e.trip;
+			if (!tu || !tu.stops.length) continue;
+			const routeId = P(tu.trip.routeId);
+			if (!routeIds.has(routeId)) continue;
+			const lastRaw = tu.stops[tu.stops.length - 1].stopId;
+			const last = net.childToParent[P(lastRaw)] ?? P(lastRaw);
+			const headsign = net.stations[last]?.name ?? '';
+			const direction = directionOf(tu.trip);
+			const seen = new Set<string>();
+			for (let i = 0; i < tu.stops.length - 1; i++) {
+				const st = tu.stops[i];
+				const t = (st.departure ?? st.arrival ?? 0) * 1000;
+				if (!t || t < nowMs - 60_000 || t > nowMs + ahead) continue;
+				const station = net.childToParent[P(st.stopId)] ?? (net.stations[P(st.stopId)] ? P(st.stopId) : null);
+				if (!station || station === last || seen.has(station)) continue;
+				seen.add(station);
+				(by[station] ??= []).push({ trip: P(tu.trip.tripId), routeId, direction, headsign, at: t });
+			}
+		}
+	}
+	for (const k of Object.keys(by)) by[k] = by[k].sort((a, b) => a.at - b.at).slice(0, perStation);
+	return by;
+}

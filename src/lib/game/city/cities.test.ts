@@ -77,6 +77,24 @@ describe('a company and its cities', () => {
 });
 
 describe('saves', () => {
+	it('opens an office in another city once the home charter allows it, for a price', () => {
+		const rulesTier = BOSTON.ladder.findIndex((t) => t.features?.includes('offices'));
+		expect(rulesTier).toBeGreaterThan(0);
+		const early: GameState = { ...newGame(T0), cash: 10_000, tier: rulesTier - 1 };
+		expect(() => settle(early, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/Dispatcher rules charter/);
+		const poor: GameState = { ...newGame(T0), cash: 100, tier: rulesTier };
+		expect(() => settle(poor, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/costs \$2,500/);
+		let s: GameState = { ...newGame(T0), cash: 10_000, tier: rulesTier };
+		s = settle(s, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON));
+		expect(s.offices.testville).toEqual({ tier: 0, openedAt: T0 });
+		expect(s.cash).toBe(7_500);
+		expect(s.log[0].code).toBe('office-opened');
+		expect(tierIn(s, TESTVILLE)).toBe(0);
+		expect(() => settle(s, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/already has an office/);
+		expect(() => settle(s, { type: 'open-office', at: 'boston' }, ctxIn(BOSTON))).toThrow(/already has an office/);
+		expect(() => settle(s, { type: 'open-office', at: 'toString' }, ctxIn(BOSTON))).toThrow(/No such city/);
+	});
+
 	it('version 6 companies were all Boston’s', () => {
 		const old: any = { ...newGame(T0), v: 6 };
 		delete old.city;

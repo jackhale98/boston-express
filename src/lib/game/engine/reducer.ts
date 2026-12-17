@@ -1,5 +1,5 @@
 // settle(): every player action and tick goes through here.
-import { branchCost, totalUpkeep } from '../company.ts';
+import { branchCost, officeCost, totalUpkeep } from '../company.ts';
 import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
@@ -116,6 +116,19 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now);
 			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now) });
 			log(s, ctx, 'branch-opened', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalUpkeep(s.branches.length)} a day.`);
+			break;
+		}
+		case 'open-office': {
+			const there = CITIES[ev.at];
+			if (!there || !Object.hasOwn(CITIES, ev.at)) throw new GameError('No such city.');
+			if (ev.at === s.city || s.offices[ev.at]) throw new GameError(`The company already has an office in ${there.name}.`);
+			const home = homeOf(s);
+			if (!unlocked(home, s.tier, 'offices')) throw new GameError(needsFeature(home, 'offices', 'Offices in other cities'));
+			const cost = officeCost(Object.keys(s.offices).length);
+			if (s.cash < cost) throw new GameError(`An office in ${there.name} costs $${cost.toLocaleString('en-US')}.`);
+			s.cash -= cost;
+			s.offices[ev.at] = { tier: 0, openedAt: ctx.now };
+			log(s, ctx, 'office-opened', `Opened an office in ${there.name} for $${cost.toLocaleString('en-US')}. Work there starts on the ${there.ladder[0].name} charter and climbs ${there.name}'s own ladder.`);
 			break;
 		}
 		case 'close-branch': {

@@ -1,7 +1,7 @@
 // The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../static/data/cities/nyc/network.json';
-import { decodeFeed, fields, nycAlerts, nycVehicles } from './gtfsrt';
+import { decodeFeed, fields, nycAlerts, nycDepartures, nycVehicles } from './gtfsrt';
 import type { Network } from './netbuild';
 
 const net = nycNet as unknown as Network;
@@ -60,6 +60,15 @@ describe('New York from GTFS-realtime', () => {
 		expect(v['nyc:072000_A..S58R']).toMatchObject({ routeId: 'nyc:A', stop: 'nyc:A27', direction: 1, status: 'IN_TRANSIT_TO' });
 		expect(v['nyc:060000_1..N03R']).toBeUndefined(); // an hour silent
 		expect(v['nyc:075000_A..S58R']).toBeUndefined(); // waiting at the terminal to start in half an hour
+	});
+
+	it('lists departures by station from the predicted times, leaving out the last stop', () => {
+		const run = [...sfield(1, 'tu2'), ...sfield(3, [...sfield(1, trip('071450_1..N03R', '1')), ...sfield(2, stu('128N', NOW + 60)), ...sfield(2, stu('127N', NOW + 180)), ...sfield(2, stu('101N', NOW + 2400))])];
+		const gone = [...sfield(1, 'tu3'), ...sfield(3, [...sfield(1, trip('060000_1..N03R', '1')), ...sfield(2, stu('127N', NOW - 600)), ...sfield(2, stu('101N', NOW + 1200))])];
+		const d = nycDepartures([decodeFeed(feed(run, gone))], net, NOW * 1000);
+		expect(d['nyc:127']).toEqual([{ trip: 'nyc:071450_1..N03R', routeId: 'nyc:1', direction: 0, headsign: expect.stringMatching(/242|Van Cortlandt/), at: (NOW + 180) * 1000 }]);
+		expect(d['nyc:128']?.[0].at).toBe((NOW + 60) * 1000);
+		expect(d['nyc:101']).toBeUndefined();
 	});
 
 	it('remembers the station a train came from', () => {

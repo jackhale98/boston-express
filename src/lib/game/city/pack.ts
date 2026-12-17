@@ -6,7 +6,7 @@ import type { CargoKind, UpgradeKey } from '../meta.ts';
 /** Kinds of service a company books cargo on (walking between platforms is always allowed). */
 export type PackMode = 'subway' | 'light' | 'commuter' | 'bus' | 'ferry';
 /** Things a charter can open besides cargo kinds and services. */
-export type Feature = 'branches' | 'mail' | 'rules' | 'rescue';
+export type Feature = 'branches' | 'mail' | 'rules' | 'rescue' | 'offices';
 
 export interface Progress {
 	deliveries: number;
@@ -53,6 +53,14 @@ export interface CityPack {
 	name: string;
 	/** IANA time zone: the city's service day, rush hours and night pause run on its clock. */
 	timezone: string;
+	/** Where the map is centred, and the projection's reference latitude. */
+	center: { lat: number; lon: number };
+	/**
+	 * Where the network and live trains come from. 'mbta': the MBTA's API, which the app can read directly when
+	 * the Dispatcher is unreachable. 'server': only through the Dispatcher, with the network built in CI and
+	 * served from this path under the app.
+	 */
+	feeds: { kind: 'mbta' } | { kind: 'server'; network: string };
 	/** Trains run all night (New York): no night pause, no last call. */
 	allNight?: boolean;
 	/** Stations some jobs start or end at: where the newspapers are printed, where the theatres are. */

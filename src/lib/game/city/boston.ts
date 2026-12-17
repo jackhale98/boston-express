@@ -6,6 +6,8 @@ export const BOSTON: CityPack = {
 	id: 'boston',
 	name: 'Boston',
 	timezone: 'America/New_York',
+	center: { lat: 42.36, lon: -71.06 },
+	feeds: { kind: 'mbta' },
 	// Commuter Rail can carry city jobs from the start; its own long-haul work and its lines on the map
 	// come with the Mainline charter.
 	baseModes: ['subway', 'light', 'commuter'],
@@ -82,11 +84,11 @@ export const BOSTON: CityPack = {
 	{
 		id: 'rules',
 		name: 'Dispatcher rules',
-		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains.',
+		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: New York, say.',
 		need: { deliveries: 200, mailRuns: 12 },
 		kinds: [],
 		upgrades: [],
-		features: ['rules']
+		features: ['rules', 'offices']
 	},
 	{
 		id: 'rescue',

@@ -21,6 +21,9 @@
 	} from '#lib/dispatcher.svelte.ts';
 	import { disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
 	import { onMount } from 'svelte';
+	import { city } from '#lib/city.svelte.ts';
+	import { goToCity } from '#lib/goto.ts';
+	import { CITIES } from '#lib/game/meta.ts';
 
 	let syncBusy = $state(false);
 	let syncNote = $state('');
@@ -160,10 +163,27 @@
 		}
 	}
 	let confirmReset = $state(false);
+	/** Where a new company is founded: the city on screen unless the player picks another. */
+	let newHome = $state(city.id);
+	async function startOver() {
+		game.reset(newHome);
+		confirmReset = false;
+		await goToCity(newHome);
+	}
 </script>
 
 <section class="pad">
 	<h1>Settings</h1>
+
+	<section class="group">
+		<h2>City</h2>
+		<p>The Board, the Timetable and the Almanac show one city at a time. Your company works where it has an office.</p>
+		<div class="seg" role="radiogroup" aria-label="City shown">
+			{#each Object.values(CITIES) as c (c.id)}
+				<button role="radio" aria-checked={city.id === c.id} onclick={() => goToCity(c.id)}>{c.name}</button>
+			{/each}
+		</div>
+	</section>
 
 	<section class="group">
 		<h2>Appearance</h2>
@@ -240,8 +260,13 @@
 			<div class="actions"><button class="btn small" onclick={() => (confirmReset = true)}>Start the company over</button></div>
 		{:else}
 			<p>This erases your cash, upgrades, shipments and ledger. Your passport stamps stay.</p>
+			<div class="seg" role="radiogroup" aria-label="Found the new company in">
+				{#each Object.values(CITIES) as c (c.id)}
+					<button role="radio" aria-checked={newHome === c.id} onclick={() => (newHome = c.id)}>Found it in {c.name}</button>
+				{/each}
+			</div>
 			<div class="actions">
-				<button class="btn small danger" onclick={() => { game.reset(); confirmReset = false; }}>Erase and start over</button>
+				<button class="btn small danger" onclick={startOver}>Erase and start over</button>
 				<button class="btn small" onclick={() => (confirmReset = false)}>Keep my company</button>
 			</div>
 		{/if}
@@ -249,7 +274,7 @@
 
 	<section class="group">
 		<h2>Train data</h2>
-		<p>Live trains refresh every {live.interval / 1000} seconds{apiKey() ? ', through the Dispatcher' : ', straight from the MBTA'}. The network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
+		<p>Live trains refresh every {live.interval / 1000} seconds{live.source === 'server' ? ', through the Dispatcher' : apiKey() ? ', through the Dispatcher' : ', straight from the MBTA'}. {city.pack.name}’s network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
 		<div class="actions">
 			<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
 		</div>
@@ -257,7 +282,7 @@
 
 	<section class="group">
 		<h2>About</h2>
-		<p>Boston Express Co. is an unofficial, open-source app, not affiliated with or endorsed by the MBTA. Data comes from the MBTA V3 API under the MassDOT Developers License Agreement and may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 sheets, in the public domain.</p>
+		<p>Boston Express Co. is an unofficial, open-source app, not affiliated with or endorsed by the MBTA or the MTA. Boston’s data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and New York’s from the MTA’s open data feeds. Either may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base map is from the U.S. Geological Survey’s 1893–1903 sheets, in the public domain.</p>
 		<p class="links"><a href="welcome/">About Boston Express Co.</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
 	</section>
 </section>

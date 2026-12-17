@@ -42,7 +42,7 @@ const NIGHT_END = 285; // 4:45 am
 const NETWORK_MAX_AGE = 24 * 3600_000;
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;
-const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch', 'reset']);
+const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch', 'open-office', 'reset']);
 
 interface PlayerDoc {
 	rev: number;
@@ -302,6 +302,16 @@ export class Dispatcher extends DurableObject<Env> {
 		}
 		if (!this.liveJson) await this.refresh(Date.now());
 		return this.liveJson;
+	}
+
+	/** The next departures from a station, for the station page in cities whose own API we don't call. */
+	async departures(city: string, stop: string): Promise<string> {
+		await this.ensureAlarm();
+		if (city !== 'nyc') return JSON.stringify({ at: 0, departures: [] });
+		if (!this.nyc.departuresAt) await this.nyc.refresh(Date.now());
+		const now = Date.now();
+		const list = (this.nyc.departures[stop] ?? []).filter((d) => d.at > now - 60_000);
+		return JSON.stringify({ at: this.nyc.departuresAt, departures: list });
 	}
 
 	async status() {

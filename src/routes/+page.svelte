@@ -27,9 +27,11 @@
 		type Rules,
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
-	import { clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, rankFor, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
+	import { CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, rankFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
+	import { city as view } from '#lib/city.svelte.ts';
+	import { goToCity } from '#lib/goto.ts';
 	import { passageBetween, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
-	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, totalUpkeep } from '#lib/game/company.ts';
+	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
 	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
 	let tab = $state<Tab>('contracts');
@@ -45,13 +47,21 @@
 			(c) => !s?.taken.includes(c.id)
 		)
 	);
-	const tier = $derived(s?.tier ?? 0);
-	// The company's home city: its charter ladder, clients and objectives. (Offices elsewhere come later.)
-	const city = $derived(homeOf(s ?? {}));
+	// The city on screen: its charter ladder, jobs, branches, clients and objectives.
+	const city = $derived(view.pack);
+	// Whether the company has an office here (its home city always counts), and the charter it holds here.
+	const office = $derived(!s || tierIn(s, city) >= 0);
+	const tier = $derived(s ? Math.max(0, tierIn(s, city)) : 0);
+	// The home city: improvements, Dispatcher rules and mail routes belong to the whole company and follow its ladder.
+	const home = $derived(homeOf(s ?? {}));
+	const homeTier = $derived(s?.tier ?? 0);
+	const others = $derived(Object.values(CITIES).filter((c) => c.id !== home.id));
+	const officesOpen = $derived(unlocked(home, homeTier, 'offices'));
+	const nextOffice = $derived(s ? officeCost(Object.keys(s.offices).length) : 0);
 	let at = $state<string | null>(null);
 	const shown = $derived(at ? available.filter((c) => c.from === at || c.to === at || c.via === at) : available);
-	const openable = $derived(shown.filter((c) => kindTier(city, c.kind) <= tier));
-	const locked = $derived(shown.filter((c) => kindTier(city, c.kind) > tier));
+	const openable = $derived(office ? shown.filter((c) => kindTier(city, c.kind) <= tier) : []);
+	const locked = $derived(office ? shown.filter((c) => kindTier(city, c.kind) > tier) : shown);
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
@@ -178,13 +188,13 @@
 		void live.alertsAt;
 		return game.conditions();
 	});
-	const objectives = $derived(s ? objectivesFor(city, game.day, tier).map((o) => ({ ...o, met: objectiveMet(s, o.id, game.day) })) : []);
+	const objectives = $derived(s && office ? objectivesFor(city, game.day, tier).map((o) => ({ ...o, met: objectiveMet(s, o.id, game.day, city.id) })) : []);
 	const week = $derived.by(() => {
 		void s?.ledger.length;
 		return game.weekProfit();
 	});
 	const rank = $derived(rankFor(week));
-	const prog = $derived(s ? progressOf(s) : null);
+	const prog = $derived(s ? progressOf(s, city.id) : null);
 	const nextTier = $derived(city.ladder[tier + 1]);
 	const needWords: Record<string, string> = {
 		deliveries: 'deliveries',
@@ -258,7 +268,7 @@
 		<div class="ledger">
 			<div><span class="big num">${s.cash}</span><span class="small muted">cash</span></div>
 			<div><span class="big num">{boardJobs}/{slots(s.upgrades.depot)}</span><span class="small muted">depot in use</span></div>
-			<div><span class="big">{city.ladder[tier].name}</span><span class="small muted">charter</span></div>
+			<div><span class="big">{office ? city.ladder[tier].name : 'No office'}</span><span class="small muted">{others.length && view.id !== home.id ? `in ${city.name}` : 'charter'}</span></div>
 		</div>
 		{#each conds as c (c.id)}<p class="cond small">{c.label}</p>{/each}
 		{#if game.message}<p class="error" role="alert">{game.message}</p>{/if}
@@ -378,6 +388,16 @@
 				</ul>
 			{/if}
 		{:else if tab === 'contracts'}
+			{#if !office}
+				<div class="notice">
+					<p><b>No office in {city.name} yet.</b> Here’s today’s board; to take these jobs the company needs an office here.</p>
+					{#if officesOpen}
+						<button class="btn primary" disabled={s.cash < nextOffice} onclick={() => game.dispatch({ type: 'open-office', at: city.id })}>Open an office here for ${nextOffice.toLocaleString('en-US')}</button>
+					{:else}
+						<p class="small muted">Offices in other cities come with the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter in {home.name}.</p>
+					{/if}
+				</div>
+			{/if}
 			<p class="small muted">Every company sees the same board for {dayWords(game.day)}. Pay shown is the most you can earn, on time.</p>
 			{#if at}
 				<p class="filter">
@@ -459,25 +479,26 @@
 			{/each}
 			{#if locked.length}
 				<details class="locked">
-					<summary>{locked.length} more jobs need a higher charter</summary>
+					<summary>{office ? `${locked.length} more jobs need a higher charter` : `${locked.length} jobs on today’s board`}</summary>
 					<ul>
 						{#each locked as c (c.id)}
-							<li>{CARGO[c.kind].label}: {c.crates} {c.goods}, {name(c.from)} to {name(c.to)}. Needs {city.ladder[kindTier(city, c.kind)].name}.</li>
+							<li>{CARGO[c.kind].label}: {c.crates} {c.goods}, {name(c.from)} to {name(c.to)}.{office ? ` Needs ${city.ladder[kindTier(city, c.kind)].name}.` : ''}</li>
 						{/each}
 					</ul>
 				</details>
 			{/if}
-			{#if openable.length === 0 && !at}
+			{#if openable.length === 0 && !at && office}
 				<p class="muted">You’ve taken every job you can today. A new board is posted when service starts tomorrow.</p>
 			{/if}
 		{:else if tab === 'company'}
-			<h2>Charters</h2>
+			<h2>{others.length && (view.id !== home.id || Object.keys(s.offices).length) ? `Charters in ${city.name}` : 'Charters'}</h2>
+			{#if !office}<p class="small muted">The company has no office in {city.name} yet; its charters start once it opens one.</p>{/if}
 			<ol class="tiers">
 				{#each city.ladder as t, i (t.name)}
-					<li class:done={i <= tier} class:next={i === tier + 1}>
+					<li class:done={office && i <= tier} class:next={office ? i === tier + 1 : i === 0}>
 						<b>{t.name}</b>
-						{#if i <= tier}<span class="small">{t.rule}</span>{/if}
-						{#if i === tier + 1 && prog}
+						{#if office ? i <= tier : i === 0}<span class="small">{t.rule}</span>{/if}
+						{#if office && i === tier + 1 && prog}
 							<span class="small">
 								Needs {Object.entries(t.need)
 									.map(([k, v]) => `${Math.min(prog[k as keyof typeof prog], v as number)} of ${v} ${needWords[k]}`)
@@ -488,25 +509,49 @@
 				{/each}
 			</ol>
 
+			<h2>Other cities</h2>
+			{#if !officesOpen}
+				<p class="muted small">
+					Come with the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter: open an office in {others.map((c) => c.name).join(' or ')}, and climb that city’s own ladder of charters on its trains. Cash, improvements and rules go with you.
+				</p>
+			{:else}
+				<p class="small">An office in another city starts on that city’s first charter and climbs its own ladder. Cash, improvements and rules are the company’s, wherever you work.</p>
+				{#each others as c (c.id)}
+					{@const there = s.offices[c.id]}
+					<div class="upgrade">
+						<div>
+							<h3>{c.name}</h3>
+							<p class="small muted">{there ? `${c.ladder[there.tier].name} charter, opened ${dateWords(there.openedAt)}` : `An office costs $${nextOffice.toLocaleString('en-US')}.`}</p>
+						</div>
+						{#if there}
+							{#if view.id !== c.id}<button class="btn small" onclick={() => goToCity(c.id)}>Go to {c.name}</button>{/if}
+						{:else}
+							<button class="btn small" disabled={s.cash < nextOffice} onclick={() => game.dispatch({ type: 'open-office', at: c.id }) && goToCity(c.id)}>Open for ${nextOffice.toLocaleString('en-US')}</button>
+						{/if}
+					</div>
+				{/each}
+				{#if view.id !== home.id}<p class="filter"><button class="btn small" onclick={() => goToCity(home.id)}>Back to {home.name}</button></p>{/if}
+			{/if}
+
 			<h2>Upgrades</h2>
 			{#each allUpgrades as key (key)}
 				{@const lvl = s.upgrades[key]}
 				{@const u = UPGRADES[key]}
-				{@const lockedAt = upgradeTier(city, key)}
-				{@const nextAt = lvl < u.max ? levelTier(city, key, lvl) : 0}
-				<div class="upgrade" class:dim={lockedAt > tier}>
+				{@const lockedAt = upgradeTier(home, key)}
+				{@const nextAt = lvl < u.max ? levelTier(home, key, lvl) : 0}
+				<div class="upgrade" class:dim={lockedAt > homeTier}>
 					<div>
 						<h3>{u.name}, level {lvl} of {u.max}</h3>
-						{#if lockedAt > tier}
-							<p class="small muted">Comes with the {city.ladder[lockedAt].name} charter.</p>
+						{#if lockedAt > homeTier}
+							<p class="small muted">Comes with the {home.ladder[lockedAt].name} charter.</p>
 						{:else}
 							<p class="small">Now: {u.blurb(lvl)}.</p>
 							{#if lvl < u.max}<p class="small muted">Next: {u.blurb(lvl + 1)}.</p>{/if}
 						{/if}
 					</div>
-					{#if lockedAt <= tier && lvl < u.max && nextAt > tier}
-						<span class="muted small">Level {lvl + 1} with the {city.ladder[nextAt].name} charter</span>
-					{:else if lockedAt <= tier && lvl < u.max}
+					{#if lockedAt <= homeTier && lvl < u.max && nextAt > homeTier}
+						<span class="muted small">Level {lvl + 1} with the {home.ladder[nextAt].name} charter</span>
+					{:else if lockedAt <= homeTier && lvl < u.max}
 						<button class="btn small" disabled={s.cash < upgradeCost(key, lvl)} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
 							${upgradeCost(key, lvl)}
 						</button>
@@ -515,7 +560,7 @@
 					{/if}
 				</div>
 			{/each}
-			{#if s.upgrades.charters}
+			{#if s.upgrades.charters && view.id === home.id}
 				<label class="row small" for="charter">Chartered line</label>
 				<select
 					id="charter"
@@ -584,8 +629,8 @@
 			{/if}
 
 			<h2>Dispatcher rules</h2>
-			{#if !unlocked(city, tier, 'rules')}
-				<p class="muted small">Comes with the {city.ladder[featureTier(city, 'rules')]?.name ?? 'Dispatcher rules'} charter. Then your dispatcher acts on these while you’re away.</p>
+			{#if !unlocked(home, homeTier, 'rules')}
+				<p class="muted small">Comes with the {home.ladder[featureTier(home, 'rules')]?.name ?? 'Dispatcher rules'} charter. Then your dispatcher acts on these while you’re away.</p>
 			{:else}
 				<label class="rule"><input type="checkbox" bind:checked={rules.reroute} /> Reroute around suspensions and closures by myself</label>
 				<label class="rule"><input type="checkbox" bind:checked={rules.liftOut} /> Keep heavy freight away from stations whose elevator fails</label>
@@ -602,8 +647,10 @@
 			{/if}
 
 			<h2>Mail routes</h2>
-			{#if !unlocked(city, tier, 'mail')}
-				<p class="muted small">Comes with the {city.ladder[featureTier(city, 'mail')]?.name ?? 'Mail routes'} charter: standing routes that run every few hours and pay while you’re away.</p>
+			{#if !unlocked(home, homeTier, 'mail')}
+				<p class="muted small">Comes with the {home.ladder[featureTier(home, 'mail')]?.name ?? 'Mail routes'} charter: standing routes that run every few hours and pay while you’re away.</p>
+			{:else if view.id !== home.id}
+				<p class="muted small">Mail routes run in {home.name}, where the company was founded.</p>
 			{:else}
 				<p class="small">You can run {mailSlots(s)} route{mailSlots(s) === 1 ? '' : 's'}; a bigger depot adds more. Signing costs ${MAIL_SIGNING_FEE}.</p>
 				{#each s.mail as m (m.id)}
@@ -722,6 +769,16 @@
 		padding: 4px 8px;
 		border-left: 3px solid var(--brass);
 		background: var(--paper-2);
+	}
+	.notice {
+		margin: 8px 0 12px;
+		padding: 10px 12px;
+		border: 2px solid var(--ink);
+		border-radius: 3px;
+		background: var(--paper-2);
+	}
+	.notice p {
+		margin: 0 0 8px;
 	}
 	.error {
 		color: var(--oxblood);

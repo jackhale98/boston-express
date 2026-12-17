@@ -31,8 +31,8 @@ class ServerState {
 }
 export const server = new ServerState();
 
-export async function fetchLive(): Promise<LiveSnapshot> {
-	const res = await fetch(`${SERVER_URL}/live`, { cache: 'no-cache' });
+export async function fetchLive(cityId = 'boston'): Promise<LiveSnapshot> {
+	const res = await fetch(`${SERVER_URL}/live${cityId === 'boston' ? '' : `?city=${encodeURIComponent(cityId)}`}`, { cache: 'no-cache' });
 	if (!res.ok) throw new Error(`Dispatcher ${res.status}`);
 	return res.json();
 }

@@ -254,6 +254,8 @@ export type GameEvent = (
 	| { type: 'drop-mail'; id: string }
 	| { type: 'open-branch'; station: string }
 	| { type: 'close-branch'; station: string }
+	/** Open an office in another city, where the company starts on that city's first charter. */
+	| { type: 'open-office'; at: string }
 	/** Start over: erase the company and open a new one. */
 	| { type: 'reset'; home?: string }
 ) & { city?: string };

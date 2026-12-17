@@ -1,7 +1,10 @@
 // The network: rail lines, ferries and the key buses, with stop patterns and line shapes.
-// Loaded from the V3 API once a day and cached in IndexedDB so the app starts offline.
+// Boston's is loaded from the MBTA's V3 API, other cities' from a file built in CI; once a day, cached in
+// IndexedDB per city so the app starts offline.
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { get } from './api.svelte';
+import { city } from './city.svelte';
+import { cityPack } from './game/meta';
 import { haversineKm } from './geo';
 import { buildNetwork, isRail, NETWORK_VERSION, patternParams, ROUTE_PARAMS, routesFrom, type Network } from './netbuild';
 
@@ -14,10 +17,10 @@ export interface Strip {
 }
 
 const VERSION = NETWORK_VERSION;
-const CACHE_KEY = 'bx.network';
 const MAX_AGE = 24 * 3600_000;
+const cacheKey = (cityId: string) => (cityId === 'boston' ? 'bx.network' : `bx.network.${cityId}`);
 
-async function fetchNetwork(): Promise<Network> {
+async function fetchMbtaNetwork(): Promise<Network> {
 	const routes = routesFrom(await get('/routes', ROUTE_PARAMS));
 	const rail = routes.filter((r) => isRail(r.mode)).map((r) => r.id);
 	const other = routes.filter((r) => !isRail(r.mode)).map((r) => r.id);
@@ -25,31 +28,55 @@ async function fetchNetwork(): Promise<Network> {
 		get('/route_patterns', patternParams(rail, 'rail', true)),
 		other.length ? get('/route_patterns', patternParams(other, 'other', true)) : Promise.resolve(null)
 	]);
-	return buildNetwork(routes, railDoc as any, otherDoc as any, { shapes: true, now: Date.now() });
+	return { ...buildNetwork(routes, railDoc as any, otherDoc as any, { shapes: true, now: Date.now() }), city: 'boston' };
+}
+
+/** A network built in CI from the city's published timetable, served with the app. */
+async function fetchStaticNetwork(path: string): Promise<Network> {
+	// Relative to the app's own address (this module is also compiled into the server, which never calls this).
+	const baseURI = (globalThis as unknown as { document: { baseURI: string } }).document.baseURI;
+	const res = await fetch(new URL(path, baseURI), { cache: 'no-cache' });
+	if (!res.ok) throw new Error(`the timetable file answered ${res.status}`);
+	const net = (await res.json()) as Network;
+	// The file's own date is when the timetable was published; when we fetched it is what ages the cache.
+	return { ...net, fetchedAt: Date.now() };
 }
 
 class NetworkStore {
 	net = $state<Network | null>(null);
 	error = $state('');
 	loading = $state(false);
+	/** The city whose network is loading or loaded. */
+	private for = '';
 
+	/** Load the network of the city on screen: from the device's cache at once, then fresh once a day. */
 	async load(force = false) {
-		if (this.loading) return;
+		const id = city.id;
+		if (this.loading && this.for === id) return;
+		if (this.for !== id) {
+			// Another city: nothing of the last one may stay on screen.
+			this.for = id;
+			this.net = null;
+			this.error = '';
+		}
 		this.loading = true;
 		try {
-			const cached = (await idbGet(CACHE_KEY).catch(() => null)) as Network | null;
+			const cached = (await idbGet(cacheKey(id)).catch(() => null)) as Network | null;
+			if (this.for !== id) return;
 			if (cached && cached.version === VERSION) {
 				this.net = cached;
 				if (!force && Date.now() - cached.fetchedAt < MAX_AGE) return;
 			}
-			const fresh = await fetchNetwork();
+			const feeds = cityPack(id).feeds;
+			const fresh = feeds.kind === 'mbta' ? await fetchMbtaNetwork() : await fetchStaticNetwork(feeds.network);
+			if (this.for !== id) return;
 			this.net = fresh;
-			await idbSet(CACHE_KEY, $state.snapshot(fresh)).catch(() => {});
+			await idbSet(cacheKey(id), $state.snapshot(fresh)).catch(() => {});
 			this.error = '';
 		} catch (e) {
-			if (!this.net) this.error = (e as Error).message;
+			if (this.for === id && !this.net) this.error = (e as Error).message;
 		} finally {
-			this.loading = false;
+			if (this.for === id) this.loading = false;
 		}
 	}
 }

@@ -33,21 +33,23 @@
 
 <section class="pad">
 	<h1>The Timetable</h1>
-	<p class="muted">Every station, ferry landing and bus terminal we follow: departures, elevators, service by hour and your passport stamps.</p>
+	<p class="muted">{boatRoutes.length || busRoutes.length ? 'Every station, ferry landing and bus terminal we follow' : 'Every station we follow'}: departures, elevators{crRoutes.length ? ', service by hour' : ''} and your passport stamps.</p>
 	<div class="controls">
 		<input type="search" placeholder="Find a station" bind:value={q} aria-label="Find a station" />
 		<select bind:value={mode} aria-label="Which stations">
 			<option value="all">All lines</option>
 			<option value="city">Subway and light rail</option>
-			<option value="commuter">Commuter Rail</option>
+			{#if crRoutes.length}<option value="commuter">Commuter Rail</option>{/if}
 			<optgroup label="Subway and light rail">
 				{#each cityRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 			</optgroup>
 			{#if boatRoutes.length}<option value="ferry">Ferries</option>{/if}
 			{#if busRoutes.length}<option value="bus">Silver Line and frequent buses</option>{/if}
-			<optgroup label="Commuter Rail">
-				{#each crRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
-			</optgroup>
+			{#if crRoutes.length}
+				<optgroup label="Commuter Rail">
+					{#each crRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+				</optgroup>
+			{/if}
 			{#if boatRoutes.length}
 				<optgroup label="Ferries">
 					{#each boatRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}

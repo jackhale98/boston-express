@@ -7,6 +7,8 @@ export const NEW_YORK: CityPack = {
 	id: 'nyc',
 	name: 'New York',
 	timezone: 'America/New_York',
+	center: { lat: 40.735, lon: -73.97 },
+	feeds: { kind: 'server', network: 'data/cities/nyc/network.json' },
 	allNight: true,
 	baseModes: ['subway'],
 	baseLines: ['subway'],
@@ -63,11 +65,11 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'rules',
 			name: 'Dispatcher rules',
-			rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains.',
+			rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: Boston, say.',
 			need: { deliveries: 130, mailRuns: 12 },
 			kinds: [],
 			upgrades: [],
-			features: ['rules']
+			features: ['rules', 'offices']
 		},
 		{
 			id: 'rescue',

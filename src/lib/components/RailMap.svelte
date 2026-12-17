@@ -5,6 +5,7 @@
 	import { live } from '../live.svelte';
 	import { isCityRail, network } from '../network.svelte';
 	import { game } from '../game/store.svelte';
+	import { cityPack } from '../game/meta';
 	import type { Leg } from '../game/routing';
 
 	export interface Mark {
@@ -50,8 +51,11 @@
 		cargo?: { vehicle: string; label: string }[];
 	} = $props();
 
-	const LAT0 = 42.36,
-		LON0 = -71.06,
+	// Centred on the city whose network is loaded. The map is rebuilt when the city changes (the page is
+	// unmounted while the next network loads), so the projection can be fixed for this map's life.
+	const here = untrack(() => network.net?.city ?? 'boston');
+	const LAT0 = cityPack(here).center.lat,
+		LON0 = cityPack(here).center.lon,
 		K = 1000,
 		COS = Math.cos((LAT0 * Math.PI) / 180);
 	const px = (lon: number) => (lon - LON0) * COS * K;
@@ -149,6 +153,8 @@
 	let water = $state<string[]>([]);
 	onMount(async () => {
 		try {
+			// The harbour and rivers, and the old survey below, are drawn for Boston so far.
+			if (here !== 'boston') return;
 			const res = await fetch(new URL('data/water.json', document.baseURI));
 			if (res.ok) {
 				const polys: [number, number][][] = await res.json();
@@ -176,6 +182,7 @@
 			/* storage blocked */
 		}
 		try {
+			if (here !== 'boston') return;
 			const res = await fetch(new URL('data/oldmap/index.json', document.baseURI));
 			if (res.ok) old = await res.json();
 		} catch {

@@ -9,6 +9,8 @@
 	import { passport } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
 	import { bostonClock } from '#lib/game/meta.ts';
+	import { city } from '#lib/city.svelte.ts';
+	import { SERVER_URL } from '#lib/dispatcher.svelte.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
@@ -44,7 +46,23 @@
 		return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 	}
 
+	/** Cities read through the Dispatcher: departures come from the trip updates it already reads. */
+	async function loadServerDeps(stop: string) {
+		try {
+			if (!SERVER_URL) throw new Error('no Dispatcher is set up');
+			const res = await fetch(`${SERVER_URL}/departures?city=${encodeURIComponent(city.id)}&stop=${encodeURIComponent(stop)}`);
+			if (!res.ok) throw new Error(`the Dispatcher answered ${res.status}`);
+			const body = (await res.json()) as { departures: Omit<Dep, 'status' | 'scheduled'>[] };
+			const now = Date.now();
+			deps = body.departures.filter((d) => d.at > now - 60_000).map((d) => ({ ...d, status: null, scheduled: false }));
+			depError = '';
+		} catch (e) {
+			depError = (e as Error).message;
+		}
+	}
+
 	async function loadDeps(stop: string) {
+		if (!city.mbta) return loadServerDeps(stop);
 		try {
 			// Bus stops at the kerb outside are folded into the station: ask about them too. Only lines we
 			// follow, and only departures: a bus ending its run here arrives but doesn't leave.
@@ -113,6 +131,8 @@
 	}
 	async function loadSchedule(stop: string) {
 		hoursByRoute = null;
+		// The day's timetable by hour comes from the MBTA; other cities don't have it here yet.
+		if (!city.mbta) return;
 		try {
 			const doc = await get('/schedules', {
 				'filter[stop]': stop,
@@ -240,6 +260,7 @@
 			<ul>{#each alerts as a (a.id)}<li>{a.header}</li>{/each}</ul>
 		{/if}
 
+		{#if city.mbta}
 		<h2>Service by hour</h2>
 		<p class="small muted">Scheduled departures per hour today, counting one direction of {only ? `the ${routeById(net, only)?.name ?? 'line'}` : 'every line here'}{station.routes.length === 1 ? ` (toward ${dir0})` : ''}. Measured waits from history come with the Almanac.</p>
 		{#if perHour === null}
@@ -248,6 +269,7 @@
 			<p class="muted">No scheduled departures found for today.</p>
 		{:else}
 			<HourBars counts={perHour} label="Scheduled {only ? `${routeById(net, only)?.name ?? ''} ` : ''}departures per hour at {station.name}" />
+		{/if}
 		{/if}
 	</section>
 {/if}

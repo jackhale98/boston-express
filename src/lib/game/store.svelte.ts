@@ -3,6 +3,7 @@ import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { get } from '../api.svelte';
 import { live } from '../live.svelte';
 import { network } from '../network.svelte';
+import { city } from '../city.svelte';
 import { passport } from '../passport.svelte';
 import { idleFerries } from './offers.ts';
 import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, serviceDay, starterContract } from './contracts.ts';
@@ -29,7 +30,7 @@ import {
 	type Shipment
 } from './engine.ts';
 import { ferriesOff } from '../feed';
-import { conditions, homeOf, unlocked, weekOf } from './meta.ts';
+import { conditions, tierIn, unlocked, weekOf } from './meta.ts';
 import { buildGraph, type Graph } from './routing.ts';
 
 const SAVE_KEY = 'bx.game';
@@ -53,19 +54,20 @@ class Game {
 	/** Live predicted arrival (ms) of each riding lot's train at the end of its leg; telegraph level 1+. */
 	predicted = $state<Record<string, number>>({});
 	private graph: Graph | null = null;
-	private graphFor = 0;
+	private graphFor: object | null = null;
 	private started = false;
 	private lastPredict = 0;
 
 	ctx(): Ctx | null {
 		const net = network.net;
-		if (!net) return null;
-		if (!this.graph || this.graphFor !== net.fetchedAt) {
+		// The game plays in the city on screen, and only once that city's network is in.
+		if (!net || (net.city ?? 'boston') !== city.id) return null;
+		if (!this.graph || this.graphFor !== net) {
 			this.graph = buildGraph(net);
-			this.graphFor = net.fetchedAt;
+			this.graphFor = net;
 		}
 		const now = Date.now();
-		return { city: homeOf(this.state ?? {}), net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
+		return { city: city.pack, net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
 	}
 
 	async init() {
@@ -79,30 +81,47 @@ class Game {
 		this.dispatch({ type: 'catchup' });
 	}
 
+	/** The city on screen changed: every job list is that city's now. */
+	cityChanged() {
+		this.boardKey = this.branchKey = this.day = '';
+		this.liveAt = 0;
+		this.board = this.rescues = this.live = this.branchJobs = [];
+		this.starter = null;
+		this.offers = [];
+		this.predicted = {};
+		this.refreshBoard();
+		this.dispatch({ type: 'catchup' });
+	}
+
+	/** Is the city on screen the company's home? Mail routes and the first job belong there. */
+	atHome() {
+		return !this.state || this.state.city === city.id;
+	}
+
 	refreshBoard() {
 		const c = this.ctx();
 		if (!c) return;
 		const day = serviceDay(c.now);
 		// Harbor work follows the day's timetable: seasonal boats post jobs only on days they sail.
 		const idle = idleFerries(c.net, live.ferries, day);
-		const boardKey = `${day}|${idle?.join(',') ?? '-'}`;
+		const boardKey = `${c.city.id}|${day}|${idle?.join(',') ?? '-'}`;
 		if (boardKey !== this.boardKey) {
 			this.boardKey = boardKey;
 			this.board = dailyBoard(c.net, c.graph, day, { ferriesIdle: idle });
 		}
 		if (day !== this.day) {
 			this.day = day;
-			this.starter = starterContract(c.net, c.graph, day);
-			this.offers = mailOffers(c.net, c.graph, weekOf(day));
+			this.starter = this.atHome() ? starterContract(c.net, c.graph, day) : null;
+			this.offers = this.atHome() ? mailOffers(c.net, c.graph, weekOf(day)) : [];
 		}
-		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, this.state && unlocked(homeOf(this.state), this.state.tier, 'rescue') ? 3 : 2);
+		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, this.state && unlocked(c.city, tierIn(this.state, c.city), 'rescue') ? 3 : 2);
 		// Live jobs follow the trains, but planning routes costs a little: once a minute is plenty.
 		if (c.now - this.liveAt > 60_000) {
 			this.liveAt = c.now;
 			this.live = liveContracts(c.net, c.graph, day, live.alerts, Object.values(live.vehicles), c.now);
 		}
 		const st = this.state;
-		const key = st ? `${day}|${st.tier}|${st.branches.map((b) => b.station).join(',')}|${st.served.length}` : '';
+		const key = st ? `${c.city.id}|${day}|${tierIn(st, c.city)}|${st.branches.map((b) => b.station).join(',')}|${st.served.length}` : '';
 		if (st && key !== this.branchKey) {
 			this.branchKey = key;
 			this.branchJobs = branchContracts(c.net, c.graph, day, st);
@@ -118,6 +137,8 @@ class Game {
 	dispatch(ev: GameEvent): boolean {
 		const c = this.ctx();
 		if (!c || !this.state) return false;
+		// Actions name the city they were taken in, so the server plays them on that city's trains.
+		if (ev.type !== 'tick' && ev.type !== 'catchup' && !ev.city && c.city.id !== this.state.city) ev = { ...ev, city: c.city.id };
 		const before = logHead(this.state);
 		try {
 			this.state = settle($state.snapshot(this.state) as GameState, ev, c);
@@ -179,7 +200,8 @@ class Game {
 	/** Telegraph level 1+: ask the MBTA when each loaded train reaches the end of its leg. */
 	private async predict() {
 		const s = this.state;
-		if (!s || s.upgrades.telegraph < 1 || Date.now() - this.lastPredict < 30_000) return;
+		// Predictions come from the MBTA's API; other cities' trains carry their own estimates later.
+		if (!s || !city.mbta || s.upgrades.telegraph < 1 || Date.now() - this.lastPredict < 30_000) return;
 		this.lastPredict = Date.now();
 		const next: Record<string, number> = {};
 		for (const sh of s.shipments) {
@@ -206,9 +228,9 @@ class Game {
 	}
 
 	/** Start over. Sent as an event so a company running on the Dispatcher starts over there too. */
-	reset() {
-		if (!this.dispatch({ type: 'reset' })) {
-			this.state = newGame(Date.now());
+	reset(home?: string) {
+		if (!this.dispatch({ type: 'reset', home })) {
+			this.state = newGame(Date.now(), home);
 			this.save(true);
 		}
 	}

@@ -28,6 +28,7 @@ export const LOG_CODES = {
 	upgraded: 'good',
 	'mail-signed': 'good',
 	'branch-opened': 'good',
+	'office-opened': 'good',
 	'new-charter': 'good',
 	objective: 'good',
 	medal: 'good',

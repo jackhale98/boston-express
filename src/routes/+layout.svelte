@@ -9,6 +9,9 @@
 	import { usage } from '#lib/api.svelte.ts';
 	import Logo from '#lib/components/Logo.svelte';
 	import { startSync } from '#lib/sync.svelte.ts';
+	import { city } from '#lib/city.svelte.ts';
+	import { goToCity } from '#lib/goto.ts';
+	import { cityPack } from '#lib/game/meta.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -44,16 +47,27 @@
 	const path = $derived(page.url.hash.replace(/^#/, '') || '/');
 	const age = $derived(live.updatedAt ? Math.round((now - live.updatedAt) / 1000) : null);
 	const latest = $derived(game.state?.log[0]);
+	// The company's cities: home first, then its offices. With more than one, the masthead switches between them.
+	const cities = $derived(game.state ? [game.state.city, ...Object.keys(game.state.offices)] : []);
+	const night = $derived(isNight(now, city.pack));
 </script>
 
 <header class="mast">
-	<a class="brand" href="#/">
+	<a class="brand" class:with-city={cities.length > 1 || city.id !== (game.state?.city ?? city.id)} href="#/">
 		<Logo size={40} />
 		<span class="name">Boston Express Co.</span>
 	</a>
-	<span class="status" class:stale={age !== null && age > 60} title={age !== null && age > 120 && isNight(Date.now()) ? 'The trains have stopped for the night' : 'Time since the last live update'}>
+	{#if cities.length > 1 || city.id !== (game.state?.city ?? city.id)}
+		<label class="city">
+			<span class="sr">City</span>
+			<select value={city.id} onchange={(e) => goToCity(e.currentTarget.value)}>
+				{#each cities.includes(city.id) ? cities : [...cities, city.id] as id (id)}<option value={id}>{cityPack(id).name}</option>{/each}
+			</select>
+		</label>
+	{/if}
+	<span class="status" class:stale={age !== null && age > 60} title={age !== null && age > 120 && night ? 'The trains have stopped for the night' : 'Time since the last live update'}>
 		<span class="dot" class:on={age !== null && age < 60}></span>
-		{#if network.error}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && isNight(Date.now())}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}
+		{#if network.error || live.error}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && night}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}
 	</span>
 	<a class="cog" href="#/settings" aria-label="Settings">
 		<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
@@ -74,11 +88,11 @@
 	{#if network.error && !network.net}
 		<section class="pad">
 			<h1>The wire is down</h1>
-			<p>Couldn’t reach the MBTA: {network.error}. Check your connection, then try again.</p>
+			<p>Couldn’t fetch {city.pack.name}’s timetable: {network.error}. Check your connection, then try again.</p>
 			<button class="btn" onclick={() => network.load(true)}>Try again</button>
 		</section>
 	{:else if !network.net}
-		<section class="pad"><p class="muted">Fetching the timetable from the MBTA…</p></section>
+		<section class="pad"><p class="muted">Fetching {city.pack.name}’s timetable…</p></section>
 	{:else}
 		{@render children()}
 	{/if}
@@ -119,6 +133,15 @@
 		font-size: 1.5rem;
 		letter-spacing: 0.02em;
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+	}
+	/* On a phone the city switcher takes the name's place; the logo still leads home. */
+	@media (max-width: 560px) {
+		.with-city .name {
+			display: none;
+		}
 	}
 	.status {
 		font-family: var(--display);
@@ -137,6 +160,29 @@
 	}
 	.dot.on {
 		background: var(--lamp);
+	}
+	.city select {
+		appearance: none;
+		font: inherit;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 0.95rem;
+		color: var(--lamp);
+		background: var(--slate-2);
+		border: 1px solid color-mix(in srgb, var(--lamp) 40%, transparent);
+		border-radius: 4px;
+		padding: 6px 26px 6px 10px;
+		background-image: linear-gradient(45deg, transparent 50%, var(--lamp) 50%), linear-gradient(135deg, var(--lamp) 50%, transparent 50%);
+		background-position: right 12px center, right 7px center;
+		background-size: 5px 5px;
+		background-repeat: no-repeat;
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
 	}
 	.cog {
 		display: flex;

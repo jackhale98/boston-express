@@ -13,7 +13,9 @@
 	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
 	const boats = $derived(net.routes.filter((r) => r.mode === 'ferry'));
 	const buses = $derived(net.routes.filter((r) => r.mode === 'bus'));
-	let selected = $state('Red');
+	let picked = $state('');
+	// The Red Line in Boston; elsewhere the city's first line.
+	const selected = $derived(city.some((r) => r.id === picked) ? picked : (city.find((r) => r.id === 'Red') ?? city[0])?.id ?? '');
 	let selectedStreet = $state('');
 	const street = $derived(selectedStreet || buses[0]?.id || boats[0]?.id || '');
 
@@ -25,6 +27,10 @@
 			return 'lines';
 		}
 	})());
+	// A section this city doesn't have (New York has no Commuter Rail here) falls back to the subway.
+	$effect(() => {
+		if ((section === 'commuter' && !commuter.length) || (section === 'street' && !boats.length && !buses.length)) section = 'lines';
+	});
 	let sectionsAnchor = $state<HTMLElement>();
 	let sectionBody = $state<HTMLElement>();
 	function show(s: Section) {
@@ -76,9 +82,11 @@
 <div bind:this={sectionsAnchor} aria-hidden="true"></div>
 <div class="sections" role="tablist" aria-label="Board sections">
 	<button role="tab" aria-selected={section === 'lines'} onclick={() => show('lines')}>Subway</button>
-	<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
-		Commuter Rail{#if crTrouble}<span class="badge" title="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions" aria-label="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions">{crTrouble}</span>{/if}
-	</button>
+	{#if commuter.length}
+		<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
+			Commuter Rail{#if crTrouble}<span class="badge" title="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions" aria-label="{crTrouble} {crTrouble === 1 ? 'line' : 'lines'} with delays or disruptions">{crTrouble}</span>{/if}
+		</button>
+	{/if}
 	{#if boats.length || buses.length}
 		<button role="tab" aria-selected={section === 'street'} onclick={() => show('street')}>Boats and buses</button>
 	{/if}
@@ -106,7 +114,7 @@
 		<h2>On the line</h2>
 		<div class="picker" role="tablist" aria-label="Choose a line">
 			{#each city as r (r.id)}
-				<button role="tab" aria-selected={selected === r.id} onclick={() => (selected = r.id)} style:--c={r.color} aria-label={r.name}>{r.short}</button>
+				<button role="tab" aria-selected={selected === r.id} onclick={() => (picked = r.id)} style:--c={r.color} aria-label={r.name}>{r.short}</button>
 			{/each}
 		</div>
 		{#key selected}
