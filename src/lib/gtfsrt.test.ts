@@ -134,12 +134,21 @@ describe('the railroads from GTFS-realtime', () => {
 		const tuMn = [...sfield(1, 'u4'), ...sfield(3, [...sfield(1, plain('2026-12-17_1244', '')), ...sfield(3, sfield(2, '1244')), ...sfield(2, stu('102', NOW + 60)), ...sfield(2, stu('27', NOW + 1500))])];
 		const vpMn = [...sfield(1, 'v4'), ...sfield(4, [...sfield(1, plain('1244', '')), ...vfield(5, NOW - 10), ...sfield(8, sfield(2, '1244'))])];
 		expect(nycVehicles([decodeFeed(feed(tuMn, vpMn))], rail, {}, NOW * 1000, ids)['nyc:LI1244']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102' });
-		// Metro-North as it is: the update names no train, so the timetable's trip id -> number list joins them.
-		const tuNo = [...sfield(1, 'u5'), ...sfield(3, [...sfield(1, plain('3296955', '')), ...sfield(2, stu('102', NOW + 60)), ...sfield(2, stu('27', NOW + 1500))])];
-		const vpNo = [...sfield(1, 'v5'), ...sfield(4, [...sfield(1, plain('1250', '')), ...vfield(5, NOW - 10), ...sfield(8, sfield(2, '1250'))])];
-		const withNumbers = { ...ids, trainOf: (t: string) => (t === '3296955' ? '1250' : undefined) };
-		expect(nycVehicles([decodeFeed(feed(tuNo, vpNo))], rail, {}, NOW * 1000, withNumbers)['nyc:LI1250']).toMatchObject({ routeId: 'nyc:CR-LI1' });
-		expect(nycVehicles([decodeFeed(feed(tuNo, vpNo))], rail, {}, NOW * 1000, ids)['nyc:LI1250']).toBeUndefined();
+		// Metro-North as it is: a train number and a position, no line, no stop, no matching update. The timetable
+		// gives the number's line, and the line's nearest station to the position is where it is.
+		const pos = (lat: number, lon: number) => {
+			const b = new Uint8Array(10);
+			const dv = new DataView(b.buffer);
+			b[0] = (1 << 3) | 5;
+			dv.setFloat32(1, lat, true);
+			b[5] = (2 << 3) | 5;
+			dv.setFloat32(6, lon, true);
+			return b;
+		};
+		const vpNo = [...sfield(1, 'v5'), ...sfield(4, [...sfield(1, plain('1250', '')), ...vfield(5, NOW - 10), ...sfield(2, [...pos(40.701, -73.9)]), ...sfield(8, sfield(2, '1250'))])];
+		const withNumbers = { ...ids, routeOfTrain: (t: string) => (t === '1250' ? '1' : undefined) };
+		expect(nycVehicles([decodeFeed(feed(vpNo))], rail, {}, NOW * 1000, withNumbers)['nyc:LI1250']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102' });
+		expect(nycVehicles([decodeFeed(feed(vpNo))], rail, {}, NOW * 1000, ids)['nyc:LI1250']).toBeUndefined();
 		// A trip whose stops match no line is still left out.
 		const stray = [...sfield(1, 'u3'), ...sfield(3, [...sfield(1, plain('X', '')), ...sfield(2, stu('999', NOW + 60))])];
 		const vs = [...sfield(1, 'v3'), ...sfield(4, [...sfield(1, plain('X', '')), ...vfield(5, NOW - 10)])];

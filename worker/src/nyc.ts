@@ -9,7 +9,7 @@ import { OfferBook } from '../../src/lib/game/offers';
 
 /** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
 const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
-/** Metro-North's timetable trip ids -> train numbers (scripts/cities/train-numbers.ts). */
+/** Metro-North's train numbers -> the timetable's route id (scripts/cities/train-numbers.ts). */
 const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
 const NETWORK_MAX_AGE = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
@@ -153,11 +153,11 @@ export class NewYork implements CityLive {
 		return Object.fromEntries(Object.entries(this.vehicles).filter(([id, v]) => !fresh[id] && now - v.updatedAt < 3 * 60_000));
 	}
 
-	/** Metro-North's trip id -> train number, fetched with the network (empty until it arrives). */
+	/** Metro-North's train number -> route id, fetched with the network (empty until it arrives). */
 	private mnrTrains: Record<string, string> = {};
 	private idsFor(key: 'LI' | 'MN') {
 		const ids = railIds(key);
-		return key === 'MN' ? { ...ids, trainOf: (tripId: string) => this.mnrTrains[tripId] } : ids;
+		return key === 'MN' ? { ...ids, routeOfTrain: (train: string) => this.mnrTrains[train] } : ids;
 	}
 
 	private async ensureNetwork(now: number) {

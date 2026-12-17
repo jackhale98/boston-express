@@ -76,7 +76,7 @@ export interface RtStopTime {
 export interface RtEntity {
 	id: string;
 	trip?: { trip: RtTrip; stops: RtStopTime[]; timestamp?: number; train?: RtTrain };
-	vehicle?: { trip?: RtTrip; stopId?: string; status?: number; timestamp?: number; seq?: number; train?: RtTrain };
+	vehicle?: { trip?: RtTrip; stopId?: string; status?: number; timestamp?: number; seq?: number; train?: RtTrain; position?: { lat: number; lon: number } };
 	alert?: { routes: string[]; stops: string[]; effect?: number; cause?: number; header: string; description: string; start?: number; end?: number };
 }
 
@@ -85,6 +85,15 @@ export interface RtTrain {
 	id?: string;
 	label?: string;
 }
+/** A Position message's latitude and longitude (floats), when both are there. */
+function positionOf(b: Field | undefined): { lat: number; lon: number } | undefined {
+	const fs = msg(b);
+	const f32 = (f?: Field) => (f && f.v instanceof Uint8Array && f.v.length === 4 ? new DataView(f.v.buffer, f.v.byteOffset, 4).getFloat32(0, true) : undefined);
+	const lat = f32(one(fs, 1)),
+		lon = f32(one(fs, 2));
+	return lat !== undefined && lon !== undefined && lat !== 0 && lon !== 0 ? { lat, lon } : undefined;
+}
+
 function trainOf(b: Field | undefined): RtTrain | undefined {
 	if (!b) return undefined;
 	const fs = msg(b);
@@ -135,7 +144,7 @@ export function decodeFeed(buf: Uint8Array): { timestamp?: number; entities: RtE
 		if (vp) {
 			const v = msg(vp);
 			const trip = one(v, 1);
-			ent.vehicle = { trip: trip ? tripOf(msg(trip)) : undefined, seq: num(one(v, 3)), status: num(one(v, 4)), timestamp: num(one(v, 5)), stopId: str(one(v, 7)) || undefined, train: trainOf(one(v, 8)) };
+			ent.vehicle = { trip: trip ? tripOf(msg(trip)) : undefined, seq: num(one(v, 3)), status: num(one(v, 4)), timestamp: num(one(v, 5)), stopId: str(one(v, 7)) || undefined, train: trainOf(one(v, 8)), position: positionOf(one(v, 2)) };
 		}
 		const al = one(fs, 5);
 		if (al) {
@@ -170,8 +179,8 @@ export interface RtIds {
 	route: (id: string) => string;
 	stop: (id: string) => string;
 	trip: (id: string) => string;
-	/** A timetable trip id's train number, where the railroad's positions name trains only by number. */
-	trainOf?: (tripId: string) => string | undefined;
+	/** The timetable's line (its own route id) for a train number, where a railroad's positions name trains only by number. */
+	routeOfTrain?: (train: string) => string | undefined;
 }
 export const SUBWAY_IDS: RtIds = { route: (id) => `nyc:${id}`, stop: (id) => `nyc:${id}`, trip: (id) => `nyc:${id}` };
 export const railIds = (key: 'LI' | 'MN'): RtIds => ({ route: (id) => `nyc:CR-${key}${id}`, stop: (id) => `nyc:${key}${id}`, trip: (id) => `nyc:${key}${id}` });
@@ -208,8 +217,8 @@ export function directionFromStops(net: Network, routeId: string, a: string, b: 
  * Rail Road's positions and Metro-North's both do), so then it is read from the trip's update, and failing that
  * from its stops: the line with a pattern calling at the most of them, in order. Null when nothing fits.
  */
-export function routeFor(net: Network, ids: RtIds, trip: RtTrip, tu: { trip?: RtTrip; stops: RtStopTime[] } | undefined, routeIds: Set<string>): string | null {
-	for (const raw of [trip.routeId, tu?.trip?.routeId]) {
+export function routeFor(net: Network, ids: RtIds, trip: RtTrip, tu: { trip?: RtTrip; stops: RtStopTime[] } | undefined, routeIds: Set<string>, train?: string): string | null {
+	for (const raw of [trip.routeId, tu?.trip?.routeId, train ? ids.routeOfTrain?.(train) : undefined]) {
 		if (raw && routeIds.has(ids.route(raw))) return ids.route(raw);
 	}
 	if (!tu?.stops.length) return null;
@@ -238,6 +247,23 @@ export function routeFor(net: Network, ids: RtIds, trip: RtTrip, tu: { trip?: Rt
 		}
 	}
 	return bestN >= Math.min(2, stations.length) ? best : null;
+}
+
+/** The station on a line nearest a point (within 3 km), for trains that report only where they are. */
+function nearestOnRoute(net: Network, routeId: string, at: { lat: number; lon: number }): string | null {
+	let best: string | null = null,
+		bestD = 3;
+	const kx = Math.cos((at.lat * Math.PI) / 180) * 111,
+		ky = 111;
+	for (const s of Object.values(net.stations)) {
+		if (!s.routes.includes(routeId)) continue;
+		const d = Math.hypot((s.lon - at.lon) * kx, (s.lat - at.lat) * ky);
+		if (d < bestD) {
+			bestD = d;
+			best = s.id;
+		}
+	}
+	return best;
 }
 
 const STATUS = ['INCOMING_AT', 'STOPPED_AT', 'IN_TRANSIT_TO'] as const;
@@ -288,7 +314,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 		if (diag.sample.length < 4) {
 			const vp = e.vehicle;
 			diag.sample.push(
-				`${why}: route ${vp?.trip?.routeId ?? '-'} stop ${vp?.stopId ?? '-'} trip ${vp?.trip?.tripId ?? '-'} train ${vp?.train?.id ?? '-'}/${vp?.train?.label ?? '-'} ts ${vp?.timestamp ?? '-'} update ${vp?.trip ? (updateFor(vp, vp.trip.tripId) ? 'found' : 'none') : '-'}`
+				`${why}: route ${vp?.trip?.routeId ?? '-'} stop ${vp?.stopId ?? '-'} trip ${vp?.trip?.tripId ?? '-'} train ${vp?.train?.id ?? '-'}/${vp?.train?.label ?? '-'} at ${vp?.position ? `${vp.position.lat.toFixed(3)},${vp.position.lon.toFixed(3)}` : '-'} ts ${vp?.timestamp ?? '-'} update ${vp?.trip ? (updateFor(vp, vp.trip.tripId) ? 'found' : 'none') : '-'}`
 			);
 			if (diag.sample.length === 1) {
 				const u = [...updates.values()][0];
@@ -304,7 +330,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 		for (const e of f.entities)
 			if (e.trip) {
 				updates.set(e.trip.trip.tripId, e.trip);
-				for (const k of [e.trip.train?.id, e.trip.train?.label, e.trip.trip.trainId, ids.trainOf?.(e.trip.trip.tripId)]) if (k) byTrain.set(k, e.trip);
+				for (const k of [e.trip.train?.id, e.trip.train?.label, e.trip.trip.trainId]) if (k) byTrain.set(k, e.trip);
 			}
 	const updateFor = (vp: NonNullable<RtEntity['vehicle']>, tripId: string) =>
 		updates.get(tripId) ?? byTrain.get(vp.train?.label ?? '') ?? byTrain.get(vp.train?.id ?? '') ?? byTrain.get(tripId);
@@ -319,7 +345,9 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				continue;
 			}
 			const tu = updateFor(vp, trip.tripId);
-			const routeId = routeFor(net, ids, trip, tu, routeIds);
+			// Metro-North names its trains by number: the timetable says which line that number runs on.
+			const train = vp.train?.label ?? vp.train?.id ?? trip.tripId;
+			const routeId = routeFor(net, ids, trip, tu, routeIds, train);
 			if (!routeId) {
 				skip('route', e);
 				continue;
@@ -336,7 +364,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				continue;
 			}
 			const rawStop = vp.stopId ?? tu?.stops[0]?.stopId;
-			const stop = stationOf(net, ids, rawStop);
+			// No stop named and no update to read one from: the line's station nearest the train's reported position.
+			const stop = stationOf(net, ids, rawStop) ?? (vp.position ? nearestOnRoute(net, routeId, vp.position) : null);
 			if (!stop) {
 				skip('stop', e);
 				continue;
@@ -350,14 +379,17 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			const between = status !== 'STOPPED_AT' && from;
 			const lastStop = tu?.stops[tu.stops.length - 1]?.stopId;
 			const last = stationOf(net, ids, lastStop) ?? undefined;
-			const direction = ids === SUBWAY_IDS ? directionOf(trip) : (railDirection(net, routeId, trip, tu, ids) ?? p?.direction ?? 0);
+			const direction =
+				ids === SUBWAY_IDS
+					? directionOf(trip)
+					: (railDirection(net, routeId, trip, tu, ids) ?? (prevStop ? directionFromStops(net, routeId, prevStop, stop) : null) ?? p?.direction ?? 0);
 			next[id] = {
 				id,
 				label: startWords(trip),
 				routeId,
 				direction,
-				lat: between ? (here.lat + from.lat) / 2 : here.lat,
-				lon: between ? (here.lon + from.lon) / 2 : here.lon,
+				lat: vp.position && !vp.stopId ? vp.position.lat : between ? (here.lat + from.lat) / 2 : here.lat,
+				lon: vp.position && !vp.stopId ? vp.position.lon : between ? (here.lon + from.lon) / 2 : here.lon,
 				bearing: 0,
 				status,
 				stop,
