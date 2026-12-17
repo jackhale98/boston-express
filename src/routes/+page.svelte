@@ -25,6 +25,7 @@
 		UPGRADES,
 		type Contract,
 		type RouteOption,
+		type NoRoute,
 		type Rules,
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
@@ -70,7 +71,7 @@
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
-	let why = $state('');
+	let why = $state<NoRoute | null>(null);
 	let choice = $state(0);
 	const openContract = $derived(available.find((c) => c.id === open));
 	function planFor(c: Contract) {
@@ -80,7 +81,7 @@
 		}
 		open = c.id;
 		opts = game.options(c);
-		why = opts.length ? '' : game.whyNoRoute(c);
+		why = opts.length ? null : game.noRoute(c);
 		choice = 0;
 	}
 	function take(c: Contract) {
@@ -139,12 +140,21 @@
 		return out;
 	});
 	const anyWaiting = $derived(active.some((sh) => sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
-	const mapRoute = $derived(tab === 'contracts' && openContract && opts[choice] ? opts[choice].legs : tab === 'transit' ? inTransitRoute : []);
+	const mapRoute = $derived(
+		tab === 'contracts' && openContract && opts[choice]
+			? opts[choice].legs
+			: tab === 'contracts' && openContract && why?.option
+				? // The way it would go, with the part that stops it faded.
+					why.option.legs.map((l, i) => ({ ...l, faded: why!.blocked?.legs.includes(i) }))
+				: tab === 'transit'
+					? inTransitRoute
+					: []
+	);
 	const mapFocus = $derived(
 		tab === 'transit' && active.length
 			? [...new Set(inTransitRoute.flatMap((l) => l.stops))]
 			: tab === 'contracts' && openContract
-				? [...new Set([openContract.from, openContract.to, ...(opts[choice]?.legs.flatMap((l) => l.stops) ?? [])])]
+				? [...new Set([openContract.from, openContract.to, ...((opts[choice] ?? why?.option)?.legs.flatMap((l) => l.stops) ?? [])])]
 				: []
 	);
 	const cargo = $derived(
@@ -438,7 +448,11 @@
 					<button class="btn small" onclick={() => planFor(c)} aria-expanded={open === c.id}>{open === c.id ? 'Close' : 'Plan a route'}</button>
 					{#if open === c.id}
 						{#if opts.length === 0}
-							<p class="no-way">{why || 'No way through right now. A line may be suspended or an elevator out.'}</p>
+							<p class="no-way">{why?.text || 'No way through right now. A line may be suspended or an elevator out.'}</p>
+							{#if why?.option}
+								<h3 class="small muted would">The way it would go</h3>
+								<RouteLadder legs={why.option.legs} blocked={why.blocked} />
+							{/if}
 						{:else}
 							<fieldset>
 								<legend class="small muted">Choose how it travels</legend>
@@ -1153,6 +1167,11 @@
 	}
 	.transit-row .spark {
 		width: 100%;
+	}
+	.would {
+		margin: 12px 0 0;
+		font-family: var(--body);
+		font-weight: 400;
 	}
 	.no-way {
 		margin: 10px 0 4px;

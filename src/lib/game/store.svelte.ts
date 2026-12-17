@@ -16,7 +16,8 @@ import {
 	migrate,
 	newGame,
 	optionsForContract,
-	whyNoRoute,
+	noRoute,
+	type NoRoute,
 	projection,
 	routeOptionsFor,
 	settle,
@@ -209,11 +210,11 @@ class Game {
 		return optionsForContract(this.state, c, contract, live.alerts);
 	}
 
-	/** Why a job has no route: something to buy or earn, or trouble on the lines. */
-	whyNoRoute(contract: Contract): string {
+	/** Why a job has no route (something to buy or earn, or trouble on the lines), and the way it would go. */
+	noRoute(contract: Contract): NoRoute | null {
 		const c = this.ctx();
-		if (!c || !this.state) return '';
-		return whyNoRoute(this.state, c, contract, live.alerts);
+		if (!c || !this.state) return null;
+		return noRoute(this.state, c, contract, live.alerts);
 	}
 
 	rerouteOptions(from: string, to: string, avoid: string[]): RouteOption[] {

@@ -12,6 +12,7 @@ import {
 	optionsForContract,
 	payAt,
 	settle,
+	noRoute,
 	whyNoRoute,
 	type AlertView,
 	type Contract,
@@ -352,6 +353,11 @@ describe('a job with no route says why', () => {
 		expect(optionsForContract(s, farCtx, c)).toEqual([]);
 		expect(whyNoRoute(s, farCtx, c)).toMatch(/porter's cart from S6 to S7.*Wagons/);
 		expect(optionsForContract(company({ wagons: 1 }), farCtx, c).length).toBeGreaterThan(0);
+		// The way it would go comes back, with the cart marked as the part that stops it.
+		const n = noRoute(s, farCtx, c);
+		const cart = n.option!.legs.findIndex((l) => l.mode === 'walk');
+		expect(n.option!.legs[cart]).toMatchObject({ from: 's6', to: 's7' });
+		expect(n.blocked).toEqual({ legs: [cart], stations: [], tag: 'Needs Wagons' });
 	});
 
 	it('names a suspension, and a closed station at either end', () => {
@@ -359,5 +365,8 @@ describe('a job with no route says why', () => {
 		const c = job('parcels');
 		expect(whyNoRoute(s, ctx(), c, [alert('SUSPENSION', [], ['B'])])).toMatch(/B Line is suspended/);
 		expect(whyNoRoute(s, ctx(), c, [alert('STATION_CLOSURE', ['s6'])])).toMatch(/S6 is closed/);
+		const sus = noRoute(s, ctx(), c, [alert('SUSPENSION', [], ['B'])]);
+		expect(sus.blocked?.legs.map((i) => sus.option!.legs[i].routeId)).toEqual(['B']);
+		expect(noRoute(s, ctx(), c, [alert('STATION_CLOSURE', ['s6'])]).blocked?.stations).toEqual(['s6']);
 	});
 });

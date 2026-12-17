@@ -12,14 +12,19 @@
 		legs,
 		cargo,
 		labelFrom = 'Load here',
-		labelTo = 'Deliver here'
+		labelTo = 'Deliver here',
+		blocked = null
 	}: {
 		legs: Leg[];
 		/** Where the cargo is now: an index into `legs`, the station it's at, and the train it rides, if any. */
 		cargo?: { leg: number; at: string; vehicleId?: string } | null;
 		labelFrom?: string;
 		labelTo?: string;
+		/** A route that can't run yet: these legs (indices into `legs`) and stations are why, named by `tag`. */
+		blocked?: { legs: number[]; stations: string[]; tag: string } | null;
 	} = $props();
+	const legBlocked = (i: number) => !!blocked?.legs.includes(i);
+	const stationBlocked = (id: string | undefined) => !!id && !!blocked?.stations.includes(id);
 
 	const net = $derived(network.net);
 	const name = (id: string) => net?.stations[id]?.name ?? id;
@@ -46,6 +51,8 @@
 		/** The station on column 0's rail when it isn't the same station as column 1's. */
 		leftName?: string;
 		leftId?: string;
+		/** The cart between the two lines is the blocked part. */
+		blocked?: boolean;
 	}
 	interface Head {
 		row: number;
@@ -81,6 +88,7 @@
 		let rail = 0;
 		let lastEnd: { row: number; col: 0 | 1; station: string } | null = null;
 		let pendingWalk: Leg | null = null;
+		let pendingWalkIdx = -1;
 		let lead: Leg | null = null;
 		let tail: Leg | null = null;
 		const railIdx: number[] = [];
@@ -92,7 +100,10 @@
 		if (railIdx[railIdx.length - 1] < legs.length - 1) tail = legs[legs.length - 1];
 		legs.forEach((g, i) => {
 			if (g.routeId === WALK) {
-				if (lastEnd) pendingWalk = g;
+				if (lastEnd) {
+					pendingWalk = g;
+					pendingWalkIdx = i;
+				}
 				return;
 			}
 			const col = (rail % 2) as 0 | 1;
@@ -117,7 +128,7 @@
 					: 'Change trains';
 				// Column one's stop is named on the wire when it's a different station from column two's.
 				const leftStation = col === 0 ? g.from : lastEnd.station;
-				changes.push({ row: board, caption, leftName: same ? undefined : name(leftStation), leftId: leftStation });
+				changes.push({ row: board, caption, leftName: same ? undefined : name(leftStation), leftId: leftStation, blocked: !!w && legBlocked(pendingWalkIdx) });
 				pendingWalk = null;
 			}
 			let row = board + 1;
@@ -175,20 +186,25 @@
 {#if net}
 	{#if layout.lead}
 		{@const w = layout.lead}
-		<p class="walk small">{passageBetween(w.from, w.to, net) ? `Hand truck through ${passageBetween(w.from, w.to, net)}` : 'Porter’s cart'} from {name(w.from)}, {Math.max(1, Math.round(w.minutes))} min</p>
+		<p class="walk small" class:blocked={legBlocked(0)}>
+			{passageBetween(w.from, w.to, net) ? `Hand truck through ${passageBetween(w.from, w.to, net)}` : 'Porter’s cart'} from {name(w.from)}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(0)}<span class="tag">{blocked?.tag}</span>{/if}
+		</p>
 	{/if}
 	<div class="ladder" class:single={!layout.cells.some((c) => c.col === 1)} style:grid-template-rows="repeat({layout.rows}, auto)" role="list" aria-label="Route, stop by stop">
 		{#each layout.heads as h (h.leg)}
 			{@const r = routeById(net, h.routeId)}
-			<a class="head" href="#/line/{h.routeId}" style:grid-row={h.row + 1} style:grid-column="{gc(h.col)} / span 2" title="See the whole line">
+			<a class="head" class:blocked={legBlocked(h.leg)} href="#/line/{h.routeId}" style:grid-row={h.row + 1} style:grid-column="{gc(h.col)} / span 2" title="See the whole line">
 				<span class="bullet" style:background={colorOf(h.routeId)} style:color={textColorOf(h.routeId)}>{r?.short}</span>
-				<span class="head-text"><b>{r?.name}</b>{#if h.toward}<span class="toward">toward {h.toward}</span>{/if}</span>
+				<span class="head-text"
+					><b>{r?.name}</b>{#if legBlocked(h.leg)}<span class="tag">{blocked?.tag}</span>{:else if h.toward}<span class="toward">toward {h.toward}</span>{/if}</span
+				>
 			</a>
 		{/each}
 		{#each layout.cells as c (`${c.leg}:${c.row}`)}
 			{@const color = colorOf(legs[c.leg].routeId)}
 			<div
 				class="rail {c.kind}"
+				class:blocked={legBlocked(c.leg)}
 				style:grid-row={c.row + 1}
 				style:grid-column={gc(c.col)}
 				style:--line={color}
@@ -204,11 +220,12 @@
 				{/if}
 			</div>
 			{#if !(c.col === 0 && layout.changes.some((x) => x.row === c.row))}
-				<div class="label {c.kind}" style:grid-row={c.row + 1} style:grid-column={gc(c.col) + 1} role="listitem">
+				<div class="label {c.kind}" class:blocked={stationBlocked(c.id)} style:grid-row={c.row + 1} style:grid-column={gc(c.col) + 1} role="listitem">
 					{#if c.kind === 'fold'}
 						<button class="fold-btn" onclick={() => (unfolded = { ...unfolded, [c.leg]: true })}>{c.count} more stops</button>
 					{:else}
 						<a class="name" href="#/station/{c.id}">{name(c.id!)}</a>
+						{#if stationBlocked(c.id)}<span class="tag">{blocked?.tag}</span>{/if}
 						{#if c.note}<span class="note">{c.note}</span>{/if}
 						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}
 					{/if}
@@ -217,7 +234,7 @@
 		{/each}
 		{#each layout.changes as x (x.row)}
 			<!-- Above and below the wire hold the same two texts, one hidden in each, so the wire sits exactly halfway, level with the dots. -->
-			<div class="change" style:grid-row={x.row + 1} style:grid-column="2" role="listitem">
+			<div class="change" class:blocked={x.blocked} style:grid-row={x.row + 1} style:grid-column="2" role="listitem">
 				<div class="half above">
 					<span class="left">{#if x.leftName}<a href="#/station/{x.leftId}">{x.leftName}</a>{/if}</span>
 					<span class="caption" aria-hidden="true">{x.caption}</span>
@@ -225,18 +242,54 @@
 				<span class="wire" aria-hidden="true"></span>
 				<div class="half below">
 					<span class="left" aria-hidden="true">{x.leftName ?? ''}</span>
-					<span class="caption">{x.caption}</span>
+					<span class="caption">{x.caption}{#if x.blocked}<span class="tag">{blocked?.tag}</span>{/if}</span>
 				</div>
 			</div>
 		{/each}
 	</div>
 	{#if layout.tail}
 		{@const w = layout.tail}
-		<p class="walk small">Then {passageBetween(w.from, w.to, net) ? `by hand truck through ${passageBetween(w.from, w.to, net)}` : 'by porter’s cart'} to {name(w.to)}, {Math.max(1, Math.round(w.minutes))} min</p>
+		<p class="walk small" class:blocked={legBlocked(legs.length - 1)}>
+			Then {passageBetween(w.from, w.to, net) ? `by hand truck through ${passageBetween(w.from, w.to, net)}` : 'by porter’s cart'} to {name(w.to)}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(legs.length - 1)}<span class="tag">{blocked?.tag}</span>{/if}
+		</p>
 	{/if}
 {/if}
 
 <style>
+	/* The part of a route that can't run yet: the line greyed and hatched, with a tag saying why. */
+	.tag {
+		display: inline-block;
+		width: fit-content;
+		align-self: flex-start;
+		margin-left: 6px;
+		padding: 0 6px;
+		border: 1px solid var(--caution);
+		color: var(--caution);
+		font-family: var(--body);
+		font-size: 0.75rem;
+		font-weight: 600;
+		line-height: 1.5;
+		white-space: nowrap;
+		vertical-align: 1px;
+	}
+	.rail.blocked {
+		--line: color-mix(in srgb, var(--ink) 30%, var(--paper)) !important;
+		filter: grayscale(1);
+		opacity: 0.6;
+	}
+	.head.blocked .bullet {
+		filter: grayscale(1);
+		opacity: 0.6;
+	}
+	.label.blocked .name {
+		text-decoration: line-through 2px var(--caution);
+	}
+	.change.blocked .wire {
+		border-color: var(--caution) !important;
+	}
+	.walk.blocked {
+		color: var(--caution);
+	}
 	.ladder {
 		display: grid;
 		grid-template-columns: 26px minmax(0, 1fr) 26px minmax(0, 1fr);
