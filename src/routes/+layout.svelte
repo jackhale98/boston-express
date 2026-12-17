@@ -11,7 +11,7 @@
 	import { startSync } from '#lib/sync.svelte.ts';
 	import { city } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
-	import { cityPack } from '#lib/game/meta.ts';
+	import { CITIES, cityPack } from '#lib/game/meta.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -47,21 +47,24 @@
 	const path = $derived(page.url.hash.replace(/^#/, '') || '/');
 	const age = $derived(live.updatedAt ? Math.round((now - live.updatedAt) / 1000) : null);
 	const latest = $derived(game.state?.log[0]);
-	// The company's cities: home first, then its offices. With more than one, the masthead switches between them.
-	const cities = $derived(game.state ? [game.state.city, ...Object.keys(game.state.offices)] : []);
+	// Every city, the company's home first, then its offices, then the rest: anyone can look around.
+	const cities = $derived.by(() => {
+		const mine = game.state ? [game.state.city, ...Object.keys(game.state.offices)] : [];
+		return [...mine, ...Object.keys(CITIES).filter((id) => !mine.includes(id))];
+	});
 	const night = $derived(isNight(now, city.pack));
 </script>
 
 <header class="mast">
-	<a class="brand" class:with-city={cities.length > 1 || city.id !== (game.state?.city ?? city.id)} href="#/">
+	<a class="brand" class:with-city={cities.length > 1} href="#/">
 		<Logo size={40} />
 		<span class="name">Stand Clear</span>
 	</a>
-	{#if cities.length > 1 || city.id !== (game.state?.city ?? city.id)}
+	{#if cities.length > 1}
 		<label class="city">
 			<span class="sr">City</span>
 			<select value={city.id} onchange={(e) => goToCity(e.currentTarget.value)}>
-				{#each cities.includes(city.id) ? cities : [...cities, city.id] as id (id)}<option value={id}>{cityPack(id).name}</option>{/each}
+				{#each cities as id (id)}<option value={id}>{cityPack(id).name}</option>{/each}
 			</select>
 		</label>
 	{/if}
