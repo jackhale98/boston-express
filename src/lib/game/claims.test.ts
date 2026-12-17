@@ -263,7 +263,7 @@ describe('pay', () => {
 	it('a trusted client pays 10%, then 20% more and gives a tenth longer', () => {
 		expect([trustBonus(2), trustBonus(3), trustBonus(6)]).toEqual([0, 0.1, 0.2]);
 		const s = company();
-		s.clients = { ...s.clients, test: { trust: 6, jobs: 0, late: 0 } as GameState['clients'][string] };
+		s.clients = { ...s.clients, test: { trust: 6, delivered: 12 } };
 		const sh = take(s, job('parcels', { client: 'test' })).shipments[0];
 		expect(sh.window).toBe(Math.round(40 * 1.1));
 	});
