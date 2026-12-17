@@ -87,9 +87,14 @@
 	const dayYear = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
 	const net = $derived(network.net?.city === cityId ? network.net : null);
+	/** Lines the records name that the game's network carries (the Staten Island Railway isn't on it). */
+	const onNetwork = (id: string) => !net || !!routeById(net, id);
 	const colourOf = (id: string) => (net ? routeById(net, id)?.color : undefined);
 	const shortOf = (id: string) => (net ? routeById(net, id)?.short : undefined) ?? id.replace(/^[a-z]+:/, '');
 	const lineWords = (routes: string[], label: string) => {
+		// The three shuttles all carry an S: call them by name.
+		const one = routes.length === 1 && net ? routeById(net, routes[0]) : undefined;
+		if (one && one.short === 'S') return `The ${one.name}`;
 		const s = routes.map(shortOf);
 		return s.length ? (s.length === 1 ? `The ${s[0]}` : `The ${s.slice(0, -1).join(', ')} and ${s.at(-1)}`) : label;
 	};
@@ -126,9 +131,17 @@
 
 	// ------------------------------------------------------------- the lines
 	const lineKeys = $derived(
-		lines ? Object.keys(lines).filter((k) => lines![k].routes.length && lines![k].months.some((m) => m.onTime !== undefined)) : []
+		lines ? Object.keys(lines).filter((k) => lines![k].routes.some(onNetwork) && lines![k].months.some((m) => m.onTime !== undefined)) : []
 	);
-	const months = $derived([...new Set(lineKeys.flatMap((k) => lines![k].months.map((m) => m.month)))].sort());
+	/** Every month from the first on record to the last, so a month missing from the records shows as a gap. */
+	const months = $derived.by(() => {
+		const have = [...new Set(lineKeys.flatMap((k) => lines![k].months.map((m) => m.month)))].sort();
+		if (!have.length) return [];
+		const out: string[] = [];
+		for (let [y, m] = have[0].split('-').map(Number); `${y}-${String(m).padStart(2, '0')}` <= have.at(-1)!; m === 12 ? (y++, (m = 1)) : m++)
+			out.push(`${y}-${String(m).padStart(2, '0')}`);
+		return out;
+	});
 	/** The whole system's weekday on-time share in a month, weighted by scheduled trips. */
 	function systemShare(month: string): number | null {
 		let on = 0,
@@ -167,7 +180,7 @@
 				key: k,
 				label: lineWords(lines![k].routes, k),
 				href: `#/line/${lines![k].routes[0]}`,
-				marks: lines![k].routes.map(colourOf).filter((c): c is string => !!c),
+				marks: [...new Set(lines![k].routes.map(colourOf).filter((c): c is string => !!c))],
 				value: m.onTime,
 				text: pct(m.onTime),
 				sub: wait !== undefined ? `${mins(wait)} longer than planned, on average` : undefined,
@@ -179,11 +192,15 @@
 
 	let pickedLine = $state<string>('');
 	const shownLine = $derived(lineKeys.includes(pickedLine) ? pickedLine : (lineRows[0]?.key ?? ''));
-	const lineHistory = $derived(shownLine && lines ? lines[shownLine].months : []);
+	const lineHistory = $derived.by(() => {
+		const got = new Map((shownLine && lines ? lines[shownLine].months : []).map((m) => [m.month, m]));
+		return months.map((month) => got.get(month) ?? { month });
+	});
 	const lineShare = $derived(lineHistory.map((m) => point(m.month, m.onTime ?? null)));
-	const lineWait = $derived(
-		lineHistory.filter((m) => m.platform !== undefined).map((m) => point(m.month, (m.platform ?? 0) + (m.train ?? 0)))
-	);
+	const lineWait = $derived.by(() => {
+		const first = lineHistory.findIndex((m) => m.platform !== undefined);
+		return first < 0 ? [] : lineHistory.slice(first).map((m) => point(m.month, m.platform !== undefined ? m.platform + (m.train ?? 0) : null));
+	});
 
 	// ------------------------------------------------------------- stations
 	const weekdayOf = (d: string) => new Date(`${d}T12:00:00`).getDay();
@@ -232,7 +249,7 @@
 				key: c.id,
 				label: name,
 				href: near ? `#/station/${near}` : undefined,
-				marks: routes.map(colourOf).filter((x): x is string => !!x),
+				marks: [...new Set(routes.map(colourOf).filter((x): x is string => !!x))],
 				value: c.riders / days,
 				text: thousands(c.riders / days),
 				sub: c.borough,
@@ -258,13 +275,20 @@
 
 	// ------------------------------------------------------------- trip times
 	const PERIODS: [string, string][] = [
-		['AM peak', 'Morning'],
+		['AM peak', 'Morning rush'],
 		['midday', 'Midday'],
 		['PM peak', 'Evening rush'],
 		['evening', 'Evening'],
 		['overnight', 'Overnight']
 	];
-	const tripKeys = $derived(runtimes ? Object.keys(runtimes.lines).filter((k) => runtimes!.lines[k].routes.length) : []);
+	const WHEN: Record<string, string> = {
+		'Morning rush': 'in the morning rush',
+		Midday: 'at midday',
+		'Evening rush': 'in the evening rush',
+		Evening: 'in the evening',
+		Overnight: 'overnight'
+	};
+	const tripKeys = $derived(runtimes ? Object.keys(runtimes.lines).filter((k) => runtimes!.lines[k].routes.some(onNetwork)) : []);
 	let pickedTrip = $state('');
 	const tripLine = $derived(tripKeys.includes(pickedTrip) ? pickedTrip : (tripKeys.find((k) => k === shownLine) ?? tripKeys[0] ?? ''));
 	const directions = $derived(
@@ -344,7 +368,7 @@
 					<TimeSeries points={systemByMonth} label="Share of weekday subway trains reaching the last stop on time, month by month" format={pct} valueName="on time" />
 					<p class="small muted">
 						Every line together, weekdays. The {agency} counts a train on time when it reaches the end of its run no more than five minutes
-						late.
+						late. Gaps are months missing from the {agency}’s published records.
 					</p>
 
 					<h2>The lines, side by side</h2>
@@ -373,7 +397,7 @@
 						turnstiles from {dayWords(riders.from!)} to {dayYear(riders.to!)}.
 					</p>
 					{#if byWeek.length >= 2}
-						<TimeSeries points={byWeek} kind="bar" label="Subway rides a day, averaged week by week" format={(v) => millions(v)} valueName="rides a day" />
+						<TimeSeries points={byWeek} kind="bar" label="Subway rides a day, averaged week by week" format={(v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : thousands(v))} valueName="rides a day" />
 						<p class="small muted">Rides a day, averaged over each week. A paler bar is a week only partly in the window.</p>
 					{/if}
 
@@ -413,6 +437,16 @@
 					{#each directions as t (t.d.fromId + t.d.toId)}
 						<h3>{t.from} to {t.to}</h3>
 						<p class="small muted">{t.d.stops} stops{t.d.miles ? `, ${t.d.miles} miles` : ''}</p>
+						{@const shown = t.rows.filter((r): r is RangeRow => r !== null)}
+						{#if shown.length >= 2}
+							{@const quick = shown.reduce((a, b) => (b.mid < a.mid ? b : a))}
+							{@const slow = shown.reduce((a, b) => (b.mid > a.mid ? b : a))}
+							<p>
+								{slow.mid - quick.mid < 1.5
+									? `About ${Math.round(quick.mid)} minutes whatever the time of day.`
+									: `Quickest ${WHEN[quick.label]}, about ${Math.round(quick.mid)} minutes; slowest ${WHEN[slow.label]}, about ${Math.round(slow.mid)}.`}
+							</p>
+						{/if}
 						<RangeChart rows={t.rows} every={1} label="Trip time from {t.from} to {t.to} by time of day, weekdays" />
 					{/each}
 				{/if}
