@@ -1,3 +1,75 @@
+<script lang="ts" module>
+	// Each picture's own extent (in its 64-unit grid), measured once in the page and reused.
+	type Extent = { r: number; x0: number; y0: number; x1: number; y1: number };
+	const extents = new Map<string, Extent>();
+
+	function measure(g: SVGGElement): Extent | null {
+		const base = g.getCTM();
+		if (!base) return null;
+		const inv = base.inverse();
+		const svg = g.ownerSVGElement!;
+		let r = 0,
+			x0 = Infinity,
+			y0 = Infinity,
+			x1 = -Infinity,
+			y1 = -Infinity;
+		for (const el of g.querySelectorAll<SVGGeometryElement>('path,line,polyline,polygon,circle,ellipse,rect')) {
+			const ctm = el.getCTM();
+			if (!ctm) return null;
+			const m = inv.multiply(ctm);
+			const cs = getComputedStyle(el);
+			const pad = cs.stroke && cs.stroke !== 'none' ? ((parseFloat(cs.strokeWidth) || 0) * Math.hypot(m.a, m.b)) / 2 : 0;
+			const len = el.getTotalLength();
+			const n = Math.max(8, Math.ceil(len / 1.5));
+			for (let i = 0; i <= n; i++) {
+				const q = el.getPointAtLength((len * i) / n);
+				const pt = svg.createSVGPoint();
+				pt.x = q.x;
+				pt.y = q.y;
+				const p = pt.matrixTransform(m);
+				r = Math.max(r, Math.hypot(p.x - 32, p.y - 32) + pad);
+				x0 = Math.min(x0, p.x - pad);
+				y0 = Math.min(y0, p.y - pad);
+				x1 = Math.max(x1, p.x + pad);
+				y1 = Math.max(y1, p.y + pad);
+			}
+		}
+		return Number.isFinite(x0) ? { r, x0, y0, x1, y1 } : null;
+	}
+
+	/**
+	 * Shrink a line of text until it fits `max` units; very long names are condensed instead of
+	 * going below `min`. Re-runs once the display font has loaded.
+	 */
+	export function fit(node: SVGTextElement, opts: { max: number; size: number; min?: number; text: string }) {
+		function run(o: typeof opts) {
+			node.removeAttribute('textLength');
+			node.removeAttribute('lengthAdjust');
+			node.setAttribute('font-size', String(o.size));
+			const len = node.getComputedTextLength();
+			if (!len || len <= o.max) return;
+			const f = (o.size * o.max) / len;
+			const min = o.min ?? o.size * 0.6;
+			if (f >= min) node.setAttribute('font-size', f.toFixed(2));
+			else {
+				node.setAttribute('font-size', String(min));
+				const target = node.querySelector('textPath') ?? node;
+				target.setAttribute('textLength', String(o.max));
+				target.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+			}
+		}
+		let cur = opts;
+		run(cur);
+		document.fonts?.ready.then(() => run(cur));
+		return {
+			update(o: typeof opts) {
+				cur = o;
+				run(o);
+			}
+		};
+	}
+</script>
+
 <script lang="ts">
 	// A rubber stamp for one station: its picture comes from the name, its ink from the line.
 	import { ICONS, stampFor } from '../stamps';
@@ -16,6 +88,45 @@
 	const uid = $derived('st' + id.replace(/[^a-z0-9]/gi, ''));
 	const upper = $derived(name.toUpperCase());
 	const fs = $derived(Math.min(21, 230 / Math.max(6, upper.length * 0.56)));
+	const lineText = $derived(line ? line.toUpperCase() : 'ADMIT ONE');
+	// Long names on the octagon go on two lines, split at the space nearest the middle.
+	const octLines = $derived.by(() => {
+		if (upper.length <= 12 || !upper.includes(' ')) return null;
+		let best = -1;
+		for (let i = 0; i < upper.length; i++) if (upper[i] === ' ' && (best < 0 || Math.abs(i - upper.length / 2) < Math.abs(best - upper.length / 2))) best = i;
+		return [upper.slice(0, best), upper.slice(best + 1)];
+	});
+
+	// Fit the picture inside its frame: the inner ring, the octagon's band, or the ticket's stub.
+	let iconG = $state<SVGGElement>();
+	let ext = $state<Extent | null>(null);
+	$effect(() => {
+		const icon = d.icon;
+		if (!iconG || ghost) return;
+		const known = extents.get(icon);
+		if (known) {
+			ext = known;
+			return;
+		}
+		const m = measure(iconG);
+		if (m) {
+			extents.set(icon, m);
+			ext = m;
+		}
+	});
+	function place(shape: string, e: Extent | null): string {
+		if (shape === 'circle') {
+			const sc = e ? Math.min(1.19, 43.5 / e.r) : 1.0;
+			return `translate(${100 - 32 * sc} ${100 - 32 * sc}) scale(${sc.toFixed(3)})`;
+		}
+		const [cx, cy, w, h, max] = shape === 'octagon' ? [100, 102, 132, 72, 1.15] : [45, 100, 50, 80, 0.9];
+		if (!e) {
+			const sc = Math.min(max, w / 64, h / 64);
+			return `translate(${cx - 32 * sc} ${cy - 32 * sc}) scale(${sc.toFixed(3)})`;
+		}
+		const sc = Math.min(max, w / (e.x1 - e.x0), h / (e.y1 - e.y0));
+		return `translate(${(cx - ((e.x0 + e.x1) / 2) * sc).toFixed(2)} ${(cy - ((e.y0 + e.y1) / 2) * sc).toFixed(2)}) scale(${sc.toFixed(3)})`;
+	}
 	const when = $derived(
 		date ? new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }).toUpperCase() : ''
 	);
@@ -54,24 +165,30 @@
 			<circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5" />
 			<circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6" />
 			<circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6" />
-			<text class="name" font-size={fs}><textPath href="#{uid}-top" startOffset="50%" text-anchor="middle">{upper}</textPath></text>
-			<text class="small"><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{when || 'BOSTON EXPRESS CO.'}</textPath></text>
-			<g transform="translate(62 62) scale(1.19)">{@html ICONS[d.icon]}</g>
+			<text class="name" font-size={fs} use:fit={{ max: 184, size: fs, text: upper }}><textPath href="#{uid}-top" startOffset="50%" text-anchor="middle">{upper}</textPath></text>
+			<text class="small" use:fit={{ max: 150, size: 12, text: when }}><textPath href="#{uid}-bot" startOffset="50%" text-anchor="middle">{when || 'BOSTON EXPRESS CO.'}</textPath></text>
+			<g bind:this={iconG} transform={place('circle', ext)}>{@html ICONS[d.icon]}</g>
 		{:else if d.shape === 'octagon'}
 			<path d="M62 8 H138 L192 62 V138 L138 192 H62 L8 138 V62 Z" fill="none" stroke="currentColor" stroke-width="5" />
 			<path d="M66 18 H134 L182 66 V134 L134 182 H66 L18 134 V66 Z" fill="none" stroke="currentColor" stroke-width="1.6" />
-			<text x="100" y="52" text-anchor="middle" class="name" font-size={Math.min(20, fs)}>{upper}</text>
-			<line x1="40" x2="160" y1="62" y2="62" stroke="currentColor" stroke-width="1.6" />
-			<line x1="40" x2="160" y1="142" y2="142" stroke="currentColor" stroke-width="1.6" />
-			<g transform="translate(64 66) scale(1.15)">{@html ICONS[d.icon]}</g>
-			<text x="100" y="162" text-anchor="middle" class="small">{when || `NO. ${d.serial}`}</text>
+			{#if octLines}
+				<text x="100" y="40" text-anchor="middle" class="name" font-size="15" use:fit={{ max: 80, size: 15, min: 11, text: octLines[0] }}>{octLines[0]}</text>
+				<text x="100" y="57" text-anchor="middle" class="name" font-size="15" use:fit={{ max: 104, size: 15, min: 11, text: octLines[1] }}>{octLines[1]}</text>
+			{:else}
+				<text x="100" y="56" text-anchor="middle" class="name" font-size={Math.min(20, fs)} use:fit={{ max: 96, size: Math.min(20, fs), min: 12, text: upper }}>{upper}</text>
+			{/if}
+			<line x1="34" x2="166" y1="62" y2="62" stroke="currentColor" stroke-width="1.6" />
+			<line x1="34" x2="166" y1="142" y2="142" stroke="currentColor" stroke-width="1.6" />
+			<g bind:this={iconG} transform={place('octagon', ext)}>{@html ICONS[d.icon]}</g>
+			<text x="100" y="160" text-anchor="middle" class="small" use:fit={{ max: 100, size: 12, text: when }}>{when || `NO. ${d.serial}`}</text>
 		{:else}
-			<path d="M14 40 H186 V84 A16 16 0 0 0 186 116 V160 H14 V116 A16 16 0 0 0 14 84 Z" fill="none" stroke="currentColor" stroke-width="5" />
-			<line x1="76" x2="76" y1="48" y2="152" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 4" />
-			<g transform="translate(14 70) scale(0.94)">{@html ICONS[d.icon]}</g>
-			<text x="132" y="78" text-anchor="middle" class="small">{line ? line.toUpperCase() : 'ADMIT ONE'}</text>
-			<text x="132" y="108" text-anchor="middle" class="name" font-size={Math.min(19, 640 / Math.max(6, upper.length * 6.2))}>{upper}</text>
-			<text x="132" y="138" text-anchor="middle" class="small">{when || `NO. ${d.serial}`}</text>
+			<!-- A railway ticket: the stub tears off along the perforation, with a bite at each end. -->
+			<path d="M14 40 H66 A12 12 0 0 0 90 40 H186 V160 H90 A12 12 0 0 0 66 160 H14 Z" fill="none" stroke="currentColor" stroke-width="5" />
+			<line x1="78" x2="78" y1="58" y2="142" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 4" />
+			<g bind:this={iconG} transform={place('ticket', ext)}>{@html ICONS[d.icon]}</g>
+			<text x="135" y="76" text-anchor="middle" class="small" use:fit={{ max: 90, size: 12, min: 8, text: lineText }}>{lineText}</text>
+			<text x="135" y="108" text-anchor="middle" class="name" font-size={Math.min(19, 640 / Math.max(6, upper.length * 6.2))} use:fit={{ max: 92, size: 19, min: 11, text: upper }}>{upper}</text>
+			<text x="135" y="140" text-anchor="middle" class="small" use:fit={{ max: 90, size: 12, text: when }}>{when || `NO. ${d.serial}`}</text>
 		{/if}
 	</g>
 </svg>
