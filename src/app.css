@@ -74,11 +74,13 @@ body {
 	font-variant-numeric: tabular-nums;
 	-webkit-text-size-adjust: 100%;
 }
-/* The window never scrolls: the layout's .scroll frame does (see scroller.ts). */
+/* The window never scrolls: the layout's .scroll frame does (see scroller.ts). Behind the frame the
+   page is the tab bar's colour, so if a phone ever reports its screen short, the gap reads as tab bar. */
 html,
 body {
 	height: 100%;
 	overflow: hidden;
+	background: var(--slate);
 }
 h1,
 h2,

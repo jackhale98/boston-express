@@ -166,6 +166,8 @@
 	.shell {
 		position: fixed;
 		inset: 0;
+		/* Set only in an installed iPhone app (app.html); elsewhere the edges decide. */
+		height: var(--app-h, auto);
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
@@ -173,6 +175,7 @@
 	.scroll {
 		flex: 1;
 		min-height: 0;
+		background: var(--paper);
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		-webkit-overflow-scrolling: touch;

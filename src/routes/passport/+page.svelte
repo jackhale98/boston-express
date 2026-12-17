@@ -16,6 +16,8 @@
 	let status = $state<'idle' | 'locating' | 'found' | 'far' | 'error'>('idle');
 	let found = $state<string | null>(null);
 	let distance = $state(0);
+	let nearest = $state<string | null>(null);
+	let accuracy = $state(0);
 	let errorText = $state('');
 	let train = $state('');
 
@@ -24,6 +26,8 @@
 		try {
 			const r = await passport.locate(net);
 			distance = r.distanceKm;
+			nearest = r.nearest;
+			accuracy = r.accuracyKm;
 			found = r.station;
 			status = r.station ? 'found' : 'far';
 		} catch (e) {
@@ -122,7 +126,10 @@
 	<div class="checkin">
 		{#if status === 'idle' || status === 'error' || status === 'far'}
 			<button class="btn primary" onclick={checkIn}>Check in at this station</button>
-			{#if status === 'far'}<p class="small">You’re about {distance.toFixed(1)} km from the nearest station. Check in on the platform or at the entrance.</p>{/if}
+			{#if status === 'far'}<p class="small">
+					Your phone puts you about {distance < 1 ? `${Math.round(distance * 1000 / 10) * 10} m` : `${distance.toFixed(1)} km`} from {nearest ? net.stations[nearest]?.name : 'the nearest station'}{accuracy >= 0.1 ? `, give or take ${Math.round(accuracy * 1000 / 10) * 10} m` : ''}.
+					Underground the phone can lag behind you: step to the entrance or wait a moment, then try again.
+				</p>{/if}
 			{#if status === 'error'}<p class="small">{errorText}</p>{/if}
 		{:else if status === 'locating'}
 			<p class="muted">Finding your station…</p>
