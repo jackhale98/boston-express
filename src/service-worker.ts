@@ -89,7 +89,7 @@ sw.addEventListener('fetch', (event) => {
 	);
 });
 
-// Push from the Dispatcher: cargo held or delivered while the app was closed.
+// Push from the Dispatcher: cargo running late, held or delivered while the app was closed.
 sw.addEventListener('push', (event) => {
 	let d: { title?: string; body?: string; tag?: string; url?: string } = {};
 	try {

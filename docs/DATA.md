@@ -27,7 +27,7 @@ MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──>
                                                 │  its own SQLite: network, snapshot (every 60 s), open-trip checkpoint (every 5 min)
                                                 ├──> D1: finished trips, saves, push devices (cold, queryable)
                                                 ├──> shared game engine settle() for every player with cargo moving
-                                                ├──> Web Push (VAPID, aes128gcm) when cargo is held or delivered
+                                                ├──> Web Push (VAPID, aes128gcm) when cargo runs late, is held or delivered
                                                 └──> GET /live snapshot (5 s cache) ──> every client
 ```
 

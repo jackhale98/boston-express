@@ -514,12 +514,13 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	private async notify(playerId: string, entries: LogEntry[]) {
-		const important = entries.filter((e) => e.kind === 'bad' || e.kind === 'good').slice(0, 3);
+		// Everything but routine notes: deliveries (late ones too), running late, last call, held cargo, closures, honours.
+		const important = entries.filter((e) => e.kind !== 'info').slice(0, 3);
 		if (!important.length) return;
 		try {
 			await this.pushTo(
 				playerId,
-				important.map((e) => ({ body: e.text, tag: e.shipment ?? 'bx', urgency: e.kind === 'bad' ? 'high' : 'normal' }))
+				important.map((e) => ({ body: e.text, tag: e.shipment ?? 'bx', urgency: e.kind === 'good' ? 'normal' : 'high' }))
 			);
 		} catch (err) {
 			this.push.failed++;

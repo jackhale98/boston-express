@@ -33,7 +33,7 @@
 		try {
 			await enableSync();
 			await enablePush();
-			syncNote = 'On. Your company now runs on the Dispatcher, and this device gets a notification when cargo is held or delivered.';
+			syncNote = 'On. Your company now runs on the Dispatcher, and this device gets a notification when cargo runs late, is held or is delivered.';
 		} catch (e) {
 			syncNote = (e as Error).message;
 		} finally {
@@ -177,7 +177,7 @@
 	{#if SERVER_URL}
 		<section class="group">
 			<h2>Run while the app is closed</h2>
-			<p>The Dispatcher moves your cargo while your phone is locked and tells you when a shipment is held or delivered.</p>
+			<p>The Dispatcher moves your cargo while your phone is locked and tells you when a shipment runs late, is held or is delivered.</p>
 			<p class="muted">On iPhone, add the app to your Home Screen first; notifications only reach installed web apps there.</p>
 			{#if sync.on || syncWanted()}
 				<p>
