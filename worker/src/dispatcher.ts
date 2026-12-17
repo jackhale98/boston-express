@@ -16,7 +16,7 @@ import { fetchNetwork, mbtaGet, setMbtaBase } from './network';
 import { sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, type FinishedTrip, type OpenTrip } from './trips';
 
-const NIGHT_START = 90; // 1:30 am, minutes after midnight, Boston
+const NIGHT_START = 90; // 1:30 am, minutes after midnight, Boston: slow polling starts
 const NIGHT_END = 285; // 4:45 am
 const NETWORK_MAX_AGE = 24 * 3600_000;
 const CHECKPOINT_MS = 5 * 60_000;
@@ -128,18 +128,16 @@ export class Dispatcher extends DurableObject<Env> {
 
 	private nextAlarm(now: number): number {
 		const m = bostonMinutes(now);
-		if (m >= NIGHT_START && m < NIGHT_END) return now + Math.max(60_000, (NIGHT_END - m) * 60_000);
+		// Overnight the few trains still finishing their runs change slowly: look every two minutes.
+		if (m >= NIGHT_START && m < NIGHT_END) return now + 120_000;
 		return now + this.tickMs();
 	}
 
 	async alarm(): Promise<void> {
 		const now = Date.now();
 		try {
-			const m = bostonMinutes(now);
-			if (!(m >= NIGHT_START && m < NIGHT_END)) {
-				await this.refresh(now);
-				await this.settlePlayers(now);
-			}
+			await this.refresh(now);
+			await this.settlePlayers(now);
 		} catch (e) {
 			console.error('dispatcher tick failed', e);
 		} finally {

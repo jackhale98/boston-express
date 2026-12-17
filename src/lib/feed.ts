@@ -101,10 +101,13 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 	const trips = new Map<string, Res>();
 	for (const r of doc.included ?? []) if (r.type === 'trip') trips.set(r.id, r);
 	const next: Record<string, Vehicle> = {};
+	const now = Date.now();
 	for (const v of doc.data) {
 		const a = v.attributes;
 		const routeId = rel(v, 'route');
 		if (!routeId || !routeIds.has(routeId)) continue;
+		// A train that hasn't reported for a quarter of an hour has finished for the night or lost its signal.
+		if (a.updated_at && now - Date.parse(a.updated_at) > 15 * 60_000) continue;
 		const tripId = rel(v, 'trip');
 		let stop = parentOfStop(net, rel(v, 'stop'));
 		if (!stop && a.latitude) stop = nearest(net, a.latitude, a.longitude, routeId);
