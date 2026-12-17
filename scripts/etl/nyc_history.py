@@ -215,7 +215,7 @@ def query(dataset: str, params: dict, page: int = 50000) -> list[dict]:
         url = PORTAL + dataset + ".json?" + urllib.parse.urlencode(p)
         for attempt in range(4):
             try:
-                with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=180) as res:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=300) as res:
                     batch = json.load(res)
                 break
             except Exception as err:  # noqa: BLE001 - the portal is sometimes slow; try again, then give up
@@ -236,48 +236,73 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
 
-    since_month = "2019-01-01T00:00:00"
-    print("Timekeeping and waits", flush=True)
-    otp = query(OTP, {"$where": f"month >= '{since_month}'"})
-    journey = query(JOURNEY, {"$where": f"month >= '{since_month}'"})
-    lines = build_lines(otp, journey)
-
-    print("Trip times", flush=True)
-    latest = query(RUNTIMES, {"$select": "max(month) as m"})[0]["m"]
-    runtimes = build_runtimes(query(RUNTIMES, {"$where": f"month = '{latest}' AND schedule_day_type = 'Weekday'"}))
-
-    print("Riders", flush=True)
-    last = query(RIDERS, {"$select": "max(transit_timestamp) as t"})[0]["t"][:10]
-    end = date.fromisoformat(last)
-    start = end - timedelta(days=a.days - 1)
-    span = f"transit_timestamp >= '{start}T00:00:00' AND transit_timestamp < '{end + timedelta(days=1)}T00:00:00'"
-    daily = query(RIDERS, {"$select": "date_trunc_ymd(transit_timestamp) as day, sum(ridership) as riders", "$where": span, "$group": "day"})
-    stations = query(
-        RIDERS,
-        {
-            "$select": "station_complex_id, station_complex, borough, avg(latitude) as lat, avg(longitude) as lon, sum(ridership) as riders",
-            "$where": span,
-            "$group": "station_complex_id, station_complex, borough",
-        },
-    )
-    weekday_span = span + " AND date_extract_dow(transit_timestamp) between 1 and 5"
-    hourly = query(
-        RIDERS,
-        {"$select": "station_complex_id, date_extract_hh(transit_timestamp) as hour, sum(ridership) as riders", "$where": weekday_span, "$group": "station_complex_id, hour"},
-    )
-    weekdays = sum(1 for i in range(a.days) if (start + timedelta(days=i)).weekday() < 5)
-    riders = build_riders(daily, stations, hourly, weekdays)
-
-    files = {"lines.json": lines, "runtimes.json": runtimes, "riders.json": riders}
-    for name, data in files.items():
+    def save(name: str, data) -> None:
         (a.out / name).write_text(json.dumps(data, separators=(",", ":")))
+
+    def keep(name: str):
+        try:
+            return json.loads((a.out / name).read_text())
+        except Exception:  # noqa: BLE001 - no earlier file
+            return None
+
+    # Each part is written as soon as it's built, and a part the portal fails on keeps last night's file,
+    # so one slow query (the riders, over millions of rows) can't cost the others.
+    lines = runtimes = riders = None
+    since_month = "2019-01-01T00:00:00"
+    try:
+        print("Timekeeping and waits", flush=True)
+        otp = query(OTP, {"$where": f"month >= '{since_month}'"})
+        journey = query(JOURNEY, {"$where": f"month >= '{since_month}'"})
+        lines = build_lines(otp, journey)
+        save("lines.json", lines)
+    except Exception as err:  # noqa: BLE001
+        print(f"::warning::timekeeping not refreshed: {err}", flush=True)
+        lines = keep("lines.json")
+
+    try:
+        print("Trip times", flush=True)
+        latest = query(RUNTIMES, {"$select": "max(month) as m"})[0]["m"]
+        runtimes = build_runtimes(query(RUNTIMES, {"$where": f"month = '{latest}' AND schedule_day_type = 'Weekday'"}))
+        save("runtimes.json", runtimes)
+    except Exception as err:  # noqa: BLE001
+        print(f"::warning::trip times not refreshed: {err}", flush=True)
+        runtimes = keep("runtimes.json")
+
+    try:
+        print("Riders", flush=True)
+        last = query(RIDERS, {"$select": "max(transit_timestamp) as t"})[0]["t"][:10]
+        end = date.fromisoformat(last)
+        start = end - timedelta(days=a.days - 1)
+        span = f"transit_timestamp >= '{start}T00:00:00' AND transit_timestamp < '{end + timedelta(days=1)}T00:00:00'"
+        daily = query(RIDERS, {"$select": "date_trunc_ymd(transit_timestamp) as day, sum(ridership) as riders", "$where": span, "$group": "day"})
+        stations = query(
+            RIDERS,
+            {
+                "$select": "station_complex_id, station_complex, borough, avg(latitude) as lat, avg(longitude) as lon, sum(ridership) as riders",
+                "$where": span,
+                "$group": "station_complex_id, station_complex, borough",
+            },
+        )
+        weekday_span = span + " AND date_extract_dow(transit_timestamp) between 1 and 5"
+        hourly = query(
+            RIDERS,
+            {"$select": "station_complex_id, date_extract_hh(transit_timestamp) as hour, sum(ridership) as riders", "$where": weekday_span, "$group": "station_complex_id, hour"},
+        )
+        weekdays = sum(1 for i in range(a.days) if (start + timedelta(days=i)).weekday() < 5)
+        riders = build_riders(daily, stations, hourly, weekdays)
+        save("riders.json", riders)
+    except Exception as err:  # noqa: BLE001
+        print(f"::warning::riders not refreshed: {err}", flush=True)
+        riders = keep("riders.json")
+
+    names = [n for n in ("lines.json", "runtimes.json", "riders.json") if (a.out / n).exists()]
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "MTA, via data.ny.gov",
-        "lines": len(lines),
-        "runtimesMonth": runtimes["month"],
-        "riders": {"from": riders["from"], "to": riders["to"], "stations": len(riders["stations"])},
-        "files": {n: (a.out / n).stat().st_size for n in files},
+        "lines": len(lines or {}),
+        "runtimesMonth": (runtimes or {}).get("month"),
+        "riders": {"from": (riders or {}).get("from"), "to": (riders or {}).get("to"), "stations": len((riders or {}).get("stations", []))},
+        "files": {n: (a.out / n).stat().st_size for n in names},
     }
     (a.out / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")))
     print(json.dumps(manifest), flush=True)
