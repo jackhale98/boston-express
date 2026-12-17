@@ -188,6 +188,43 @@ export function directionFromStops(net: Network, routeId: string, a: string, b: 
 	return null;
 }
 
+/**
+ * Which line a train runs on. The subway feeds say; the railroads' often leave the route out (the Long Island
+ * Rail Road's positions and Metro-North's both do), so then it is read from the trip's update, and failing that
+ * from its stops: the line with a pattern calling at the most of them, in order. Null when nothing fits.
+ */
+export function routeFor(net: Network, ids: RtIds, trip: RtTrip, tu: { trip?: RtTrip; stops: RtStopTime[] } | undefined, routeIds: Set<string>): string | null {
+	for (const raw of [trip.routeId, tu?.trip?.routeId]) {
+		if (raw && routeIds.has(ids.route(raw))) return ids.route(raw);
+	}
+	if (!tu?.stops.length) return null;
+	const stations: string[] = [];
+	for (const s of tu.stops) {
+		const st = stationOf(net, ids, s.stopId);
+		if (st && stations.at(-1) !== st) stations.push(st);
+	}
+	if (!stations.length) return null;
+	let best: string | null = null,
+		bestN = 0;
+	for (const p of net.patterns) {
+		if (!routeIds.has(p.routeId) || !p.routeId.startsWith(ids.route(''))) continue;
+		let n = 0,
+			at = -1;
+		for (const st of stations) {
+			const i = p.stops.indexOf(st, at + 1);
+			if (i > at) {
+				n++;
+				at = i;
+			}
+		}
+		if (n > bestN) {
+			bestN = n;
+			best = p.routeId;
+		}
+	}
+	return bestN >= Math.min(2, stations.length) ? best : null;
+}
+
 const STATUS = ['INCOMING_AT', 'STOPPED_AT', 'IN_TRANSIT_TO'] as const;
 const P = (id: string) => `nyc:${id}`;
 
@@ -251,8 +288,9 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				skip('no trip', e);
 				continue;
 			}
-			const routeId = ids.route(trip.routeId);
-			if (!routeIds.has(routeId)) {
+			const tu = updates.get(trip.tripId);
+			const routeId = routeFor(net, ids, trip, tu, routeIds);
+			if (!routeId) {
 				skip('route', e);
 				continue;
 			}
@@ -267,7 +305,6 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				skip('future', e);
 				continue;
 			}
-			const tu = updates.get(trip.tripId);
 			const rawStop = vp.stopId ?? tu?.stops[0]?.stopId;
 			const stop = stationOf(net, ids, rawStop);
 			if (!stop) {
@@ -370,8 +407,8 @@ export function nycDepartures(
 		for (const e of f.entities) {
 			const tu = e.trip;
 			if (!tu || !tu.stops.length) continue;
-			const routeId = ids.route(tu.trip.routeId);
-			if (!routeIds.has(routeId)) continue;
+			const routeId = routeFor(net, ids, tu.trip, tu, routeIds);
+			if (!routeId) continue;
 			const lastRaw = tu.stops[tu.stops.length - 1].stopId;
 			const last = stationOf(net, ids, lastRaw) ?? ids.stop(lastRaw);
 			const headsign = net.stations[last]?.name ?? '';

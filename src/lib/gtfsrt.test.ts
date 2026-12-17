@@ -121,4 +121,18 @@ describe('the railroads from GTFS-realtime', () => {
 		const d = nycDepartures([decodeFeed(feed(tuIn))], rail, NOW * 1000, undefined, undefined, ids);
 		expect(d['nyc:LI102']?.[0]).toMatchObject({ routeId: 'nyc:CR-LI1', direction: 1, headsign: 'Penn Station' });
 	});
+
+	it('works out the line from the stops when the feed leaves the route out, as both railroads do', () => {
+		const tu = [...sfield(1, 'u2'), ...sfield(3, [...sfield(1, plain('GO1', '')), ...sfield(2, stu('102', NOW + 60)), ...sfield(2, stu('27', NOW + 1500))])];
+		// Metro-North-style: no route and no stop on the position either.
+		const vp = [...sfield(1, 'v2'), ...sfield(4, [...sfield(1, plain('GO1', '')), ...vfield(5, NOW - 10)])];
+		const v = nycVehicles([decodeFeed(feed(tu, vp))], rail, {}, NOW * 1000, ids);
+		expect(v['nyc:LIGO1']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102', direction: 0, headsign: 'Babylon' });
+		const d = nycDepartures([decodeFeed(feed(tu))], rail, NOW * 1000, undefined, undefined, ids);
+		expect(d['nyc:LI102']?.[0]).toMatchObject({ routeId: 'nyc:CR-LI1', direction: 0 });
+		// A trip whose stops match no line is still left out.
+		const stray = [...sfield(1, 'u3'), ...sfield(3, [...sfield(1, plain('X', '')), ...sfield(2, stu('999', NOW + 60))])];
+		const vs = [...sfield(1, 'v3'), ...sfield(4, [...sfield(1, plain('X', '')), ...vfield(5, NOW - 10)])];
+		expect(Object.keys(nycVehicles([decodeFeed(feed(stray, vs))], rail, {}, NOW * 1000, ids))).toEqual([]);
+	});
 });
