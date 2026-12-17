@@ -50,7 +50,7 @@ Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 r
 - `src/lib/components/`: the map (`RailMap`), line strips, stamps, charts.
 - `worker/`: the Dispatcher. A Durable Object watches the trains and settles every company, with D1 storage, Web Push, passkey accounts and the MBTA pass-through.
 - `scripts/etl/`: Almanac and survey-map builders. `scripts/sim/`: the balance simulator.
-- `static/welcome/`: the front page.
+- `static/welcome/`: the front page. Its hero map is drawn by `scripts/welcome/hero.py` from the 1903 survey sheets and `scripts/welcome/lines.json`, which `.github/workflows/welcome-map.yml` fetches from the MBTA when `scripts/welcome/fetch-lines.mjs` changes.
 
 **Docs:**
 - [docs/GAME.md](docs/GAME.md): game design and numbers.

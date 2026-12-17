@@ -124,6 +124,16 @@
 	.card .track b { font-weight: 600; }
 	.card .track .small { color: var(--ink-2); }
 	.card .flag { width: 10px; height: 10px; border-radius: 1px; background: var(--caution); flex: none; align-self: center; }
+	.card .margin { margin: 2px 0 10px; }
+	.card .margin figcaption { margin-bottom: 4px; }
+	.card .margin .plot { position: relative; }
+	.card .margin svg { display: block; width: 100%; height: 44px; overflow: visible; }
+	.card .margin .ahead { fill: color-mix(in srgb, var(--signal) 20%, transparent); }
+	.card .margin .behind { fill: color-mix(in srgb, var(--oxblood) 22%, transparent); }
+	.card .margin .deadline { stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 1; stroke-dasharray: 3 3; }
+	.card .margin .trace { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+	.card .margin .dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--caution); }
+	.card .margin .now { margin-top: 4px; text-align: right; color: var(--ink-2); }
 	.card .strip { position: relative; height: 22px; margin: 4px 8px 0; }
 	.card .rail { position: absolute; left: 0; right: 0; top: 10px; height: 3px; background: var(--ink-2); }
 	.card .stop { position: absolute; top: 7px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-2); box-sizing: border-box; }
@@ -174,6 +184,10 @@
 	.kit .pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 40%; }
 	.kit figcaption { padding-top: 14px; }
 	.kit h3 { font-size: 1.7rem; margin-bottom: 4px; }
+	.kit .strip-pic { display: flex; align-items: center; justify-content: center; }
+	.kit .redline { width: 100%; height: 100%; max-width: 340px; padding: 6px 0; }
+	.kit .redline .st { font: 400 15px var(--body); fill: var(--ink); }
+	.kit .redline .no { font: 400 12px var(--body); fill: var(--ink-2); }
 	.kit .where { font: 700 1.05rem/1 var(--display); color: var(--lamp); margin-bottom: 10px; }
 	.kit .depart { background: var(--slate); padding: 14px 16px; }
 	.depart ol, .chart ol { list-style: none; margin: 0; padding: 0; }
@@ -210,7 +224,7 @@
 		.plate .wrap { position: static; padding: 0; }
 		.bill { position: relative; right: auto; bottom: auto; width: auto; margin: -64px 18px 0; transform: rotate(-1deg); }
 		.plate { margin-bottom: 0; }
-		.plate img { height: 300px; object-position: 58% 45%; }
+		.plate img { height: 300px; object-position: 22% 45%; }
 		.plate .credit { top: 8px; bottom: auto; }
 		.beats { padding-top: 58px; }
 	}
@@ -250,7 +264,7 @@
 			<a class="btn" href="../">Take your first job</a>
 		</div>
 		<div class="plate">
-			<img src="map.jpg" srcset="map-small.jpg 762w, map.jpg 1526w" sizes="100vw" alt="Today’s subway lines drawn over the U.S. Geological Survey map of Boston from 1903" />
+			<img src="map.jpg" srcset="map-small.jpg 762w, map.jpg 1526w" sizes="100vw" alt="Today’s subway, Silver Line and ferries drawn over the U.S. Geological Survey map of Boston from 1903, with a job’s route marked on the B branch from Government Center to Babcock Street" />
 			<span class="credit">Today’s lines on the 1903 survey of Boston</span>
 			<div class="wrap">
 				<article class="bill" aria-live="polite" aria-label="A sample job on a train running now">
@@ -296,6 +310,14 @@
 						<header><h3>5 hat boxes</h3><span class="muted small">Parcels</span></header>
 						<p class="trip">Government Center to <b>Babcock Street</b>. <span class="muted">For Beacon Hill Milliners.</span></p>
 						<p class="track close"><span class="flag"></span><b>Cutting it close, about 4 min to spare.</b> <span class="small">Arrives in 14 to 19 min. 25 of 44 min used.</span></p>
+						<figure class="margin">
+							<figcaption class="small muted">Time to spare, since it was taken</figcaption>
+							<div class="plot">
+								<svg viewBox="0 0 100 40" preserveAspectRatio="none"><defs><clipPath id="m-up"><rect x="0" y="0" width="100" height="20"/></clipPath><clipPath id="m-down"><rect x="0" y="20" width="100" height="20"/></clipPath></defs><path class="ahead" clip-path="url(#m-up)" d="M0.00 2.61L8.00 2.61L16.00 4.54L24.00 6.47L32.00 10.34L36.00 14.20L40.00 18.07L44.00 21.93L48.00 23.86L52.00 21.93L56.00 18.07L64.00 16.14L72.00 14.20L80.00 14.20L88.00 12.27L100.00 12.27L100.00 20L0.00 20Z"/><path class="behind" clip-path="url(#m-down)" d="M0.00 2.61L8.00 2.61L16.00 4.54L24.00 6.47L32.00 10.34L36.00 14.20L40.00 18.07L44.00 21.93L48.00 23.86L52.00 21.93L56.00 18.07L64.00 16.14L72.00 14.20L80.00 14.20L88.00 12.27L100.00 12.27L100.00 20L0.00 20Z"/><line class="deadline" x1="0" x2="100" y1="20" y2="20" vector-effect="non-scaling-stroke"/><path class="trace" vector-effect="non-scaling-stroke" d="M0.00 2.61L8.00 2.61L16.00 4.54L24.00 6.47L32.00 10.34L36.00 14.20L40.00 18.07L44.00 21.93L48.00 23.86L52.00 21.93L56.00 18.07L64.00 16.14L72.00 14.20L80.00 14.20L88.00 12.27L100.00 12.27"/></svg>
+								<span class="dot" style="left:100%;top:30.7%"></span>
+							</div>
+							<p class="now small">4 min to spare</p>
+						</figure>
 						<div class="strip"><div class="rail"></div><span class="stop end" style="left:0.00%" title="Government Center"></span><span class="stop" style="left:9.09%" title="Park Street"></span><span class="stop" style="left:18.18%" title="Boylston"></span><span class="stop" style="left:27.27%" title="Arlington"></span><span class="stop" style="left:36.36%" title="Copley"></span><span class="stop" style="left:45.45%" title="Hynes Convention Center"></span><span class="stop" style="left:54.55%" title="Kenmore"></span><span class="stop" style="left:63.64%" title="Blandford Street"></span><span class="stop" style="left:72.73%" title="Boston University East"></span><span class="stop" style="left:81.82%" title="Boston University Central"></span><span class="stop" style="left:90.91%" title="Amory Street"></span><span class="stop end" style="left:100.00%" title="Babcock Street"></span><span class="crate" style="left:59.09%"></span></div>
 						<div class="ends small muted"><span>Government Center</span><span>Babcock Street</span></div>
 						<p class="lot">Aboard Green Line B toward Boston College, between Kenmore and Blandford Street. Next stop Blandford Street, 4 stops to go. <u>Show on map</u></p>
@@ -350,8 +372,8 @@
 			<h2>Plus the whole railway in your pocket</h2>
 			<div class="cols">
 				<figure>
-					<div class="pic"><img src="map-small.jpg" alt="Today’s lines drawn on the 1903 survey" loading="lazy" /></div>
-					<figcaption><h3>The board</h3><p>Every train, live, on the old survey.</p></figcaption>
+					<div class="pic strip-pic"><svg class="redline" viewBox="44 22 220 182" role="img" aria-label="A stretch of the Red Line on the board: Harvard to Park Street, three trains each way between the stations"><line x1="96" y1="30" x2="96" y2="196" stroke="#da291c" stroke-width="5" stroke-linecap="round"/><circle cx="96" cy="44" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="49" class="st">Harvard</text><circle cx="96" cy="78" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="83" class="st">Central</text><circle cx="96" cy="112" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="117" class="st">Kendall/MIT</text><circle cx="96" cy="146" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="151" class="st">Charles/MGH</text><circle cx="96" cy="180" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="185" class="st">Park Street</text><circle cx="70" cy="44" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="70" cy="44" r="2.6" fill="#1d2a23"/><path d="M81 41L89 41L85 48Z" fill="#da291c"/><text x="60" y="48" class="no" text-anchor="end">1958</text><circle cx="70" cy="95" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="70" cy="95" r="2.6" fill="#1d2a23"/><path d="M81 92L89 92L85 99Z" fill="#da291c"/><text x="60" y="99" class="no" text-anchor="end">1730</text><circle cx="70" cy="146" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="70" cy="146" r="2.6" fill="#1d2a23"/><path d="M81 143L89 143L85 150Z" fill="#da291c"/><text x="60" y="150" class="no" text-anchor="end">1944</text><circle cx="122" cy="61" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="122" cy="61" r="2.6" fill="#1d2a23"/><path d="M133 64L141 64L137 57Z" fill="#da291c"/><text x="146" y="65" class="no" text-anchor="start">1885</text><circle cx="122" cy="112" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="122" cy="112" r="2.6" fill="#1d2a23"/><path d="M133 115L141 115L137 108Z" fill="#da291c"/><text x="146" y="116" class="no" text-anchor="start">1869</text><circle cx="122" cy="163" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="122" cy="163" r="2.6" fill="#1d2a23"/><path d="M133 166L141 166L137 159Z" fill="#da291c"/><text x="146" y="167" class="no" text-anchor="start">1827</text></svg></div>
+					<figcaption><h3>The board</h3><p>Every train on every line, live: which way it’s headed and where it is.</p></figcaption>
 				</figure>
 				<figure>
 					<div class="pic depart" aria-label="An example departure board for Park Street">
