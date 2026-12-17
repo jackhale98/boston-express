@@ -20,15 +20,22 @@ import {
 	type VehicleView
 } from '../../src/lib/game/engine.ts';
 import { BOSTON } from '../../src/lib/game/city/boston.ts';
+import { NEW_YORK } from '../../src/lib/game/city/nyc.ts';
+import { readFileSync } from 'node:fs';
+import type { Network } from '../../src/lib/netbuild.ts';
 import { bostonClock, kindTier, levelTier, tierIndex, unlocked, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
 
-/** The simulator plays Boston's pack on a synthetic Boston-shaped city. */
-const CITY = BOSTON;
+/**
+ * By default the simulator plays Boston's pack on a synthetic Boston-shaped city. CITY=nyc plays New York's
+ * pack on New York's real network (static/data/cities/nyc/network.json), with the same synthetic trains.
+ */
+const SIM = process.env.CITY ?? 'boston';
+const CITY = SIM === 'nyc' ? NEW_YORK : BOSTON;
 import { isCityRail } from '../../src/lib/netbuild.ts';
 import { buildGraph, legMinutes, WAIT } from '../../src/lib/game/routing.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
 import { cityNet } from './city.ts';
-import { scheduleDay, vehiclesAt } from './trains.ts';
+import { scheduleDay, useNetwork, vehiclesAt } from './trains.ts';
 
 const DAYS = Number(process.argv[2] ?? 14);
 /** LATE=1 adds a short last-call session just before the trains stop. */
@@ -36,7 +43,12 @@ const LATE = process.env.LATE === '1';
 /** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
 const AWAY = (process.env.AWAY ?? '').split('-').map(Number);
 const away = (day: number) => AWAY.length === 2 && day >= AWAY[0] && day <= AWAY[1];
-const net = cityNet();
+const net: Network = SIM === 'nyc' ? (JSON.parse(readFileSync('static/data/cities/nyc/network.json', 'utf8')) as Network) : cityNet();
+if (SIM !== 'boston') useNetwork(net);
+/** Lines that lose a stretch on bad days, the station whose elevator fails, and the line a charter goes to. */
+const TROUBLE = SIM === 'nyc' ? ['nyc:A', 'nyc:4', 'nyc:L', 'nyc:7'] : ['Red', 'Orange', 'Blue', 'Green'];
+const LIFT = SIM === 'nyc' ? 'nyc:127' : 'Dtx';
+const CHARTER = SIM === 'nyc' ? 'nyc:A' : 'Red';
 const graph = buildGraph(net);
 const START = Date.parse('2026-12-14T10:00:00Z'); // Monday 05:00 Boston
 
@@ -97,7 +109,7 @@ interface Result {
 
 function play(st: Strategy, seed: number): Result {
 	const r = rng(seed);
-	let s: GameState = newGame(START);
+	let s: GameState = newGame(START, CITY.id);
 	const ctx = (now: number): Ctx => ({ city: CITY, net, graph, now });
 	const res: Result = {
 		strategy: st,
@@ -143,13 +155,13 @@ function play(st: Strategy, seed: number): Result {
 		// Disruptions: half of days lose a stretch of one line for 45 minutes; some days an elevator fails.
 		const alerts: { a: AlertView; from: number; to: number }[] = [];
 		if (r() < 0.5) {
-			const line = ['Red', 'Orange', 'Blue', 'Green'][Math.floor(r() * 4)];
+			const line = TROUBLE[Math.floor(r() * 4)];
 			const pat = net.patterns.find((p) => p.routeId === line)!;
 			const i = 1 + Math.floor(r() * (pat.stops.length - 3));
 			const from = dayStart + (2 + r() * 14) * 3600_000;
 			alerts.push({ a: { id: `s${d}`, effect: r() < 0.5 ? 'SUSPENSION' : 'SHUTTLE', severity: 7, routes: [line], stops: pat.stops.slice(i, i + 3), short: 'Service suspended', lifecycle: 'NEW' }, from, to: from + 45 * 60_000 });
 		}
-		if (r() < 0.3) alerts.push({ a: { id: `e${d}`, effect: 'ELEVATOR_CLOSURE', severity: 3, routes: [], stops: ['Dtx'], short: 'Elevator out', lifecycle: 'NEW' }, from: dayStart, to: dayStart + 86_400_000 });
+		if (r() < 0.3) alerts.push({ a: { id: `e${d}`, effect: 'ELEVATOR_CLOSURE', severity: 3, routes: [], stops: [LIFT], short: 'Elevator out', lifecycle: 'NEW' }, from: dayStart, to: dayStart + 86_400_000 });
 		const sessions = away(d + 1)
 			? []
 			: [
@@ -218,7 +230,7 @@ function play(st: Strategy, seed: number): Result {
 					}
 				}
 			}
-			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: 'Red' }, now);
+			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: CHARTER }, now);
 			if (unlocked(CITY, s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
 			if (unlocked(CITY, s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
 			const rescues = rescueContracts(net, graph, day, live);
@@ -296,7 +308,7 @@ function play(st: Strategy, seed: number): Result {
 
 // How real are the route choices? Sample the board's contracts over a fortnight.
 {
-	const s0 = newGame(START);
+	const s0 = newGame(START, CITY.id);
 	let n = 0,
 		multi = 0,
 		cheapFast = 0,
@@ -331,7 +343,7 @@ function play(st: Strategy, seed: number): Result {
 
 // The same, for a company holding the Street routes and Harbor charters, over the whole board.
 {
-	const s0 = { ...newGame(START), tier: tierIndex(CITY, 'harbor') };
+	const s0 = { ...newGame(START, CITY.id), tier: SIM === 'boston' ? tierIndex(CITY, 'harbor') : CITY.ladder.length - 1 };
 	let n = 0,
 		multi = 0,
 		cheapFast = 0,

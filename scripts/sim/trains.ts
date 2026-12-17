@@ -2,9 +2,14 @@
 import type { VehicleView } from '../../src/lib/game/engine.ts';
 import { legMinutes } from '../../src/lib/game/routing.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
+import type { Network } from '../../src/lib/netbuild.ts';
 import { cityNet } from './city.ts';
 
-const net = cityNet();
+let net: Network = cityNet();
+/** Play on another network (a real city's) instead of the synthetic one. */
+export function useNetwork(n: Network) {
+	net = n;
+}
 // ---------- trains ----------
 export const HEADWAY: Record<string, number> = { subway: 8, light: 10, commuter: 55, bus: 10, ferry: 50 };
 export interface Run {
