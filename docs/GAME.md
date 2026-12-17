@@ -25,11 +25,11 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 
 **The ledger and lifetime totals.** The ledger keeps the last 60 service days of jobs line by line (`LEDGER_KEEP_DAYS`). On every settle, `foldLedger` moves older lines into `totals`, which hold lifetime counts city by city: deliveries, on-time jobs, mail runs, rescues, events, crates, commuter runs, the lines ridden and the stations delivered to. Anything lifelong, such as charter progress, milestones and "a station you've never delivered to", reads `totalsOf(s, city)` as well as the kept lines, so trimming never costs a player progress. Anything per day or per week reads only the kept lines. This keeps a save small however long it is played: D1 caps a row at about 2 MB, and the whole save is sent on each sync.
 
-**Cities in a save.** A company has a home city (`city`, Boston for every save before engine 7) where its own charter (`tier`) applies, and may hold offices elsewhere (`offices`), each with its own charter on that city's ladder. `tierIn(s, city)` gives the charter in any city, -1 where there's no office. The engine plays one city at a time, named by `ctx.city` (its network is `ctx.net`): jobs, services, branches and charters follow that city's ladder, and a city's charters rise on the work done there (ledger lines and shipments outside the home city carry their `city`). Improvements, Dispatcher rules and mail routes belong to the whole company and follow the home city's ladder. Networks name their city (`net.city`), which job generation uses for clients. Opening an office, the server running more than one city, and the city switcher are still to come.
+**Cities in a save.** A company has a home city (`city`, Boston for every save before engine 7) where its own charter (`tier`) applies, and may hold offices elsewhere (`offices`), each with its own charter on that city's ladder. `tierIn(s, city)` gives the charter in any city, -1 where there's no office. The engine plays one city at a time, named by `ctx.city` (its network is `ctx.net`): jobs, services, branches and charters follow that city's ladder, and a city's charters rise on the work done there (ledger lines and shipments outside the home city carry their `city`). Improvements, Dispatcher rules and mail routes belong to the whole company and follow the home city's ladder. Networks name their city (`net.city`), which job generation uses for clients. A company opens an office in another city from its home city's Dispatcher rules charter; the server runs every city, and the masthead switches between them.
 
 **The log.** Each entry has an `id` (counting up per company) and a `code` such as `delivered`, `held` or `running-late`; its colour and whether it is worth a notification follow from the code (`LOG_CODES`, `NOTIFY_CODES`). Code reads codes, never the wording. To add an event, add a code there and log it.
 
-**Saves.** Saves carry `ENGINE_VERSION` (now 6). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
+**Saves.** Saves carry `ENGINE_VERSION` (now 8). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
 
 **What the server checks.** The app plans jobs and routes itself, so play is instant. On the Dispatcher, `settle()` gets an `authority` in its context (`src/lib/game/offers.ts`): the server's own copy of every job it offered (rebuilt from the day's seeds, plus live and rescue jobs it saw in the last 45 minutes) and of the week's mail routes. An `accept` uses the server's copy of the job and re-plans the route, matching the chosen one by its lines, stops and service, so a doctored job, fare or leg changes nothing. Upgrades, charters and rules are checked by the engine everywhere. A company is uploaded once, when it first goes on the Dispatcher, and checked for shape (`checkUpload`); after that it changes only through events. The server records `checkedSince`, the time from which every change went through it, for leaderboards. Ticket-book stamps still come from the device.
 
@@ -59,8 +59,8 @@ The cheap option is genuinely slower and often misses full pay (57% of the time 
 ## Trouble on the network
 
 - **Suspensions and shuttle buses** block a leg; cargo waiting for them is held until rerouted (Dispatcher rules can reroute automatically).
-- **Station closures** block loading at that station only.
-- **Elevator outages** stop heavy freight loading or changing there, unless you have a freight hoist or a branch office there.
+- **Station closures** block loading at that station only. A job starting at a closed station offers no route until it reopens.
+- **Elevator outages** stop heavy freight loading or changing there, unless you have a freight hoist (which adds its minutes, at the pickup as well as at a change) or a branch office there. Without either, a heavy job starting there offers no route.
 - **Packed trains** carry less, unless you paid for priority loading.
 - **Weather and conditions:**
   - Rush hour pays 1.15× but cuts capacity to 0.75×.
@@ -86,14 +86,14 @@ Nine tiers, each adding a kind of freight and a rule, not just bigger numbers:
 
 Buses and boats can only be booked once the company holds that tier. Ferries are placed from the day's timetable when they don't report live positions, and are shown as "by the timetable". Saves from before these tiers (engine 4) move onto the new ladder and are told what came with them.
 
-Upgrades cost base × 1.25^level × (1 + level). The first two levels of each come with its own charter, and each later pair with the charter two steps on (never later than Dispatcher rules), so the company's power grows with what it may carry:
+Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rush jobs. The first two levels of each come with its own charter, and each later pair with the charter two steps on (never later than Dispatcher rules), so the company's power grows with what it may carry:
 
 | Upgrade | Base | Levels | Effect |
 | --- | --- | --- | --- |
 | Porters | $60 | 6 | More crates per lot; handling at changes from 5 minutes down to 1 |
 | Depot | $110 | 5 | More shipments in flight at once |
 | Telegraph office | $80 | 5 | On-time bonus; tighter arrival estimates; live predictions; sees upcoming alerts |
-| Insurance | $90 | 3 | Late-pay floor from 25% upward; refunds |
+| Insurance | $90 | 3 | Late-pay floor from 25% upward; part of the tariff back on a delivery more than twice its window |
 | Wagons | $150 | 4 | Cart links between nearby stations; past shuttle buses |
 | Freight hoist | $130 | 3 | Heavy freight past a broken elevator, at a time cost |
 | Cold storage | $110 | 4 | Longer windows for perishables and VIP |

@@ -50,7 +50,10 @@ export const UPGRADES: Record<UpgradeKey, { name: string; base: number; max: num
 		name: 'Insurance',
 		base: 90,
 		max: 3,
-		blurb: (l) => (l ? `Late deliveries never pay less than ${Math.round(payFloor(l) * 100)}%, and ${Math.round(refundShare(l) * 100)}% of the tariff comes back` : 'No cover: very late work pays a quarter')
+		blurb: (l) =>
+			l
+				? `Late deliveries never pay less than ${Math.round(payFloor(l) * 100)}%, and ${Math.round(refundShare(l) * 100)}% of the tariff comes back when one takes more than twice its window`
+				: 'No cover: very late work pays a quarter'
 	},
 	wagons: {
 		name: 'Wagons',

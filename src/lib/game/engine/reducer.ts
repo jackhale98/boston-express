@@ -53,7 +53,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			s.cash -= tariff;
 			s.taken.push(c.id);
 			if (s.taken.length > 200) s.taken = s.taken.slice(-200);
-			startShipment(s, ctx, c, option, tariff, conditions(ctx.now, alerts));
+			startShipment(s, ctx, c, option, tariff, conditions(ctx.now, alerts), alerts);
 			log(s, ctx, 'took', `Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.`, `S${s.seq}`);
 			break;
 		}

@@ -40,7 +40,9 @@ export function routeOptionsFor(
 		if (kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 	}
 	for (const b of s.branches ?? []) noHandling.delete(b.station); // your own clerks carry it up the stairs
-	noHandling.delete(from);
+	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
+	// with no hoist) has no route: offering one would only strand it at the door.
+	if (noHandling.has(from)) return [];
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
 	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather } = {
 		avoidRoutes,

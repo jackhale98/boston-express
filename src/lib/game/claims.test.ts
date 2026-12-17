@@ -1,0 +1,288 @@
+// What the game tells players about trouble on the network and the rules of pay, checked against the engine
+// itself: each claim in docs/GAME.md ("Trouble on the network", service levels, upgrades) plays out here
+// through settle(), on a toy network, with the trains and alerts placed by hand.
+import { describe, expect, it } from 'vitest';
+import type { Network } from '../network.svelte';
+import { BOSTON } from './city/boston';
+import {
+	basePay,
+	capacity,
+	changeMinutes,
+	newGame,
+	optionsForContract,
+	payAt,
+	settle,
+	type AlertView,
+	type Contract,
+	type Ctx,
+	type GameState,
+	type VehicleView
+} from './engine';
+import { hoistMinutes, payFloor, refundShare } from './engine/tuning';
+import { tierIndex, trustBonus } from './meta';
+import { buildGraph } from './routing';
+
+// Line A runs s1-s2-s3-s4; line B runs s3-s5-s6. A job from s1 to s6 rides A, changes at s3, rides B.
+function toyNet(): Network {
+	const st = (id: string, lat: number, lon: number, routes: string[]) => ({ id, name: id.toUpperCase(), lat, lon, routes });
+	return {
+		version: 3,
+		fetchedAt: 0,
+		routes: [
+			{ id: 'A', name: 'A Line', short: 'A', color: '#f00', textColor: '#fff', type: 1, mode: 'subway', directionNames: ['S', 'N'], directionDestinations: ['s4', 's1'], sort: 1 },
+			{ id: 'B', name: 'B Line', short: 'B', color: '#00f', textColor: '#fff', type: 1, mode: 'subway', directionNames: ['E', 'W'], directionDestinations: ['s6', 's3'], sort: 2 }
+		],
+		stations: {
+			s1: st('s1', 42.36, -71.1, ['A']),
+			s2: st('s2', 42.36, -71.08, ['A']),
+			s3: st('s3', 42.36, -71.06, ['A', 'B']),
+			s4: st('s4', 42.36, -71.04, ['A']),
+			s5: st('s5', 42.34, -71.06, ['B']),
+			s6: st('s6', 42.32, -71.06, ['B'])
+		},
+		patterns: [
+			{ id: 'A0', routeId: 'A', direction: 0, headsign: 'S4', stops: ['s1', 's2', 's3', 's4'] },
+			{ id: 'A1', routeId: 'A', direction: 1, headsign: 'S1', stops: ['s4', 's3', 's2', 's1'] },
+			{ id: 'B0', routeId: 'B', direction: 0, headsign: 'S6', stops: ['s3', 's5', 's6'] },
+			{ id: 'B1', routeId: 'B', direction: 1, headsign: 'S3', stops: ['s6', 's5', 's3'] }
+		],
+		childToParent: {},
+		shapes: {}
+	};
+}
+
+const net = toyNet();
+const graph = buildGraph(net);
+// A Thursday at 10 am in Boston: no rush hour, no late-night extra.
+const T0 = Date.parse('2026-12-17T15:00:00Z');
+const MIN = 60_000;
+const ctx = (now = T0): Ctx => ({ city: BOSTON, net, graph, now });
+const veh = (id: string, routeId: string, stop: string, extra: Partial<VehicleView> = {}): VehicleView => ({
+	id,
+	label: id,
+	routeId,
+	direction: 0,
+	status: 'STOPPED_AT',
+	stop,
+	prevStop: null,
+	headsign: '',
+	carriages: [],
+	...extra
+});
+const alert = (effect: string, stops: string[], routes: string[] = [], short = effect): AlertView => ({ id: `${effect}:${stops.join()}`, effect, severity: 5, routes, stops, short, lifecycle: 'NEW' });
+const job = (kind: Contract['kind'], extra: Partial<Contract> = {}): Contract => ({
+	id: `d#${kind}`,
+	day: '2026-12-17',
+	kind,
+	goods: kind,
+	crates: 6,
+	from: 's1',
+	to: 's6',
+	km: 4,
+	bestMin: 25,
+	windowMin: 40,
+	rate: 1.6,
+	...extra
+});
+
+/** A company holding the Rescue division (every kind and service open), with plenty of cash. */
+function company(over: Partial<GameState['upgrades']> = {}): GameState {
+	const s = newGame(T0);
+	s.tier = tierIndex(BOSTON, 'rescue');
+	s.cash = 10_000;
+	s.upgrades = { ...s.upgrades, ...over };
+	return s;
+}
+function take(s: GameState, c: Contract, opts: { now?: number; alerts?: AlertView[]; service?: string } = {}) {
+	const now = opts.now ?? T0;
+	const o = optionsForContract(s, ctx(now), c, opts.alerts ?? []).find((x) => (x.service ?? 'standard') === (opts.service ?? 'standard'))!;
+	expect(o, `an option for ${c.kind}`).toBeTruthy();
+	return settle(s, { type: 'accept', contract: c, option: o, alerts: opts.alerts ?? [] }, ctx(now));
+}
+const tick = (s: GameState, now: number, vehicles: VehicleView[], alerts: AlertView[] = []) => settle(s, { type: 'tick', vehicles, alerts }, ctx(now));
+
+describe('elevator outages', () => {
+	const out = [alert('ELEVATOR_CLOSURE', ['s1'])];
+
+	it('hold heavy freight where it is loaded, saying why', () => {
+		let s = take(company(), job('heavy'));
+		s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], out);
+		expect(s.shipments[0].lots[0].state).toBe('waiting');
+		expect(s.shipments[0].stranded).toMatch(/Elevator out at S1/);
+	});
+
+	it('don’t stop other cargo', () => {
+		let s = take(company(), job('parcels'));
+		s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], out);
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+	});
+
+	it('are no bar to a company with a freight hoist, which takes extra minutes to load', () => {
+		let s = take(company({ hoist: 1 }), job('heavy'), { alerts: out });
+		expect(s.shipments[0].lots[0]).toMatchObject({ state: 'handling', readyAt: T0 + hoistMinutes(1) * MIN });
+		s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], out);
+		expect(s.shipments[0].lots[0].state).toBe('handling');
+		s = tick(s, T0 + (hoistMinutes(1) + 1) * MIN, [veh('a2', 'A', 's1')], out);
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+	});
+
+	it('are no bar where the company has a branch office', () => {
+		const s0 = company();
+		s0.branches = [{ station: 's1', openedAt: T0, day: '2026-12-17' }];
+		let s = take(s0, job('heavy'));
+		s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], out);
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+	});
+
+	it('cost the hoist’s minutes at a change of train', () => {
+		const run = (alerts: AlertView[]) => {
+			let s = take(company({ hoist: 1 }), job('heavy'));
+			s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], alerts);
+			s = tick(s, T0 + 5 * MIN, [veh('a1', 'A', 's3')], alerts);
+			return s.shipments[0].lots[0];
+		};
+		const plain = run([]),
+			hoisted = run([alert('ELEVATOR_CLOSURE', ['s3'])]);
+		expect(plain.state).toBe('handling');
+		expect(hoisted.readyAt - plain.readyAt).toBe(hoistMinutes(1) * MIN);
+	});
+
+	it('keep heavy routes off a station whose elevator is already out, unless the company has a hoist', () => {
+		expect(optionsForContract(company(), ctx(), job('heavy'), out)).toEqual([]);
+		expect(optionsForContract(company({ hoist: 1 }), ctx(), job('heavy'), out).length).toBeGreaterThan(0);
+	});
+});
+
+describe('suspensions, shuttle buses and closed stations', () => {
+	it('a suspension holds cargo waiting for that line until it is rerouted', () => {
+		let s = take(company(), job('parcels'));
+		s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], [alert('SUSPENSION', ['s2'], ['A'], 'Suspended')]);
+		expect(s.shipments[0].lots[0].state).toBe('waiting');
+		expect(s.shipments[0].stranded).toMatch(/A Line: Suspended/);
+	});
+
+	it('an upcoming suspension doesn’t hold anything yet', () => {
+		let s = take(company(), job('parcels'));
+		s = tick(s, T0 + MIN, [veh('a1', 'A', 's1')], [{ ...alert('SUSPENSION', ['s2'], ['A']), lifecycle: 'UPCOMING' }]);
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+	});
+
+	it('shuttle buses hold cargo without wagons, and wagons carry it past the gap', () => {
+		const gap = [alert('SHUTTLE', ['s2'], ['A'], 'Shuttle buses')];
+		const held = tick(take(company(), job('parcels')), T0 + MIN, [], gap);
+		// The Street routes charter lets cargo ride the shuttle buses themselves.
+		expect(held.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleLabel: 'shuttle bus' });
+		const s0 = company();
+		s0.tier = tierIndex(BOSTON, 'heavy');
+		const noBus = tick(take(s0, job('parcels')), T0 + MIN, [], gap);
+		expect(noBus.shipments[0].lots[0].state).toBe('waiting');
+		expect(noBus.shipments[0].stranded).toMatch(/Shuttle buses/);
+		const s1 = company({ wagons: 1 });
+		s1.tier = tierIndex(BOSTON, 'heavy');
+		const wagon = tick(take(s1, job('parcels')), T0 + MIN, [], gap);
+		expect(wagon.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleLabel: 'wagon' });
+	});
+
+	it('a closed station offers no route from it', () => {
+		expect(optionsForContract(company(), ctx(), job('parcels'), [alert('STATION_CLOSURE', ['s1'], ['A'])])).toEqual([]);
+	});
+
+	it('a closed station stops loading there, and nowhere else', () => {
+		const shut = tick(take(company(), job('parcels')), T0 + MIN, [veh('a1', 'A', 's1')], [alert('STATION_CLOSURE', ['s1'], ['A'], 'Station closed')]);
+		expect(shut.shipments[0].lots[0].state).toBe('waiting');
+		const elsewhere = tick(take(company(), job('parcels')), T0 + MIN, [veh('a1', 'A', 's1')], [alert('STATION_CLOSURE', ['s4'], ['A'], 'Station closed')]);
+		expect(elsewhere.shipments[0].lots[0].state).toBe('riding');
+	});
+});
+
+describe('packed trains and service levels', () => {
+	const packed = (id: string) => veh(id, 'A', 's1', { carriages: [{ pct: 70 }] as VehicleView['carriages'] });
+
+	it('a packed train takes half a load; the rest waits for the next', () => {
+		let s = take(company(), job('parcels', { crates: capacity(0) }));
+		s = tick(s, T0 + MIN, [packed('a1')]);
+		const lots = s.shipments[0].lots;
+		expect(lots).toHaveLength(2);
+		expect(lots[0]).toMatchObject({ state: 'riding', crates: capacity(0) / 2 });
+		expect(lots[1].state).toBe('waiting');
+	});
+
+	it('priority loading puts the whole load on a packed train', () => {
+		let s = take(company(), job('parcels', { crates: capacity(0) }), { service: 'priority' });
+		s = tick(s, T0 + MIN, [packed('a1')]);
+		expect(s.shipments[0].lots).toHaveLength(1);
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+	});
+
+	it('economy costs 0.55 of the tariff and waits at the freight door first; priority 1.6 plus $3', () => {
+		const opts = optionsForContract(company(), ctx(), job('parcels'));
+		const of = (svc: string) => opts.find((o) => o.service === svc && o.legs.map((l) => l.routeId).join() === 'A,B')!;
+		const std = of('standard');
+		expect(of('economy').tariff).toBe(Math.round(std.tariff * 0.55));
+		expect(of('priority').tariff).toBe(Math.round(std.tariff * 1.6 + 3));
+		const s = take(company(), job('parcels'), { service: 'economy' });
+		expect(s.shipments[0].lots[0]).toMatchObject({ state: 'handling', readyAt: T0 + changeMinutes(company(), {}, 's1') * MIN });
+	});
+});
+
+describe('weather and the hour', () => {
+	it('rush hour pays 15% more and fits a quarter less aboard', () => {
+		const rush = Date.parse('2026-12-17T13:00:00Z'); // 8 am Thursday
+		let s = take(company(), job('parcels', { crates: capacity(0) }), { now: rush });
+		expect(s.shipments[0].payMul).toBeCloseTo(1.15);
+		s = tick(s, rush + MIN, [veh('a1', 'A', 's1')]);
+		expect(s.shipments[0].lots[0].crates).toBe(Math.floor(capacity(0) * 0.75));
+	});
+
+	it('snow pays 20% more and gives a quarter longer', () => {
+		const snow = [alert('OTHER_EFFECT', [], [], 'Snow emergency in effect')];
+		const s = take(company(), job('parcels'), { alerts: snow });
+		expect(s.shipments[0].payMul).toBeCloseTo(1.2);
+		expect(s.shipments[0].window).toBe(Math.round(40 * 1.25));
+	});
+
+	it('late at night pays 10% more and gives a tenth longer', () => {
+		const late = Date.parse('2026-12-18T03:30:00Z'); // 10:30 pm Thursday
+		const s = take(company(), job('parcels'), { now: late });
+		expect(s.shipments[0].payMul).toBeCloseTo(1.1);
+		expect(s.shipments[0].window).toBe(Math.round(40 * 1.1));
+	});
+});
+
+describe('pay', () => {
+	it('insurance sets a floor on late pay, and refunds part of the tariff only past twice the window', () => {
+		const s = company({ insurance: 2 });
+		const sh = take(s, job('parcels')).shipments[0];
+		const late = payAt(s, sh, sh.window * 1.5).pay;
+		const veryLate = payAt(s, sh, sh.window * 3).pay;
+		const full = basePay(sh.contract, BOSTON, s.tier) * sh.payMul;
+		expect(late).toBeGreaterThanOrEqual(Math.round(full * payFloor(2)) - 1);
+		expect(veryLate).toBe(Math.round(full * payFloor(2) + sh.tariff * refundShare(2)));
+	});
+
+	it('a trusted client pays 10%, then 20% more and gives a tenth longer', () => {
+		expect([trustBonus(2), trustBonus(3), trustBonus(6)]).toEqual([0, 0.1, 0.2]);
+		const s = company();
+		s.clients = { ...s.clients, test: { trust: 6, jobs: 0, late: 0 } as GameState['clients'][string] };
+		const sh = take(s, job('parcels', { client: 'test' })).shipments[0];
+		expect(sh.window).toBe(Math.round(40 * 1.1));
+	});
+
+	it('a station in the ticket book adds 10% to a job starting or ending there', () => {
+		const s = company();
+		const sh = take(s, job('parcels')).shipments[0];
+		expect(payAt(s, sh, 10, new Set(['s6'])).pay / payAt(s, sh, 10).pay).toBeCloseTo(1.1, 1);
+	});
+
+	it('rescue jobs pay 1.8 times the rate, and 2.2 with the Rescue division', () => {
+		const c = job('parcels', { rescue: true });
+		const plain = basePay(job('parcels'), BOSTON, 0);
+		expect(basePay(c, BOSTON, 0) / plain).toBeCloseTo(1.8);
+		expect(basePay(c, BOSTON, tierIndex(BOSTON, 'rescue')) / plain).toBeCloseTo(2.2);
+	});
+
+	it('cold storage gives perishables a fifth longer per level', () => {
+		const sh = take(company({ cold: 2 }), job('perishables')).shipments[0];
+		expect(sh.window).toBe(Math.round(40 * 1.4));
+	});
+});

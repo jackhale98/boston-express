@@ -244,7 +244,10 @@ describe('live jobs', () => {
 		expect(liveContracts(net, graph, '2026-12-15', [lift, shuttle], [], T0)).toEqual(jobs);
 		// And it can't be taken without the equipment.
 		const s = rich(1);
-		const opt = optionsForContract(s, ctx(T0), e, [lift])[0];
+		// No route at all without a hoist (it couldn't be loaded); a route planned with one still needs the hoist.
+		expect(optionsForContract(s, ctx(T0), e, [lift])).toEqual([]);
+		const hoisted = { ...s, upgrades: { ...s.upgrades, hoist: 1 } };
+		const opt = optionsForContract(hoisted, ctx(T0), e, [lift])[0];
 		expect(() => settle(s, { type: 'accept', contract: e, option: opt, alerts: [lift] }, ctx(T0))).toThrow(/hoist/i);
 	});
 

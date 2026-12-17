@@ -223,7 +223,17 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	);
 }
 
-export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[]) {
+/**
+ * How cargo starts: waiting for its train, or first handled at the door. Economy cargo waits its turn at the
+ * freight door; heavy freight loaded by the hoist where the elevator is out takes the hoist's minutes.
+ */
+function firstHandling(s: GameState, c: Contract, option: RouteOption, now: number, alerts: AlertView[]): { state: 'waiting' | 'handling'; readyAt: number } {
+	let minutes = option.service === 'economy' ? changeMinutes(s, {}, c.from) : 0;
+	if (c.kind === 'heavy' && s.upgrades.hoist > 0 && !hasBranch(s, c.from) && elevatorOut(c.from, alerts)) minutes += hoistMinutes(s.upgrades.hoist);
+	return minutes > 0 ? { state: 'handling', readyAt: now + minutes * 60_000 } : { state: 'waiting', readyAt: now };
+}
+
+export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
 	const m = combine(conds);
 	let window = c.windowMin * m.windowMul;
 	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * s.upgrades.cold;
@@ -242,9 +252,7 @@ export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: Route
 		status: 'active',
 		// Economy cargo waits its turn at the freight door before it first boards.
 		lots: [
-			option.service === 'economy'
-				? { id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'handling', readyAt: ctx.now + changeMinutes(s, {}, c.from) * 60_000 }
-				: { id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'waiting', readyAt: ctx.now }
+			{ id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, ...firstHandling(s, c, option, ctx.now, alerts) }
 		]
 	});
 	if (s.shipments.length > 60) {
@@ -284,8 +292,9 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 }
 
 export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
-	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx);
+	// Before catching up, so changes made while away use this city's elevators, not the last city ticked.
 	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
+	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx);
 	spawnMail(s, ctx, alerts);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
 	const byIdRecord = Object.fromEntries(byId);
@@ -413,7 +422,7 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 			const at = m.nextAt;
 			m.nextAt += m.everyMin * 60_000;
 			const { hour } = bostonClock(at);
-			if (hour >= 1 && hour < 6) continue; // no mail while the subway sleeps
+			if (!ctx.city.allNight && hour >= 1 && hour < 6) continue; // no mail while the subway sleeps (New York's never does)
 			if (ctx.now - at > 12 * 3600_000) continue; // don't invent a day's worth of runs
 			const legs = plan(ctx.net, graphFor(s, ctx), m.from, m.to, { handlingMinutes: handlingMinutes(s.upgrades.porters) });
 			if (!legs) continue;
