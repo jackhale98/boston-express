@@ -3,7 +3,7 @@
 	import Fanfare from '#lib/components/Fanfare.svelte';
 	import '../app.css';
 	import { onMount } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -53,10 +53,26 @@
 			live.stop();
 		};
 	});
-	// A new page starts at the top, and the bars are placed again once it has drawn.
+	// Moving between pages: the old page fades into the new one, already at its top, while the masthead and
+	// the tabs stay put. Without view transitions (or with reduced motion) the new page just starts at the top.
+	const toTop = () => window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+	let fading = false;
+	onNavigate((nav) => {
+		const vt = (document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown }).startViewTransition;
+		if (!vt || nav.from?.url.href === nav.to?.url.href || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		fading = true;
+		return new Promise<void>((resolve) => {
+			vt.call(document, async () => {
+				resolve();
+				await nav.complete;
+				if (nav.type !== 'popstate') toTop();
+				fading = false;
+			});
+		});
+	});
 	afterNavigate((nav) => {
-		if (nav.type === 'popstate') return;
-		requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }));
+		if (nav.type === 'popstate' || fading) return;
+		toTop();
 	});
 
 	const tabs = [
@@ -138,6 +154,7 @@
 
 <style>
 	.mast {
+		view-transition-name: mast;
 		position: sticky;
 		top: 0;
 		z-index: 20;
@@ -244,6 +261,7 @@
 		padding: 16px;
 	}
 	.tabs {
+		view-transition-name: tabs;
 		position: fixed;
 		left: 0;
 		right: 0;

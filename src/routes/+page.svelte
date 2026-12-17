@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { clockWords } from '#lib/feed.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
@@ -197,6 +198,18 @@
 		why = opts.length ? null : game.noRoute(c);
 		choice = 0;
 	}
+	/** The office's own tabs swap with the same short fade as pages, keeping the section in view. */
+	function switchTab(t: Tab) {
+		if (t === tab) return;
+		const keep = async () => {
+			tab = t;
+			await tick();
+		};
+		const vt = (document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown }).startViewTransition;
+		if (!vt || matchMedia('(prefers-reduced-motion: reduce)').matches) keep();
+		else vt.call(document, keep);
+	}
+
 	// Taking a job keeps you where you are on the list: a note says it's on its way, with a way to follow it.
 	let tookNote = $state<{ id: string; text: string } | null>(null);
 	let tookTimer: ReturnType<typeof setTimeout> | undefined;
@@ -424,7 +437,7 @@
 		{#if game.message}<p class="error" role="alert">{game.message}</p>{/if}
 		<div class="subtabs" role="tablist" aria-label="Express office">
 			{#each tabs as t (t.id)}
-				<button role="tab" aria-selected={tab === t.id} onclick={() => (tab = t.id)}>
+				<button role="tab" aria-selected={tab === t.id} onclick={() => switchTab(t.id)}>
 					{t.label}{#if t.id === 'transit' && active.length} <span class="count num">{active.length}</span>{/if}
 				</button>
 			{/each}
@@ -477,7 +490,7 @@
 		{#if tab === 'transit'}
 			{#if active.length === 0}
 				<p class="muted">Nothing on the rails. Take a contract and your goods ride the next real train.</p>
-				<button class="btn" onclick={() => (tab = 'contracts')}>See today’s contracts</button>
+				<button class="btn" onclick={() => switchTab('contracts')}>See today’s contracts</button>
 			{/if}
 			{#if active.length}
 				<ul class="transit">
@@ -757,7 +770,7 @@
 			{#if tookNote}
 				<div class="took" role="status">
 					<span>{tookNote.text}</span>
-					<button class="btn small" onclick={() => ((tab = 'transit'), (tookNote = null))}>Follow it</button>
+					<button class="btn small" onclick={() => ((tookNote = null), switchTab('transit'))}>Follow it</button>
 				</div>
 			{/if}
 			{#if locked.length}

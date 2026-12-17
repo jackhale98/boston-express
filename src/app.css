@@ -211,3 +211,18 @@ svg[role='img'] {
 	user-select: none;
 	-webkit-touch-callout: none;
 }
+
+/* Page changes: a short cross-fade of the page itself; the masthead and the tabs are their own layers, so they
+   stay still instead of fading with it. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 140ms;
+	animation-timing-function: ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+	::view-transition-group(*),
+	::view-transition-old(*),
+	::view-transition-new(*) {
+		animation: none !important;
+	}
+}
