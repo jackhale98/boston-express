@@ -138,6 +138,21 @@ describe('branch offices', () => {
 		expect(before - s.cash).toBe(totalUpkeep(2));
 	});
 
+	it('charges rent only for days the company did business, so a week away costs nothing', () => {
+		let s = rich(BRANCH_TIER);
+		s = settle(s, { type: 'open-branch', station: 'a3' }, ctx(T0));
+		const opened = s.cash;
+		// The first day away pays for the day the branch opened; the rest of the week is free.
+		for (let d = 1; d <= 7; d++) s = settle(s, { type: 'catchup' }, ctx(T0 + d * 86_400_000));
+		expect(opened - s.cash).toBe(totalUpkeep(1));
+		expect(s.branches).toHaveLength(1);
+		// Back at work: that day's rent comes due the next morning.
+		s = settle(s, { type: 'buy', upgrade: 'porters' }, ctx(T0 + 7 * 86_400_000 + 3_600_000));
+		const back = s.cash;
+		s = settle(s, { type: 'catchup' }, ctx(T0 + 8 * 86_400_000 + 3_600_000));
+		expect(back - s.cash).toBe(totalUpkeep(1));
+	});
+
 	it('needs the charter and closes the newest branch when the rent can’t be paid', () => {
 		expect(() => settle(rich(0), { type: 'open-branch', station: 'a3' }, ctx(T0))).toThrow(/charter/);
 		let s = settle({ ...rich(BRANCH_TIER), cash: branchCost(0) + branchCost(1) }, { type: 'open-branch', station: 'a3' }, ctx(T0));

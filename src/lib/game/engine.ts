@@ -16,6 +16,7 @@ import {
 	tierReached,
 	trustBonus,
 	upgradeTier,
+	levelTier,
 	weekOf,
 	type CargoKind,
 	type Condition,
@@ -211,6 +212,8 @@ export interface GameState {
 	milestones: { id: string; t: number }[];
 	/** The service day whose upkeep was last paid. */
 	upkeepDay: string;
+	/** The last service day the company did business (took a job, bought, signed or opened something). Rent is due only for those days. */
+	businessDay?: string;
 	/** Best weekly profit so far, for the company history. */
 	bestWeek: number;
 }
@@ -269,22 +272,22 @@ export const CARGO: Record<
 	CargoKind,
 	{ rate: number; window: number; crates: [number, number]; goods: string[]; label: string; decay: number }
 > = {
-	parcels: { rate: 1.6, window: 1.15, crates: [3, 8], goods: ['parcels', 'hat boxes', 'bolts of lace', 'printed handbills'], label: 'Parcels', decay: 2 },
-	newspapers: { rate: 2.1, window: 1.1, crates: [4, 8], goods: ['bundles of morning papers', 'early editions'], label: 'Morning newspapers', decay: 1 },
-	programmes: { rate: 2.0, window: 1.1, crates: [3, 6], goods: ['theatre programmes', 'opera librettos'], label: 'Evening programmes', decay: 1 },
-	fragile: { rate: 2.3, window: 1.2, crates: [3, 6], goods: ['crates of glassware', 'apothecary bottles', 'lamp chimneys'], label: 'Fragile', decay: 2 },
-	heavy: { rate: 2.0, window: 1.15, crates: [6, 10], goods: ['cast-iron stoves', 'typewriters', 'printing type', 'machine parts'], label: 'Heavy freight', decay: 2 },
-	bulk: { rate: 0.9, window: 1.3, crates: [16, 28], goods: ['barrels of molasses', 'bolts of cloth', 'coal sacks', 'tea chests'], label: 'Bulk', decay: 2 },
-	perishables: { rate: 2.4, window: 1.0, crates: [4, 8], goods: ['crates of cod', 'oysters on ice', 'cut flowers', 'fresh bread'], label: 'Perishables', decay: 1 },
-	vip: { rate: 3.4, window: 0.9, crates: [1, 3], goods: ['a diamond brooch', 'signed contracts', 'a surgeon’s instruments'], label: 'VIP express', decay: 0.5 },
-	multidrop: { rate: 2.0, window: 1.2, crates: [4, 8], goods: ['millinery orders', 'prescriptions', 'wedding invitations'], label: 'Two-stop parcels', decay: 2 },
-	mainline: { rate: 1.3, window: 1.15, crates: [8, 14], goods: ['cranberries', 'shoe leather', 'granite blocks', 'woolens'], label: 'Mainline freight', decay: 2 },
+	parcels: { rate: 1.6, window: 1.1, crates: [3, 8], goods: ['parcels', 'hat boxes', 'bolts of lace', 'printed handbills'], label: 'Parcels', decay: 2 },
+	newspapers: { rate: 2.1, window: 1.05, crates: [4, 8], goods: ['bundles of morning papers', 'early editions'], label: 'Morning newspapers', decay: 1 },
+	programmes: { rate: 2.0, window: 1.05, crates: [3, 6], goods: ['theatre programmes', 'opera librettos'], label: 'Evening programmes', decay: 1 },
+	fragile: { rate: 2.3, window: 1.15, crates: [3, 6], goods: ['crates of glassware', 'apothecary bottles', 'lamp chimneys'], label: 'Fragile', decay: 2 },
+	heavy: { rate: 2.0, window: 1.1, crates: [6, 10], goods: ['cast-iron stoves', 'typewriters', 'printing type', 'machine parts'], label: 'Heavy freight', decay: 2 },
+	bulk: { rate: 0.9, window: 1.25, crates: [16, 28], goods: ['barrels of molasses', 'bolts of cloth', 'coal sacks', 'tea chests'], label: 'Bulk', decay: 2 },
+	perishables: { rate: 2.4, window: 0.95, crates: [4, 8], goods: ['crates of cod', 'oysters on ice', 'cut flowers', 'fresh bread'], label: 'Perishables', decay: 1 },
+	vip: { rate: 3.4, window: 0.85, crates: [1, 3], goods: ['a diamond brooch', 'signed contracts', 'a surgeon’s instruments'], label: 'VIP express', decay: 0.5 },
+	multidrop: { rate: 2.0, window: 1.15, crates: [4, 8], goods: ['millinery orders', 'prescriptions', 'wedding invitations'], label: 'Two-stop parcels', decay: 2 },
+	mainline: { rate: 1.3, window: 1.1, crates: [8, 14], goods: ['cranberries', 'shoe leather', 'granite blocks', 'woolens'], label: 'Mainline freight', decay: 2 },
 	// Buses: a few small things in a hurry, and they keep a little value even when late.
-	street: { rate: 2.2, window: 1.15, crates: [2, 4], goods: ['small parcels', 'bundles of newspapers', 'spools of thread', 'boxed spectacles'], label: 'Street parcels', decay: 1.5 },
+	street: { rate: 2.2, window: 1.1, crates: [2, 4], goods: ['small parcels', 'bundles of newspapers', 'spools of thread', 'boxed spectacles'], label: 'Street parcels', decay: 1.5 },
 	// Boats: big, slow loads on generous windows.
 	harbor: {
-		rate: 0.85,
-		window: 1.3,
+		rate: 0.5,
+		window: 1.15,
 		crates: [16, 30],
 		goods: ['barrels of salt cod', 'granite blocks', 'South Shore cranberries', 'coal sacks', 'oyster barrels'],
 		label: 'Harbor freight',
@@ -343,8 +346,8 @@ export const refundShare = (insurance: number) => Math.min(0.9, 0.3 * insurance)
 export const walkRadius = (wagons: number) => (wagons ? 250 + 100 * wagons : 0);
 export const hoistMinutes = (hoist: number) => Math.max(2, 11 - 3 * hoist);
 export const crackShare = (porters: number) => Math.max(0.04, 0.12 - 0.015 * porters);
-/** Each level compounds 15% on the last, times the level number, so late levels are a real goal. */
-export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * 1.15 ** lvl * (1 + lvl));
+/** Each level compounds 25% on the last, times the level number, so late levels are a real goal. */
+export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * 1.25 ** lvl * (1 + lvl));
 export const mailSlots = (s: GameState) => (s.tier >= T.mail ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
 
@@ -784,7 +787,10 @@ function afterChange(s: GameState, ctx: Ctx, changed = true) {
 	if (s.objectivesDone.length > 60) s.objectivesDone = s.objectivesDone.slice(-60);
 }
 
-/** Branch rent is due each service day; a company that can't pay closes its newest branch. */
+/**
+ * Branch rent is due for each service day the company did business; days away cost nothing, so a week off
+ * never closes an office. A company that can't pay closes its newest branch.
+ */
 function payUpkeep(s: GameState, ctx: Ctx) {
 	const day = dayOf(ctx.now);
 	if (!s.branches.length) {
@@ -792,12 +798,14 @@ function payUpkeep(s: GameState, ctx: Ctx) {
 		return;
 	}
 	if (!s.upkeepDay) s.upkeepDay = day;
-	const days = Math.min(7, Math.round((Date.parse(day) - Date.parse(s.upkeepDay)) / 86_400_000));
-	if (days <= 0) return;
+	if (day <= s.upkeepDay) return;
+	const ended = s.upkeepDay;
 	s.upkeepDay = day;
-	const due = totalUpkeep(s.branches.length) * days;
+	// Only the day that just ended can be owed: any days before it since the last rent were days away.
+	if (!s.businessDay || s.businessDay < ended) return;
+	const due = totalUpkeep(s.branches.length);
 	s.cash -= due;
-	log(s, ctx, 'info', `Branch upkeep paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}${days > 1 ? ` over ${days} days` : ''}.`);
+	log(s, ctx, 'info', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
 	while (s.cash < 0 && s.branches.length) {
 		const b = s.branches.pop()!;
 		const back = Math.round(branchCost(s.branches.length) * 0.4);
@@ -937,6 +945,7 @@ export class GameError extends Error {}
 export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 	const s: GameState = prev.v === ENGINE_VERSION ? structuredClone(prev) : migrate(structuredClone(prev), ctx.now);
 	const before = `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
+	if (ev.type !== 'tick' && ev.type !== 'catchup') s.businessDay = dayOf(ctx.now);
 	switch (ev.type) {
 		case 'accept': {
 			const c = ev.contract;
@@ -976,6 +985,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const lvl = s.upgrades[k];
 			if (upgradeTier(k) > s.tier) throw new GameError(`${UPGRADES[k].name} come with the ${TIERS[upgradeTier(k)].name} charter.`);
 			if (lvl >= UPGRADES[k].max) throw new GameError('Already at the top level.');
+			if (levelTier(k, lvl) > s.tier) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${TIERS[levelTier(k, lvl)].name} charter.`);
 			const cost = upgradeCost(k, lvl);
 			if (s.cash < cost) throw new GameError(`You need $${cost}.`);
 			s.cash -= cost;

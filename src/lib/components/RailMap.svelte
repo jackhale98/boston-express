@@ -24,7 +24,8 @@
 		withBuses = false,
 		quiet = false,
 		follow = null,
-		cargo: cargoLabels = []
+		cargo: cargoLabels = [],
+		cooperative = false
 	}: {
 		height?: string;
 		focus?: string[];
@@ -43,6 +44,8 @@
 		quiet?: boolean;
 		/** Keep the view centred on a moving train, or on a station. */
 		follow?: { vehicle?: string; station?: string } | null;
+		/** A map in the middle of a page: one finger scrolls the page, two fingers move the map. */
+		cooperative?: boolean;
 		/** Labels for trains carrying the player's goods. */
 		cargo?: { vehicle: string; label: string }[];
 	} = $props();
@@ -67,10 +70,13 @@
 	let busesOn = $state(untrack(() => withBuses));
 	const hasBoats = $derived(!!net?.routes.some((r) => r.mode === 'ferry'));
 	const hasBuses = $derived(!!net?.routes.some((r) => r.mode === 'bus'));
+	// The Silver Line is drawn with the subway, as the MBTA's own map does; other buses are a layer.
+	const isSilver = (r: { mode: string; short: string }) => r.mode === 'bus' && /^SL/i.test(r.short);
 	const routes = $derived(
-		net?.routes.filter((r) => (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn : true)) ?? []
+		net?.routes.filter((r) => (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn || isSilver(r) : true)) ?? []
 	);
 	const modeOf = $derived(new Map(net?.routes.map((r) => [r.id, r.mode]) ?? []));
+	const silverIds = $derived(new Set(net?.routes.filter(isSilver).map((r) => r.id) ?? []));
 	const terminals = $derived(new Set((net?.patterns ?? []).flatMap((p) => [p.stops[0], p.stops[p.stops.length - 1]])));
 	const routeStops = $derived(new Set(route.flatMap((l) => [l.from, l.to])));
 	const lines = $derived(
@@ -79,6 +85,7 @@
 				id: r.id,
 				color: r.mode === 'ferry' ? 'var(--harbor)' : r.color,
 				commuter: r.mode === 'commuter',
+				silver: isSilver(r),
 				mode: r.mode,
 				d: 'M' + pts.map(([lon, lat]) => `${px(lon).toFixed(2)} ${py(lat).toFixed(2)}`).join('L')
 			}))
@@ -96,7 +103,7 @@
 						commuter: s.routes.every((r) => r.startsWith('CR-')),
 						city: s.routes.some((r) => isCityRail(modeOf.get(r) ?? 'bus')),
 						// Only a bus stops here: shown when buses are shown and the map is zoomed in.
-						busOnly: s.routes.every((r) => modeOf.get(r) === 'bus')
+						busOnly: s.routes.every((r) => modeOf.get(r) === 'bus' && !silverIds.has(r))
 					}))
 			: []
 	);
@@ -292,8 +299,16 @@
 		const k = w / view.w;
 		view = { x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k, w };
 	}
+	let hint = $state(false);
+	let hintTimer: ReturnType<typeof setTimeout> | undefined;
+	function showHint() {
+		hint = true;
+		clearTimeout(hintTimer);
+		hintTimer = setTimeout(() => (hint = false), 1400);
+	}
 	function down(e: PointerEvent) {
-		svg.setPointerCapture(e.pointerId);
+		// One finger on a cooperative map belongs to the page's scroll; keep it only for taps.
+		if (!(cooperative && e.pointerType === 'touch')) svg.setPointerCapture(e.pointerId);
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		moved = 0;
 		if (pointers.size === 2) {
@@ -309,6 +324,10 @@
 			const dx = e.clientX - prev.x,
 				dy = e.clientY - prev.y;
 			moved += Math.abs(dx) + Math.abs(dy);
+			if (cooperative && e.pointerType === 'touch') {
+				if (moved > 14) showHint();
+				return;
+			}
 			view = { ...view, x: view.x - dx * upp, y: view.y - dy * upp };
 		} else if (pointers.size === 2 && pinch) {
 			const [a, b] = [...pointers.values()];
@@ -330,6 +349,8 @@
 		}
 	}
 	function wheel(e: WheelEvent) {
+		// A cooperative map lets the page scroll; a pinch on a trackpad (ctrlKey) still zooms.
+		if (cooperative && !e.ctrlKey) return;
 		e.preventDefault();
 		zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015));
 	}
@@ -363,7 +384,8 @@
 	});
 </script>
 
-<div class="wrap" style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
+<div class="wrap" class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
+	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
 	<svg
 		bind:this={svg}
 		viewBox="{view.x} {view.y} {view.w} {vh}"
@@ -401,8 +423,10 @@
 		{/if}
 
 		{#each lines as l, i (i)}
-			{#if l.mode === 'bus'}
-				<!-- Buses only when zoomed in, and never in the quiet game view unless on the planned route. -->
+			{#if l.silver}
+				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={route.length ? 0.22 : quiet ? 0.38 : 0.9} />
+			{:else if l.mode === 'bus'}
+				<!-- Other buses only when zoomed in, and never in the quiet game view unless on the planned route. -->
 				{#if near && !quiet}
 					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={route.length ? 0.22 : 0.7} />
 				{/if}
@@ -487,7 +511,7 @@
 			<div class="layers" id="map-layers" role="group" aria-label="What the map shows">
 				<label><input type="checkbox" bind:checked={crOn} />Commuter Rail</label>
 				{#if hasBoats}<label><input type="checkbox" bind:checked={boatsOn} />Ferries</label>{/if}
-				{#if hasBuses}<label><input type="checkbox" bind:checked={busesOn} />Silver Line and buses</label>{/if}
+				{#if hasBuses}<label><input type="checkbox" bind:checked={busesOn} />Frequent buses</label>{/if}
 				{#if old}<label><input type="checkbox" checked={oldOn} onchange={toggleOld} />The 1903 survey</label>{/if}
 			</div>
 		{/if}
@@ -505,6 +529,24 @@
 		overflow: hidden;
 		touch-action: none;
 		user-select: none;
+	}
+	.wrap.cooperative,
+	.wrap.cooperative svg {
+		touch-action: pan-y;
+	}
+	.hint {
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+		display: grid;
+		place-items: center;
+		margin: 0;
+		background: color-mix(in srgb, var(--ink) 55%, transparent);
+		color: var(--paper);
+		font-family: var(--display);
+		font-size: 1.3rem;
+		font-weight: 700;
+		pointer-events: none;
 	}
 	svg {
 		width: 100%;

@@ -61,7 +61,7 @@ export const TIERS: Tier[] = [
 		id: 'street',
 		name: 'Street routes',
 		rule: 'The Silver Line and the frequent buses join your network, stopping at stations and the big bus terminals. Cheap, but a bus holds a few crates and traffic and snow hit it hardest. Cargo can ride the shuttle buses past a closed stretch of track.',
-		need: { deliveries: 16, onTime: 8 },
+		need: { deliveries: 20, onTime: 12 },
 		kinds: ['street'],
 		upgrades: []
 	},
@@ -69,7 +69,7 @@ export const TIERS: Tier[] = [
 		id: 'perishables',
 		name: 'Perishables',
 		rule: 'Fish and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way.',
-		need: { deliveries: 26, onTime: 16 },
+		need: { deliveries: 40, onTime: 28 },
 		kinds: ['perishables', 'vip', 'multidrop'],
 		upgrades: ['cold']
 	},
@@ -77,7 +77,7 @@ export const TIERS: Tier[] = [
 		id: 'mainline',
 		name: 'Mainline',
 		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high.',
-		need: { deliveries: 42, repTotal: 26 },
+		need: { deliveries: 70, repTotal: 40 },
 		kinds: ['mainline'],
 		upgrades: ['charters']
 	},
@@ -85,7 +85,7 @@ export const TIERS: Tier[] = [
 		id: 'harbor',
 		name: 'Harbor',
 		rule: 'Ferries to Hingham, Hull, Charlestown and across the harbor. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable, some sail only in summer, and wind cancels sailings.',
-		need: { deliveries: 52, lines: 5 },
+		need: { deliveries: 105, lines: 6 },
 		kinds: ['harbor'],
 		upgrades: []
 	},
@@ -93,7 +93,7 @@ export const TIERS: Tier[] = [
 		id: 'mail',
 		name: 'Mail routes',
 		rule: 'Sign standing mail routes that run every few hours, day after day, and pay while you are away.',
-		need: { deliveries: 64, lines: 6 },
+		need: { deliveries: 150, lines: 8 },
 		kinds: ['mail'],
 		upgrades: []
 	},
@@ -101,7 +101,7 @@ export const TIERS: Tier[] = [
 		id: 'rules',
 		name: 'Dispatcher rules',
 		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains.',
-		need: { deliveries: 84, mailRuns: 8 },
+		need: { deliveries: 200, mailRuns: 12 },
 		kinds: [],
 		upgrades: []
 	},
@@ -109,7 +109,7 @@ export const TIERS: Tier[] = [
 		id: 'rescue',
 		name: 'Rescue division',
 		rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
-		need: { deliveries: 106, rescues: 3 },
+		need: { deliveries: 260, rescues: 3 },
 		kinds: [],
 		upgrades: []
 	}
@@ -142,6 +142,15 @@ export function kindTier(kind: CargoKind): number {
 }
 export function upgradeTier(k: UpgradeKey): number {
 	return Math.max(0, TIERS.findIndex((t) => t.upgrades.includes(k)));
+}
+
+/**
+ * The charter needed to buy the next level of an upgrade: two levels come with the upgrade's own charter,
+ * and each later pair with the charter two steps on, so the company's power grows with what it is allowed
+ * to carry. Never past Dispatcher rules: no upgrade waits on the luck of a rescue.
+ */
+export function levelTier(k: UpgradeKey, current: number): number {
+	return Math.min(T.rules, upgradeTier(k) + 2 * Math.floor(current / 2));
 }
 
 // ---------- clients ----------

@@ -25,7 +25,7 @@
 		type Rules,
 		type UpgradeKey
 	} from '#lib/game/engine.ts';
-	import { CLIENTS, clientById, kindTier, rankFor, T, TIERS, trustBonus, upgradeTier } from '#lib/game/meta.ts';
+	import { CLIENTS, clientById, kindTier, rankFor, T, TIERS, trustBonus, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { BRANCH_PAY, BRANCH_TIER, branchCost, branchUpkeep, medalReward, MILESTONES, totalUpkeep } from '#lib/game/company.ts';
 
@@ -246,20 +246,36 @@
 				if (at && tab !== 'company') tab = 'contracts';
 			}}
 			quiet
+			cooperative
 			withCommuter
 			withBoats={tier >= T.harbor}
 			{follow}
 			{cargo}
 		/>
-		<p class="legend small muted pad-x">
-			{tab === 'contracts'
-				? 'Green rings are pickups. Tap one to see its jobs.'
-				: tab === 'company'
-					? 'Squares are your branch offices. Tap a station to open one there.'
-					: active.length
-						? 'Each shipment runs from its green ring to its brass ring along the coloured line, faint where it has already been. A brass square rides on the train carrying it; dark rings are cargo waiting to board.'
-						: 'Take a job and its way across the city shows here.'}
-		</p>
+		<!-- A key to the map, drawn with the map's own marks, naming only what this view shows. -->
+		<ul class="key small pad-x" aria-label="Map key">
+			{#if tab === 'company'}
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" class="k-branch" /></svg>Your branch office</li>
+				<li class="muted">Tap a station to open one there</li>
+			{:else if tab === 'contracts' && openContract}
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Pick up</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-to" /></svg>Deliver</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line" /></svg>The route you picked</li>
+			{:else if tab === 'contracts'}
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Jobs waiting here; tap one</li>
+			{:else if active.length}
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Picked up</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-to" /></svg>Delivering to</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h10" class="k-line k-a" /><path d="M12 12h10" class="k-line" /></svg>Still to ride, in each line’s colour</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line k-done" /></svg>Already ridden</li>
+				<li>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5" class="k-lamp" /><rect x="13" y="3" width="8" height="8" class="k-crate" /></svg>Your cargo aboard
+				</li>
+				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-wait" /></svg>Waiting to board</li>
+			{:else}
+				<li class="muted">Take a job and its route across the city shows here.</li>
+			{/if}
+		</ul>
 	{/if}
 
 	<section class="pad">
@@ -395,6 +411,7 @@
 				{@const lvl = s.upgrades[key]}
 				{@const u = UPGRADES[key]}
 				{@const lockedAt = upgradeTier(key)}
+				{@const nextAt = lvl < u.max ? levelTier(key, lvl) : 0}
 				<div class="upgrade" class:dim={lockedAt > tier}>
 					<div>
 						<h3>{u.name}, level {lvl} of {u.max}</h3>
@@ -405,7 +422,9 @@
 							{#if lvl < u.max}<p class="small muted">Next: {u.blurb(lvl + 1)}.</p>{/if}
 						{/if}
 					</div>
-					{#if lockedAt <= tier && lvl < u.max}
+					{#if lockedAt <= tier && lvl < u.max && nextAt > tier}
+						<span class="muted small">Level {lvl + 1} with the {TIERS[nextAt].name} charter</span>
+					{:else if lockedAt <= tier && lvl < u.max}
 						<button class="btn small" disabled={s.cash < upgradeCost(key, lvl)} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
 							${upgradeCost(key, lvl)}
 						</button>
@@ -432,7 +451,7 @@
 			{:else}
 				<p class="small">
 					A branch posts two jobs a day: one local consignment and one to the nearest station on its lines you’ve never served. Work through it pays
-					{Math.round(BRANCH_PAY * 100)}% more, and changes there take a minute. Each costs more than the last, and rent is due every day.
+					{Math.round(BRANCH_PAY * 100)}% more, and changes there take a minute. Each costs more than the last, and rent is due on each day you do business; days away cost nothing.
 				</p>
 				{#if s.branches.length}
 					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalUpkeep(s.branches.length)} a day.</p>
@@ -882,5 +901,62 @@
 	.wirelog .t {
 		margin-right: 6px;
 		opacity: 0.7;
+	}
+	.key {
+		list-style: none;
+		margin: 10px 0 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 16px;
+	}
+	.key li {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.key svg {
+		width: 24px;
+		height: 24px;
+		flex: none;
+		overflow: visible;
+	}
+	.k-ring {
+		fill: none;
+		stroke-width: 2.6;
+	}
+	.k-from {
+		stroke: var(--signal);
+	}
+	.k-to {
+		stroke: var(--brass);
+	}
+	.k-wait {
+		stroke: var(--ink);
+	}
+	.k-line {
+		stroke: var(--signal);
+		stroke-width: 5;
+		stroke-linecap: round;
+	}
+	.k-a {
+		stroke: #da291c;
+	}
+	.k-done {
+		opacity: 0.35;
+	}
+	.k-lamp {
+		fill: var(--lamp);
+		stroke: var(--signal);
+		stroke-width: 2.4;
+	}
+	.k-crate {
+		fill: var(--brass);
+		stroke: var(--slate);
+		stroke-width: 1.2;
+	}
+	.k-branch {
+		fill: var(--paper);
+		stroke: var(--ink);
+		stroke-width: 2;
 	}
 </style>

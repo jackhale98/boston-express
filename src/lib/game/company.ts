@@ -8,8 +8,8 @@ import { T } from './meta.ts';
 
 /** Branches open with the Perishables charter, once the company has a little capital. */
 export const BRANCH_TIER = T.perishables;
-/** Each branch costs more than the last: a long ladder to climb. */
-export const branchCost = (owned: number) => Math.round((400 * 1.4 ** owned) / 10) * 10;
+/** Each branch costs more than the last: a long ladder, steep enough to space them out but never a wall. */
+export const branchCost = (owned: number) => Math.round(((400 + 250 * owned) * 1.12 ** owned) / 10) * 10;
 /** Daily upkeep of the n-th branch (0-based): rent, a clerk and a stove. */
 export const branchUpkeep = (index: number) => 12 + 4 * index;
 export const totalUpkeep = (owned: number) => Array.from({ length: owned }, (_, i) => branchUpkeep(i)).reduce((a, b) => a + b, 0);

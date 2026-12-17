@@ -103,7 +103,8 @@ function make(
 		legs = a && b ? [...a, ...b] : null;
 	}
 	if (!legs) return null;
-	const best = estimateMinutes(legs, 4);
+	// The best time assumes quick changes (3 min), so upgrades help without making every window easy.
+	const best = estimateMinutes(legs, 3);
 	const spec = CARGO[kind];
 	const modes = kind === 'street' || kind === 'harbor' ? { legs: legs.map((l) => l.mode as string) } : {};
 	return {

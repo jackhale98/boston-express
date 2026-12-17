@@ -19,7 +19,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNet } from './fixtures';
-import { T, tierReached, TIERS } from './meta';
+import { levelTier, T, tierReached, TIERS } from './meta';
 import { buildGraph, options, WALK } from './routing';
 
 /** The standard-service option, so these tests aren't about economy or priority loading. */
@@ -100,7 +100,17 @@ describe('tiers and locks', () => {
 		const next = settle(s, { type: 'catchup' }, ctx(T0));
 		expect(next.tier).toBe(1);
 		expect(next.log[0].text).toMatch(TIERS[1].name);
-		expect(tierReached({ deliveries: 120, onTime: 100, repTotal: 60, lines: 6, mailRuns: 10, rescues: 3 })).toBe(T.rescue);
+		expect(tierReached({ deliveries: 260, onTime: 200, repTotal: 80, lines: 8, mailRuns: 12, rescues: 3 })).toBe(T.rescue);
+	});
+
+	it('opens upgrade levels with the charters, two at a time, never waiting on rescues', () => {
+		expect(levelTier('porters', 0)).toBe(0);
+		expect(levelTier('porters', 1)).toBe(0);
+		expect(levelTier('porters', 2)).toBe(2);
+		expect(levelTier('porters', 5)).toBe(4);
+		expect(levelTier('charters', 4)).toBeLessThanOrEqual(T.rules);
+		const s = { ...richGame(0), upgrades: { ...richGame(0).upgrades, porters: 2 } };
+		expect(() => settle(s, { type: 'buy', upgrade: 'porters' }, ctx(T0))).toThrow(/Level 3 of Porters/);
 	});
 
 	it('refuses cargo the company is not chartered for', () => {

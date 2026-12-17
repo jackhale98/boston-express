@@ -19,7 +19,7 @@ import {
 	type RouteOption,
 	type VehicleView
 } from '../../src/lib/game/engine.ts';
-import { bostonClock, kindTier, T, TIERS, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+import { bostonClock, kindTier, levelTier, T, TIERS, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
 import { isCityRail } from '../../src/lib/netbuild.ts';
 import { buildGraph, legMinutes, WAIT } from '../../src/lib/game/routing.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
@@ -130,6 +130,8 @@ function play(st: Strategy, seed: number): Result {
 	};
 	for (let d = 0; d < DAYS; d++) {
 		const dayStart = START + d * 86_400_000;
+		const today = { profit: 0, upgrades: 0, branches: 0, rent: 0, closed: 0 };
+		const sessionChoices = new Map<number, number>();
 		const runs = scheduleDay(dayStart, r);
 		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(dayStart + 3600_000));
 		const board = dailyBoard(net, graph, day);
@@ -163,7 +165,7 @@ function play(st: Strategy, seed: number): Result {
 			apply({ type: 'tick', vehicles: vs, alerts: live }, now);
 			for (const l of s.ledger.slice(paidBefore)) {
 				today.profit += l.payout - l.tariff;
-				const m = modeOf.get(l.contractId) ?? 'rail';
+				const m = l.kind === 'mail' ? 'mail' : (modeOf.get(l.contractId) ?? 'rail');
 				const e = (res.modes[m] ??= { n: 0, onTime: 0, profit: 0 });
 				e.n++;
 				e.onTime += l.onTime ? 1 : 0;
@@ -181,7 +183,7 @@ function play(st: Strategy, seed: number): Result {
 			// Act: reroute anything held, buy upgrades, take work.
 			for (const sh of s.shipments) if (sh.status === 'active' && sh.stranded) apply({ type: 'reroute', shipmentId: sh.id, avoidRoutes: live.flatMap((a) => a.routes) }, now);
 			for (const k of PRIORITY[st]) {
-				if (upgradeTier(k) > s.tier || s.upgrades[k] >= UPGRADES[k].max) continue;
+				if (upgradeTier(k) > s.tier || s.upgrades[k] >= UPGRADES[k].max || levelTier(k, s.upgrades[k]) > s.tier) continue;
 				const cost = upgradeCost(k, s.upgrades[k]);
 				if (s.cash - cost >= 40 && apply({ type: 'buy', upgrade: k }, now)) {
 					today.upgrades += cost;
@@ -191,7 +193,7 @@ function play(st: Strategy, seed: number): Result {
 				}
 			}
 			// Long game: open branch offices once most upgrades are bought.
-			const upgradesLeft = PRIORITY[st].filter((k) => upgradeTier(k) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
+			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(k, s.upgrades[k]) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
 			if (s.tier >= BRANCH_TIER && upgradesLeft <= 3) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalUpkeep(s.branches.length + 1);
@@ -244,7 +246,6 @@ function play(st: Strategy, seed: number): Result {
 		res.cash.push(s.cash);
 		res.branches.push(s.branches.length);
 		res.daily.push(today);
-		void branchesAtStart;
 		for (let i = 0; i < sessions.length; i++) {
 			const n = sessionChoices.get(i) ?? 0;
 			res.decisions.push(n);
