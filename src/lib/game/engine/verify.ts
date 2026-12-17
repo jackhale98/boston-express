@@ -11,6 +11,26 @@ import { dayOf } from './clock.ts';
 import type { AlertView, BookingOffer, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
 import type { RouteOption } from '../routing.ts';
 
+/**
+ * The events a player sends: the app passes these to the server, and the server takes only these from it
+ * (ticks and catch-ups it makes itself). One list for both ends, so a new kind of action can't be left out
+ * of one of them.
+ */
+export const PLAYER_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['type']>([
+	'accept',
+	'buy',
+	'reroute',
+	'charter',
+	'rules',
+	'sign-mail',
+	'drop-mail',
+	'sign-booking',
+	'open-branch',
+	'close-branch',
+	'open-office',
+	'reset'
+]);
+
 /** What the server knows was on offer, and the disruptions it sees. */
 export interface Authority {
 	contract(id: string): Contract | undefined;

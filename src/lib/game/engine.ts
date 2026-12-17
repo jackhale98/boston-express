@@ -21,3 +21,4 @@ export type { CargoKind, UpgradeKey } from './meta.ts';
 export type { RouteOption, Leg, Service } from './routing.ts';
 export { SERVICE, tariffFor } from './routing.ts';
 export { CAREER, careerProfit, careerRank, perks, type CareerRank } from './engine/career.ts';
+export { PLAYER_EVENTS } from './engine/verify.ts';

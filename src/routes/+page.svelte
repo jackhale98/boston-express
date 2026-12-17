@@ -550,8 +550,7 @@
 			{/if}
 			{#if office && (heldHere.length || bookingOffered.length)}
 				<h2 class="bookings-head">Long contracts</h2>
-				<!-- Open for a company that has never signed one; folded away after that. -->
-				<details class="explain" open={!s.bookings?.length && !s.log.some((e) => e.code.startsWith('booking'))}>
+				<details class="explain">
 					<summary>How long contracts work</summary>
 					<p>
 						A client books a run of loads between two stations. Each load is an ordinary job that pays as usual, and up to two can ride at once.

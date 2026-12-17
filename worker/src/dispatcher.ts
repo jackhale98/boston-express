@@ -21,7 +21,7 @@ import {
 	type Timetable,
 	type Vehicle
 } from '../../src/lib/feed';
-import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, notifies, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
+import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, notifies, PLAYER_EVENTS, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { CITIES, cityPack } from '../../src/lib/game/meta';
@@ -42,7 +42,7 @@ const NIGHT_END = 285; // 4:45 am
 const NETWORK_MAX_AGE = 24 * 3600_000;
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;
-const PLAYER_EVENT_TYPES = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch', 'open-office', 'reset']);
+const PLAYER_EVENT_TYPES: ReadonlySet<string> = PLAYER_EVENTS;
 
 interface PlayerDoc {
 	rev: number;

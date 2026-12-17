@@ -6,9 +6,9 @@ import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
 import { getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Player } from './dispatcher.svelte';
 import type { Book } from './book';
+import { PLAYER_EVENTS } from './game/engine/verify.ts';
 
 const SYNC_KEY = 'bx.sync';
-const PLAYER_EVENTS = new Set(['accept', 'buy', 'reroute', 'charter', 'rules', 'sign-mail', 'drop-mail', 'open-branch', 'close-branch', 'open-office', 'reset']);
 
 export const sync = $state({ on: false, at: 0, error: '' });
 
