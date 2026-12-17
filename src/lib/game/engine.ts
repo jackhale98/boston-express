@@ -775,6 +775,7 @@ export function milestoneStats(s: GameState, net: Network): MilestoneStats {
 		medals: s.medals.length,
 		cityMedals: city.filter((l) => won.has(l.id)).length,
 		cityLines: city.length,
+		allLines: lines.length,
 		linesUsed: new Set(s.ledger.flatMap((l) => l.routes.filter((r) => r !== WALK))).size,
 		commuterRuns: s.ledger.filter((l) => l.routes.some((r) => r.startsWith('CR-'))).length,
 		bestWeek: s.bestWeek ?? 0,

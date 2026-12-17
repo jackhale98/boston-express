@@ -57,6 +57,7 @@ export interface MilestoneStats {
 	medals: number;
 	cityMedals: number;
 	cityLines: number;
+	allLines: number;
 	linesUsed: number;
 	commuterRuns: number;
 	bestWeek: number;
@@ -99,14 +100,33 @@ export const MILESTONES: Milestone[] = [
 	count('ev25', 'Twenty-five live jobs seized', 'events', 25, 500),
 	count('w5000', 'A five-thousand-dollar week', 'bestWeek', 5000, 800),
 	count('d1000', 'A thousand deliveries', 'deliveries', 1000, 1000),
+	count('b8', 'Eight branch offices', 'branches', 8, 900),
+	count('d500', 'Five hundred deliveries', 'deliveries', 500, 600),
 	count('m5', 'Five line medals', 'medals', 5, 1000),
+	count('s200', 'Two hundred stations served', 'stationsServed', 200, 800),
+	count('c5000', 'Five thousand crates moved', 'crates', 5000, 800),
+	count('ev50', 'Fifty live jobs seized', 'events', 50, 800),
+	count('w10000', 'A ten-thousand-dollar week', 'bestWeek', 10000, 1200),
 	count('b12', 'Twelve branch offices', 'branches', 12, 1500),
+	count('mail500', 'Five hundred mail runs', 'mailRuns', 500, 800),
 	count('c10000', 'Ten thousand crates moved', 'crates', 10000, 1500),
+	count('d2000', 'Two thousand deliveries', 'deliveries', 2000, 2000),
+	count('b16', 'Sixteen branch offices', 'branches', 16, 2500),
+	count('w20000', 'A twenty-thousand-dollar week', 'bestWeek', 20000, 2500),
+	count('c25000', 'Twenty-five thousand crates moved', 'crates', 25000, 3000),
+	count('b20', 'Twenty branch offices', 'branches', 20, 4000),
 	{
 		id: 'city',
 		text: 'Every subway and streetcar station served: the whole city',
 		reward: 5000,
 		met: (x) => x.cityLines > 0 && x.cityMedals >= x.cityLines,
 		progress: (x) => [x.cityMedals, x.cityLines]
+	},
+	{
+		id: 'network',
+		text: 'Every station on the network served, Commuter Rail included',
+		reward: 15000,
+		met: (x) => x.allLines > 0 && x.medals >= x.allLines,
+		progress: (x) => [x.medals, x.allLines]
 	}
 ];

@@ -134,7 +134,10 @@ function play(st: Strategy, seed: number): Result {
 			...(LATE ? [[dayStart + 18.9 * 3600_000, dayStart + 19.3 * 3600_000]] : []) // 11:54 pm to 12:18 am: last call
 		];
 		const lateSession = LATE ? sessions[2] : null;
-		for (let now = dayStart; now < dayStart + 20 * 3600_000; now += 20_000) {
+		// Every 20 s while the player is at the screen, every minute otherwise: a train in transit is
+		// still caught leaving its stop, so the coarser step only blurs timings a little.
+		const step = (t: number) => (sessions.some(([a, b]) => t >= a - 60_000 && t < b) ? 20_000 : 60_000);
+		for (let now = dayStart; now < dayStart + 20 * 3600_000; now += step(now)) {
 			const live = alerts.filter((x) => now >= x.from && now < x.to).map((x) => x.a);
 			const blocked = new Set(live.filter((a) => a.effect === 'SUSPENSION' && !a.stops.length).flatMap((a) => a.routes));
 			const vs = vehiclesAt(runs, now, blocked).filter((v) => !live.some((a) => (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') && a.routes.includes(v.routeId) && v.stop && a.stops.includes(v.stop)));
