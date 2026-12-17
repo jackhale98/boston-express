@@ -14,6 +14,9 @@ import {
 } from './engine';
 import { buildGraph, options } from './routing';
 
+/** The standard-service option, so these tests aren't about economy or priority loading. */
+const standard = <T extends { service?: string }>(o: T[]): T => o.find((x) => x.service === 'standard') ?? o[0];
+
 // A toy network: line A runs s1-s2-s3-s4, line B runs s3-s5-s6, and line R branches after s2.
 function toyNet(): Network {
 	const st = (id: string, lat: number, lon: number, routes: string[]) => ({ id, name: id.toUpperCase(), lat, lon, routes });
@@ -80,7 +83,7 @@ describe('routing', () => {
 	});
 
 	it('rejects trains bound for the other branch', () => {
-		const [opt] = options(net, graph, 'r1', 'ry');
+		const opt = standard(options(net, graph, 'r1', 'ry'));
 		const leg = opt.legs[0];
 		expect(vehicleServes(veh('v', 'R', 'r1', { headsign: 'X' }), leg)).toBeNull();
 		expect(vehicleServes(veh('v', 'R', 'r1', { headsign: 'Y' }), leg)).not.toBeNull();
@@ -91,7 +94,7 @@ describe('a delivery on real-looking vehicles', () => {
 	it('loads, transfers, delivers and pays', () => {
 		let s = newGame(T0);
 		s.cash = 100;
-		const [opt] = options(net, graph, 's1', 's6');
+		const opt = standard(options(net, graph, 's1', 's6'));
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		expect(s.cash).toBe(100 - opt.tariff);
 
@@ -120,7 +123,7 @@ describe('a delivery on real-looking vehicles', () => {
 
 	it('boards a train it only saw leaving', () => {
 		let s = newGame(T0);
-		const [opt] = options(net, graph, 's1', 's6');
+		const opt = standard(options(net, graph, 's1', 's6'));
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		s = settle(s, { type: 'tick', vehicles: [veh('a1', 'A', 's2', { prevStop: 's1', status: 'IN_TRANSIT_TO' })], alerts: [] }, ctx(T0 + 30_000));
 		expect(s.shipments[0].lots[0].state).toBe('riding');
@@ -129,7 +132,7 @@ describe('a delivery on real-looking vehicles', () => {
 	it('splits cargo that does not fit one train', () => {
 		let s = newGame(T0);
 		s.cash = 500;
-		const [opt] = options(net, graph, 's1', 's6');
+		const opt = standard(options(net, graph, 's1', 's6'));
 		const crates = capacity(0) + 5;
 		s = settle(s, { type: 'accept', contract: contract(crates), option: opt }, ctx(T0));
 		s = settle(s, { type: 'tick', vehicles: [veh('a1', 'A', 's1')], alerts: [] }, ctx(T0 + 60_000));
@@ -142,7 +145,7 @@ describe('a delivery on real-looking vehicles', () => {
 	it('strands cargo on a suspended line and reroutes around it', () => {
 		let s = newGame(T0);
 		s.cash = 500;
-		const [opt] = options(net, graph, 's1', 's6');
+		const opt = standard(options(net, graph, 's1', 's6'));
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		const alert = { id: 'al1', effect: 'SUSPENSION', severity: 7, routes: ['A'], stops: [], short: 'No A trains', lifecycle: 'NEW' };
 		s = settle(s, { type: 'tick', vehicles: [veh('a1', 'A', 's1')], alerts: [alert] }, ctx(T0 + 60_000));
@@ -152,7 +155,7 @@ describe('a delivery on real-looking vehicles', () => {
 
 	it('settles on an estimate after time away', () => {
 		let s = newGame(T0);
-		const [opt] = options(net, graph, 's1', 's6');
+		const opt = standard(options(net, graph, 's1', 's6'));
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		s = settle(s, { type: 'catchup' }, ctx(T0 + 3 * 3600_000));
 		expect(s.shipments[0].status).toBe('delivered');
@@ -189,17 +192,23 @@ describe('planning around disruptions', () => {
 	});
 });
 
-describe('the night pause', () => {
-	// 2026-12-17 in Boston is UTC-5.
+describe('the last trains', () => {
+	// 2026-12-17 is a Thursday; Boston is UTC-5.
 	const at = (h: number, m = 0) => Date.UTC(2026, 11, 17, h + 5, m);
-	it('stops the delivery clock from 1:00 to 5:30 am', async () => {
-		const { activeMinutes, nightMinutes, isNight, afterNight } = await import('./engine');
-		expect(nightMinutes(at(0, 30), at(6))).toBe(270);
-		expect(activeMinutes({ acceptedAt: at(0, 40) }, at(5, 50))).toBe(40);
-		expect(activeMinutes({ acceptedAt: at(9) }, at(9, 25))).toBe(25);
-		expect(isNight(at(1, 27))).toBe(true);
-		expect(isNight(at(5, 31))).toBe(false);
+	it('keeps the delivery clock running overnight, but knows when cargo can move', async () => {
+		const { activeMinutes, serviceOver, afterNight, serviceEnd, lastCall } = await import('./engine');
+		expect(activeMinutes({ acceptedAt: at(0, 0) }, at(6))).toBe(360);
+		expect(serviceOver(at(1, 27))).toBe(true);
+		expect(serviceOver(at(0, 20))).toBe(false); // Thursday night's last trains run to about 12:30
+		expect(serviceOver(at(0, 40))).toBe(true);
+		expect(serviceOver(at(5, 31))).toBe(false);
 		expect(afterNight(at(2))).toBe(at(5, 30));
-		expect(nightMinutes(at(0), at(0) + 3 * 86_400_000)).toBe(3 * 270);
+		expect(serviceEnd(at(23, 50))).toBe(at(24, 30));
+		// Friday and Saturday nights run later.
+		expect(serviceEnd(Date.UTC(2026, 11, 18, 23 + 5, 50))).toBe(Date.UTC(2026, 11, 19, 1 + 5, 0));
+		expect(lastCall(at(23, 50), 20)).toBeNull();
+		expect(lastCall(at(23, 50), 35)?.status).toBe('close');
+		expect(lastCall(at(23, 50), 60)?.status).toBe('miss');
+		expect(lastCall(at(15), 60)).toBeNull();
 	});
 });

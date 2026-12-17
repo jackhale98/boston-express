@@ -23,7 +23,7 @@ export function scheduleDay(dayStart: number, r: () => number): Run[] {
 		const mode = modeOf.get(p.routeId)!;
 		const h = HEADWAY[mode];
 		let n = 0;
-		for (let t = dayStart + 30 * 60_000; t < dayStart + 19.5 * 3600_000; t += h * 60_000 * (0.6 + r() * 0.8)) {
+		for (let t = dayStart + 30 * 60_000; t < dayStart + 19.15 * 3600_000; t += h * 60_000 * (0.6 + r() * 0.8)) {
 			// Some trains run slow all trip; a few get held somewhere for 5 to 12 minutes.
 			const slow = 1 + r() * 0.4;
 			const holdAt = r() < 0.15 ? 1 + Math.floor(r() * (p.stops.length - 1)) : -1;

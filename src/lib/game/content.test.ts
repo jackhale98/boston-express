@@ -22,6 +22,9 @@ import { fixtureNet } from './fixtures';
 import { tierReached, TIERS } from './meta';
 import { buildGraph, options, WALK } from './routing';
 
+/** The standard-service option, so these tests aren't about economy or priority loading. */
+const standard = <T extends { service?: string }>(o: T[]): T => o.find((x) => x.service === 'standard') ?? o[0];
+
 const net = fixtureNet();
 const graph = buildGraph(net);
 // A Tuesday at 11:00 in Boston (16:00 UTC): no rush hour, no late-night premium.
@@ -102,13 +105,13 @@ describe('tiers and locks', () => {
 
 	it('refuses cargo the company is not chartered for', () => {
 		const s = richGame(0);
-		const [opt] = options(net, graph, 'a1', 'a5');
+		const opt = standard(options(net, graph, 'a1', 'a5'));
 		expect(() => settle(s, { type: 'accept', contract: contract({ kind: 'heavy' }), option: opt }, ctx(T0))).toThrow(/Heavy freight/);
 	});
 
 	it('only takes morning papers in the morning', () => {
 		const s = richGame(0);
-		const [opt] = options(net, graph, 'a1', 'a5');
+		const opt = standard(options(net, graph, 'a1', 'a5'));
 		expect(() => settle(s, { type: 'accept', contract: contract({ kind: 'newspapers', hours: [5, 10] }), option: opt }, ctx(T0))).toThrow(/between/);
 	});
 });
@@ -116,7 +119,7 @@ describe('tiers and locks', () => {
 describe('where is my cargo and is it on time', () => {
 	function riding() {
 		let s = richGame();
-		const opt = options(net, graph, 'a1', 'a5').find((o) => o.legs.every((l) => l.routeId === 'A'))!;
+		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		s = settle(s, { type: 'tick', vehicles: [veh('t1', 'A', 'a1')], alerts: [] }, ctx(min(1)));
 		return s;
@@ -170,7 +173,7 @@ describe('new mechanics', () => {
 	it('wagons carry cargo past a shuttle-bus gap', () => {
 		let s = richGame(1);
 		s.upgrades.wagons = 1;
-		const opt = options(net, graph, 'a1', 'a5').find((o) => o.legs.every((l) => l.routeId === 'A'))!;
+		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		const shuttle = { id: 'sh', effect: 'SHUTTLE', severity: 7, routes: ['A'], stops: ['a3'], short: 'Shuttle buses', lifecycle: 'NEW' };
 		s = settle(s, { type: 'tick', vehicles: [], alerts: [shuttle] }, ctx(min(1)));
@@ -183,7 +186,7 @@ describe('new mechanics', () => {
 	it('fragile goods crack at each change of train', () => {
 		const run = (kind: 'fragile' | 'parcels') => {
 			let s = richGame(1);
-			const opt = options(net, graph, 'a1', 'b5', { transferPenalty: 0 })[0];
+			const opt = standard(options(net, graph, 'a1', 'b5', { transferPenalty: 0 }));
 			expect(opt.transfers).toBe(1);
 			s = settle(s, { type: 'accept', contract: contract({ kind, to: 'b5' }), option: opt }, ctx(T0));
 			s = settle(s, { type: 'tick', vehicles: [veh('t1', 'A', 'a1')], alerts: [] }, ctx(min(1)));
@@ -201,7 +204,7 @@ describe('new mechanics', () => {
 	it('the crowding rule waits for an emptier train', () => {
 		let s = richGame(5);
 		s.rules = { reroute: false, liftOut: false, crowdLimit: 50 };
-		const opt = options(net, graph, 'a1', 'a5').find((o) => o.legs.every((l) => l.routeId === 'A'))!;
+		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		s = settle(s, { type: 'tick', vehicles: [veh('t1', 'A', 'a1', { carriages: [{ pct: 80 }] })], alerts: [] }, ctx(min(1)));
 		expect(s.shipments[0].lots[0].state).toBe('waiting');
@@ -212,7 +215,7 @@ describe('new mechanics', () => {
 	it('the reroute rule steers around a suspension by itself', () => {
 		let s = richGame(5);
 		s.rules = { reroute: true, liftOut: false, crowdLimit: null };
-		const opt = options(net, graph, 'a1', 'a5').find((o) => o.legs.every((l) => l.routeId === 'A'))!;
+		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		s = settle(s, { type: 'accept', contract: contract(), option: opt }, ctx(T0));
 		const susp = { id: 'su', effect: 'SUSPENSION', severity: 8, routes: ['A'], stops: [], short: 'No A trains', lifecycle: 'NEW' };
 		s = settle(s, { type: 'tick', vehicles: [], alerts: [susp] }, ctx(min(1)));
@@ -242,7 +245,7 @@ describe('new mechanics', () => {
 		const next = settle(s, { type: 'charter', routeId: 'A' }, ctx(T0));
 		expect(next.charterLine).toBe('A');
 		let g = next;
-		const opt = options(net, graph, 'a1', 'a5').find((o) => o.legs.every((l) => l.routeId === 'A'))!;
+		const opt = options(net, graph, 'a1', 'a5').find((o) => o.service === 'standard' && o.legs.every((l) => l.routeId === 'A'))!;
 		g = settle(g, { type: 'accept', contract: contract({ crates: capacity(0) + 6 }), option: opt }, ctx(T0));
 		g = settle(g, { type: 'tick', vehicles: [veh('t1', 'A', 'a1')], alerts: [] }, ctx(min(1)));
 		expect(g.shipments[0].lots[0].crates).toBe(capacity(0) + 6);

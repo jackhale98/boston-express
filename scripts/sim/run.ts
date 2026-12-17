@@ -1,7 +1,8 @@
 // Balance simulator. Replays synthetic days of trains (realistic headways, random delays, injected
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
-import { dailyBoard, mailOffers, rescueContracts, starterContract } from '../../src/lib/game/contracts.ts';
+import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, starterContract } from '../../src/lib/game/contracts.ts';
+import { BRANCH_TIER, branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import {
 	basePay,
 	newGame,
@@ -25,6 +26,8 @@ import { cityNet } from './city.ts';
 import { scheduleDay, vehiclesAt } from './trains.ts';
 
 const DAYS = Number(process.argv[2] ?? 14);
+/** LATE=1 adds a short last-call session just before the trains stop. */
+const LATE = process.env.LATE === '1';
 const net = cityNet();
 const graph = buildGraph(net);
 const START = Date.parse('2026-12-14T10:00:00Z'); // Monday 05:00 Boston
@@ -67,13 +70,40 @@ interface Result {
 	upgrades: Record<string, number>;
 	mailRuns?: number;
 	byKind?: Record<string, string>;
+	news: { day: number; what: string }[];
+	branches: number[];
+	upkeep: number;
+	medals: number;
+	milestones: string[];
+	events: number;
+	spentOnGoals: number;
+	lateTaken: string[];
 }
 
 function play(st: Strategy, seed: number): Result {
 	const r = rng(seed);
 	let s: GameState = newGame(START);
 	const ctx = (now: number): Ctx => ({ net, graph, now });
-	const res: Result = { strategy: st, firstPayMin: null, firstUpgradeMin: null, tierDays: Array(7).fill(null), cash: [], deliveries: 0, onTime: 0, profit: 0, upgrades: {} };
+	const res: Result = {
+		strategy: st,
+		firstPayMin: null,
+		firstUpgradeMin: null,
+		tierDays: Array(7).fill(null),
+		cash: [],
+		deliveries: 0,
+		onTime: 0,
+		profit: 0,
+		upgrades: {},
+		news: [],
+		branches: [],
+		upkeep: 0,
+		medals: 0,
+		milestones: [],
+		events: 0,
+		spentOnGoals: 0,
+		lateTaken: []
+	};
+	const seen = { tier: 0, branches: 0, medals: 0, milestones: 0, upgrades: 0 };
 	const apply = (ev: GameEvent, now: number) => {
 		try {
 			s = settle(s, ev, ctx(now));
@@ -100,9 +130,14 @@ function play(st: Strategy, seed: number): Result {
 		if (r() < 0.3) alerts.push({ a: { id: `e${d}`, effect: 'ELEVATOR_CLOSURE', severity: 3, routes: [], stops: ['Dtx'], short: 'Elevator out', lifecycle: 'NEW' }, from: dayStart, to: dayStart + 86_400_000 });
 		const sessions = [
 			[dayStart + 3 * 3600_000, dayStart + 3.67 * 3600_000], // 8:00 to 8:40
-			[dayStart + 13 * 3600_000, dayStart + 13.75 * 3600_000] // 18:00 to 18:45
+			[dayStart + 13 * 3600_000, dayStart + 13.75 * 3600_000], // 18:00 to 18:45
+			...(LATE ? [[dayStart + 18.9 * 3600_000, dayStart + 19.3 * 3600_000]] : []) // 11:54 pm to 12:18 am: last call
 		];
-		for (let now = dayStart; now < dayStart + 20 * 3600_000; now += 20_000) {
+		const lateSession = LATE ? sessions[2] : null;
+		// Every 20 s while the player is at the screen, every minute otherwise: a train in transit is
+		// still caught leaving its stop, so the coarser step only blurs timings a little.
+		const step = (t: number) => (sessions.some(([a, b]) => t >= a - 60_000 && t < b) ? 20_000 : 60_000);
+		for (let now = dayStart; now < dayStart + 20 * 3600_000; now += step(now)) {
 			const live = alerts.filter((x) => now >= x.from && now < x.to).map((x) => x.a);
 			const blocked = new Set(live.filter((a) => a.effect === 'SUSPENSION' && !a.stops.length).flatMap((a) => a.routes));
 			const vs = vehiclesAt(runs, now, blocked).filter((v) => !live.some((a) => (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') && a.routes.includes(v.routeId) && v.stop && a.stops.includes(v.stop)));
@@ -121,6 +156,22 @@ function play(st: Strategy, seed: number): Result {
 					break;
 				}
 			}
+			// Long game: open branch offices once most upgrades are bought.
+			const upgradesLeft = PRIORITY[st].filter((k) => upgradeTier(k) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
+			if (s.tier >= BRANCH_TIER && upgradesLeft <= 3) {
+				const cost = branchCost(s.branches.length);
+				const reserve = 250 + 3 * totalUpkeep(s.branches.length + 1);
+				if (s.cash - cost >= reserve) {
+					const owned = new Set(s.branches.map((b) => b.station));
+					const counts = new Map<string, number>();
+					for (const l of s.ledger) for (const x of [l.from, l.to]) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
+					const cands = Object.values(net.stations)
+						.filter((x) => !owned.has(x.id))
+						.sort((a, b) => b.routes.length * 50 + (counts.get(b.id) ?? 0) - (a.routes.length * 50 + (counts.get(a.id) ?? 0)));
+					const pickAt = st === 'cheapest' ? cands[cands.length - 1] : cands[0];
+					if (pickAt && apply({ type: 'open-branch', station: pickAt.id }, now)) res.spentOnGoals += cost;
+				}
+			}
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: 'Red' }, now);
 			if (s.tier >= 5 && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
 			if (s.tier >= 4) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
@@ -128,21 +179,42 @@ function play(st: Strategy, seed: number): Result {
 			const free = slots(s.upgrades.depot) - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
 			if (free <= 0) continue;
 			const { hour } = bostonClock(now);
-			const avail = [...(s.ledger.length === 0 && starter ? [starter] : []), ...rescues, ...board]
-				.filter((c) => !s.taken.includes(c.id) && kindTier(c.kind) <= s.tier && (!c.hours || (hour >= c.hours[0] && hour < c.hours[1])))
+			const liveJobs = liveContracts(net, graph, day, live, vs, now);
+			const branchJobs = branchContracts(net, graph, day, s);
+			const avail = [...(s.ledger.length === 0 && starter ? [starter] : []), ...rescues, ...liveJobs, ...branchJobs, ...board]
+				.filter(
+					(c) =>
+						!s.taken.includes(c.id) &&
+						kindTier(c.kind) <= s.tier &&
+						(!c.needs || s.upgrades[c.needs.upgrade] >= c.needs.level) &&
+						(!c.hours || (hour >= c.hours[0] && hour < c.hours[1]))
+				)
 				.sort((a, b) => basePay(b) - basePay(a));
 			for (const c of avail) {
 				const opts = optionsForContract(s, ctx(now), c, live);
 				if (!opts.length) continue;
 				const o = pickOption(st, opts, c);
 				if (o.tariff > s.cash) continue;
-				if (apply({ type: 'accept', contract: c, option: o, alerts: live }, now)) break;
+				if (apply({ type: 'accept', contract: c, option: o, alerts: live }, now)) {
+				if (lateSession && now >= lateSession[0]) res.lateTaken.push(c.id);
+				break;
+			}
 			}
 		}
 		res.cash.push(s.cash);
+		res.branches.push(s.branches.length);
 		res.tierDays.forEach((v, i) => {
 			if (v === null && s.tier >= i) res.tierDays[i] = d + 1;
 		});
+		const ups = Object.values(s.upgrades).reduce((a, b) => a + b, 0);
+		const news: string[] = [];
+		if (s.tier > seen.tier) news.push(`tier ${s.tier}`);
+		if (ups > seen.upgrades) news.push(`${ups - seen.upgrades} upgrade${ups - seen.upgrades > 1 ? 's' : ''}`);
+		if (s.branches.length > seen.branches) news.push(`${s.branches.length - seen.branches} branch${s.branches.length - seen.branches > 1 ? 'es' : ''}`);
+		if (s.medals.length > seen.medals) news.push(`medal ${s.medals.map((m) => m.routeId).slice(seen.medals).join('+')}`);
+		if (s.milestones.length > seen.milestones) news.push(`milestone ${s.milestones.slice(seen.milestones).map((m) => m.id).join('+')}`);
+		if (news.length) res.news.push({ day: d + 1, what: news.join(', ') });
+		Object.assign(seen, { tier: s.tier, upgrades: ups, branches: s.branches.length, medals: s.medals.length, milestones: s.milestones.length });
 	}
 	const board = s.ledger.filter((l) => l.kind !== 'mail');
 	res.deliveries = board.length;
@@ -156,10 +228,54 @@ function play(st: Strategy, seed: number): Result {
 	);
 	res.profit = s.ledger.reduce((a, l) => a + l.payout - l.tariff, 0);
 	res.upgrades = { ...s.upgrades };
+	res.upkeep = totalUpkeep(s.branches.length);
+	res.medals = s.medals.length;
+	res.milestones = s.milestones.map((m) => m.id);
+	res.events = s.ledger.filter((l) => l.event).length;
+	const lateRows = s.ledger.filter((l) => res.lateTaken.includes(l.contractId));
+	if (res.lateTaken.length)
+		console.log(
+			`  [${st}] last-call jobs: ${res.lateTaken.length} taken, ${lateRows.length} delivered, ${lateRows.filter((l) => l.onTime).length} on time, profit $${lateRows.reduce((a, l) => a + l.payout - l.tariff, 0)}, minutes ${lateRows.map((l) => l.minutes).join(' ')}`
+		);
 	return res;
 }
 
-const strategies: Strategy[] = ['fastest', 'cheapest', 'safest', 'value'];
+// How real are the route choices? Sample the board's contracts over a fortnight.
+{
+	const s0 = newGame(START);
+	let n = 0,
+		multi = 0,
+		cheapFast = 0,
+		cheapFastSafe = 0,
+		cheapMissesWindow = 0;
+	const tSpread: number[] = [],
+		mSpread: number[] = [];
+	for (let d = 0; d < 14; d++) {
+		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(START + d * 86_400_000 + 3600_000));
+		for (const c of dailyBoard(net, graph, day)) {
+			const o = optionsForContract(s0, { net, graph, now: START }, c);
+			if (!o.length) continue;
+			n++;
+			if (o.length < 2) continue;
+			multi++;
+			const cheap = [...o].sort((a, b) => a.tariff - b.tariff || a.minutes - b.minutes)[0];
+			const fast = Math.min(...o.map((x) => x.minutes)),
+				safe = Math.min(...o.map((x) => x.risk));
+			if (cheap.minutes === fast) cheapFast++;
+			if (cheap.minutes === fast && cheap.risk === safe) cheapFastSafe++;
+			if (cheap.minutes > c.windowMin) cheapMissesWindow++;
+			tSpread.push(Math.max(...o.map((x) => x.tariff)) - Math.min(...o.map((x) => x.tariff)));
+			mSpread.push(Math.max(...o.map((x) => x.minutes)) - Math.min(...o.map((x) => x.minutes)));
+		}
+	}
+	const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+	const pct = (x: number) => `${Math.round((100 * x) / Math.max(1, multi))}%`;
+	console.log(
+		`Route choice over ${n} board contracts: ${multi} offer a choice; cheapest is also fastest ${pct(cheapFast)}, also fastest and safest ${pct(cheapFastSafe)}; cheapest misses the full-pay window ${pct(cheapMissesWindow)}; median spread $${med(tSpread)} and ${med(mSpread)} min.\n`
+	);
+}
+
+const strategies = (process.env.STRATS ?? 'fastest,cheapest,safest,value').split(',') as Strategy[];
 const SEEDS = (process.env.SEEDS ?? '11,23').split(',').map(Number);
 console.log(`Simulating ${DAYS} days, ${SEEDS.length} seeds per strategy. Sessions 8:00-8:40 and 18:00-18:45 Boston time.\n`);
 for (const st of strategies) {
@@ -174,6 +290,13 @@ for (const st of strategies) {
 	console.log(`  board deliveries ${avg((r) => r.deliveries)}, on time ${avg((r) => (100 * r.onTime) / Math.max(1, r.deliveries))}%, mail runs ${avg((r) => r.mailRuns ?? 0)}, profit $${avg((r) => r.profit)}, cash $${avg((r) => r.cash[r.cash.length - 1])}`);
 	console.log(`  on time by kind (seed 1): ${JSON.stringify(rs[0].byKind)}`);
 	console.log(`  cash by day (seed 1): ${rs[0].cash.join(' ')}`);
-	console.log(`  upgrades (seed 1): ${JSON.stringify(rs[0].upgrades)}\n`);
+	console.log(`  upgrades (seed 1): ${JSON.stringify(rs[0].upgrades)}`);
+	const r0 = rs[0];
+	console.log(`  branches by day (seed 1): ${r0.branches.join(' ')}; upkeep now $${r0.upkeep}/day; spent on branches $${r0.spentOnGoals}`);
+	console.log(`  medals ${r0.medals}; live jobs done ${r0.events}; milestones ${r0.milestones.length}/${MILESTONES.length}: ${r0.milestones.join(' ')}`);
+	const late = r0.news.filter((n) => n.day > 10);
+	const lateGaps = late.map((n, i) => n.day - (i ? late[i - 1].day : 10));
+	console.log(`  days with something new: ${r0.news.length} of ${DAYS}; after day 10 longest gap ${Math.max(0, ...lateGaps, DAYS - (late.at(-1)?.day ?? 10))} days`);
+	console.log(`  news (seed 1): ${r0.news.map((n) => `d${n.day} ${n.what}`).join('; ')}\n`);
 }
 void WAIT;

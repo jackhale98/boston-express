@@ -20,6 +20,20 @@ import {
 	type UpgradeKey
 } from './meta.ts';
 import {
+	BRANCH_HANDLING_MIN,
+	BRANCH_PAY,
+	BRANCH_TIER,
+	branchCost,
+	medalLines,
+	medalReward,
+	MEDAL_PAY,
+	MEDAL_PAY_CAP,
+	MILESTONES,
+	totalUpkeep,
+	type Branch,
+	type MilestoneStats
+} from './company.ts';
+import {
 	buildGraph,
 	choose,
 	estimateMinutes,
@@ -27,16 +41,28 @@ import {
 	options,
 	plan,
 	tariffFor,
+	PRIORITY_HANDLING,
+	SERVICE,
 	WAIT,
 	WALK,
+	type Service,
 	type Graph,
 	type Leg,
 	type PlanOptions,
 	type RouteOption
 } from './routing.ts';
-export type { RouteOption, Leg, CargoKind, UpgradeKey };
+export type { RouteOption, Leg, CargoKind, UpgradeKey, Service };
+export { SERVICE };
 
-export const ENGINE_VERSION = 3;
+/** Minutes to change trains for this shipment: priority loading and your own branch are quickest. */
+export function changeMinutes(s: GameState, sh: { service?: Service }, station?: string): number {
+	let m = handlingMinutes(s.upgrades.porters);
+	if (sh.service === 'priority') m = Math.min(m, PRIORITY_HANDLING);
+	if (station && hasBranch(s, station)) m = Math.min(m, BRANCH_HANDLING_MIN);
+	return m;
+}
+
+export const ENGINE_VERSION = 4;
 
 // ---------- types ----------
 
@@ -56,6 +82,21 @@ export interface Contract {
 	client?: string;
 	hours?: [number, number]; // Boston hours when it can be taken, e.g. [5, 10]
 	rescue?: boolean;
+	/** A job created by something happening on the network right now. */
+	event?: LiveEvent;
+	/** Pay multiplier for special jobs (live events). */
+	bonus?: number;
+	/** Equipment the job needs before it can be taken. */
+	needs?: { upgrade: UpgradeKey; level: number };
+	/** Posted by one of your branch offices. */
+	branch?: string;
+}
+
+export type LiveEventType = 'elevator' | 'shuttle' | 'crowd' | 'snow' | 'match' | 'delay';
+export interface LiveEvent {
+	type: LiveEventType;
+	/** Plain words, shown on the job: "Elevator out at Kendall/MIT". */
+	reason: string;
 }
 
 export interface Lot {
@@ -84,6 +125,8 @@ export interface Shipment {
 	lots: Lot[];
 	status: 'active' | 'delivered';
 	stranded?: string;
+	/** Economy, standard or priority loading, chosen when the job was taken. */
+	service?: Service;
 	track?: Track; // last on-track status, so a slip to late is announced once
 	cracks?: number; // fragile goods: transfers survived
 	payout?: number;
@@ -111,6 +154,10 @@ export interface LedgerEntry {
 	transfers?: number;
 	client?: string;
 	rescue?: boolean;
+	from?: string;
+	crates?: number;
+	event?: LiveEventType;
+	branch?: boolean;
 }
 
 export type Upgrades = Record<UpgradeKey, number>;
@@ -149,6 +196,16 @@ export interface GameState {
 	log: LogEntry[];
 	lastTick: number;
 	seq: number;
+	/** Branch offices, oldest first. */
+	branches: Branch[];
+	/** Every station the company has picked up from or delivered to. */
+	served: string[];
+	medals: { routeId: string; t: number }[];
+	milestones: { id: string; t: number }[];
+	/** The service day whose upkeep was last paid. */
+	upkeepDay: string;
+	/** Best weekly profit so far, for the company history. */
+	bestWeek: number;
 }
 
 export interface VehicleView {
@@ -189,7 +246,9 @@ export type GameEvent =
 	| { type: 'charter'; routeId: string }
 	| { type: 'rules'; rules: Rules }
 	| { type: 'sign-mail'; offer: MailRoute }
-	| { type: 'drop-mail'; id: string };
+	| { type: 'drop-mail'; id: string }
+	| { type: 'open-branch'; station: string }
+	| { type: 'close-branch'; station: string };
 
 // ---------- tuning ----------
 
@@ -284,7 +343,13 @@ export function newGame(now: number): GameState {
 		ledger: [],
 		log: [{ t: now, kind: 'info', text: 'Boston Express Co. opens for business. Take a contract from the board.' }],
 		lastTick: now,
-		seq: 0
+		seq: 0,
+		branches: [],
+		served: [],
+		medals: [],
+		milestones: [],
+		upkeepDay: '',
+		bestWeek: 0
 	};
 }
 
@@ -292,23 +357,37 @@ export function newGame(now: number): GameState {
 export function migrate(old: any, now: number): GameState {
 	if (!old || typeof old !== 'object') return newGame(now);
 	if (old.v === ENGINE_VERSION) return old as GameState;
-	const s = newGame(now);
-	s.cash = old.cash ?? s.cash;
-	s.rep = old.rep ?? {};
-	s.upgrades = { ...NO_UPGRADES, ...(old.upgrades ?? {}) };
-	s.taken = old.taken ?? [];
-	s.ledger = (old.ledger ?? []).map((l: LedgerEntry) => ({ ...l }));
-	s.log = old.log ?? s.log;
-	s.seq = old.seq ?? 0;
-	s.lastTick = old.lastTick ?? now;
-	s.shipments = (old.shipments ?? []).map((sh: any) => ({
-		...sh,
-		window: sh.window ?? sh.contract?.windowMin ?? 60,
-		payMul: sh.payMul ?? 1,
-		contract: { ...sh.contract, bestMin: sh.contract?.bestMin ?? Math.round((sh.contract?.windowMin ?? 60) / 1.5) }
-	}));
-	s.tier = tierReached(progressOf(s));
-	s.log.unshift({ t: now, kind: 'info', text: 'The company ledger was brought up to the new edition. Nothing was lost.' });
+	const fresh = newGame(now);
+	let s: GameState;
+	if ((old.v ?? 0) >= 3) {
+		// Version 3 already had charters, rules, clients and mail: keep everything, add the long game.
+		s = { ...fresh, ...old, v: ENGINE_VERSION, upgrades: { ...NO_UPGRADES, ...(old.upgrades ?? {}) } };
+	} else {
+		s = fresh;
+		s.cash = old.cash ?? s.cash;
+		s.rep = old.rep ?? {};
+		s.upgrades = { ...NO_UPGRADES, ...(old.upgrades ?? {}) };
+		s.taken = old.taken ?? [];
+		s.ledger = (old.ledger ?? []).map((l: LedgerEntry) => ({ ...l }));
+		s.log = old.log ?? s.log;
+		s.seq = old.seq ?? 0;
+		s.lastTick = old.lastTick ?? now;
+		s.shipments = (old.shipments ?? []).map((sh: any) => ({
+			...sh,
+			window: sh.window ?? sh.contract?.windowMin ?? 60,
+			payMul: sh.payMul ?? 1,
+			contract: { ...sh.contract, bestMin: sh.contract?.bestMin ?? Math.round((sh.contract?.windowMin ?? 60) / 1.5) }
+		}));
+		s.tier = tierReached(progressOf(s));
+	}
+	s.branches = old.branches ?? [];
+	s.medals = old.medals ?? [];
+	s.milestones = old.milestones ?? [];
+	s.upkeepDay = old.upkeepDay ?? '';
+	s.bestWeek = old.bestWeek ?? 0;
+	// Stations already served count toward line medals.
+	s.served = old.served ?? [...new Set(s.ledger.flatMap((l) => [l.from, l.to].filter((x): x is string => !!x)))];
+	s.log = [{ t: now, kind: 'info', text: 'The company ledger was brought up to the new edition. Nothing was lost.' }, ...(s.log ?? [])];
 	return s;
 }
 
@@ -324,7 +403,7 @@ export function timeFactor(elapsedMin: number, windowMin: number, bonus: number,
 export function basePay(c: Contract, tier = 0): number {
 	const rescue = c.rescue ? (tier >= 6 ? 2.2 : 1.8) : 1;
 	const drop = c.via ? 1.25 : 1;
-	return ((c.rate * c.crates * Math.max(10, c.bestMin)) / 9) * rescue * drop;
+	return ((c.rate * c.crates * Math.max(10, c.bestMin)) / 9) * rescue * drop * (c.bonus ?? 1);
 }
 
 export function repBonus(state: GameState, routes: string[]): number {
@@ -446,8 +525,9 @@ function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: number,
 	}
 	lot.leg++;
 	lot.state = 'handling';
-	let handling = handlingMinutes(s.upgrades.porters);
-	if (sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
+	let handling = changeMinutes(s, sh, lot.at);
+	if (sh.service === 'economy') handling *= 2; // waits its turn at the freight door
+	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
 	lot.readyAt = when + handling * 60_000;
 	if (sh.contract.kind === 'fragile' && lot.legs[lot.leg].routeId !== WALK) {
 		sh.cracks = (sh.cracks ?? 0) + 1;
@@ -462,11 +542,11 @@ function payout(s: GameState, ctx: Ctx, sh: Shipment, when: number) {
 }
 
 // ---------- the trains' night off ----------
-// The subway and Commuter Rail stop for a few hours each night. The delivery clock stops with them,
-// so a job taken late is never ruined by the timetable, and goods don't move until morning.
-export const NIGHT_START = 60; // 1:00 am Boston, minutes after midnight
-export const NIGHT_END = 330; // 5:30 am
-/** The last trains may already be gone before the clock pauses. */
+// The subway and Commuter Rail stop for a few hours each night. Cargo can't move then, but the
+// delivery clock keeps running: a job taken late is a gamble on making the last trains.
+export const NIGHT_START = 60; // 1:00 am Boston: every line has stopped by now
+export const NIGHT_END = 330; // 5:30 am: the first trains are running again
+/** The last trains may already be gone before 1 am. */
 export const LAST_TRAINS = 15; // 12:15 am
 
 const bostonMinute = (t: number) => {
@@ -474,38 +554,65 @@ const bostonMinute = (t: number) => {
 	return c.hour * 60 + c.minute + (t % 60_000) / 60_000;
 };
 
-/** Is the network shut for the night at `t`? */
-export const isNight = (t: number) => {
+/**
+ * When the night's service ends, in minutes after midnight: about 12:30 am, and about 1 am after
+ * Friday and Saturday. An approximation: the network data doesn't carry each line's last train.
+ */
+export function endOfServiceMinute(t: number): number {
+	const { weekday } = bostonClock(t);
 	const m = bostonMinute(t);
-	return m >= NIGHT_START && m < NIGHT_END;
-};
+	// After midnight the night belongs to the day before.
+	const night = m < NIGHT_END ? (weekday + 6) % 7 : weekday;
+	return night === 5 || night === 6 ? 60 : 30;
+}
 
-/** When the clock restarts, if `t` falls in the night; otherwise `t`. */
+/** Has tonight's service ended (and not yet restarted) at `t`? */
+export const serviceOver = (t: number) => {
+	const m = bostonMinute(t);
+	return m < NIGHT_END && m >= endOfServiceMinute(t);
+};
+/** Kept for callers that ask whether it's the dead of night. */
+export const isNight = serviceOver;
+
+/** The moment tonight's service ends, or `t` itself if it already has. */
+export function serviceEnd(t: number): number {
+	if (serviceOver(t)) return t;
+	const m = bostonMinute(t);
+	const end = endOfServiceMinute(t);
+	return m < NIGHT_END ? t + (end - m) * 60_000 : t + (1440 - m + end) * 60_000;
+}
+
+/** When cargo can move again, if `t` falls after the last trains; otherwise `t`. */
 export function afterNight(t: number): number {
 	const m = bostonMinute(t);
-	return m >= NIGHT_START && m < NIGHT_END ? t + (NIGHT_END - m) * 60_000 : t;
+	return serviceOver(t) ? t + (NIGHT_END - m) * 60_000 : t;
 }
 
-/** Minutes of the night pause between two times. */
-export function nightMinutes(a: number, b: number): number {
-	let paused = 0;
-	let t = a;
-	for (let guard = 0; t < b && guard < 400; guard++) {
-		const m = bostonMinute(t);
-		if (m >= NIGHT_START && m < NIGHT_END) {
-			const end = Math.min(b, t + (NIGHT_END - m) * 60_000);
-			paused += (end - t) / 60_000;
-			t = end;
-		} else {
-			t += (((NIGHT_START - m + 1440) % 1440) || 1440) * 60_000;
-		}
-	}
-	return paused;
+/** No longer subtracted from anything: the clock runs overnight. Kept for older callers. */
+export function nightMinutes(_a: number, _b: number): number {
+	return 0;
 }
 
-/** Minutes of the delivery window a shipment has used by `when`: the night pause doesn't count. */
+/** Minutes of the delivery window a shipment has used by `when`. The clock runs overnight. */
 export function activeMinutes(sh: { acceptedAt: number }, when: number): number {
-	return Math.max(0, (when - sh.acceptedAt) / 60_000 - nightMinutes(sh.acceptedAt, when));
+	return Math.max(0, (when - sh.acceptedAt) / 60_000);
+}
+
+/**
+ * Last call: will a trip of `minutes`, starting now, finish before tonight's service ends?
+ * Null when the end of service is more than three hours away.
+ */
+export function lastCall(now: number, minutes: number): { status: 'close' | 'miss'; minutesLeft: number } | null {
+	const left = Math.round((serviceEnd(now) - now) / 60_000);
+	if (left > 180) return null;
+	if (minutes > left) return { status: 'miss', minutesLeft: left };
+	if (minutes > left - 10) return { status: 'close', minutesLeft: left };
+	return null;
+}
+
+/** "12:30 am" or "1 am": tonight's end of service, for messages. */
+export function endOfServiceWords(t: number): string {
+	return endOfServiceMinute(t) === 60 ? '1 am' : '12:30 am';
 }
 
 /** What a shipment pays if it is delivered `minutes` after it was accepted. */
@@ -518,10 +625,20 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const trust = sh.contract.client ? trustBonus(s.clients[sh.contract.client]?.trust ?? 0) : 0;
 	const cracks = (1 - crackShare(s.upgrades.porters)) ** (sh.cracks ?? 0);
 	const onTime = minutes <= sh.window;
-	let pay = basePay(sh.contract, s.tier) * tf * (1 + repBonus(s, routes) + local + trust) * sh.payMul * cracks;
+	const branch = (s.branches ?? []).some((b) => b.station === sh.contract.from || b.station === sh.contract.to) ? BRANCH_PAY : 0;
+	const medals = medalBonus(s, routes);
+	let pay = basePay(sh.contract, s.tier) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals) * sh.payMul * cracks;
 	if (!onTime && s.upgrades.insurance) pay += sh.tariff * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
 }
+
+/** Line medals pay a little extra on every job that rides those lines. */
+export function medalBonus(s: GameState, routes: string[]): number {
+	const won = new Set((s.medals ?? []).map((m) => m.routeId));
+	return Math.min(MEDAL_PAY_CAP, routes.filter((r) => won.has(r)).length * MEDAL_PAY);
+}
+
+export const hasBranch = (s: GameState, station: string) => (s.branches ?? []).some((b) => b.station === station);
 
 function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	if (sh.status !== 'active' || !sh.lots.every((l) => l.state === 'delivered')) return;
@@ -554,8 +671,14 @@ function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 		to: sh.contract.to,
 		transfers: Math.max(...sh.lots.map((l) => l.legs.length - 1)),
 		client: c,
-		rescue: sh.contract.rescue
+		rescue: sh.contract.rescue,
+		from: sh.contract.from,
+		crates: sh.contract.crates,
+		event: sh.contract.event?.type,
+		branch: sh.contract.branch ? true : undefined
 	});
+	const served = new Set(s.served);
+	for (const x of [sh.contract.from, sh.contract.to, sh.contract.via]) if (x && !served.has(x)) s.served.push(x);
 	const est = sh.lots.some((l) => l.estimated) ? ' (dispatcher’s estimate)' : '';
 	const who = c ? ` for ${clientById(c)?.name}` : '';
 	log(
@@ -568,7 +691,14 @@ function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 }
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-function afterChange(s: GameState, ctx: Ctx) {
+function afterChange(s: GameState, ctx: Ctx, changed = true) {
+	payUpkeep(s, ctx);
+	if (changed) {
+		awardMedals(s, ctx);
+		const wk = weekProfit(s, dayOf(ctx.now));
+		if (wk > (s.bestWeek ?? 0)) s.bestWeek = wk;
+		awardMilestones(s, ctx);
+	}
 	// Tiers only ever go up.
 	const reached = tierReached(progressOf(s));
 	while (s.tier < reached) {
@@ -585,6 +715,84 @@ function afterChange(s: GameState, ctx: Ctx) {
 		log(s, ctx, 'good', `Objective met: ${o.text}. Bonus $${o.reward}.`);
 	}
 	if (s.objectivesDone.length > 60) s.objectivesDone = s.objectivesDone.slice(-60);
+}
+
+/** Branch rent is due each service day; a company that can't pay closes its newest branch. */
+function payUpkeep(s: GameState, ctx: Ctx) {
+	const day = dayOf(ctx.now);
+	if (!s.branches.length) {
+		s.upkeepDay = day;
+		return;
+	}
+	if (!s.upkeepDay) s.upkeepDay = day;
+	const days = Math.min(7, Math.round((Date.parse(day) - Date.parse(s.upkeepDay)) / 86_400_000));
+	if (days <= 0) return;
+	s.upkeepDay = day;
+	const due = totalUpkeep(s.branches.length) * days;
+	s.cash -= due;
+	log(s, ctx, 'info', `Branch upkeep paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}${days > 1 ? ` over ${days} days` : ''}.`);
+	while (s.cash < 0 && s.branches.length) {
+		const b = s.branches.pop()!;
+		const back = Math.round(branchCost(s.branches.length) * 0.4);
+		s.cash += back;
+		log(s, ctx, 'bad', `The ${name(ctx, b.station)} branch closed: the rent couldn’t be paid. Its fittings sold for $${back}.`);
+	}
+}
+
+const linesCache = new WeakMap<Network, ReturnType<typeof medalLines>>();
+export function linesFor(net: Network) {
+	let l = linesCache.get(net);
+	if (!l) linesCache.set(net, (l = medalLines(net)));
+	return l;
+}
+
+/** A line medal for serving every station on a line. */
+function awardMedals(s: GameState, ctx: Ctx) {
+	const served = new Set(s.served);
+	const won = new Set(s.medals.map((m) => m.routeId));
+	for (const l of linesFor(ctx.net)) {
+		if (won.has(l.id) || !l.stations.every((x) => served.has(x))) continue;
+		const reward = medalReward(l.stations.length);
+		s.medals.push({ routeId: l.id, t: ctx.now });
+		s.cash += reward;
+		log(s, ctx, 'good', `Line medal: every station on the ${l.name} served. Bonus $${reward}, and jobs on the line pay ${Math.round(MEDAL_PAY * 100)}% more.`);
+	}
+}
+
+export function milestoneStats(s: GameState, net: Network): MilestoneStats {
+	const board = s.ledger.filter((l) => l.kind !== 'mail');
+	const lines = linesFor(net);
+	const city = lines.filter((l) => !l.commuter);
+	const won = new Set(s.medals.map((m) => m.routeId));
+	return {
+		deliveries: board.length,
+		crates: s.ledger.reduce((a, l) => a + (l.crates ?? 6), 0),
+		onTime: board.filter((l) => l.onTime).length,
+		mailRuns: s.ledger.length - board.length,
+		rescues: s.ledger.filter((l) => l.rescue).length,
+		events: s.ledger.filter((l) => l.event).length,
+		branches: s.branches.length,
+		medals: s.medals.length,
+		cityMedals: city.filter((l) => won.has(l.id)).length,
+		cityLines: city.length,
+		allLines: lines.length,
+		linesUsed: new Set(s.ledger.flatMap((l) => l.routes.filter((r) => r !== WALK))).size,
+		commuterRuns: s.ledger.filter((l) => l.routes.some((r) => r.startsWith('CR-'))).length,
+		bestWeek: s.bestWeek ?? 0,
+		stationsServed: s.served.length
+	};
+}
+
+function awardMilestones(s: GameState, ctx: Ctx) {
+	const have = new Set(s.milestones.map((m) => m.id));
+	if (have.size === MILESTONES.length) return;
+	const x = milestoneStats(s, ctx.net);
+	for (const m of MILESTONES) {
+		if (have.has(m.id) || !m.met(x)) continue;
+		s.milestones.push({ id: m.id, t: ctx.now });
+		s.cash += m.reward;
+		log(s, ctx, 'good', `Company history: ${m.text}.${m.reward ? ` Bonus $${m.reward}.` : ''}`);
+	}
 }
 
 // ---------- service day, objectives, weekly ledger ----------
@@ -638,6 +846,10 @@ export function objectiveMet(s: GameState, id: string, day: string): boolean {
 			return today.some((l) => l.routes.some((r) => r.startsWith('CR-')));
 		case 'rescue':
 			return today.some((l) => l.rescue);
+		case 'event':
+			return today.some((l) => l.event);
+		case 'branch':
+			return today.some((l) => l.branch);
 	}
 	return false;
 }
@@ -653,6 +865,7 @@ export class GameError extends Error {}
 
 export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 	const s: GameState = prev.v === ENGINE_VERSION ? structuredClone(prev) : migrate(structuredClone(prev), ctx.now);
+	const before = `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
 	switch (ev.type) {
 		case 'accept': {
 			const c = ev.contract;
@@ -664,6 +877,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				const { hour } = bostonClock(ctx.now);
 				if (hour < c.hours[0] || hour >= c.hours[1]) throw new GameError(`This job can only start between ${fmtHour(c.hours[0])} and ${fmtHour(c.hours[1])}.`);
 			}
+			if (c.needs && s.upgrades[c.needs.upgrade] < c.needs.level)
+				throw new GameError(`This job needs ${UPGRADES[c.needs.upgrade].name.toLowerCase()} at level ${c.needs.level}.`);
+			if (c.branch && !hasBranch(s, c.branch)) throw new GameError('That job belongs to a branch you no longer run.');
 			const tariff = ev.option.tariff;
 			if (s.cash < tariff) throw new GameError(`You need $${tariff} for the freight tariff.`);
 			s.cash -= tariff;
@@ -713,6 +929,26 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'drop-mail':
 			s.mail = s.mail.filter((m) => m.id !== ev.id);
 			break;
+		case 'open-branch': {
+			const st = ctx.net.stations[ev.station];
+			if (!st) throw new GameError('No such station.');
+			if (s.tier < BRANCH_TIER) throw new GameError(`Branch offices come with the ${TIERS[BRANCH_TIER].name} charter.`);
+			if (hasBranch(s, ev.station)) throw new GameError(`You already have a branch at ${st.name}.`);
+			const cost = branchCost(s.branches.length);
+			if (s.cash < cost) throw new GameError(`A branch costs $${cost}.`);
+			s.cash -= cost;
+			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now);
+			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now) });
+			log(s, ctx, 'good', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalUpkeep(s.branches.length)} a day.`);
+			break;
+		}
+		case 'close-branch': {
+			const i = s.branches.findIndex((b) => b.station === ev.station);
+			if (i < 0) break;
+			s.branches.splice(i, 1);
+			log(s, ctx, 'info', `Closed the branch office at ${name(ctx, ev.station)}.`);
+			break;
+		}
 		case 'catchup':
 			catchUp(s, ctx);
 			break;
@@ -720,7 +956,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			tick(s, ev.vehicles, ev.alerts, ctx);
 			break;
 	}
-	afterChange(s, ctx);
+	// Medals, milestones and the best week only move when the ledger or the company does.
+	const changed = ev.type !== 'tick' || before !== `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
+	afterChange(s, ctx, changed);
 	return s;
 }
 
@@ -741,8 +979,14 @@ function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption,
 		tariff,
 		window: Math.round(window),
 		payMul: c.kind === 'mainline' || c.kind === 'mail' ? Math.min(m.payMul, 1.2) : m.payMul,
+		service: option.service ?? 'standard',
 		status: 'active',
-		lots: [{ id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'waiting', readyAt: ctx.now }]
+		// Economy cargo waits its turn at the freight door before it first boards.
+		lots: [
+			option.service === 'economy'
+				? { id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'handling', readyAt: ctx.now + changeMinutes(s, {}, c.from) * 60_000 }
+				: { id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, state: 'waiting', readyAt: ctx.now }
+		]
 	});
 	if (s.shipments.length > 60) {
 		// Keep every active shipment and the 40 most recent finished ones.
@@ -823,7 +1067,7 @@ function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: C
 					continue;
 				}
 				if (heavy && !s.upgrades.hoist) {
-					if (elevatorOut(lot.at, alerts)) {
+					if (elevatorOut(lot.at, alerts) && !hasBranch(s, lot.at)) {
 						strandedBy = `Elevator out at ${name(ctx, lot.at)}; heavy freight can’t be loaded there`;
 						continue;
 					}
@@ -834,19 +1078,22 @@ function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: C
 						if (bad.length && reroute(s, ctx, sh, new Set(), new Set(bad), true)) continue;
 					}
 				}
+				// Priority loading gets the porters' first call: crowds and rush hour don't shrink its space.
+				const priority = sh.service === 'priority';
 				const cap = Math.floor(
-					(capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) * conds.capacityMul
+					(capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) * (priority ? 1 : conds.capacityMul)
 				);
+				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdFactor(x))));
 				const v = vehicles.find((x) => {
 					if (!boardable(x, leg, lot.at)) return false;
-					if (rulesOn && s.rules.crowdLimit !== null) {
+					if (!priority && rulesOn && s.rules.crowdLimit !== null) {
 						const p = crowdPct(x);
 						if (p !== null && p > s.rules.crowdLimit) return false;
 					}
-					return (loaded.get(x.id) ?? 0) < Math.max(1, Math.floor(cap * crowdFactor(x)));
+					return (loaded.get(x.id) ?? 0) < space(x);
 				});
 				if (!v) continue;
-				const room = Math.max(1, Math.floor(cap * crowdFactor(v))) - (loaded.get(v.id) ?? 0);
+				const room = space(v) - (loaded.get(v.id) ?? 0);
 				if (lot.crates > room) {
 					const rest: Lot = { ...structuredClone(lot), id: `${lot.id}.${sh.lots.length + 1}`, crates: lot.crates - room };
 					lot.crates = room;
@@ -917,10 +1164,10 @@ function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 
 /** After time away, advance anything we could not watch using typical waits and run times. */
 function catchUp(s: GameState, ctx: Ctx) {
-	const handling = handlingMinutes(s.upgrades.porters);
 	spawnMail(s, ctx);
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.stranded) continue;
+		const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
 		for (const lot of sh.lots) {
 			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
 			let guard = 0;
@@ -928,7 +1175,11 @@ function catchUp(s: GameState, ctx: Ctx) {
 				const leg = lot.legs[lot.leg];
 				let done: number;
 				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
-				else done = afterNight(t) + (WAIT[leg.mode] + leg.minutes) * 60_000;
+				else {
+					// The next train comes after a typical wait, unless the last one has already gone.
+					const board = afterNight(afterNight(t) + WAIT[leg.mode] * 60_000);
+					done = board + leg.minutes * 60_000;
+				}
 				if (done > ctx.now) break;
 				finishLeg(s, ctx, sh, lot, done, true);
 				t = done + (lot.state === 'handling' ? handling * 60_000 : 0);
@@ -966,6 +1217,7 @@ export function routeOptionsFor(
 		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 		if (kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 	}
+	for (const b of s.branches ?? []) noHandling.delete(b.station); // your own clerks carry it up the stairs
 	noHandling.delete(from);
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
 	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[] } = {
@@ -978,20 +1230,31 @@ export function routeOptionsFor(
 		alerts: riskAlerts
 	};
 	const g = graphFor(s, ctx);
-	if (!via) return options(ctx.net, g, from, to, o);
+	if (!via) return withLastCall(options(ctx.net, g, from, to, o), ctx.now);
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
 	const first = options(ctx.net, g, from, via, o);
 	const second = options(ctx.net, g, via, to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
-	return choose(combos);
+	return withLastCall(choose(combos), ctx.now);
 }
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []) {
 	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via);
 }
 
+/** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
+function withLastCall(opts: RouteOption[], now: number): RouteOption[] {
+	for (const o of opts) {
+		const call = lastCall(now, o.minutes);
+		if (!call) continue;
+		o.lastCall = call;
+		o.risk = call.status === 'miss' ? Math.max(o.risk, 0.9) : Math.min(0.95, o.risk + 0.25);
+	}
+	return opts;
+}
+
 export function etaMinutes(s: GameState, sh: Shipment, now: number): number {
-	const handling = handlingMinutes(s.upgrades.porters);
+	const handling = changeMinutes(s, sh);
 	let worst = 0;
 	for (const lot of sh.lots) {
 		if (lot.state === 'delivered') continue;
@@ -1013,7 +1276,7 @@ export function kmBetween(net: Network, a: string, b: string) {
 
 // ---------- on track or not ----------
 
-export type Track = 'ontrack' | 'close' | 'late' | 'stranded' | 'night';
+export type Track = 'ontrack' | 'close' | 'late' | 'stranded' | 'night' | 'lastcall';
 
 export interface Projection {
 	status: Track;
@@ -1026,6 +1289,10 @@ export interface Projection {
 	live: boolean; // live train predictions were used
 	/** Set while the trains are stopped for the night: the projection is from the morning restart. */
 	resumesAt?: number;
+	/** Racing the last trains: minutes to spare before service ends (negative: it won't make it). */
+	endSpareMin?: number;
+	/** Tonight's end of service, in words. */
+	endWords?: string;
 }
 
 /** How sure the estimate is: a wide band without a telegraph office, tighter with each level. */
@@ -1043,7 +1310,7 @@ export function projection(
 	vehicles: Record<string, VehicleView> = {},
 	predicted: Record<string, number> = {}
 ): Projection {
-	const handling = handlingMinutes(s.upgrades.porters);
+	const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
 	let eta = 0;
 	let live = false;
 	for (const lot of sh.lots) {
@@ -1074,29 +1341,54 @@ export function projection(
 	}
 	const elapsed = activeMinutes(sh, now);
 	const spread = etaSpread(s.upgrades.telegraph) * (live ? 0.6 : 1);
-	const spare = sh.window - (elapsed + eta);
-	// Night: the clock is paused, or about to be and the cargo's next train has stopped running.
+	let spare = sh.window - (elapsed + eta);
+	let pay = payAt(s, sh, elapsed + eta).pay;
+	// The trains have stopped, or the cargo's next train has stopped running for the night.
 	const m = bostonMinute(now);
-	const waitingOn = new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId));
+	const waiting = sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling');
+	const waitingOn = new Set(waiting.map((l) => l.legs[l.leg].routeId));
 	const anyVehicles = Object.keys(vehicles).length > 0;
 	const lastGone =
 		m >= LAST_TRAINS &&
-		m < NIGHT_START &&
+		m < NIGHT_END &&
 		anyVehicles &&
 		waitingOn.size > 0 &&
 		[...waitingOn].every((r) => r !== WALK && !Object.values(vehicles).some((v) => v.routeId === r));
-	const night = isNight(now) || lastGone;
-	const status: Track = sh.stranded ? 'stranded' : night ? 'night' : spare < 0 ? 'late' : spare < 0.1 * sh.window ? 'close' : 'ontrack';
+	const night = waiting.length > 0 && (serviceOver(now) || lastGone);
+	let resumesAt: number | undefined;
+	let endSpareMin: number | undefined;
+	if (night) {
+		// It moves again with the first trains; the clock keeps running until then.
+		resumesAt = now + Math.max(0, NIGHT_END - m) * 60_000;
+		const total = activeMinutes(sh, resumesAt) + eta;
+		spare = sh.window - total;
+		pay = payAt(s, sh, total).pay;
+	} else if (!sh.stranded && waiting.length) {
+		const call = lastCall(now, eta);
+		if (call) endSpareMin = Math.round(call.minutesLeft - eta);
+	}
+	const status: Track = sh.stranded
+		? 'stranded'
+		: night
+			? 'night'
+			: endSpareMin !== undefined
+				? 'lastcall'
+				: spare < 0
+					? 'late'
+					: spare < 0.1 * sh.window
+						? 'close'
+						: 'ontrack';
 	return {
 		status,
 		etaMin: Math.round(eta),
 		lowMin: Math.max(0, Math.round(eta * (1 - spread))),
 		highMin: Math.round(eta * (1 + spread) + 0.5),
 		spareMin: Math.round(spare),
-		pay: payAt(s, sh, elapsed + eta).pay,
+		pay,
 		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
 		live,
-		...(night ? { resumesAt: afterNight(isNight(now) ? now : now + (NIGHT_START - m) * 60_000) } : {})
+		...(resumesAt ? { resumesAt } : {}),
+		...(endSpareMin !== undefined ? { endSpareMin, endWords: endOfServiceWords(now) } : {})
 	};
 }
 
@@ -1106,9 +1398,13 @@ export function trackWords(p: Projection): string {
 		case 'stranded':
 			return 'Held up: it will be late unless it moves soon';
 		case 'night': {
-			const then = p.spareMin >= 0 ? `then about ${p.spareMin} min to spare` : `then it runs about ${Math.abs(p.spareMin)} min over, for about $${p.pay}`;
-			return `The trains have stopped for the night. The delivery clock is paused until 5:30 am; ${then}`;
+			const then = p.spareMin >= 0 ? `should still make full pay` : `will be about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
+			return `The trains have stopped for the night. It moves again when service starts around 5:30 am and ${then}`;
 		}
+		case 'lastcall':
+			return (p.endSpareMin ?? 0) >= 0
+				? `Racing the last trains: about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
+				: `Racing the last trains: at this pace it misses them by about ${Math.abs(p.endSpareMin ?? 0)} min and waits until morning`;
 		case 'late':
 			return `Running late, about ${Math.abs(p.spareMin)} min over: pay drops to about $${p.pay}`;
 		case 'close':
@@ -1124,7 +1420,16 @@ function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<strin
 	const was = sh.track;
 	sh.track = p.status;
 	if (p.status === 'night' && was !== 'night') {
-		log(s, ctx, 'info', `The ${sh.contract.goods} for ${name(ctx, sh.contract.to)} are held overnight. The delivery clock pauses until 5:30 am.`, sh.id);
+		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
+		log(s, ctx, 'warn', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around 5:30 am, ${how}.`, sh.id);
+		return;
+	}
+	if (p.status === 'lastcall' && was !== 'lastcall') {
+		const how =
+			(p.endSpareMin ?? 0) >= 0
+				? `about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
+				: `at this pace it misses the last trains by about ${Math.abs(p.endSpareMin ?? 0)} min`;
+		log(s, ctx, 'warn', `Racing the last trains with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)}: ${how}.`, sh.id);
 		return;
 	}
 	if (p.status !== 'late' || was === 'late') return;

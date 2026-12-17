@@ -1,8 +1,8 @@
 // The daily contract board. Seeded by the Boston service date, so every player sees the same board:
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
-import { CARGO, kmBetween, type AlertView, type Contract, type MailRoute } from './engine.ts';
-import { CLIENTS, type CargoKind } from './meta.ts';
+import { CARGO, kmBetween, type AlertView, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { bostonClock, CLIENTS, kindTier, type CargoKind } from './meta.ts';
 import { estimateMinutes, plan, type Graph } from './routing.ts';
 
 export const BOARD_VERSION = 2;
@@ -226,6 +226,191 @@ export function mailOffers(net: Network, g: Graph, week: string): MailRoute[] {
 			nextAt: 0,
 			runs: 0
 		});
+	}
+	return out;
+}
+
+// ---------- branch offices ----------
+
+const BRANCH_KINDS: CargoKind[] = ['parcels', 'fragile', 'heavy', 'bulk', 'perishables', 'vip'];
+
+/**
+ * Each branch posts two jobs a day: a local consignment from the branch, and a canvassing run to the
+ * nearest station on its lines that the company has never served, which helps toward line medals.
+ */
+export function branchContracts(
+	net: Network,
+	g: Graph,
+	day: string,
+	company: { branches: { station: string }[]; served: string[]; tier: number }
+): Contract[] {
+	const out: Contract[] = [];
+	const served = new Set(company.served);
+	const kinds = BRANCH_KINDS.filter((k) => kindTier(k) <= company.tier);
+	for (const b of company.branches) {
+		const home = net.stations[b.station];
+		if (!home) continue;
+		const r = rng(hash(`branch|${b.station}|${day}`));
+		const near = Object.values(net.stations).filter((x) => {
+			if (x.id === b.station) return false;
+			const km = kmBetween(net, b.station, x.id);
+			return km >= 2 && km <= 9;
+		});
+		for (let tries = 0; tries < 30 && near.length; tries++) {
+			const to = pick(r, near);
+			const kind = pick(r, kinds);
+			const outbound = r() < 0.5;
+			const c = make(net, g, r, `branch:${b.station}:${day}:1`, day, kind, outbound ? b.station : to.id, outbound ? to.id : b.station, { branch: b.station });
+			if (c) {
+				out.push(c);
+				break;
+			}
+		}
+		// Canvassing: the closest unserved station on any line through the branch.
+		const lineStations = Object.values(net.stations).filter(
+			(x) => x.id !== b.station && !served.has(x.id) && x.routes.some((rt) => home.routes.includes(rt)) && kmBetween(net, b.station, x.id) <= 30
+		);
+		lineStations.sort((x, y) => kmBetween(net, b.station, x.id) - kmBetween(net, b.station, y.id));
+		for (const target of lineStations.slice(0, 4)) {
+			const c = make(net, g, r, `branch:${b.station}:${day}:canvass:${target.id}`, day, 'parcels', b.station, target.id, {
+				branch: b.station,
+				goods: 'circulars and price lists',
+				client: undefined
+			});
+			if (c) {
+				out.push(c);
+				break;
+			}
+		}
+	}
+	return out;
+}
+
+// ---------- live jobs ----------
+
+const ROUTE_WORDS = (net: Network, id: string) => net.routes.find((r) => r.id === id)?.name ?? id;
+
+/**
+ * Jobs created by what is happening on the network right now. Each is keyed to the alert or the
+ * moment that caused it, so every company sees the same job while it lasts.
+ */
+export function liveContracts(net: Network, g: Graph, day: string, alerts: AlertView[], vehicles: VehicleView[], now: number): Contract[] {
+	const out: Contract[] = [];
+	const nm = (id: string) => net.stations[id]?.name ?? id;
+	const city = Object.values(net.stations).filter((s) => s.routes.some((rt) => !rt.startsWith('CR-')));
+	const current = alerts.filter((a) => a.lifecycle !== 'UPCOMING');
+	const within = (r: () => number, from: string, lo: number, hi: number, pool = city) => {
+		for (let tries = 0; tries < 40; tries++) {
+			const to = pick(r, pool);
+			const km = kmBetween(net, from, to.id);
+			if (to.id !== from && km >= lo && km <= hi) return to.id;
+		}
+		return null;
+	};
+
+	// A broken elevator: heavy goods there need a hoist to come down to the platform.
+	const lifts = current.filter((a) => a.effect === 'ELEVATOR_CLOSURE' && a.stops.some((x) => net.stations[x]));
+	lifts.sort((a, b) => hash(`${day}|${a.id}`) - hash(`${day}|${b.id}`));
+	for (const a of lifts.slice(0, 2)) {
+		const from = a.stops.find((x) => net.stations[x])!;
+		const r = rng(hash(`event|elevator|${a.id}|${day}`));
+		const to = within(r, from, 2, 7);
+		const c = to && make(net, g, r, `event:elevator:${a.id}:${day}`, day, 'heavy', from, to, {
+			bonus: 1.6,
+			needs: { upgrade: 'hoist', level: 1 },
+			event: { type: 'elevator', reason: `Elevator out at ${nm(from)}: only a company with a hoist can move heavy goods from there` }
+		});
+		if (c) out.push(c);
+	}
+
+	// Shuttle buses: wagons can carry goods across the gap that trains can't.
+	for (const a of current.filter((x) => x.effect === 'SHUTTLE').slice(0, 1)) {
+		const stops = a.stops.filter((x) => net.stations[x]);
+		if (stops.length < 2) continue;
+		const r = rng(hash(`event|shuttle|${a.id}|${day}`));
+		const c = make(net, g, r, `event:shuttle:${a.id}:${day}`, day, 'parcels', stops[0], stops[stops.length - 1], {
+			bonus: 1.7,
+			needs: { upgrade: 'wagons', level: 1 },
+			event: { type: 'shuttle', reason: `Buses replace the ${ROUTE_WORDS(net, a.routes[0])} between ${nm(stops[0])} and ${nm(stops[stops.length - 1])}: wagons can bridge the gap` }
+		});
+		if (c) out.push(c);
+	}
+
+	// Packed trains: when a line is full, shippers pay extra for what space there is.
+	const byRoute = new Map<string, number[]>();
+	for (const v of vehicles) {
+		const p = v.carriages.map((c) => c.pct).filter((x): x is number => x !== null);
+		if (!p.length || v.routeId.startsWith('CR-')) continue;
+		(byRoute.get(v.routeId) ?? byRoute.set(v.routeId, []).get(v.routeId)!).push(p.reduce((x, y) => x + y, 0) / p.length);
+	}
+	const packed = [...byRoute.entries()].filter(([, ps]) => ps.filter((x) => x > 60).length >= 2).sort((a, b) => b[1].length - a[1].length);
+	if (packed.length) {
+		const route = packed[0][0];
+		const block = Math.floor(bostonClock(now).hour / 2);
+		const r = rng(hash(`event|crowd|${route}|${day}|${block}`));
+		const on = Object.values(net.stations).filter((x) => x.routes.includes(route));
+		for (let tries = 0; tries < 30 && on.length > 1; tries++) {
+			const a = pick(r, on),
+				b = pick(r, on);
+			const km = kmBetween(net, a.id, b.id);
+			if (a.id === b.id || km < 2 || km > 9) continue;
+			const c = make(net, g, r, `event:crowd:${route}:${day}:${block}`, day, 'parcels', a.id, b.id, {
+				bonus: 1.4,
+				event: { type: 'crowd', reason: `Packed trains on the ${ROUTE_WORDS(net, route)}: shippers are paying extra for what room there is` }
+			});
+			if (c) {
+				out.push(c);
+				break;
+			}
+		}
+	}
+
+	// Snow: the city wants salt and coal on the move.
+	if (current.some((a) => /snow|winter storm|blizzard/i.test(`${a.short ?? ''} ${a.header ?? ''}`))) {
+		const hubs = city.filter((s) => s.routes.length > 1);
+		const r = rng(hash(`event|snow|${day}`));
+		for (let n = 1; n <= 2 && hubs.length; n++) {
+			const from = pick(r, hubs).id;
+			const to = within(r, from, 2, 8);
+			const c = to && make(net, g, r, `event:snow:${day}:${n}`, day, 'bulk', from, to, {
+				bonus: 1.5,
+				goods: n === 1 ? 'barrels of road salt' : 'sacks of coal',
+				event: { type: 'snow', reason: 'Snow on the lines: the city wants salt and coal moved today' }
+			});
+			if (c) out.push(c);
+		}
+	}
+
+	// Event trains to Foxboro: programmes for the crowd.
+	if (vehicles.some((v) => v.routeId === 'CR-Foxboro')) {
+		const pats = net.patterns.filter((p) => p.routeId === 'CR-Foxboro');
+		const from = net.stations['place-sstat'] ? 'place-sstat' : pats[0]?.stops[0];
+		const far = pats.flatMap((p) => p.stops).filter((x) => net.stations[x]);
+		far.sort((a, b) => (from ? kmBetween(net, from, b) - kmBetween(net, from, a) : 0));
+		if (from && far[0] && far[0] !== from) {
+			const r = rng(hash(`event|match|${day}`));
+			const c = make(net, g, r, `event:match:${day}`, day, 'programmes', from, far[0], {
+				bonus: 2,
+				goods: 'match-day programmes',
+				event: { type: 'match', reason: 'Event trains are running to Foxboro today' }
+			});
+			if (c) out.push(c);
+		}
+	}
+
+	// A late Commuter Rail train: a shipper needs space on the next one.
+	for (const a of current.filter((x) => x.effect === 'DELAY' && x.routes.some((rt) => rt.startsWith('CR-'))).slice(0, 1)) {
+		const line = a.routes.find((rt) => rt.startsWith('CR-'))!;
+		const on = Object.values(net.stations).filter((x) => x.routes.includes(line));
+		const hub = on.find((x) => CR_HUBS.includes(x.id)) ?? on[0];
+		if (!hub) continue;
+		const r = rng(hash(`event|delay|${a.id}|${day}`));
+		const to = within(r, hub.id, 12, 45, on);
+		const c = to && make(net, g, r, `event:delay:${a.id}:${day}`, day, 'mainline', hub.id, to, {
+			bonus: 1.3,
+			event: { type: 'delay', reason: `${ROUTE_WORDS(net, line)} trains are running late: a shipper needs space on the next one` }
+		});
+		if (c) out.push(c);
 	}
 	return out;
 }

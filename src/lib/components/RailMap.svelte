@@ -9,7 +9,7 @@
 
 	export interface Mark {
 		station: string;
-		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here';
+		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here' | 'branch';
 	}
 
 	let {
@@ -294,12 +294,14 @@
 
 	const near = $derived(view.w < 36); // close enough to show every station
 	const close = $derived(view.w < 16); // close enough to name every station
-	const markOf = $derived(new Map(marks.map((m) => [m.station, m.kind])));
+	const markOf = $derived(new Map(marks.filter((m) => m.kind !== 'branch').map((m) => [m.station, m.kind])));
+	// Your branch offices: a small square office drawn behind the station, alongside any other mark.
+	const branchAt = $derived(new Set(marks.filter((m) => m.kind === 'branch').map((m) => m.station)));
 	// Station names are placed most important first and skipped where they'd overlap one already placed.
 	const labelled = $derived.by(() => {
 		const want = stations
 			.map((s) => {
-				const m = markOf.get(s.id);
+				const m = markOf.get(s.id) ?? (branchAt.has(s.id) ? 'branch' : undefined);
 				const key = s.hub || terminals.has(s.id);
 				const rank =
 					selected === s.id ? 0 : m ? 1 : routeStops.has(s.id) ? 2 : !quiet && near && key ? 3 : !quiet && close ? 4 : -1;
@@ -378,10 +380,14 @@
 
 		{#each stations as s (s.id)}
 			{@const m = markOf.get(s.id)}
+			{@const branch = branchAt.has(s.id)}
 			{@const key = s.hub || terminals.has(s.id)}
-			{@const shown = m || selected === s.id || routeStops.has(s.id) || (!quiet && (key || near))}
+			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || (!quiet && (key || near))}
 			{#if shown}
 				<g data-station={s.id} class="stn" class:sel={selected === s.id}>
+					{#if branch}
+						<rect x={s.x - 7.5 * upp} y={s.y - 7.5 * upp} width={15 * upp} height={15 * upp} class="mark branch" stroke-width={2 * upp} />
+					{/if}
 					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(key ? 1.5 : 1.1) * upp} />
 					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
 					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} />{/if}
@@ -498,6 +504,10 @@
 	}
 	.mark.stranded {
 		stroke: var(--oxblood);
+	}
+	.mark.branch {
+		fill: var(--paper);
+		stroke: var(--ink);
 	}
 	.mark.here {
 		stroke: var(--oxblood);

@@ -3,7 +3,7 @@
 	import { live } from '../../live.svelte';
 	import { network } from '../../network.svelte';
 	import { game } from '../store.svelte';
-	import { activeMinutes, CARGO, trackWords, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, CARGO, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
 	import { clientById } from '../meta';
 
 	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
@@ -29,7 +29,7 @@
 <article class="waybill {statusClass}">
 	<header>
 		<h3>{sh.contract.crates} {sh.contract.goods}</h3>
-		<span class="small muted">{CARGO[sh.contract.kind].label}</span>
+		<span class="small muted">{CARGO[sh.contract.kind].label}{sh.service && sh.service !== 'standard' ? `, ${SERVICE[sh.service].name.toLowerCase()}` : ''}</span>
 	</header>
 	<p class="trip">
 		{name(sh.contract.from)} to <b>{name(sh.contract.to)}</b>{#if sh.contract.via}, dropping first at {name(sh.contract.via)}{/if}.
@@ -95,8 +95,12 @@
 	.waybill.ontrack {
 		border-left-color: var(--signal);
 	}
-	.waybill.close {
+	.waybill.close,
+	.waybill.lastcall {
 		border-left-color: var(--caution);
+	}
+	.waybill.night {
+		border-left-color: var(--slate);
 	}
 	.waybill.late,
 	.waybill.stranded {
@@ -140,6 +144,13 @@
 	.track.close .flag {
 		background: var(--caution);
 		border-radius: 1px;
+	}
+	.track.lastcall {
+		color: var(--caution);
+	}
+	.track.lastcall .flag {
+		background: var(--caution);
+		border-radius: 50% 50% 0 0;
 	}
 	.track.night .flag {
 		background: var(--slate);
