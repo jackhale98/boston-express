@@ -300,6 +300,8 @@
 	const pointers = new Map<number, { x: number; y: number }>();
 	let moved = 0;
 	let pinch: { d: number; w: number; mx: number; my: number } | null = null;
+	/** Two fingers were down during this gesture: the last finger lifting late is the end of it, not a one-finger drag. */
+	let twoFinger = false;
 	function toMap(cx: number, cy: number) {
 		const r = svg.getBoundingClientRect();
 		return { x: view.x + ((cx - r.left) / r.width) * view.w, y: view.y + ((cy - r.top) / r.height) * vh };
@@ -332,6 +334,8 @@
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		moved = 0;
 		if (pointers.size === 2) {
+			twoFinger = true;
+			hint = false;
 			const [a, b] = [...pointers.values()];
 			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 		}
@@ -345,7 +349,7 @@
 				dy = e.clientY - prev.y;
 			moved += Math.abs(dx) + Math.abs(dy);
 			if (cooperative && e.pointerType === 'touch') {
-				if (moved > 14) showHint();
+				if (moved > 14 && !twoFinger) showHint();
 				return;
 			}
 			view = { ...view, x: view.x - dx * upp, y: view.y - dy * upp };
@@ -366,6 +370,7 @@
 	function up(e: PointerEvent) {
 		pointers.delete(e.pointerId);
 		if (pointers.size < 2) pinch = null;
+		if (pointers.size === 0) twoFinger = false;
 		if (moved < 8 && pointers.size === 0) {
 			const el = (e.target as Element).closest('[data-station],[data-train]');
 			const sid = el?.getAttribute('data-station');
