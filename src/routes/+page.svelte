@@ -70,6 +70,7 @@
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
+	let why = $state('');
 	let choice = $state(0);
 	const openContract = $derived(available.find((c) => c.id === open));
 	function planFor(c: Contract) {
@@ -79,6 +80,7 @@
 		}
 		open = c.id;
 		opts = game.options(c);
+		why = opts.length ? '' : game.whyNoRoute(c);
 		choice = 0;
 	}
 	function take(c: Contract) {
@@ -436,7 +438,7 @@
 					<button class="btn small" onclick={() => planFor(c)} aria-expanded={open === c.id}>{open === c.id ? 'Close' : 'Plan a route'}</button>
 					{#if open === c.id}
 						{#if opts.length === 0}
-							<p class="muted">No way through right now. A line may be suspended or an elevator out.</p>
+							<p class="no-way">{why || 'No way through right now. A line may be suspended or an elevator out.'}</p>
 						{:else}
 							<fieldset>
 								<legend class="small muted">Choose how it travels</legend>
@@ -1151,6 +1153,12 @@
 	}
 	.transit-row .spark {
 		width: 100%;
+	}
+	.no-way {
+		margin: 10px 0 4px;
+		padding: 8px 12px;
+		border-left: 3px solid var(--caution);
+		background: color-mix(in srgb, var(--caution) 10%, transparent);
 	}
 	.sheet {
 		width: min(100vw, 640px);

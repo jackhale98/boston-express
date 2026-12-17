@@ -2,7 +2,7 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
-import { type PlanOptions, type RouteOption, WAIT, type Weather, choose, estimateMinutes, makeOption, options } from '../routing.ts';
+import { type PlanOptions, type RouteOption, WAIT, type Weather, choose, estimateMinutes, makeOption, options, passageBetween } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -97,4 +97,72 @@ export function kmBetween(net: Network, a: string, b: string) {
 	const x = net.stations[a],
 		y = net.stations[b];
 	return +haversineKm(x.lat, x.lon, y.lat, y.lon).toFixed(1);
+}
+
+// ---------- why a job has no route ----------
+
+const MODE_WORDS: Record<string, string> = { ferry: 'boat', bus: 'bus', commuter: 'train', subway: 'train', light: 'streetcar', walk: 'cart' };
+
+/**
+ * When a job has no route, the reason, in the player's terms: something they haven't got yet (Wagons for a
+ * porter's cart, a charter that adds boats or buses), or trouble on the lines today. Tries the job again with
+ * each thing granted in turn and names the first that opens a way.
+ */
+export function whyNoRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): string {
+	const net = ctx.net;
+	const st = (id: string) => net.stations[id]?.name ?? id;
+	const line = (id: string) => net.routes.find((r) => r.id === id)?.name ?? id;
+	const tier = tierIn(s, ctx.city);
+	const atTier = (t: number): GameState =>
+		ctx.city.id === s.city ? { ...s, tier: t } : { ...s, offices: { ...s.offices, [ctx.city.id]: { ...s.offices[ctx.city.id], tier: t } } };
+	const withWagons = (x: GameState): GameState => ({ ...x, upgrades: { ...x.upgrades, wagons: Math.max(1, x.upgrades.wagons) } });
+	const cart = (o: RouteOption) => o.legs.find((l) => l.mode === 'walk' && !passageBetween(l.from, l.to, net));
+
+	// Trouble today: a closed station at either end, or heavy freight at a broken elevator.
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		for (const end of [c.from, c.to]) {
+			if (!a.stops.includes(end)) continue;
+			if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') return `${st(end)} is closed today, so nothing can be loaded or unloaded there.`;
+			if (end === c.from && c.kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE')
+				return `The elevator at ${st(end)} is out, and heavy freight needs the Hoist to go by the stairs.`;
+		}
+	}
+
+	// Something to buy: carts between nearby stations come with Wagons.
+	if (!s.upgrades.wagons) {
+		const o = optionsForContract(withWagons(s), ctx, c, alerts)[0];
+		const leg = o && cart(o);
+		if (o)
+			return leg
+				? `The only way needs a porter's cart from ${st(leg.from)} to ${st(leg.to)}, and carts come with Wagons. Buy Wagons in the Company tab.`
+				: `The only way needs Wagons, to cart it past a gap in the line. Buy Wagons in the Company tab.`;
+	}
+
+	// Something to earn: a charter that adds boats, buses or trains this job needs.
+	for (let t = tier + 1; t < ctx.city.ladder.length; t++) {
+		const o = optionsForContract(atTier(t), ctx, c, alerts)[0] ?? optionsForContract(withWagons(atTier(t)), ctx, c, alerts)[0];
+		if (!o) continue;
+		const have = new Set(modesFor(ctx.city, tier));
+		const leg = o.legs.find((l) => l.mode !== 'walk' && !have.has(l.mode as never));
+		const name = ctx.city.ladder[t].name;
+		return leg
+			? `The only way is by ${MODE_WORDS[leg.mode] ?? leg.mode} on the ${line(leg.routeId)}, which comes with the ${name} charter.`
+			: `The only way opens with the ${name} charter.`;
+	}
+
+	// Trouble on the way: a suspension or a shuttle in the middle.
+	const clear = optionsForContract(s, ctx, c, [])[0];
+	if (clear) {
+		const used = new Set(clear.legs.map((l) => l.routeId));
+		const a = alerts.find((x) => x.lifecycle !== 'UPCOMING' && x.routes.some((r) => used.has(r)) && ['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE'].includes(x.effect));
+		if (a) {
+			const r = line(a.routes.find((x) => used.has(x))!);
+			if (a.effect === 'SHUTTLE') return `Shuttle buses are replacing part of the ${r}, and there's no other way round. Wagons would carry it across the gap.`;
+			if (a.effect === 'SUSPENSION') return `Part of the ${r} is suspended, and there's no other way round right now.`;
+			return `A station it would change at on the ${r} is closed, and there's no other way round right now.`;
+		}
+		return 'The lines it needs are in trouble right now, and there is no other way round.';
+	}
+	return 'None of the lines you can book reach it today.';
 }

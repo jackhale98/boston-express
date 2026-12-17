@@ -12,6 +12,7 @@ import {
 	optionsForContract,
 	payAt,
 	settle,
+	whyNoRoute,
 	type AlertView,
 	type Contract,
 	type Ctx,
@@ -321,5 +322,42 @@ describe('rerouting from a closed station', () => {
 		expect(legs[0]).toMatchObject({ routeId: 'WALK', from: 'c2', to: 'c1' });
 		expect(legs[1]).toMatchObject({ routeId: 'C', from: 'c1', to: 'c3' });
 		expect(s.shipments[0].stranded).toBeUndefined();
+	});
+});
+
+describe('a job with no route says why', () => {
+	// Line C starts a short cart ride from s6 (about 170 m) and runs on to s8.
+	const far: Network = {
+		...toyNet(),
+		routes: [
+			...toyNet().routes,
+			{ id: 'C', name: 'C Line', short: 'C', color: '#0a0', textColor: '#fff', type: 1, mode: 'subway', directionNames: ['E', 'W'], directionDestinations: ['s8', 's7'], sort: 3 }
+		],
+		stations: {
+			...toyNet().stations,
+			s7: { id: 's7', name: 'S7', lat: 42.3185, lon: -71.0592, routes: ['C'] },
+			s8: { id: 's8', name: 'S8', lat: 42.3, lon: -71.02, routes: ['C'] }
+		},
+		patterns: [
+			...toyNet().patterns,
+			{ id: 'C0', routeId: 'C', direction: 0, headsign: 'S8', stops: ['s7', 's8'] },
+			{ id: 'C1', routeId: 'C', direction: 1, headsign: 'S7', stops: ['s8', 's7'] }
+		]
+	};
+	const farCtx: Ctx = { city: BOSTON, net: far, graph: buildGraph(far), now: T0 };
+
+	it('names Wagons when the only way is a porter\'s cart', () => {
+		const s = company();
+		const c = job('parcels', { to: 's8' });
+		expect(optionsForContract(s, farCtx, c)).toEqual([]);
+		expect(whyNoRoute(s, farCtx, c)).toMatch(/porter's cart from S6 to S7.*Wagons/);
+		expect(optionsForContract(company({ wagons: 1 }), farCtx, c).length).toBeGreaterThan(0);
+	});
+
+	it('names a suspension, and a closed station at either end', () => {
+		const s = company();
+		const c = job('parcels');
+		expect(whyNoRoute(s, ctx(), c, [alert('SUSPENSION', [], ['B'])])).toMatch(/B Line is suspended/);
+		expect(whyNoRoute(s, ctx(), c, [alert('STATION_CLOSURE', ['s6'])])).toMatch(/S6 is closed/);
 	});
 });
