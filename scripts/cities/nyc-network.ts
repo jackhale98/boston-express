@@ -1,0 +1,208 @@
+// Builds the New York subway network for the game from the MTA's static GTFS, in the same shape the
+// Boston network is built in (src/lib/netbuild.ts): routes, parent stations, the usual stopping patterns
+// of each line, simplified track shapes, and the passageways between linked stations.
+// Run by .github/workflows/cities.yml, where the MTA is reachable:
+//   node scripts/cities/nyc-network.ts <unzipped GTFS dir> > static/data/cities/nyc/network.json
+// Station and line ids carry an "nyc:" prefix so they never collide with Boston's.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { haversineKm, thin, type LngLat } from '../../src/lib/geo.ts';
+import { NETWORK_VERSION, type Network, type Pattern, type Route, type Station } from '../../src/lib/netbuild.ts';
+
+const DIR = process.argv[2];
+if (!DIR) throw new Error('usage: nyc-network.ts <gtfs dir>');
+const P = (id: string) => `nyc:${id}`;
+
+/** A small CSV reader: GTFS quotes fields that hold commas. */
+function csv(file: string): Record<string, string>[] {
+	const text = readFileSync(join(DIR, file), 'utf8').replace(/^\uFEFF/, '');
+	const rows: string[][] = [];
+	let row: string[] = [];
+	let field = '';
+	let quoted = false;
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (quoted) {
+			if (c === '"' && text[i + 1] === '"') {
+				field += '"';
+				i++;
+			} else if (c === '"') quoted = false;
+			else field += c;
+		} else if (c === '"') quoted = true;
+		else if (c === ',') {
+			row.push(field);
+			field = '';
+		} else if (c === '\n' || c === '\r') {
+			if (c === '\r' && text[i + 1] === '\n') i++;
+			row.push(field);
+			field = '';
+			if (row.length > 1 || row[0] !== '') rows.push(row);
+			row = [];
+		} else field += c;
+	}
+	if (field || row.length) rows.push([...row, field]);
+	const [head, ...body] = rows;
+	return body.map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] ?? '').trim()])));
+}
+
+const stops = csv('stops.txt');
+const routesTxt = csv('routes.txt');
+const trips = csv('trips.txt');
+const stopTimes = csv('stop_times.txt');
+const shapesTxt = csv('shapes.txt');
+let transfers: Record<string, string>[] = [];
+try {
+	transfers = csv('transfers.txt');
+} catch {
+	/* no transfers file */
+}
+
+// ---------- stations ----------
+const parentOf = new Map<string, string>();
+const parents = new Map<string, Record<string, string>>();
+for (const s of stops) {
+	if (s.location_type === '1') parents.set(s.stop_id, s);
+}
+for (const s of stops) {
+	if (s.location_type === '1') parentOf.set(s.stop_id, s.stop_id);
+	else if (s.parent_station) parentOf.set(s.stop_id, s.parent_station);
+	else {
+		// A platform with no parent stands for its own station.
+		parents.set(s.stop_id, s);
+		parentOf.set(s.stop_id, s.stop_id);
+	}
+}
+
+// ---------- patterns: the usual stopping orders of each line, each way ----------
+const tripsById = new Map(trips.map((t) => [t.trip_id, t]));
+const seqs = new Map<string, { seq: number; stop: string }[]>();
+for (const st of stopTimes) {
+	const list = seqs.get(st.trip_id) ?? seqs.set(st.trip_id, []).get(st.trip_id)!;
+	list.push({ seq: Number(st.stop_sequence), stop: st.stop_id });
+}
+type Group = { routeId: string; direction: number; stops: string[]; count: number; headsigns: Map<string, number>; shape: string };
+const groups = new Map<string, Group>();
+for (const [tripId, list] of seqs) {
+	const t = tripsById.get(tripId);
+	if (!t) continue;
+	list.sort((a, b) => a.seq - b.seq);
+	const stations: string[] = [];
+	for (const { stop } of list) {
+		const p = parentOf.get(stop) ?? stop;
+		if (stations[stations.length - 1] !== p) stations.push(p);
+	}
+	if (stations.length < 2) continue;
+	const direction = Number(t.direction_id || 0);
+	const key = `${t.route_id}|${direction}|${stations.join('>')}`;
+	const g = groups.get(key) ?? groups.set(key, { routeId: t.route_id, direction, stops: stations, count: 0, headsigns: new Map(), shape: t.shape_id }).get(key)!;
+	g.count++;
+	g.headsigns.set(t.trip_headsign, (g.headsigns.get(t.trip_headsign) ?? 0) + 1);
+	if (!g.shape && t.shape_id) g.shape = t.shape_id;
+}
+const byRouteDir = new Map<string, Group[]>();
+for (const g of groups.values()) {
+	const k = `${g.routeId}|${g.direction}`;
+	(byRouteDir.get(k) ?? byRouteDir.set(k, []).get(k)!).push(g);
+}
+const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+const patterns: Pattern[] = [];
+const keptShapes = new Map<string, string[]>();
+for (const [k, list] of byRouteDir) {
+	list.sort((a, b) => b.count - a.count);
+	const total = list.reduce((a, g) => a + g.count, 0);
+	// The patterns most trains run: at least one, then any carrying 4% of the line's trains, up to six.
+	const kept = list.filter((g, i) => i === 0 || (g.count >= total * 0.04 && i < 6));
+	kept.forEach((g, i) => {
+		patterns.push({ id: P(`${k.replace('|', '-')}-${i}`), routeId: P(g.routeId), direction: g.direction, headsign: top(g.headsigns), stops: g.stops.map(P) });
+		if (g.shape) (keptShapes.get(g.routeId) ?? keptShapes.set(g.routeId, []).get(g.routeId)!).push(g.shape);
+	});
+}
+
+// ---------- routes ----------
+const routeIds = new Set(patterns.map((p) => p.routeId));
+const routes: Route[] = routesTxt
+	.filter((r) => routeIds.has(P(r.route_id)))
+	.map((r, i) => {
+		const dirs = [0, 1].map((d) => {
+			const ps = patterns.filter((p) => p.routeId === P(r.route_id) && p.direction === d);
+			return ps[0]?.headsign ?? '';
+		});
+		const short = r.route_short_name || r.route_id;
+		const shuttle = short === 'S';
+		return {
+			id: P(r.route_id),
+			// "A train", "7 train"; the shuttles go by their own names.
+			name: shuttle ? r.route_long_name : r.route_id === 'SI' ? 'Staten Island Railway' : `${short} train`,
+			short: r.route_id === 'SI' ? 'SIR' : short,
+			color: `#${r.route_color || '808183'}`,
+			textColor: `#${r.route_text_color || 'FFFFFF'}`,
+			type: Number(r.route_type || 1),
+			mode: 'subway',
+			directionNames: ['Northbound', 'Southbound'],
+			directionDestinations: dirs,
+			sort: Number(r.route_sort_order || i),
+			desc: r.route_long_name
+		} satisfies Route;
+	})
+	.sort((a, b) => a.sort - b.sort);
+
+// ---------- stations, the lines through them ----------
+const stations: Record<string, Station> = {};
+for (const p of patterns) {
+	for (const sid of p.stops) {
+		const raw = sid.slice(4);
+		const s = parents.get(raw);
+		if (!s) continue;
+		const st = (stations[sid] ??= { id: sid, name: s.stop_name, lat: Number(s.stop_lat), lon: Number(s.stop_lon), routes: [] });
+		if (!st.routes.includes(p.routeId)) st.routes.push(p.routeId);
+	}
+}
+const childToParent: Record<string, string> = {};
+for (const [child, parent] of parentOf) if (stations[P(parent)] && child !== parent) childToParent[P(child)] = P(parent);
+
+// ---------- shapes ----------
+const shapePts = new Map<string, { seq: number; pt: LngLat }[]>();
+for (const s of shapesTxt) {
+	const list = shapePts.get(s.shape_id) ?? shapePts.set(s.shape_id, []).get(s.shape_id)!;
+	list.push({ seq: Number(s.shape_pt_sequence), pt: [Number(s.shape_pt_lon), Number(s.shape_pt_lat)] });
+}
+const shapes: Record<string, LngLat[][]> = {};
+for (const [routeId, ids] of keptShapes) {
+	const lines: LngLat[][] = [];
+	for (const id of [...new Set(ids)]) {
+		const pts = shapePts.get(id);
+		if (!pts) continue;
+		pts.sort((a, b) => a.seq - b.seq);
+		lines.push(thin(pts.map((p) => [Number(p.pt[0].toFixed(5)), Number(p.pt[1].toFixed(5))] as LngLat)));
+	}
+	if (lines.length) shapes[P(routeId)] = lines;
+}
+
+// ---------- passages between linked stations (Times Sq, Fulton St and the rest) ----------
+const passages: [string, string, number, string][] = [];
+const seen = new Set<string>();
+for (const t of transfers) {
+	const a = P(parentOf.get(t.from_stop_id) ?? t.from_stop_id);
+	const b = P(parentOf.get(t.to_stop_id) ?? t.to_stop_id);
+	if (a === b || !stations[a] || !stations[b]) continue;
+	const key = [a, b].sort().join('|');
+	if (seen.has(key)) continue;
+	seen.add(key);
+	const km = haversineKm(stations[a].lat, stations[a].lon, stations[b].lat, stations[b].lon);
+	const minutes = Math.max(2, Math.round(Number(t.min_transfer_time || 180) / 60), Math.round(km * 15));
+	passages.push([a, b, minutes, 'a passageway']);
+}
+
+const net: Network & { passages: typeof passages } = {
+	city: 'nyc',
+	version: NETWORK_VERSION,
+	fetchedAt: Date.now(),
+	routes,
+	stations,
+	patterns,
+	childToParent,
+	shapes,
+	passages
+};
+process.stdout.write(JSON.stringify(net));
+process.stderr.write(`${routes.length} lines, ${Object.keys(stations).length} stations, ${patterns.length} patterns, ${passages.length} passages\n`);

@@ -1,0 +1,72 @@
+name: City networks
+
+# Builds the networks of the cities other than Boston (whose network the Dispatcher builds live from the
+# MBTA's API) from their agencies' static GTFS, into static/data/cities/<city>/network.json, and commits
+# them. Runs weekly, when a builder changes, or by hand. Like data.yml, it starts the Pages deploy itself,
+# because a push made with GITHUB_TOKEN does not trigger other workflows.
+
+on:
+  schedule:
+    - cron: '17 9 * * 1' # Mondays, 4:17 am Boston
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/cities/**'
+      - 'src/lib/netbuild.ts'
+      - '.github/workflows/cities.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  nyc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch the MTA subway GTFS
+        run: |
+          mkdir -p .gtfs/nyc
+          curl -fsSL --retry 3 -o .gtfs/nyc.zip https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip \
+            || curl -fsSL --retry 3 -o .gtfs/nyc.zip http://web.mta.info/developers/data/nyct/subway/google_transit.zip
+          unzip -o -q .gtfs/nyc.zip -d .gtfs/nyc
+          ls -la .gtfs/nyc
+      - name: Build
+        run: |
+          mkdir -p static/data/cities/nyc
+          node scripts/cities/nyc-network.ts .gtfs/nyc > static/data/cities/nyc/network.json.new
+          mv static/data/cities/nyc/network.json.new static/data/cities/nyc/network.json
+          ls -la static/data/cities/nyc
+      - name: Commit if anything changed
+        id: commit
+        run: |
+          git config user.name "boston-express-data"
+          git config user.email "actions@users.noreply.github.com"
+          git add static/data/cities/nyc/network.json
+          # fetchedAt changes every run: only commit when the network itself did.
+          if git diff --cached --quiet || [ "$(git diff --cached --numstat | awk '{print $1+$2}')" = "2" ] && git diff --cached | grep -q '"fetchedAt"' && ! git diff --cached -U0 | grep -v fetchedAt | grep -q '^[+-][^+-]'; then
+            git reset -q
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No network changes."
+          else
+            git commit -m "New York network from the MTA's GTFS"
+            for i in 1 2 3; do
+              git pull --rebase --autostash origin main && git push && break
+              sleep 5
+            done
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy the site with the new network
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
