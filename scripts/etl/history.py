@@ -224,6 +224,8 @@ def segments_json(seg: pl.DataFrame) -> dict[str, dict]:
     for (trunk, d, f, t), g in seg.group_by(["trunk_route_id", "dir", "from", "to"], maintain_order=True):
         hours: list = [None] * 24
         for h, p10, p50, p90 in g.select(["hour", "p10", "p50", "p90"]).iter_rows():
+            if h is None or None in (p10, p50, p90):
+                continue
             hours[int(h)] = [int(p10), int(p50), int(p90)]
         out.setdefault(trunk, {}).setdefault(str(d), {})[f"{f}>{t}"] = hours
     return out
@@ -237,6 +239,8 @@ def waits_json(w: pl.DataFrame) -> dict[str, dict]:
     ):
         hours: list = [None] * 24
         for h, p50, p90 in g.select(["hour", "p50", "p90"]).iter_rows():
+            if h is None or p50 is None or p90 is None:
+                continue  # no departures measured in that hour
             hours[int(h)] = [int(p50), int(p90)]
         key = "we" if weekend else "wd"
         out.setdefault(trunk, {}).setdefault(station, {}).setdefault(str(d), {})[key] = hours
@@ -247,10 +251,14 @@ def lines_json(daily: pl.DataFrame, reg: pl.DataFrame) -> dict[str, dict]:
     """{trunk: {"dirs": {"0": {"from","to","days": [[date,p50,p90]]}}, "regularity": [[date, share]]}}"""
     out: dict[str, dict] = {}
     for (trunk, d, f, t), g in daily.group_by(["trunk_route_id", "dir", "first", "last"], maintain_order=True):
-        days = [[str(dt), int(p50), int(p90)] for dt, p50, p90 in g.select(["date", "p50", "p90"]).iter_rows()]
+        days = [
+            [str(dt), int(p50), int(p90)]
+            for dt, p50, p90 in g.select(["date", "p50", "p90"]).iter_rows()
+            if p50 is not None and p90 is not None
+        ]
         out.setdefault(trunk, {"dirs": {}, "regularity": []})["dirs"][str(d)] = {"from": f, "to": t, "days": days}
     for (trunk,), g in reg.group_by(["trunk_route_id"], maintain_order=True):
-        rows = [[str(dt), round(float(r), 3)] for dt, r in g.select(["date", "regularity"]).iter_rows()]
+        rows = [[str(dt), round(float(r), 3)] for dt, r in g.select(["date", "regularity"]).iter_rows() if r is not None]
         out.setdefault(trunk, {"dirs": {}, "regularity": []})["regularity"] = rows
     return out
 
