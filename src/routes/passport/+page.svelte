@@ -4,6 +4,7 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network, stripFor } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
+	import { stationInfo } from '#lib/stationArt.ts';
 
 	const net = $derived(network.net!);
 	let status = $state<'idle' | 'locating' | 'found' | 'far' | 'error'>('idle');
@@ -47,6 +48,11 @@
 	let page = $state('Red');
 	const book = $derived(books.find((b) => b.r.id === page) ?? books[0]);
 	let peek = $state<string | null>(null);
+	let flipped = $state(false);
+	$effect(() => {
+		void peek;
+		flipped = false;
+	});
 	const total = $derived(Object.keys(passport.stamps).length);
 	const inkFor = (id: string) => {
 		const rs = net.routes.filter((x) => net.stations[id]?.routes.includes(x.id));
@@ -81,13 +87,39 @@
 
 	{#if peek && net.stations[peek]}
 		{@const st = passport.stamps[peek]}
+		{@const info = stationInfo(peek)}
 		<div class="peek">
-			<StationStamp id={peek} name={net.stations[peek].name} color={inkFor(peek)} date={st?.firstAt ?? null} line={lineName(peek)} ghost={!st} size={220} />
+			{#if st && info}
+				<!-- A collected stamp is a card: the back has the station's story. -->
+				<button class="card" class:flipped onclick={() => (flipped = !flipped)} aria-pressed={flipped} aria-label={flipped ? 'Show the stamp' : 'Turn the card over for facts about this station'}>
+					<span class="face front">
+						<StationStamp id={peek} name={net.stations[peek].name} color={inkFor(peek)} date={st.firstAt} line={lineName(peek)} size={220} />
+					</span>
+					<span class="face back" aria-hidden={!flipped}>
+						<span class="back-title">{net.stations[peek].name}</span>
+						{#if info.opened}<span class="opened">Opened {info.opened}</span>{/if}
+						<span class="why">{info.note}</span>
+					</span>
+				</button>
+			{:else}
+				<StationStamp id={peek} name={net.stations[peek].name} color={inkFor(peek)} date={st?.firstAt ?? null} line={lineName(peek)} ghost={!st} size={220} />
+			{/if}
 			<div>
 				<h2>{net.stations[peek].name}</h2>
 				{#if st}
 					<p>Stamped {new Date(st.firstAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, {st.visits} visit{st.visits === 1 ? '' : 's'}.</p>
 					{#if st.trains.length}<p class="small">Trains logged here: {st.trains.map((t) => t.label).join(', ')}.</p>{/if}
+					{#if info}
+						{#if flipped}
+							<ul class="facts">
+								{#each info.facts as f (f)}<li>{f}</li>{/each}
+							</ul>
+							{#if info.lines?.length}<p class="small">Also here: {info.lines.join(', ')}.</p>{/if}
+							<p class="small"><a href={info.source} target="_blank" rel="noopener">Read more about this station</a></p>
+						{:else}
+							<p class="small muted">Tap the stamp to turn it over.</p>
+						{/if}
+					{/if}
 				{:else}
 					<p class="muted">Not collected yet. Visit to reveal its stamp.</p>
 				{/if}
@@ -153,6 +185,68 @@
 	}
 	.peek h2 {
 		margin-top: 0;
+	}
+	.card {
+		position: relative;
+		width: 236px;
+		height: 236px;
+		padding: 0;
+		border: 0;
+		background: none;
+		cursor: pointer;
+		perspective: 900px;
+	}
+	.face {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		backface-visibility: hidden;
+		transition: transform 0.5s ease;
+	}
+	.back {
+		transform: rotateY(180deg);
+		background: var(--paper);
+		border: 2px solid var(--ink);
+		border-radius: 4px;
+		padding: 16px;
+		align-content: center;
+		gap: 6px;
+		text-align: center;
+	}
+	.card.flipped .front {
+		transform: rotateY(-180deg);
+	}
+	.card.flipped .back {
+		transform: rotateY(0);
+	}
+	.back-title {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 1.35rem;
+		line-height: 1.1;
+	}
+	.opened {
+		font-family: var(--display);
+		font-weight: 600;
+		color: var(--brass);
+	}
+	.why {
+		font-size: 0.88rem;
+		line-height: 1.35;
+	}
+	.facts {
+		margin: 0 0 8px;
+		padding-left: 1.1em;
+		text-align: left;
+	}
+	.facts li + li {
+		margin-top: 4px;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.face {
+			transition: none;
+		}
 	}
 	.row {
 		display: flex;
