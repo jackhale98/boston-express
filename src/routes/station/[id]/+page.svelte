@@ -143,7 +143,13 @@
 		}
 		// Soonest first; rail, then boats, then buses, as the lines are ordered.
 		return [...m.entries()]
-			.map(([k, list]) => ({ key: k, routeId: list[0].routeId, headsign: list[0].headsign, list: list.slice(0, 3) }))
+			.map(([k, all]) => {
+				// Where trains are predicted, the timetable only fills in after the last prediction: a
+				// scheduled train between two live ones has most likely been dropped.
+				const lastLive = Math.max(0, ...all.filter((d) => !d.scheduled).map((d) => d.at));
+				const list = all.filter((d) => !d.scheduled || d.at > lastLive).slice(0, 3);
+				return { key: k, routeId: list[0].routeId, headsign: list[0].headsign, list };
+			})
 			.sort((a, b) => a.list[0].at - b.list[0].at);
 	});
 	const alerts = $derived(live.alerts.filter((a) => a.stops.includes(id) && a.effect !== 'ELEVATOR_CLOSURE'));
