@@ -7,6 +7,8 @@ on:
       - 'worker/**'
       - 'src/lib/game/**'
       - 'src/lib/feed.ts'
+      - 'src/lib/gtfsrt.ts'
+      - 'src/lib/book.ts'
       - 'src/lib/netbuild.ts'
       - 'src/lib/geo.ts'
       - 'src/lib/network.svelte.ts'
