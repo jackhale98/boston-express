@@ -15,7 +15,13 @@ const abs = (p: string) => new URL(p.replace(/^\//, ''), sw.registration.scope).
 const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs);
 
 sw.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));
+	// Add files one by one so a single missing file can't block an update.
+	event.waitUntil(
+		caches
+			.open(SHELL)
+			.then((c) => Promise.allSettled(ASSETS.map((a) => c.add(a))))
+			.then(() => sw.skipWaiting())
+	);
 });
 
 sw.addEventListener('activate', (event) => {
