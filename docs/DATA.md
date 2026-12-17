@@ -20,7 +20,7 @@ Limit: with a shared key, every player's browser still calls the MBTA. At ~7 req
 
 ## Next: the Dispatcher (Cloudflare Worker + Durable Object + D1)
 
-Your account's five free cron triggers are all in use, so the Dispatcher runs on a **Durable Object alarm** instead of a cron trigger. SQLite-backed Durable Objects are on the Workers Free plan, and each `setAlarm()` costs one row write: a 30-second alarm is 2,880 writes a day.
+The account is on Workers Paid, so cron triggers and D1's daily caps are no longer constraints. The Dispatcher still runs on a **Durable Object alarm** rather than a cron trigger, because an alarm can fire every 30 seconds (cron's floor is one minute) and keeps the hot state in the same object. Each `setAlarm()` costs one row write: 2,880 a day.
 
 ```
 MBTA V3 API ──(1 request / 30 s, with key)──> Dispatcher Durable Object
@@ -99,7 +99,9 @@ Design choices:
 - **Few indexes.** Each index adds a row write per insert, so only the three above exist.
 - **WITHOUT ROWID** on composite-key tables keeps them compact.
 
-### Daily budget at 500 active players (free tier: 100,000 writes, 5 million reads)
+### Daily budget at 500 active players
+
+Workers Paid includes 50 million row writes and 25 billion row reads a month. The design is kept lean anyway, so cost stays near zero and the same code would still fit the free tier.
 
 | Writer | Rows written a day |
 | --- | --- |
@@ -109,7 +111,7 @@ Design choices:
 | Alarm (`setAlarm`, Durable Object storage) | ~2,900 |
 | **Total** | **~22,000** |
 
-The Dispatcher counts its own writes and falls back to settle-on-open before any daily limit. Workers Paid (50 million writes a month) removes the ceiling if the game grows.
+At this size that is roughly 660,000 writes a month, about 1.3% of the included 50 million.
 
 ### Sync protocol
 
