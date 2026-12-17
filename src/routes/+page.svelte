@@ -35,7 +35,8 @@
 		type RouteOption,
 		type NoRoute,
 		type Rules,
-		type UpgradeKey
+		type UpgradeKey,
+		whereIs
 	} from '#lib/game/engine.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
@@ -311,6 +312,23 @@
 		void live.updatedAt;
 		return new Map(active.map((sh) => [sh.id, game.projection(sh)]));
 	});
+	/** Where the goods are now, in a few words, for the in-transit list. */
+	function whereWords(sh: (typeof active)[number]) {
+		void now;
+		const lot = sh.lots.find((l) => l.state !== 'delivered');
+		if (!lot) return `Delivered to ${name(sh.contract.to)}`;
+		if (lot.state === 'waiting' || lot.state === 'handling') return `Waiting at ${name(lot.at)}`;
+		const w = whereIs(net, sh, lot, live.vehicles, now);
+		return w.next ? `Next stop ${w.next}` : 'On a cart';
+	}
+	/** How long until it is delivered, in a few words. */
+	function toGoWords(sh: (typeof active)[number]) {
+		const p = projections.get(sh.id);
+		if (!p) return '';
+		if (p.status === 'night') return 'Moves in the morning';
+		if (p.status === 'stranded') return 'Held up';
+		return p.lowMin === p.highMin || p.highMin - p.lowMin <= 2 ? `About ${p.etaMin} min to go` : `${p.lowMin} to ${p.highMin} min to go`;
+	}
 	function spareWords(sh: (typeof active)[number]) {
 		const p = projections.get(sh.id);
 		if (!p) return '';
@@ -517,11 +535,13 @@
 								<CargoIcon kind={sh.contract.kind} size={26} />
 								<span class="what">
 									<b>{sh.contract.crates} {sh.contract.goods}</b>
-									<span class="small muted">{name(sh.contract.from)} to {name(sh.contract.to)}</span>
+									<span class="small">To {name(sh.contract.to)}</span>
+									<span class="small muted">{whereWords(sh)}</span>
 								</span>
 								<span class="side">
-									<span class="spare small num">{spareWords(sh)}</span>
+									<span class="small num">{toGoWords(sh)}</span>
 									<span class="spark"><MarginChart points={sh.margin ?? []} /></span>
+									<span class="spare small muted num">{spareWords(sh)}</span>
 								</span>
 							</button>
 						</li>
@@ -1767,9 +1787,10 @@
 	.sheet {
 		width: min(100vw, 640px);
 		max-width: 100vw;
-		max-height: 92vh;
+		/* Clear of the status bar on an installed iPhone app, whatever the viewport claims. */
+		max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
 		margin: auto auto 0;
-		padding: 0 16px 24px;
+		padding: 0 16px calc(24px + env(safe-area-inset-bottom));
 		border: 0;
 		border-top: 3px solid var(--ink);
 		border-radius: 8px 8px 0 0;
