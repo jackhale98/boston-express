@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { apiKey, hasSharedKey, setOwnKey, usage } from '#lib/api.svelte.ts';
+	import { apiKey } from '#lib/api.svelte.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
@@ -103,13 +103,6 @@
 		}
 	}
 
-	let key = $state((() => {
-		try {
-			return localStorage.getItem('bx.apiKey') ?? '';
-		} catch {
-			return '';
-		}
-	})());
 	let theme = $state((() => {
 		try {
 			return localStorage.getItem('bx.theme') ?? 'auto';
@@ -117,12 +110,7 @@
 			return 'auto';
 		}
 	})());
-	let saved = $state('');
 
-	function saveKey() {
-		setOwnKey(key);
-		saved = key ? 'Saved. Your own key is used from now on.' : 'Cleared. Using the shared key.';
-	}
 	function setTheme(t: string) {
 		theme = t;
 		try {
@@ -150,21 +138,8 @@
 		{/each}
 	</div>
 
-	<h2>MBTA data key</h2>
-	<p>
-		{#if apiKey()}This app is using {key ? 'your own key' : 'the shared key'}. Live positions refresh every {live.interval / 1000} seconds.{:else}No key is set, so positions refresh every {live.interval / 1000} seconds within the MBTA’s keyless limit.{/if}
-		{hasSharedKey() ? '' : ' The shared key has not been added to this build yet.'}
-	</p>
-	<p class="small muted">A free key from the MBTA keeps you clear of everyone else’s traffic. It stays on this device.</p>
-	<div class="row">
-		<input type="text" bind:value={key} placeholder="Paste your MBTA API key" autocomplete="off" spellcheck="false" aria-label="Your MBTA API key" />
-		<button class="btn small" onclick={saveKey}>Save key</button>
-	</div>
-	{#if saved}<p class="small">{saved}</p>{/if}
-	<p class="small"><a href="https://api-v3.mbta.com/register" target="_blank" rel="noopener">Get a free key from the MBTA</a></p>
-	<p class="small muted">Requests in the last minute: {usage.recent.filter((t) => Date.now() - t < 60_000).length}.</p>
-
 	<h2>Timetable data</h2>
+	<p class="small">Live trains refresh every {live.interval / 1000} seconds{apiKey() ? ', through the Dispatcher' : ', straight from the MBTA'}.</p>
 	<p class="small">Network fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString() : 'never'}.</p>
 	<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
 

@@ -1,7 +1,13 @@
 // Thin client for the MBTA V3 API (JSON:API).
-// The key goes in the query string (api_key) rather than a header so browsers skip the CORS preflight.
+// With the Dispatcher configured, requests go through its /mbta pass-through, which adds the
+// server's key and caches for a few seconds, so the public site carries no key. Without it, or if
+// the Dispatcher can't be reached, requests go straight to the MBTA without a key (20 a minute).
 
 export const API_ROOT = 'https://api-v3.mbta.com';
+let proxyDownUntil = 0;
+// Read here rather than from dispatcher.svelte so the Worker (which shares this file's helpers)
+// doesn't pull in browser-only code; import.meta.env doesn't exist there.
+const SERVER_URL = (((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVER_URL as string | undefined) ?? '').replace(/\/$/, '');
 
 export interface Resource<A = Record<string, any>> {
 	id: string;
@@ -14,27 +20,9 @@ export interface Doc<A = Record<string, any>> {
 	included?: Resource[];
 }
 
-const KEY_STORAGE = 'bx.apiKey';
-
+/** True when requests can use the Dispatcher's keyed pass-through (and so refresh faster). */
 export function apiKey(): string {
-	try {
-		const own = localStorage.getItem(KEY_STORAGE);
-		if (own) return own;
-	} catch {
-		/* storage unavailable */
-	}
-	return (import.meta.env.VITE_MBTA_API_KEY as string | undefined) ?? '';
-}
-export function setOwnKey(k: string) {
-	try {
-		if (k) localStorage.setItem(KEY_STORAGE, k.trim());
-		else localStorage.removeItem(KEY_STORAGE);
-	} catch {
-		/* ignore */
-	}
-}
-export function hasSharedKey() {
-	return Boolean(import.meta.env.VITE_MBTA_API_KEY);
+	return SERVER_URL && Date.now() > proxyDownUntil ? 'server' : '';
 }
 
 export const usage = $state({ last: 0, recent: [] as number[], limited: false, error: '' });
@@ -54,11 +42,20 @@ export function get<A = Record<string, any>>(path: string, params: Record<string
 }
 
 async function request<A>(path: string, params: Record<string, string>): Promise<Doc<A>> {
+	if (apiKey()) {
+		try {
+			return await fetchDoc<A>(new URL(`${SERVER_URL}/mbta${path}?${new URLSearchParams(params)}`), path);
+		} catch (e) {
+			if (e instanceof RateLimited) throw e;
+			proxyDownUntil = Date.now() + 5 * 60_000; // go direct for a while
+		}
+	}
 	const url = new URL(API_ROOT + path);
 	for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-	const key = apiKey();
-	if (key) url.searchParams.set('api_key', key);
+	return fetchDoc<A>(url, path);
+}
 
+async function fetchDoc<A>(url: URL, path: string): Promise<Doc<A>> {
 	const now = Date.now();
 	usage.recent = [...usage.recent.filter((t) => now - t < 60_000), now];
 	usage.last = now;
