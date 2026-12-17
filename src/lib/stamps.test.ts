@@ -6,7 +6,7 @@ const entries = Object.entries(STATION_ART);
 
 describe('station art table', () => {
 	it('covers every station on the network', () => {
-		expect(entries.length).toBe(256);
+		expect(entries.length).toBe(284);
 		const grouped = STATION_GROUPS.flatMap(([, ids]) => ids);
 		expect(new Set(grouped).size).toBe(grouped.length);
 		expect(grouped.sort()).toEqual(Object.keys(STATION_ART).sort());
