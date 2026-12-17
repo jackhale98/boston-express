@@ -170,6 +170,8 @@ export interface RtIds {
 	route: (id: string) => string;
 	stop: (id: string) => string;
 	trip: (id: string) => string;
+	/** A timetable trip id's train number, where the railroad's positions name trains only by number. */
+	trainOf?: (tripId: string) => string | undefined;
 }
 export const SUBWAY_IDS: RtIds = { route: (id) => `nyc:${id}`, stop: (id) => `nyc:${id}`, trip: (id) => `nyc:${id}` };
 export const railIds = (key: 'LI' | 'MN'): RtIds => ({ route: (id) => `nyc:CR-${key}${id}`, stop: (id) => `nyc:${key}${id}`, trip: (id) => `nyc:${key}${id}` });
@@ -302,7 +304,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 		for (const e of f.entities)
 			if (e.trip) {
 				updates.set(e.trip.trip.tripId, e.trip);
-				for (const k of [e.trip.train?.id, e.trip.train?.label, e.trip.trip.trainId]) if (k) byTrain.set(k, e.trip);
+				for (const k of [e.trip.train?.id, e.trip.train?.label, e.trip.trip.trainId, ids.trainOf?.(e.trip.trip.tripId)]) if (k) byTrain.set(k, e.trip);
 			}
 	const updateFor = (vp: NonNullable<RtEntity['vehicle']>, tripId: string) =>
 		updates.get(tripId) ?? byTrain.get(vp.train?.label ?? '') ?? byTrain.get(vp.train?.id ?? '') ?? byTrain.get(tripId);

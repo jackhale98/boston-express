@@ -66,6 +66,8 @@ jobs:
           node scripts/cities/nyc-network.ts .gtfs/nyc $RAIL > static/data/cities/nyc/network.json.new
           node scripts/cities/areas.ts static/data/cities/nyc/network.json.new .gtfs/nyc-areas.geojson .gtfs/nyc-previous.json ntaname boroname
           mv static/data/cities/nyc/network.json.new static/data/cities/nyc/network.json
+          # Metro-North's positions name trains by number only: the server matches them through this.
+          if [ -f .gtfs/mnr/trips.txt ]; then node scripts/cities/train-numbers.ts .gtfs/mnr > static/data/cities/nyc/mnr-trains.json; fi
           ls -la static/data/cities/nyc
       - name: Commit if anything changed
         id: commit
@@ -73,6 +75,7 @@ jobs:
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
           git add static/data/cities/nyc/network.json
+          [ -f static/data/cities/nyc/mnr-trains.json ] && git add static/data/cities/nyc/mnr-trains.json
           # The file carries the schedule's own date, so an unchanged feed builds an identical file.
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"

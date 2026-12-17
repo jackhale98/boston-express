@@ -9,6 +9,8 @@ import { OfferBook } from '../../src/lib/game/offers';
 
 /** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
 const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
+/** Metro-North's timetable trip ids -> train numbers (scripts/cities/train-numbers.ts). */
+const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
 const NETWORK_MAX_AGE = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
 const VEHICLE_EVERY = 30_000;
@@ -100,7 +102,7 @@ export class NewYork implements CityLive {
 					const fresh = { ...nycVehicles(ok, this.net, this.vehicles, now) };
 					for (const r of railOk) {
 						const diag = { skips: {}, sample: [] as string[] };
-						const got = nycVehicles([r.feed], this.net, this.vehicles, now, railIds(r.key), diag);
+						const got = nycVehicles([r.feed], this.net, this.vehicles, now, this.idsFor(r.key), diag);
 						if (this.railFeeds[r.key])
 							Object.assign(this.railFeeds[r.key], {
 								trains: Object.keys(got).length,
@@ -151,6 +153,13 @@ export class NewYork implements CityLive {
 		return Object.fromEntries(Object.entries(this.vehicles).filter(([id, v]) => !fresh[id] && now - v.updatedAt < 3 * 60_000));
 	}
 
+	/** Metro-North's trip id -> train number, fetched with the network (empty until it arrives). */
+	private mnrTrains: Record<string, string> = {};
+	private idsFor(key: 'LI' | 'MN') {
+		const ids = railIds(key);
+		return key === 'MN' ? { ...ids, trainOf: (tripId: string) => this.mnrTrains[tripId] } : ids;
+	}
+
 	private async ensureNetwork(now: number) {
 		if (this.net && this.net.version === NETWORK_VERSION && now - this.netCheckedAt < NETWORK_MAX_AGE) return;
 		if (now - this.netCheckedAt < 10 * 60_000 && this.net) return;
@@ -166,6 +175,12 @@ export class NewYork implements CityLive {
 				this.setNetwork(net);
 				this.store.put('network:nyc', text);
 			}
+			try {
+				const t = await fetch(MNR_TRAINS_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+				if (t.ok) this.mnrTrains = (await t.json()) as Record<string, string>;
+			} catch (e) {
+				console.warn('Metro-North train numbers unavailable', e);
+			}
 		} catch (e) {
 			console.warn('nyc network refresh failed', e);
 			if (!this.net) throw e;
@@ -179,6 +194,7 @@ export class NewYork implements CityLive {
 			vehicles: Object.keys(this.vehicles).length,
 			lines: this.net?.routes.length ?? 0,
 			railFeeds: this.railFeeds,
+			mnrTrainNumbers: Object.keys(this.mnrTrains).length,
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
 			network: this.net?.fetchedAt ?? 0,
