@@ -242,29 +242,59 @@ def backfill(states: dict[str, dict], meta: dict, days: int, cache: Path) -> int
     else:
         older = [(earliest - timedelta(days=i), DAILY.format(d=(earliest - timedelta(days=i)).isoformat())) for i in range(1, days + 1)]
     done, misses = 0, 0
-    for d, url in older:
-        path = scratch / f"{d}.parquet"
-        data = get(url)
-        if not data:
-            misses += 1
-            log(f"  backfill {d}: not in the archive")
-            if rows is None and misses >= 7:  # a week of nothing: we've reached the start
-                meta["archive_start"] = str(d + timedelta(days=misses))
-                log(f"  backfill complete: nothing published before {meta['archive_start']}")
-                break
-            continue
-        misses = 0
-        path.write_bytes(data)
-        try:
-            have = set(pl.read_parquet_schema(path))
-            cols = H.SUBWAY_COLUMNS + [c for c in H.OPTIONAL_COLUMNS if c in have]
-            done += fold_days(states, H.day_aggregates(H.prepare(pl.read_parquet(path, columns=cols))))
-            log(f"  backfill {d}: folded in")
-        except Exception as e:  # a bad day should not sink the run
-            log(f"  backfill {d}: skipped ({e})")
-        finally:
-            path.unlink(missing_ok=True)
+    # Fetch a few days at once (downloads are the slow part), fold them in one at a time, oldest-safe order.
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [(d, pool.submit(get, url)) for d, url in older]
+        for d, fut in futures:
+            data = fut.result()
+            if not data:
+                misses += 1
+                log(f"  backfill {d}: not in the archive")
+                if rows is None and misses >= 7:  # a week of nothing: we've reached the start
+                    meta["archive_start"] = str(d + timedelta(days=misses))
+                    log(f"  backfill complete: nothing published before {meta['archive_start']}")
+                    break
+                continue
+            misses = 0
+            path = scratch / f"{d}.parquet"
+            path.write_bytes(data)
+            del data
+            try:
+                have = set(pl.read_parquet_schema(path))
+                cols = H.SUBWAY_COLUMNS + [c for c in H.OPTIONAL_COLUMNS if c in have]
+                done += fold_days(states, H.day_aggregates(H.prepare(pl.read_parquet(path, columns=cols))))
+                log(f"  backfill {d}: folded in")
+            except Exception as e:  # a bad day should not sink the run
+                log(f"  backfill {d}: skipped ({e})")
+            finally:
+                path.unlink(missing_ok=True)
     return done
+
+
+def backfill_only(args, hist: Path, cache: Path) -> None:
+    """Extend the month-by-month record backwards in one go (the Backfill workflow), then rewrite months.json."""
+    state_dir = Path(args.state)
+    states = load_states(state_dir)
+    meta_path = state_dir / "meta.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    if meta.get("archive_start"):
+        log(f"Backfill already reached the start of the archive ({meta['archive_start']})")
+    else:
+        t0 = time.time()
+        back = backfill(states, meta, args.backfill, cache)
+        log(f"Folded in {back} older days in {time.time() - t0:.0f} s")
+        save_states(state_dir, states)
+        meta_path.write_text(json.dumps(meta, sort_keys=True))
+    months_elev: dict = {}
+    try:
+        alerts = load_elevator_alerts(0, cache)
+        months_elev = H.elevator_hours_by_month(alerts, load_child_to_parent(), sorted(states), int(datetime.now(timezone.utc).timestamp()))
+    except Exception as e:
+        log(f"  elevator months skipped: {e}")
+    write(hist / "months.json", H.months_json(list(states.values()), months_elev, meta.get("archive_start")))
+    log(f"months.json: {len(states)} months, archive start {meta.get('archive_start') or 'not reached yet'}")
 
 
 def write(path: Path, obj) -> int:
@@ -283,9 +313,13 @@ def main() -> None:
     ap.add_argument("--skip-history", action="store_true")
     ap.add_argument("--state", default="data/almanac-state", help="where the month-by-month record keeps its running totals")
     ap.add_argument("--backfill", type=int, default=20, help="older service days to fold in per run, walking back through the archive")
+    ap.add_argument("--backfill-only", action="store_true", help="only extend the month-by-month record backwards, then rewrite months.json")
     args = ap.parse_args()
     out, cache = Path(args.out), Path(args.cache)
     hist = out / "history"
+    if args.backfill_only:
+        backfill_only(args, hist, cache)
+        return
     sizes: dict[str, int] = {}
     manifest: dict = {"version": 1, "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     failures = []
