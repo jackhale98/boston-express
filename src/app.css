@@ -13,6 +13,9 @@
 	--oxblood: #7d2121;
 	--signal: #2e6b3f;
 	--caution: #a5661a;
+	/* Diverging pair for charts (above / below an average), validated for colour-blind separation. */
+	--above: #1f6fa3;
+	--below: #a26a1f;
 	--display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
 	--body: 'Source Serif 4', Georgia, serif;
 	--nav-h: 64px;
@@ -31,6 +34,8 @@
 		--oxblood: #e0766a;
 		--signal: #7cc28e;
 		--caution: #e3a54e;
+		--above: #5f9fd3;
+		--below: #c9933c;
 		color-scheme: dark;
 	}
 }
@@ -46,6 +51,8 @@
 	--oxblood: #e0766a;
 	--signal: #7cc28e;
 	--caution: #e3a54e;
+	--above: #5f9fd3;
+	--below: #c9933c;
 	color-scheme: dark;
 }
 

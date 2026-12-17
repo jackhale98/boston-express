@@ -52,20 +52,36 @@ def get(url: str, retries: int = 3, timeout: int = 300) -> bytes | None:
     return None
 
 
+_INDEX: list[tuple[date, str]] | None = None
+
+
+def index_rows() -> list[tuple[date, str]] | None:
+    """Every service date the archive publishes, newest first, or None if the index can't be read."""
+    global _INDEX
+    if _INDEX is not None:
+        return _INDEX
+    raw = get(INDEX)
+    if not raw:
+        return None
+    idx = pl.read_csv(io.BytesIO(raw))
+    if not {"service_date", "file_url"} <= set(idx.columns):
+        log(f"index.csv has unexpected columns {idx.columns}; constructing URLs instead")
+        return None
+    rows = (
+        idx.with_columns(pl.col("service_date").cast(pl.Utf8).str.slice(0, 10).str.strptime(pl.Date, "%Y-%m-%d", strict=False))
+        .drop_nulls("service_date")
+        .unique("service_date", keep="first")
+        .sort("service_date", descending=True)
+    )
+    _INDEX = [(d, u) for d, u in rows.select(["service_date", "file_url"]).iter_rows()]
+    return _INDEX
+
+
 def daily_urls(days: int) -> list[tuple[date, str]]:
     """Newest `days` service dates from the published index, falling back to URL construction."""
-    raw = get(INDEX)
-    if raw:
-        idx = pl.read_csv(io.BytesIO(raw))
-        if {"service_date", "file_url"} <= set(idx.columns):
-            rows = (
-                idx.with_columns(pl.col("service_date").cast(pl.Utf8).str.slice(0, 10).str.strptime(pl.Date, "%Y-%m-%d", strict=False))
-                .drop_nulls("service_date")
-                .sort("service_date", descending=True)
-                .head(days)
-            )
-            return [(d, u) for d, u in rows.select(["service_date", "file_url"]).iter_rows()]
-        log(f"index.csv has unexpected columns {idx.columns}; constructing URLs instead")
+    rows = index_rows()
+    if rows is not None:
+        return rows[:days]
     today = datetime.now(timezone.utc).date()
     return [(today - timedelta(days=i), DAILY.format(d=(today - timedelta(days=i)).isoformat())) for i in range(1, days + 1)]
 
@@ -156,6 +172,87 @@ def load_elevator_alerts(window_start: int, cache: Path) -> pl.DataFrame:
     return out
 
 
+# ---------- the month-by-month record ----------
+# Month states live outside static/ (the page never loads them): data/almanac-state/YYYY-MM.json,
+# plus meta.json noting where the archive begins once the backfill reaches it.
+
+
+def load_states(state_dir: Path) -> dict[str, dict]:
+    states: dict[str, dict] = {}
+    for f in sorted(state_dir.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json")):
+        try:
+            st = json.loads(f.read_text())
+        except ValueError:
+            log(f"  unreadable month state {f.name}; starting it again")
+            continue
+        if st.get("v") != H.STATE_VERSION:
+            log(f"  month state {f.name} is from an older version; starting it again")
+            continue
+        states[st["month"]] = st
+    return states
+
+
+def fold_days(states: dict[str, dict], aggs: dict[str, dict]) -> int:
+    added = 0
+    for d, agg in sorted(aggs.items()):
+        m = d[:7]
+        st = states.setdefault(m, H.new_month_state(m))
+        added += H.month_add(st, d, agg)
+    return added
+
+
+def save_states(state_dir: Path, states: dict[str, dict]) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    for m, st in states.items():
+        (state_dir / f"{m}.json").write_text(json.dumps(H.month_trim(st), separators=(",", ":"), sort_keys=True))
+
+
+def backfill(states: dict[str, dict], meta: dict, days: int, cache: Path) -> int:
+    """Walk back from the earliest day on record, up to `days` service days per run, until the archive runs out.
+    Downloads go to a scratch folder and are deleted as soon as they are folded in."""
+    if days <= 0 or meta.get("archive_start"):
+        return 0
+    recorded = sorted(d for st in states.values() for d in st["dates"])
+    if not recorded:
+        return 0
+    earliest = date.fromisoformat(recorded[0])
+    scratch = cache / "backfill"
+    scratch.mkdir(parents=True, exist_ok=True)
+    rows = index_rows()
+    if rows is not None:
+        older = [(d, u) for d, u in rows if d < earliest][:days]
+        if not older:
+            meta["archive_start"] = str(earliest)
+            log(f"  backfill complete: the archive starts at {earliest}")
+            return 0
+    else:
+        older = [(earliest - timedelta(days=i), DAILY.format(d=(earliest - timedelta(days=i)).isoformat())) for i in range(1, days + 1)]
+    done, misses = 0, 0
+    for d, url in older:
+        path = scratch / f"{d}.parquet"
+        data = get(url)
+        if not data:
+            misses += 1
+            log(f"  backfill {d}: not in the archive")
+            if rows is None and misses >= 7:  # a week of nothing: we've reached the start
+                meta["archive_start"] = str(d + timedelta(days=misses))
+                log(f"  backfill complete: nothing published before {meta['archive_start']}")
+                break
+            continue
+        misses = 0
+        path.write_bytes(data)
+        try:
+            have = set(pl.read_parquet_schema(path))
+            cols = H.SUBWAY_COLUMNS + [c for c in H.OPTIONAL_COLUMNS if c in have]
+            done += fold_days(states, H.day_aggregates(H.prepare(pl.read_parquet(path, columns=cols))))
+            log(f"  backfill {d}: folded in")
+        except Exception as e:  # a bad day should not sink the run
+            log(f"  backfill {d}: skipped ({e})")
+        finally:
+            path.unlink(missing_ok=True)
+    return done
+
+
 def write(path: Path, obj) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(obj, separators=(",", ":"), sort_keys=True)
@@ -170,6 +267,8 @@ def main() -> None:
     ap.add_argument("--cache", default=".etl-cache")
     ap.add_argument("--skip-water", action="store_true")
     ap.add_argument("--skip-history", action="store_true")
+    ap.add_argument("--state", default="data/almanac-state", help="where the month-by-month record keeps its running totals")
+    ap.add_argument("--backfill", type=int, default=20, help="older service days to fold in per run, walking back through the archive")
     args = ap.parse_args()
     out, cache = Path(args.out), Path(args.cache)
     hist = out / "history"
@@ -200,16 +299,46 @@ def main() -> None:
             failures.append(f"network: {e}")
             log(f"  network summary failed: {e}")
 
+        log("Month by month")
+        state_dir = Path(args.state)
+        states = load_states(state_dir)
+        meta_path = state_dir / "meta.json"
+        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        try:
+            have = {d for st in states.values() for d in st["dates"]}
+            fresh = df.filter(~pl.col("date").cast(pl.Utf8).is_in(list(have))) if have else df
+            added = fold_days(states, H.day_aggregates(fresh)) if fresh.height else 0
+            log(f"  {added} new days from the window")
+            t0 = time.time()
+            back = backfill(states, meta, args.backfill, cache)
+            log(f"  {back} older days from the archive in {time.time() - t0:.0f} s")
+            save_states(state_dir, states)
+            state_dir.mkdir(parents=True, exist_ok=True)
+            meta_path.write_text(json.dumps(meta, sort_keys=True))
+        except Exception as e:
+            failures.append(f"months: {e}")
+            log(f"  month record failed: {e}")
+        months_elev: dict = {}
+
         log("Elevator outages")
         end = int(datetime.now(timezone.utc).timestamp())
         start = end - args.days * 86400
         try:
-            alerts = load_elevator_alerts(start, cache)
-            rows = H.elevator_outages(alerts, load_child_to_parent(), start, end)
+            # The whole elevator archive: the last 90 days for the league table, and every month for the record.
+            alerts = load_elevator_alerts(0, cache)
+            c2p = load_child_to_parent()
+            rows = H.elevator_outages(alerts, c2p, start, end)
             sizes["elevators.json"] = write(hist / "elevators.json", {"days": args.days, "stations": rows[:60]})
+            months_elev = H.elevator_hours_by_month(alerts, c2p, sorted(states), end)
         except Exception as e:
             failures.append(f"elevators: {e}")
             log(f"  elevator outages failed: {e}")
+
+        try:
+            sizes["months.json"] = write(hist / "months.json", H.months_json(list(states.values()), months_elev, meta.get("archive_start")))
+        except Exception as e:
+            failures.append(f"months.json: {e}")
+            log(f"  months.json failed: {e}")
 
     if not args.skip_water:
         log("Water polygons from OpenStreetMap")

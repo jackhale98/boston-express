@@ -19,12 +19,14 @@
 	];
 	const stepOf = (v: number) => STEPS.findLastIndex((s) => v >= s.min);
 
-	const CELL = 22,
-		GAP = 2,
-		LEFT = 34,
-		TOP = 16;
-	const W = LEFT + HOURS.length * (CELL + GAP);
-	const H = TOP + 7 * (CELL + GAP);
+	// Drawn at the width it's given, so the day and hour labels stay a readable size on a phone.
+	let width = $state(360);
+	const GAP = 2,
+		LEFT = 40,
+		TOP = 20;
+	const CELL = $derived(Math.max(8, Math.min(26, (width - LEFT) / HOURS.length - GAP)));
+	const W = $derived(LEFT + HOURS.length * (CELL + GAP));
+	const H = $derived(TOP + 7 * (CELL + GAP));
 
 	let pick = $state<{ d: number; h: number } | null>(null);
 	const readout = $derived.by(() => {
@@ -35,13 +37,13 @@
 	});
 </script>
 
-<figure>
-	<svg viewBox="0 0 {W} {H}" role="img" aria-label={label}>
+<figure bind:clientWidth={width}>
+	<svg width={W} height={H} viewBox="0 0 {W} {H}" role="img" aria-label={label}>
 		{#each HOURS as h, i (h)}
-			{#if i % 3 === 0}<text x={LEFT + i * (CELL + GAP) + CELL / 2} y="11" text-anchor="middle" class="ax">{hourLabel(h)}</text>{/if}
+			{#if i % 3 === 0}<text x={LEFT + i * (CELL + GAP) + CELL / 2} y="13" text-anchor="middle" class="ax">{hourLabel(h)}</text>{/if}
 		{/each}
 		{#each SHORT as d, di (d)}
-			<text x={LEFT - 6} y={TOP + di * (CELL + GAP) + CELL / 2 + 4} text-anchor="end" class="ax">{d}</text>
+			<text x={LEFT - 6} y={TOP + di * (CELL + GAP) + CELL / 2 + 5} text-anchor="end" class="ax">{d}</text>
 			{#each HOURS as h, i (h)}
 				{@const v = week[di]?.[h] ?? null}
 				<rect
@@ -94,14 +96,12 @@
 		margin: 0;
 	}
 	svg {
-		width: 100%;
-		height: auto;
 		display: block;
 		touch-action: manipulation;
 	}
 	.ax {
 		fill: var(--ink-2);
-		font-size: 10px;
+		font-size: 13px;
 		font-family: var(--body);
 	}
 	.cell {

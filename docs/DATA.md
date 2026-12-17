@@ -168,9 +168,31 @@ Outputs, all small JSON (sizes are kept under about 200 KB each):
 | `history/waits/<line>.json` | Per station and direction, weekdays and weekends: median and 90th percentile gap between departures, by hour |
 | `history/elevators.json` | Stations ranked by hours with at least one elevator out, last 90 days |
 | `history/network.json` | The whole network in one file (about 10 KB): totals (trips, stops, stations, trains by lead car, cars), trips and on-schedule share per day, average stops per clock hour, a 7 × 24 on-schedule grid by weekday and hour, the 15 busiest stations, the 10 most and least dependable stations, the 10 longest typical rush-hour gaps, the 10 slowest stretches of track (hours lost against a good run), and per-line trips and fleet |
+| `history/months.json` | The permanent month-by-month record (see below): one row per calendar month, never dropped |
 | `water.json` | Water polygons for the map; islands are cut out with zero-width bridges so each polygon is one path |
 
 The app sums segment medians for any two stations on a line; the range combines segment spreads as independent (square root of the sum of squares), which is an approximation. The workflow caches downloaded days between runs, so a nightly run fetches only the newest day. History files are committed to `main` each night, which grows the repository by a few hundred kilobytes a day; moving them to a separate data branch is an easy later change if that matters.
+
+### Month by month
+
+The 90-day files are rebuilt from scratch every night. `history/months.json` is different: it only grows, so the Almanac can compare a month with the same month a year earlier.
+
+**Running totals.** Each service day is boiled down once, in `history.day_aggregates`, to numbers that add up across days: trips, stops made, departures measured and on schedule (overall and per line), each line's median end-to-end trip, departures per station, time lost per stretch of track against that day's good run (leaving a terminal is left out, since it includes the layover), and the cars seen per line. `history.month_add` folds a day into its month's state, skipping any day already counted, so a re-run never double counts. The states live in `data/almanac-state/YYYY-MM.json`, outside `static/`, because the page never loads them; each keeps its top 80 stretches of track. A state written by an older `STATE_VERSION` is discarded and rebuilt. The nightly workflow commits them alongside `static/data`.
+
+**Each night.** The days in the 90-day window that aren't on record yet are folded in (normally just yesterday). Then the job walks back through the archive from the earliest day on record, `--backfill` service days per run (20 by default), using the archive's `index.csv` to know which days exist. Backfill downloads go to a scratch folder and are deleted as soon as they're folded in, so they never enter the Actions cache. When the index has no older days, `data/almanac-state/meta.json` records `archive_start` and the backfill stops; without the index, seven missing days in a row count as the start. Each backfill day is one LAMP file (a few to a few tens of MB), so 20 days add a few minutes; the workflow's timeout is 90 minutes. Elevator hours per month come from the same alerts archive as `elevators.json`; months before the archive's first alert get no elevator figure rather than zero.
+
+**`months.json`** (about 1.3 KB a month, so about 50 KB for three years):
+
+```
+{ version: 1, archive_start: "YYYY-MM-DD" | null,
+  months: [{ month: "YYYY-MM", days, partial,            // days recorded; partial when fewer than the calendar month
+             trips, stops, share,                          // share of departures on schedule, or null
+             cars,                                         // distinct cars seen, all lines, or null
+             lines: { <trunk>: { trips, share, e2e, cars } },  // e2e: median of the daily median end-to-end seconds
+             busiest: [[station, departures a day] x5],
+             slow: [[trunk, from, to, hours lost] x5],
+             elevator_hours, elevator_top: [station, hours] | null }] }
+```
 
 ## Historical base map
 
