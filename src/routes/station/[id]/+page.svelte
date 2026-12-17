@@ -180,7 +180,7 @@
 	const clock = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(' AM', ' am').replace(' PM', ' pm');
 	/** Live: minutes away. From the timetable: soon ones in minutes, later ones by the clock. */
 	const when = (d: Dep) => (d.status ? d.status : mins(d.at) === 0 ? 'now' : mins(d.at) <= 45 ? `${mins(d.at)} min` : clock(d.at));
-	const anySched = $derived(deps.some((d) => d.scheduled));
+	const anySched = $derived(groups.some((g) => g.list.some((d) => d.scheduled)));
 </script>
 
 {#if !station}
@@ -241,7 +241,7 @@
 		{/if}
 
 		<h2>Service by hour</h2>
-		<p class="small muted">Scheduled departures per hour today, counting one direction of every line here{station.routes.length === 1 ? ` (toward ${dir0})` : ''}. Measured waits from history come with the Almanac.</p>
+		<p class="small muted">Scheduled departures per hour today, counting one direction of {only ? `the ${routeById(net, only)?.name ?? 'line'}` : 'every line here'}{station.routes.length === 1 ? ` (toward ${dir0})` : ''}. Measured waits from history come with the Almanac.</p>
 		{#if perHour === null}
 			<p class="muted">Loading the schedule…</p>
 		{:else if perHour.length === 0 || perHour.every((n) => n === 0)}
