@@ -279,6 +279,12 @@ def backfill(states: dict[str, dict], meta: dict, days: int, cache: Path) -> int
                 log(f"  backfill {d}: skipped ({e})")
             finally:
                 path.unlink(missing_ok=True)
+    # The archive's first day can fold in empty (2019-09-15 does), so it never becomes the earliest day on
+    # record and every later run would fetch it again. Once the oldest day the index lists has been tried,
+    # the walk back is done.
+    if rows is not None and older and min(d for d, _ in older) == min(d for d, _ in rows):
+        meta["archive_start"] = str(min(d for d, _ in rows))
+        log(f"  backfill complete: the archive starts at {meta['archive_start']}")
     return done
 
 
