@@ -118,3 +118,32 @@ At this size that is roughly 660,000 writes a month, about 1.3% of the included 
 1. Client keeps playing offline against IndexedDB.
 2. On open and after each player action: `PUT /save {rev, state}`. Server accepts if `rev` matches, returns the new rev.
 3. On conflict the server's copy wins for shipments it settled; the client's wins for purchases made since. The merge lives in the engine and is unit-tested.
+
+## Almanac data
+
+The Almanac's history is rebuilt nightly by `.github/workflows/data.yml` (09:17 UTC, or on demand from the Actions tab). It runs `scripts/etl/build_history.py`, commits the results under `static/data/`, then starts the Pages deploy with `gh workflow run deploy.yml` (a push made with the workflow's own token does not trigger other workflows, but a dispatch does).
+
+Sources, from [performancedata.mbta.com](https://performancedata.mbta.com), with columns confirmed against [mbta/lamp](https://github.com/mbta/lamp) (`Data_Dictionary.md` and the code that writes the files):
+
+| Source | Columns used |
+| --- | --- |
+| `lamp/subway-on-time-performance-v1/index.csv` | `service_date`, `file_url` |
+| `lamp/subway-on-time-performance-v1/YYYY-MM-DD-subway-on-time-performance-v1.parquet` (one row per trip and stop, subway and Mattapan) | `service_date`, `trunk_route_id`, `direction_id`, `trip_id`, `stop_sequence`, `parent_station`, `move_timestamp`, `stop_timestamp`, `headway_trunk_seconds`, `scheduled_headway_trunk` |
+| `lamp/tableau/alerts/LAMP_RT_ALERTS.parquet` (alerts archive, one row per informed entity and active period) | `id`, `effect`, `last_modified_timestamp`, `closed_timestamp`, `active_period.start_timestamp`, `active_period.end_timestamp`, `informed_entity.stop_id`, `informed_entity.facility_id` |
+| `lamp/tableau/rail/LAMP_static_stops.parquet` | `stop_id`, `parent_station`, `static_version_key` |
+| OpenStreetMap via the Overpass API | water, bay and riverbank areas, and the coastline (sea is the side to the right of the coastline) |
+
+`parent_station` holds the parent stop id (`place-…`), matching the app's station ids. The data dictionary calls it a stop name, but LAMP's code fills it from `stops.parent_station`.
+
+Outputs, all small JSON (sizes are kept under about 200 KB each):
+
+| File | Contents |
+| --- | --- |
+| `history/manifest.json` | Dates covered, generation time, file sizes, any part that failed |
+| `history/lines.json` | Per line and direction: the usual terminal pair and, per day, the median and 90th percentile end-to-end trip (departure toward the second stop to arrival at the last). Per line and day: share of departures within 1.5 times the scheduled gap |
+| `history/segments/<line>.json` | Per direction and pair of consecutive stations: arrival-to-arrival seconds by hour, 10th, 50th and 90th percentiles |
+| `history/waits/<line>.json` | Per station and direction, weekdays and weekends: median and 90th percentile gap between departures, by hour |
+| `history/elevators.json` | Stations ranked by hours with at least one elevator out, last 90 days |
+| `water.json` | Water polygons for the map; islands are cut out with zero-width bridges so each polygon is one path |
+
+The app sums segment medians for any two stations on a line; the range combines segment spreads as independent (square root of the sum of squares), which is an approximation. The workflow caches downloaded days between runs, so a nightly run fetches only the newest day. History files are committed to `main` each night, which grows the repository by a few hundred kilobytes a day; moving them to a separate data branch is an easy later change if that matters.
