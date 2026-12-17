@@ -78,6 +78,8 @@ def _segment_rows(df: pl.DataFrame) -> pl.DataFrame:
         .with_columns(
             pl.col("parent_station").shift(1).over(["service_date", "trip_id"]).alias("from"),
             pl.col("stop_timestamp").shift(1).over(["service_date", "trip_id"]).alias("from_ts"),
+            # 1 when the stretch starts at the trip's first stop, where the time includes the layover.
+            pl.int_range(pl.len()).over(["service_date", "trip_id"]).alias("seg_idx"),
         )
         .filter(pl.col("from").is_not_null() & (pl.col("from") != pl.col("parent_station")))
         .with_columns(
@@ -276,6 +278,7 @@ def network_summary(df: pl.DataFrame) -> dict:
     # trains run there, as hours lost across every run in the window.
     seg = (
         _segment_rows(df)
+        .filter(pl.col("seg_idx") > 1)  # leaving a terminal includes the layover, not slow running
         .group_by(["trunk_route_id", "dir", "from", "parent_station"])
         .agg(*_pcts("secs"), pl.col("secs").mean().alias("mean"), pl.len().alias("n"))
         .filter(pl.col("n") >= MIN_SEGMENT)
