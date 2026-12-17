@@ -4,46 +4,49 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
+	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
 	import {
 		basePay,
 		CARGO,
-		etaMinutes,
+		mailSlots,
+		MAIL_SIGNING_FEE,
+		objectiveMet,
+		objectivesFor,
+		progressOf,
 		slots,
 		upgradeCost,
 		UPGRADES,
 		type Contract,
 		type RouteOption,
-		type Shipment,
-		type Upgrades
+		type Rules,
+		type UpgradeKey
 	} from '#lib/game/engine.ts';
+	import { CLIENTS, clientById, kindTier, rankFor, TIERS, trustBonus, upgradeTier } from '#lib/game/meta.ts';
+	import { riskWord, WALK } from '#lib/game/routing.ts';
+
+	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
+	let tab = $state<Tab>('contracts');
 
 	const net = $derived(network.net!);
 	const s = $derived(game.state);
 	const name = (id: string) => net.stations[id]?.name ?? id;
 	const active = $derived(s?.shipments.filter((x) => x.status === 'active') ?? []);
-	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 5) ?? []);
-	const available = $derived([...game.rescues, ...game.board].filter((c) => !s?.taken.includes(c.id)));
-	let at = $state<string | null>(null); // station tapped on the map
-	const shown = $derived(at ? available.filter((c) => c.from === at || c.to === at) : available);
-	const openContract = $derived(available.find((c) => c.id === open));
-	const marks = $derived.by(() => {
-		const m: Mark[] = [];
-		if (openContract) {
-			m.push({ station: openContract.from, kind: 'origin' }, { station: openContract.to, kind: 'dest' });
-			return m;
-		}
-		for (const c of available) m.push({ station: c.from, kind: 'origin' });
-		for (const sh of active) {
-			m.push({ station: sh.contract.to, kind: 'dest' });
-			for (const l of sh.lots) if (l.state !== 'riding' && l.state !== 'delivered') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });
-		}
-		return m;
-	});
+	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 6) ?? []);
+	const boardJobs = $derived(active.filter((x) => x.contract.kind !== 'mail').length);
+	const available = $derived(
+		[...(game.starter && !s?.ledger.length ? [game.starter] : []), ...game.rescues, ...game.board].filter((c) => !s?.taken.includes(c.id))
+	);
+	const tier = $derived(s?.tier ?? 0);
+	let at = $state<string | null>(null);
+	const shown = $derived(at ? available.filter((c) => c.from === at || c.to === at || c.via === at) : available);
+	const openable = $derived(shown.filter((c) => kindTier(c.kind) <= tier));
+	const locked = $derived(shown.filter((c) => kindTier(c.kind) > tier));
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
 	let choice = $state(0);
-	function plan(c: Contract) {
+	const openContract = $derived(available.find((c) => c.id === open));
+	function planFor(c: Contract) {
 		if (open === c.id) {
 			open = null;
 			return;
@@ -54,7 +57,37 @@
 	}
 	function take(c: Contract) {
 		const o = opts[choice];
-		if (o && game.dispatch({ type: 'accept', contract: c, option: o })) open = null;
+		if (o && game.accept(c, o)) {
+			open = null;
+			tab = 'transit';
+		}
+	}
+
+	// ---- the map: only what matters right now ----
+	let follow = $state<{ vehicle?: string; station?: string } | null>(null);
+	const marks = $derived.by(() => {
+		const m: Mark[] = [];
+		if (tab === 'contracts' && openContract) {
+			m.push({ station: openContract.from, kind: 'origin' }, { station: openContract.to, kind: 'dest' });
+			if (openContract.via) m.push({ station: openContract.via, kind: 'here' });
+			return m;
+		}
+		if (tab === 'contracts') for (const c of openable) m.push({ station: c.from, kind: 'origin' });
+		for (const sh of active) {
+			m.push({ station: sh.contract.to, kind: 'dest' });
+			for (const l of sh.lots) if (l.state === 'waiting' || l.state === 'handling') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });
+		}
+		return m;
+	});
+	const cargo = $derived(
+		active.flatMap((sh) =>
+			sh.lots.filter((l) => l.state === 'riding' && l.vehicleId && l.vehicleId !== 'cart').map((l) => ({ vehicle: l.vehicleId!, label: `${l.crates} ${sh.contract.goods}` }))
+		)
+	);
+	// RailMap's newest props (quiet, withCommuter, follow, cargo) are passed through here.
+	function showOnMap(f: { vehicle?: string; station?: string }) {
+		follow = f;
+		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
 	let now = $state(Date.now());
@@ -62,205 +95,327 @@
 		const t = setInterval(() => (now = Date.now()), 10_000);
 		return () => clearInterval(t);
 	});
-	const mins = (ms: number) => Math.round(ms / 60_000);
 
-	function lotLine(sh: Shipment, l: Shipment['lots'][number]) {
-		const leg = l.legs[l.leg];
-		const r = net.routes.find((x) => x.id === leg?.routeId);
-		switch (l.state) {
-			case 'waiting':
-				return `${l.crates} crates waiting at ${name(l.at)} for the next ${r?.name ?? ''} train toward ${name(leg.to)}`;
-			case 'handling':
-				return `${l.crates} crates changing trains at ${name(l.at)}, ready in ${Math.max(0, Math.ceil((l.readyAt - now) / 60_000))} min`;
-			case 'riding':
-				return `${l.crates} crates aboard ${r?.name ?? ''} ${l.vehicleLabel ?? ''}, bound for ${name(leg.to)}`;
-			case 'delivered':
-				return `${l.crates} crates delivered${l.estimated ? ' (estimated)' : ''}`;
-		}
+	const conds = $derived.by(() => {
+		void now;
+		void live.alertsAt;
+		return game.conditions();
+	});
+	const objectives = $derived(s ? objectivesFor(game.day, tier).map((o) => ({ ...o, met: objectiveMet(s, o.id, game.day) })) : []);
+	const week = $derived.by(() => {
+		void s?.ledger.length;
+		return game.weekProfit();
+	});
+	const rank = $derived(rankFor(week));
+	const prog = $derived(s ? progressOf(s) : null);
+	const nextTier = $derived(TIERS[tier + 1]);
+	const needWords: Record<string, string> = {
+		deliveries: 'deliveries',
+		onTime: 'on time',
+		repTotal: 'reputation points',
+		lines: 'lines used',
+		mailRuns: 'mail runs',
+		rescues: 'rescue jobs'
+	};
+
+	function hoursWords(h: [number, number]) {
+		const f = (x: number) => (x === 0 ? 'midnight' : x < 12 ? `${x} am` : x === 12 ? 'noon' : `${x - 12} pm`);
+		return `${f(h[0])} to ${f(h[1])}`;
 	}
-	function strandedRoutes(sh: Shipment) {
-		const waiting = sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling');
-		return [...new Set(waiting.map((l) => l.legs[l.leg].routeId))];
+	function trustWords(t: number) {
+		return t >= 6 ? 'Trusted: 20% premium and roomier windows' : t >= 3 ? 'Regular: 10% premium' : t > 0 ? 'Getting to know you' : 'New';
 	}
-	function payRange(c: Contract) {
-		const base = basePay(c);
-		return `$${Math.round(base * 1.2)}`;
-	}
+
+	const allUpgrades = Object.keys(UPGRADES) as UpgradeKey[];
+	const lines = $derived(net.routes.filter((r) => r.mode !== 'commuter' || (s?.tier ?? 0) >= 3));
+	let rules = $state<Rules>({ reroute: false, liftOut: false, crowdLimit: null });
+	$effect(() => {
+		if (s) rules = { ...s.rules };
+	});
 
 	let notifyState = $state(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
 	async function askNotify() {
 		if (typeof Notification === 'undefined') return;
 		notifyState = await Notification.requestPermission();
 	}
+	const tabs: { id: Tab; label: string }[] = [
+		{ id: 'transit', label: 'In transit' },
+		{ id: 'contracts', label: 'Contracts' },
+		{ id: 'company', label: 'Company' },
+		{ id: 'ledger', label: 'Ledger' }
+	];
 </script>
 
 {#if !s}
 	<section class="pad"><p class="muted">Opening the express office…</p></section>
 {:else}
-	<section class="pad">
+	<section class="pad head">
 		<h1>The Express Office</h1>
 		<div class="ledger">
-			<div><span class="big num">${s.cash}</span><span class="small muted">cash on hand</span></div>
-			<div><span class="big num">{active.length}/{slots(s.upgrades.depot)}</span><span class="small muted">depot slots in use</span></div>
-			<div><span class="big num">{s.ledger.length}</span><span class="small muted">deliveries</span></div>
+			<div><span class="big num">${s.cash}</span><span class="small muted">cash</span></div>
+			<div><span class="big num">{boardJobs}/{slots(s.upgrades.depot)}</span><span class="small muted">depot in use</span></div>
+			<div><span class="big">{TIERS[tier].name}</span><span class="small muted">charter</span></div>
 		</div>
+		{#each conds as c (c.id)}<p class="cond small">{c.label}</p>{/each}
 		{#if game.message}<p class="error" role="alert">{game.message}</p>{/if}
+		<div class="subtabs" role="tablist" aria-label="Express office">
+			{#each tabs as t (t.id)}
+				<button role="tab" aria-selected={tab === t.id} onclick={() => (tab = t.id)}>
+					{t.label}{#if t.id === 'transit' && active.length} <span class="count num">{active.length}</span>{/if}
+				</button>
+			{/each}
+		</div>
 	</section>
 
-	<RailMap
-		quiet
-		withCommuter
-		height="42vh"
-		{marks}
-		route={openContract && opts[choice] ? opts[choice].legs : []}
-		selected={at}
-		onstation={(id) => (at = at === id ? null : id)}
-	/>
-	<p class="legend small muted pad-x">
-		Green rings are pickups, brass rings are deliveries, a brass square rides on trains carrying your cargo. Tap a station to see its contracts.
-	</p>
+	{#if tab === 'transit' || tab === 'contracts'}
+		<RailMap
+			height="38vh"
+			{marks}
+			route={tab === 'contracts' && openContract && opts[choice] ? opts[choice].legs : []}
+			selected={at}
+			onstation={(id) => {
+				at = at === id ? null : id;
+				if (at) tab = 'contracts';
+			}}
+			quiet
+			withCommuter
+			{follow}
+			{cargo}
+		/>
+		<p class="legend small muted pad-x">
+			{tab === 'contracts' ? 'Green rings are pickups. Tap one to see its jobs.' : 'Brass rings are deliveries, dark rings are cargo waiting, and a brass square rides on each train carrying your goods.'}
+		</p>
+	{/if}
 
 	<section class="pad">
-
-		<h2>In transit</h2>
-		{#if active.length === 0}
-			<p class="muted">Nothing on the rails. Take a contract below and your goods ride the next real train.</p>
-		{/if}
-		{#each active as sh (sh.id)}
-			{@const elapsed = mins(now - sh.acceptedAt)}
-			<article class="waybill" class:stranded={sh.stranded}>
-				<header>
-					<h3>{sh.contract.crates} {sh.contract.goods}</h3>
-					<span class="num small">{sh.id}</span>
-				</header>
-				<p>{name(sh.contract.from)} to <b>{name(sh.contract.to)}</b></p>
-				<div class="clock" style:--p="{Math.min(100, (elapsed / sh.contract.windowMin) * 100)}%" class:late={elapsed > sh.contract.windowMin}>
-					<span></span>
-				</div>
-				<p class="small">
-					{elapsed} of {sh.contract.windowMin} min for full pay.
-					{#if s.upgrades.telegraph > 0}About {etaMinutes(s, sh, now)} min to go.{/if}
-				</p>
-				<ul class="lots">
-					{#each sh.lots as l (l.id)}<li>{lotLine(sh, l)}</li>{/each}
-				</ul>
-				{#if sh.stranded}
-					<p class="wire bad">{sh.stranded}</p>
-					<button class="btn small" onclick={() => game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes(sh) })}>
-						Reroute around it
-					</button>
-				{/if}
-			</article>
-		{/each}
-
-		<h2>Today’s contracts</h2>
-		{#if at}
-			<p class="filter">
-				Showing contracts at <b>{name(at)}</b>.
-				<button class="btn small" onclick={() => (at = null)}>Show all</button>
-				<a class="small" href="#/station/{at}">Station details</a>
-			</p>
-		{/if}
-		<p class="small muted">The same board for every player today, {game.day}. Pay shown is the most you can earn: deliver within the window for full pay and the on-time bonus.</p>
-		{#if available.length === 0}
-			<p class="muted">You’ve taken every contract on today’s board. A new board is posted when service starts tomorrow.</p>
-		{/if}
-		{#if at && shown.length === 0}<p class="muted">No contracts start or end here today.</p>{/if}
-		{#each shown as c (c.id)}
-			<article class="contract" class:rescue={c.rescue}>
-				<header>
-					<h3>{c.rescue ? 'Rescue: ' : ''}{c.crates} {c.goods}</h3>
-					<span class="pay num">{payRange(c)}</span>
-				</header>
-				<p>
-					{name(c.from)} to <b>{name(c.to)}</b>, {c.km} km.
-					<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
-				</p>
-				{#if c.kind === 'heavy'}<p class="small muted">Needs working elevators wherever it’s loaded or changes trains.</p>{/if}
-				{#if c.kind === 'mainline'}<p class="small muted">Commuter Rail runs less often. Check the departures before you commit.</p>{/if}
-				{#if c.rescue}<p class="small muted">A line is disrupted. Pays 1.8 times the usual rate, routed around the trouble.</p>{/if}
-				<button class="btn small" onclick={() => plan(c)} aria-expanded={open === c.id}>{open === c.id ? 'Close' : 'Plan a route'}</button>
-				{#if open === c.id}
-					{#if opts.length === 0}
-						<p class="muted">No route right now. Lines may be suspended or elevators out.</p>
-					{:else}
-						<fieldset>
-							<legend class="small muted">Choose how it travels</legend>
-							{#each opts as o, i (i)}
-								<label class="opt">
-									<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
-									<span class="legs">
-										{#each o.legs as l, j (j)}<Chip id={l.routeId} link={false} />{/each}
-									</span>
-									<span class="num">~{o.minutes} min</span>
-									<span class="num">${o.tariff}</span>
-									<span class="small muted">{o.label}</span>
-								</label>
-							{/each}
-						</fieldset>
-						{#if opts[choice]}
-							<ol class="route small">
-								{#each opts[choice].legs as l, j (j)}
-									<li>{net.routes.find((r) => r.id === l.routeId)?.name} from {name(l.from)} to {name(l.to)}, {l.stops.length - 1} stops</li>
-								{/each}
-							</ol>
-						{/if}
-						<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff}>
-							Take it for ${opts[choice]?.tariff ?? 0} tariff
-						</button>
-					{/if}
-				{/if}
-			</article>
-		{/each}
-
-		<h2>Upgrades</h2>
-		{#each Object.keys(UPGRADES) as k (k)}
-			{@const key = k as keyof Upgrades}
-			{@const lvl = s.upgrades[key]}
-			{@const u = UPGRADES[key]}
-			<div class="upgrade">
-				<div>
-					<h3>{u.name}, level {lvl}</h3>
-					<p class="small">Now: {u.blurb(lvl)}.</p>
-					{#if lvl < u.max}<p class="small muted">Next: {u.blurb(lvl + 1)}.</p>{/if}
-				</div>
-				{#if lvl < u.max}
-					<button class="btn small" disabled={s.cash < upgradeCost(key, lvl)} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
-						${upgradeCost(key, lvl)}
-					</button>
-				{:else}
-					<span class="muted small">Top level</span>
-				{/if}
-			</div>
-		{/each}
-
-		<h2>The telegraph</h2>
-		{#if notifyState === 'default'}
-			<p><button class="btn small" onclick={askNotify}>Telegraph me when cargo is held or delivered</button></p>
-			<p class="small muted">Works while the app is open in the background. Alerts with the app closed come with the server, later.</p>
-		{/if}
-		<ol class="wirelog">
-			{#each s.log.slice(0, 15) as m, i (i)}
-				<li class={m.kind}>
-					<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
-					{m.text}
-				</li>
+		{#if tab === 'transit'}
+			{#if active.length === 0}
+				<p class="muted">Nothing on the rails. Take a contract and your goods ride the next real train.</p>
+				<button class="btn" onclick={() => (tab = 'contracts')}>See today’s contracts</button>
+			{/if}
+			{#each active as sh (sh.id)}
+				<ShipmentCard {sh} {now} onfollow={showOnMap} />
 			{/each}
-		</ol>
-
-		{#if done.length}
-			<h2>Recent deliveries</h2>
-			<ul class="done">
-				{#each done as sh (sh.id)}
-					<li>
-						{sh.contract.goods} to {name(sh.contract.to)}:
-						<b class="num">${sh.payout}</b>
-						<span class="muted">{sh.onTime ? 'on time' : 'late'}</span>
+			{#if done.length}
+				<h2>Recently delivered</h2>
+				<ul class="done">
+					{#each done as sh (sh.id)}
+						<li>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></li>
+					{/each}
+				</ul>
+			{/if}
+		{:else if tab === 'contracts'}
+			<p class="small muted">The same board for every company today, {game.day}. Pay shown is the most you can earn, on time.</p>
+			{#if at}
+				<p class="filter">
+					Jobs at <b>{name(at)}</b>.
+					<button class="btn small" onclick={() => (at = null)}>Show all</button>
+				</p>
+			{/if}
+			{#if at && shown.length === 0}<p class="muted">No jobs start or end here today.</p>{/if}
+			{#each openable as c (c.id)}
+				{@const client = c.client ? clientById(c.client) : undefined}
+				{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
+				<article class="contract" class:rescue={c.rescue}>
+					<header>
+						<h3>{c.rescue ? 'Rescue: ' : ''}{c.crates} {c.goods}</h3>
+						<span class="pay num">${Math.round(basePay(c, tier) * 1.2 * (1 + trustBonus(trust)))}</span>
+					</header>
+					<p>
+						{name(c.from)} to <b>{name(c.to)}</b>{#if c.via}, first drop at {name(c.via)}{/if}.
+						<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
+					</p>
+					{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
+					{#if c.hours}<p class="small">Can only start between {hoursWords(c.hours)}.</p>{/if}
+					{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
+					{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
+					{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
+					{#if c.kind === 'mainline'}<p class="small muted">Commuter Rail runs hours apart. Check the departures before you commit.</p>{/if}
+					{#if c.rescue}<p class="small muted">A line is down. Pays {tier >= 6 ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
+					<button class="btn small" onclick={() => planFor(c)} aria-expanded={open === c.id}>{open === c.id ? 'Close' : 'Plan a route'}</button>
+					{#if open === c.id}
+						{#if opts.length === 0}
+							<p class="muted">No way through right now. A line may be suspended or an elevator out.</p>
+						{:else}
+							<fieldset>
+								<legend class="small muted">Choose how it travels</legend>
+								{#each opts as o, i (i)}
+									<label class="opt">
+										<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
+										<span class="legs">
+											{#each o.legs as l, j (j)}
+												{#if l.routeId === WALK}<span class="cart small">cart</span>{:else}<Chip id={l.routeId} link={false} />{/if}
+											{/each}
+										</span>
+										<span class="num">~{o.minutes} min</span>
+										<span class="num">${o.tariff}</span>
+										<span class="small meta"
+											><span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>. {o.label}.
+											{o.minutes > c.windowMin ? ' Too slow for full pay.' : ''}</span
+										>
+									</label>
+								{/each}
+							</fieldset>
+							{#if opts[choice]}
+								<ol class="route small">
+									{#each opts[choice].legs as l, j (j)}
+										<li>
+											{l.routeId === WALK ? 'Porter’s cart' : net.routes.find((r) => r.id === l.routeId)?.name} from {name(l.from)} to {name(l.to)}{l.routeId === WALK ? '' : `, ${l.stops.length - 1} stops`}
+										</li>
+									{/each}
+								</ol>
+							{/if}
+							<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff}>
+								Take it for ${opts[choice]?.tariff ?? 0} tariff
+							</button>
+						{/if}
+					{/if}
+				</article>
+			{/each}
+			{#if locked.length}
+				<details class="locked">
+					<summary>{locked.length} more jobs need a higher charter</summary>
+					<ul>
+						{#each locked as c (c.id)}
+							<li>{CARGO[c.kind].label}: {c.crates} {c.goods}, {name(c.from)} to {name(c.to)}. Needs {TIERS[kindTier(c.kind)].name}.</li>
+						{/each}
+					</ul>
+				</details>
+			{/if}
+			{#if openable.length === 0 && !at}
+				<p class="muted">You’ve taken every job you can today. A new board is posted when service starts tomorrow.</p>
+			{/if}
+		{:else if tab === 'company'}
+			<h2>Charters</h2>
+			<ol class="tiers">
+				{#each TIERS as t, i (t.name)}
+					<li class:done={i <= tier} class:next={i === tier + 1}>
+						<b>{t.name}</b>
+						{#if i <= tier}<span class="small">{t.rule}</span>{/if}
+						{#if i === tier + 1 && prog}
+							<span class="small">
+								Needs {Object.entries(t.need)
+									.map(([k, v]) => `${Math.min(prog[k as keyof typeof prog], v as number)} of ${v} ${needWords[k]}`)
+									.join(', ')}.
+							</span>
+						{/if}
 					</li>
 				{/each}
+			</ol>
+
+			<h2>Upgrades</h2>
+			{#each allUpgrades as key (key)}
+				{@const lvl = s.upgrades[key]}
+				{@const u = UPGRADES[key]}
+				{@const lockedAt = upgradeTier(key)}
+				<div class="upgrade" class:dim={lockedAt > tier}>
+					<div>
+						<h3>{u.name}, level {lvl} of {u.max}</h3>
+						{#if lockedAt > tier}
+							<p class="small muted">Comes with the {TIERS[lockedAt].name} charter.</p>
+						{:else}
+							<p class="small">Now: {u.blurb(lvl)}.</p>
+							{#if lvl < u.max}<p class="small muted">Next: {u.blurb(lvl + 1)}.</p>{/if}
+						{/if}
+					</div>
+					{#if lockedAt <= tier && lvl < u.max}
+						<button class="btn small" disabled={s.cash < upgradeCost(key, lvl)} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
+							${upgradeCost(key, lvl)}
+						</button>
+					{:else if lvl >= u.max}
+						<span class="muted small">Top level</span>
+					{/if}
+				</div>
+			{/each}
+			{#if s.upgrades.charters}
+				<label class="row small" for="charter">Chartered line</label>
+				<select
+					id="charter"
+					value={s.charterLine ?? ''}
+					onchange={(e) => game.dispatch({ type: 'charter', routeId: (e.currentTarget as HTMLSelectElement).value })}
+				>
+					<option value="" disabled>Choose a line</option>
+					{#each lines as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+				</select>
+			{/if}
+
+			<h2>Dispatcher rules</h2>
+			{#if tier < 5}
+				<p class="muted small">Comes with the Dispatcher rules charter. Then your dispatcher acts on these while you’re away.</p>
+			{:else}
+				<label class="rule"><input type="checkbox" bind:checked={rules.reroute} /> Reroute around suspensions and closures by myself</label>
+				<label class="rule"><input type="checkbox" bind:checked={rules.liftOut} /> Keep heavy freight away from stations whose elevator fails</label>
+				<label class="rule">
+					Skip trains fuller than
+					<select bind:value={rules.crowdLimit}>
+						<option value={null}>never skip</option>
+						<option value={50}>50%</option>
+						<option value={70}>70%</option>
+						<option value={85}>85%</option>
+					</select>
+				</label>
+				<button class="btn small" onclick={() => game.dispatch({ type: 'rules', rules: $state.snapshot(rules) as Rules })}>Save rules</button>
+			{/if}
+
+			<h2>Mail routes</h2>
+			{#if tier < 4}
+				<p class="muted small">Comes with the Mail routes charter: standing routes that run every few hours and pay while you’re away.</p>
+			{:else}
+				<p class="small">You can run {mailSlots(s)} route{mailSlots(s) === 1 ? '' : 's'}; a bigger depot adds more. Signing costs ${MAIL_SIGNING_FEE}.</p>
+				{#each s.mail as m (m.id)}
+					<div class="upgrade">
+						<div>
+							<h3>{name(m.from)} to {name(m.to)}</h3>
+							<p class="small">{m.crates} sacks every {Math.round(m.everyMin / 60)} hours. {m.runs} runs so far. Next run {new Date(m.nextAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}.</p>
+						</div>
+						<button class="btn small" onclick={() => game.dispatch({ type: 'drop-mail', id: m.id })}>Give it up</button>
+					</div>
+				{/each}
+				{#each game.offers.filter((o) => !s.mail.some((m) => m.id === o.id)) as o (o.id)}
+					<div class="upgrade">
+						<div>
+							<h3>{name(o.from)} to {name(o.to)}</h3>
+							<p class="small muted">{o.crates} sacks every {Math.round(o.everyMin / 60)} hours, this week’s offer.</p>
+						</div>
+						<button class="btn small" disabled={s.mail.length >= mailSlots(s) || s.cash < MAIL_SIGNING_FEE} onclick={() => game.dispatch({ type: 'sign-mail', offer: o })}>Sign</button>
+					</div>
+				{/each}
+			{/if}
+
+			<h2>Clients</h2>
+			<ul class="clients">
+				{#each CLIENTS.filter((c) => s.clients[c.id]) as c (c.id)}
+					<li><b>{c.name}</b>, {c.trade}. {s.clients[c.id].delivered} deliveries. {trustWords(s.clients[c.id].trust)}.</li>
+				{:else}
+					<li class="muted">You’ll meet regular clients as you deliver. Each remembers whether you were on time.</li>
+				{/each}
 			</ul>
+		{:else}
+			<h2>Today’s objectives</h2>
+			<ul class="objectives">
+				{#each objectives as o (o.id)}
+					<li class:met={o.met}><span class="tick" aria-hidden="true">{o.met ? '✓' : ''}</span> {o.text}. <span class="muted">Bonus ${o.reward}{o.met ? ', paid' : ''}.</span></li>
+				{/each}
+			</ul>
+
+			<h2>This week</h2>
+			<p>
+				<span class="big num">${week}</span> profit since Monday. Rank: <b>{rank.name}</b>{#if rank.next}, ${rank.toNext} more to {rank.next}{/if}.
+			</p>
+
+			<h2>The telegraph</h2>
+			{#if notifyState === 'default'}
+				<p><button class="btn small" onclick={askNotify}>Telegraph me when cargo is held, late or delivered</button></p>
+			{/if}
+			<ol class="wirelog">
+				{#each s.log.slice(0, 20) as m, i (i)}
+					<li class={m.kind}>
+						<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
+						{m.text}
+					</li>
+				{/each}
+			</ol>
 		{/if}
-		<p class="small muted">Live data: {Object.keys(live.vehicles).length} trains watched.</p>
 	</section>
 {/if}
 
@@ -268,27 +423,25 @@
 	.pad {
 		padding: 16px;
 	}
+	.head {
+		padding-bottom: 8px;
+	}
 	.pad-x {
 		padding: 6px 16px 0;
 		margin: 0;
-	}
-	.filter {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
 	}
 	.ledger {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		border-top: 2px solid var(--ink);
 		border-bottom: 2px solid var(--ink);
-		margin: 8px 0 12px;
+		margin: 8px 0 10px;
 	}
 	.ledger div {
 		display: flex;
 		flex-direction: column;
 		padding: 8px 10px;
+		min-width: 0;
 	}
 	.ledger div + div {
 		border-left: 1px solid var(--rule);
@@ -296,26 +449,65 @@
 	.big {
 		font-family: var(--display);
 		font-weight: 800;
-		font-size: 1.8rem;
+		font-size: 1.6rem;
 		line-height: 1.1;
+	}
+	.ledger .big:not(.num) {
+		font-size: 1.15rem;
+	}
+	.cond {
+		margin: 4px 0;
+		padding: 4px 8px;
+		border-left: 3px solid var(--brass);
+		background: var(--paper-2);
 	}
 	.error {
 		color: var(--oxblood);
 		font-weight: 600;
 	}
-	.waybill,
+	.subtabs {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		border: 2px solid var(--ink);
+		border-radius: 3px;
+		overflow: hidden;
+		margin-top: 8px;
+	}
+	.subtabs button {
+		border: 0;
+		background: transparent;
+		padding: 8px 4px;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1rem;
+		cursor: pointer;
+	}
+	.subtabs button + button {
+		border-left: 1px solid var(--ink);
+	}
+	.subtabs button[aria-selected='true'] {
+		background: var(--ink);
+		color: var(--paper);
+	}
+	.count {
+		display: inline-block;
+		min-width: 1.4em;
+		border-radius: 0.7em;
+		background: var(--brass);
+		color: var(--slate);
+		font-size: 0.85rem;
+	}
+	.filter {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
 	.contract {
 		border: 2px solid var(--ink);
 		padding: 10px 12px 12px;
 		margin-bottom: 12px;
 		background: var(--paper);
-	}
-	.waybill {
-		border-style: solid;
-		box-shadow: 4px 4px 0 var(--paper-2);
-	}
-	.waybill.stranded {
-		border-color: var(--oxblood);
 	}
 	.contract.rescue {
 		border-color: var(--oxblood);
@@ -330,32 +522,13 @@
 	article h3 {
 		margin: 0 0 4px;
 	}
+	.contract p {
+		margin-bottom: 4px;
+	}
 	.pay {
 		font-family: var(--display);
 		font-weight: 800;
 		font-size: 1.4rem;
-	}
-	.clock {
-		height: 8px;
-		background: var(--paper-2);
-		border: 1px solid var(--rule);
-		margin: 6px 0 4px;
-	}
-	.clock span {
-		display: block;
-		height: 100%;
-		width: var(--p);
-		background: var(--ink-2);
-	}
-	.clock.late span {
-		background: var(--oxblood);
-	}
-	.lots {
-		margin: 6px 0;
-		padding-left: 1.1em;
-	}
-	.bad {
-		color: var(--oxblood);
 	}
 	fieldset {
 		border: 0;
@@ -371,16 +544,58 @@
 		border-bottom: 1px solid var(--rule);
 		cursor: pointer;
 	}
-	.opt .small {
+	.opt .meta {
 		grid-column: 2 / -1;
+		color: var(--ink-2);
+	}
+	.risk.r0 {
+		color: var(--signal);
+	}
+	.risk.r1 {
+		color: var(--caution);
+	}
+	.risk.r2 {
+		color: var(--oxblood);
 	}
 	.legs {
 		display: flex;
 		gap: 3px;
 		flex-wrap: wrap;
+		align-items: center;
+	}
+	.cart {
+		border: 1.5px dashed var(--ink-2);
+		border-radius: 1em;
+		padding: 0 6px;
 	}
 	.route {
 		margin: 6px 0 10px;
+	}
+	.locked summary {
+		cursor: pointer;
+		color: var(--ink-2);
+	}
+	.tiers {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		counter-reset: t;
+	}
+	.tiers li {
+		display: flex;
+		flex-direction: column;
+		padding: 8px 0 8px 14px;
+		border-left: 4px solid var(--rule);
+		margin-bottom: 4px;
+		color: var(--ink-2);
+	}
+	.tiers li.done {
+		border-left-color: var(--signal);
+		color: var(--ink);
+	}
+	.tiers li.next {
+		border-left-color: var(--brass);
+		color: var(--ink);
 	}
 	.upgrade {
 		display: flex;
@@ -390,8 +605,47 @@
 		padding: 10px 0;
 		border-bottom: 1px solid var(--rule);
 	}
+	.upgrade.dim {
+		opacity: 0.6;
+	}
 	.upgrade p {
 		margin: 0;
+	}
+	select {
+		padding: 6px;
+		border: 2px solid var(--ink);
+		background: var(--paper);
+	}
+	.row {
+		display: block;
+		margin-top: 10px;
+	}
+	.rule {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 0;
+	}
+	.clients,
+	.done {
+		padding-left: 1.1em;
+	}
+	.objectives {
+		list-style: none;
+		padding: 0;
+	}
+	.objectives li {
+		padding: 6px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.objectives .tick {
+		display: inline-block;
+		width: 1.2em;
+		color: var(--signal);
+		font-weight: 700;
+	}
+	.objectives li.met {
+		color: var(--ink-2);
 	}
 	.wirelog {
 		list-style: none;
@@ -408,11 +662,11 @@
 	.wirelog li.bad {
 		color: #7d2121;
 	}
+	.wirelog li.warn {
+		color: #6b4310;
+	}
 	.wirelog .t {
 		margin-right: 6px;
 		opacity: 0.7;
-	}
-	.done {
-		padding-left: 1.1em;
 	}
 </style>

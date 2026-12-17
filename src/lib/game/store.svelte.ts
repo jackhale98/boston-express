@@ -1,11 +1,31 @@
 // Wires the pure engine to live data, persistence and notifications.
 import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { get } from '../api.svelte';
 import { live } from '../live.svelte';
 import { network } from '../network.svelte';
 import { passport } from '../passport.svelte';
-import { dailyBoard, rescueContracts, serviceDay } from './contracts';
-import { ENGINE_VERSION, GameError, newGame, routeOptionsFor, settle, type Contract, type Ctx, type GameEvent, type GameState, type RouteOption } from './engine';
-import { buildGraph, type Graph } from './routing';
+import { dailyBoard, mailOffers, rescueContracts, serviceDay, starterContract } from './contracts.ts';
+import {
+	ENGINE_VERSION,
+	GameError,
+	migrate,
+	newGame,
+	optionsForContract,
+	projection,
+	routeOptionsFor,
+	settle,
+	weekProfit,
+	type Contract,
+	type Ctx,
+	type GameEvent,
+	type GameState,
+	type MailRoute,
+	type Projection,
+	type RouteOption,
+	type Shipment
+} from './engine.ts';
+import { conditions, weekOf } from './meta.ts';
+import { buildGraph, type Graph } from './routing.ts';
 
 const SAVE_KEY = 'bx.game';
 
@@ -13,13 +33,19 @@ class Game {
 	state = $state<GameState | null>(null);
 	board = $state<Contract[]>([]);
 	rescues = $state<Contract[]>([]);
+	/** A short, well-paid first job, offered until the company's first delivery. */
+	starter = $state<Contract | null>(null);
+	offers = $state<MailRoute[]>([]);
 	day = $state('');
 	message = $state('');
+	/** Live predicted arrival (ms) of each riding lot's train at the end of its leg; telegraph level 1+. */
+	predicted = $state<Record<string, number>>({});
 	private graph: Graph | null = null;
 	private graphFor = 0;
 	private started = false;
+	private lastPredict = 0;
 
-	private ctx(): Ctx | null {
+	ctx(): Ctx | null {
 		const net = network.net;
 		if (!net) return null;
 		if (!this.graph || this.graphFor !== net.fetchedAt) {
@@ -32,8 +58,8 @@ class Game {
 	async init() {
 		if (this.started) return;
 		this.started = true;
-		const saved = (await idbGet(SAVE_KEY).catch(() => null)) as GameState | null;
-		this.state = saved && saved.v === ENGINE_VERSION ? saved : newGame(Date.now());
+		const saved = await idbGet(SAVE_KEY).catch(() => null);
+		this.state = saved ? migrate(saved, Date.now()) : newGame(Date.now());
 		live.onUpdate(() => this.tick());
 		document.addEventListener('visibilitychange', () => document.hidden && this.save(true));
 		this.refreshBoard();
@@ -47,17 +73,16 @@ class Game {
 		if (day !== this.day) {
 			this.day = day;
 			this.board = dailyBoard(c.net, c.graph, day);
+			this.starter = starterContract(c.net, c.graph, day);
+			this.offers = mailOffers(c.net, c.graph, weekOf(day));
 		}
-		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts);
+		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, (this.state?.tier ?? 0) >= 6 ? 3 : 2);
 	}
 
 	tick() {
 		this.refreshBoard();
-		this.dispatch({
-			type: 'tick',
-			vehicles: Object.values(live.vehicles),
-			alerts: live.alerts
-		});
+		this.dispatch({ type: 'tick', vehicles: Object.values(live.vehicles), alerts: live.alerts });
+		this.predict();
 	}
 
 	dispatch(ev: GameEvent): boolean {
@@ -79,6 +104,10 @@ class Game {
 		return true;
 	}
 
+	accept(contract: Contract, option: RouteOption) {
+		return this.dispatch({ type: 'accept', contract, option, alerts: live.alerts });
+	}
+
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	/** Player actions save at once; ticks are batched to one write every 20 s. */
 	save(now = false) {
@@ -95,14 +124,55 @@ class Game {
 	options(contract: Contract): RouteOption[] {
 		const c = this.ctx();
 		if (!c || !this.state) return [];
-		return routeOptionsFor(this.state, c, contract.from, contract.to, live.alerts, contract.kind);
+		return optionsForContract(this.state, c, contract, live.alerts);
 	}
 
-	/** Preview of where a stranded shipment's waiting cargo would go if we avoid the given lines. */
 	rerouteOptions(from: string, to: string, avoid: string[]): RouteOption[] {
 		const c = this.ctx();
 		if (!c || !this.state) return [];
 		return routeOptionsFor(this.state, c, from, to, live.alerts).filter((o) => !o.legs.some((l) => avoid.includes(l.routeId)));
+	}
+
+	projection(sh: Shipment): Projection | null {
+		if (!this.state) return null;
+		return projection(this.state, sh, Date.now(), live.vehicles, this.predicted);
+	}
+
+	conditions() {
+		return conditions(Date.now(), live.alerts);
+	}
+
+	weekProfit() {
+		return this.state ? weekProfit(this.state, this.day) : 0;
+	}
+
+	/** Telegraph level 1+: ask the MBTA when each loaded train reaches the end of its leg. */
+	private async predict() {
+		const s = this.state;
+		if (!s || s.upgrades.telegraph < 1 || Date.now() - this.lastPredict < 30_000) return;
+		this.lastPredict = Date.now();
+		const next: Record<string, number> = {};
+		for (const sh of s.shipments) {
+			if (sh.status !== 'active') continue;
+			for (const lot of sh.lots) {
+				if (lot.state !== 'riding' || !lot.vehicleId || lot.vehicleId === 'cart') continue;
+				const trip = live.vehicles[lot.vehicleId]?.tripId;
+				const stop = lot.legs[lot.leg]?.to;
+				if (!trip || !stop) continue;
+				try {
+					const doc = await get('/predictions', {
+						'filter[trip]': trip,
+						'filter[stop]': stop,
+						'fields[prediction]': 'arrival_time,departure_time'
+					});
+					const t = doc.data[0]?.attributes.arrival_time ?? doc.data[0]?.attributes.departure_time;
+					if (t) next[lot.id] = Date.parse(t);
+				} catch {
+					/* keep the estimate */
+				}
+			}
+		}
+		this.predicted = next;
 	}
 
 	reset() {
@@ -116,7 +186,7 @@ class Game {
 		if (!document.hidden) return;
 		for (const m of this.state.log) {
 			if (m.t <= since) break;
-			if (m.kind === 'bad' || m.kind === 'good') {
+			if (m.kind === 'bad' || m.kind === 'good' || m.kind === 'warn') {
 				navigator.serviceWorker?.ready
 					.then((r) => r.showNotification('Boston Express Co.', { body: m.text, tag: m.shipment ?? 'bx' }))
 					.catch(() => {});
@@ -126,15 +196,21 @@ class Game {
 
 	/** Leaderboard hook: a compact, comparable summary of one service day's results. */
 	daySummary(day = this.day) {
-		const rows = this.state?.ledger.filter((l) => l.day === day) ?? [];
+		const rows = this.state?.ledger.filter((l) => l.day === day && l.kind !== 'mail') ?? [];
 		return {
 			day,
 			engine: ENGINE_VERSION,
+			board: rows.filter((r) => r.contractId.startsWith(day + '#')).length,
 			delivered: rows.length,
 			onTime: rows.filter((r) => r.onTime).length,
 			profit: rows.reduce((s, r) => s + r.payout - r.tariff, 0),
-			contracts: rows.map((r) => ({ id: r.contractId, minutes: r.minutes, onTime: r.onTime }))
+			contracts: rows.map((r) => ({ id: r.contractId, minutes: r.minutes, onTime: r.onTime, payout: r.payout, tariff: r.tariff }))
 		};
+	}
+
+	/** Leaderboard hook: the week's total, keyed by the Monday of the service week. */
+	weekSummary(day = this.day) {
+		return { week: weekOf(day), engine: ENGINE_VERSION, profit: this.weekProfit(), tier: this.state?.tier ?? 0 };
 	}
 }
 

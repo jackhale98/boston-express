@@ -1,0 +1,237 @@
+<script lang="ts">
+	// One waybill: where every crate is right now, whether it will make its window, and what to do.
+	import { live } from '../../live.svelte';
+	import { network } from '../../network.svelte';
+	import { game } from '../store.svelte';
+	import { CARGO, trackWords, whereIs, type Shipment } from '../engine';
+	import { clientById } from '../meta';
+
+	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
+
+	const net = $derived(network.net!);
+	const name = (id: string) => net.stations[id]?.name ?? id;
+	const p = $derived.by(() => {
+		void now;
+		void live.updatedAt;
+		return game.projection(sh);
+	});
+	const lots = $derived.by(() => {
+		void now;
+		return sh.lots.map((l) => ({ lot: l, w: whereIs(net, sh, l, live.vehicles, now) }));
+	});
+	const route = $derived(lots[0]?.w.stations ?? []);
+	const client = $derived(sh.contract.client ? clientById(sh.contract.client) : undefined);
+	const elapsed = $derived(Math.max(0, Math.round((now - sh.acceptedAt) / 60_000)));
+	const strandedRoutes = $derived([...new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId))]);
+	const statusClass = $derived(p ? p.status : 'ontrack');
+</script>
+
+<article class="waybill {statusClass}">
+	<header>
+		<h3>{sh.contract.crates} {sh.contract.goods}</h3>
+		<span class="small muted">{CARGO[sh.contract.kind].label}</span>
+	</header>
+	<p class="trip">
+		{name(sh.contract.from)} to <b>{name(sh.contract.to)}</b>{#if sh.contract.via}, dropping first at {name(sh.contract.via)}{/if}.
+		{#if client}<span class="muted">For {client.name}.</span>{/if}
+	</p>
+
+	{#if p}
+		<p class="track {p.status}" role="status">
+			<span class="flag" aria-hidden="true"></span>
+			<b>{trackWords(p)}.</b>
+			{#if p.status !== 'stranded'}
+				<span class="small">
+					Arrives in {p.lowMin === p.highMin ? `about ${p.etaMin}` : `${p.lowMin} to ${p.highMin}`} min{p.live ? ', from live predictions' : ''}.
+					{elapsed} of {sh.window} min used.
+				</span>
+			{/if}
+		</p>
+	{/if}
+
+	<!-- The route as a row of stations, with each lot marked where it is. -->
+	{#if route.length > 1}
+		<div class="strip" role="img" aria-label="Route progress: {lots.map((x) => x.w.text).join('. ')}">
+			<div class="rail"></div>
+			{#each route as st, i (st + i)}
+				<span class="stop" class:end={i === 0 || i === route.length - 1} class:via={st === sh.contract.via} style:left="{(i / (route.length - 1)) * 100}%" title={name(st)}></span>
+			{/each}
+			{#each lots as { lot, w } (lot.id)}
+				<span class="crate" class:moving={lot.state === 'riding'} style:left="{(w.index / Math.max(1, route.length - 1)) * 100}%" title="{lot.crates} crates"></span>
+			{/each}
+		</div>
+		<div class="ends small muted"><span>{name(route[0])}</span><span>{name(route[route.length - 1])}</span></div>
+	{/if}
+
+	<ul class="lots">
+		{#each lots as { lot, w } (lot.id)}
+			<li>
+				<span>{lots.length > 1 ? `${lot.crates} crates: ` : ''}{w.text}.{#if w.next && lot.state === 'riding'} Next stop {w.next}{w.stopsLeft > 1 ? `, ${w.stopsLeft} stops to go` : ''}.{/if}</span>
+				{#if lot.state !== 'delivered'}
+					<button class="link" onclick={() => onfollow(w.follow)}>Show on map</button>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+
+	{#if sh.stranded}
+		<p class="held">{sh.stranded}</p>
+		<button class="btn small" onclick={() => game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })}>Reroute around it</button>
+	{:else if p?.status === 'late' && sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')}
+		<button class="btn small" onclick={() => game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })}>Try another way</button>
+	{/if}
+</article>
+
+<style>
+	.waybill {
+		border: 2px solid var(--ink);
+		padding: 10px 12px 12px;
+		margin-bottom: 12px;
+		background: var(--paper);
+		border-left-width: 6px;
+	}
+	.waybill.ontrack {
+		border-left-color: var(--signal);
+	}
+	.waybill.close {
+		border-left-color: var(--caution);
+	}
+	.waybill.late,
+	.waybill.stranded {
+		border-left-color: var(--oxblood);
+	}
+	header {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 8px;
+	}
+	h3 {
+		margin: 0 0 4px;
+	}
+	.trip {
+		margin-bottom: 6px;
+	}
+	.track {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 4px 8px;
+		margin: 6px 0 8px;
+	}
+	.track .flag {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		flex: none;
+		align-self: center;
+	}
+	.track.ontrack {
+		color: var(--signal);
+	}
+	.track.ontrack .flag {
+		background: var(--signal);
+	}
+	.track.close {
+		color: var(--caution);
+	}
+	.track.close .flag {
+		background: var(--caution);
+		border-radius: 1px;
+	}
+	.track.late,
+	.track.stranded {
+		color: var(--oxblood);
+	}
+	.track.late .flag,
+	.track.stranded .flag {
+		background: var(--oxblood);
+		border-radius: 0;
+		transform: rotate(45deg);
+	}
+	.track .small {
+		color: var(--ink-2);
+	}
+	.strip {
+		position: relative;
+		height: 22px;
+		margin: 4px 8px 0;
+	}
+	.rail {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 10px;
+		height: 3px;
+		background: var(--ink-2);
+	}
+	.stop {
+		position: absolute;
+		top: 7px;
+		width: 9px;
+		height: 9px;
+		margin-left: -4.5px;
+		border-radius: 50%;
+		background: var(--paper);
+		border: 2px solid var(--ink-2);
+	}
+	.stop.end {
+		border-color: var(--ink);
+		width: 11px;
+		height: 11px;
+		margin-left: -5.5px;
+		top: 6px;
+	}
+	.stop.via {
+		background: var(--brass);
+	}
+	.crate {
+		position: absolute;
+		top: 2px;
+		width: 14px;
+		height: 14px;
+		margin-left: -7px;
+		background: var(--brass);
+		border: 2px solid var(--slate);
+		transition: left 8s linear;
+	}
+	.ends {
+		display: flex;
+		justify-content: space-between;
+		margin-bottom: 4px;
+	}
+	.lots {
+		list-style: none;
+		padding: 0;
+		margin: 6px 0;
+	}
+	.lots li {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 10px;
+		padding: 4px 0;
+	}
+	.link {
+		background: none;
+		border: 0;
+		padding: 0;
+		color: var(--ink);
+		text-decoration: underline;
+		text-decoration-color: var(--brass);
+		text-underline-offset: 3px;
+		cursor: pointer;
+		white-space: nowrap;
+		font: inherit;
+		font-size: 0.9rem;
+	}
+	.held {
+		color: var(--oxblood);
+		font-style: italic;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.crate {
+			transition: none;
+		}
+	}
+</style>

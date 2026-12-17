@@ -98,7 +98,8 @@
 	);
 	const routePath = $derived(
 		route.map((l) => ({
-			color: color.get(l.routeId) ?? '#000',
+			walk: l.routeId === 'WALK',
+			color: l.routeId === 'WALK' ? 'var(--ink-2)' : (color.get(l.routeId) ?? 'var(--ink)'),
 			d:
 				'M' +
 				l.stops
@@ -306,14 +307,20 @@
 			<path
 				d={l.d}
 				class="line"
-				stroke={quiet || route.length ? 'var(--rule)' : l.color}
+				stroke={l.color}
 				stroke-width={(l.commuter ? 1.4 : quiet ? 2.2 : 3) * upp}
 				stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
-				opacity={l.commuter && !quiet ? 0.75 : 1}
+				opacity={route.length ? 0.22 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
 			/>
 		{/each}
 		{#each routePath as r, i (i)}
-			<path d={r.d} class="line" stroke={r.color} stroke-width={5 * upp} />
+			<path
+				d={r.d}
+				class="line"
+				stroke={r.color}
+				stroke-width={(r.walk ? 2.4 : 5) * upp}
+				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : undefined}
+			/>
 		{/each}
 
 		{#each stations as s (s.id)}
