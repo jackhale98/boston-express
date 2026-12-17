@@ -5,7 +5,7 @@ name: Backfill the monthly Almanac
 # changes, and on demand from the Actions tab. The nightly data job keeps it current afterwards.
 # Restarted 2026-12-17 after the fix for older days that name no line, and again with each chunk
 # starting from main (the first restart collided with the nightly job). Run a third time to reach
-# past March 2020.
+# past March 2020, and a fourth after the third was cancelled while queued behind the data job.
 on:
   push:
     branches: [main]
