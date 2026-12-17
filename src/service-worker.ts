@@ -103,14 +103,14 @@ sw.addEventListener('push', (event) => {
 			tag: d.tag ?? 'bx',
 			icon: 'icon-192.png',
 			badge: 'icon-192.png',
-			data: { url: d.url ?? '#/express' }
+			data: { url: d.url ?? '#/' }
 		})
 	);
 });
 
 sw.addEventListener('notificationclick', (event) => {
 	event.notification.close();
-	const url = `${sw.registration.scope}${event.notification.data?.url ?? '#/express'}`;
+	const url = `${sw.registration.scope}${event.notification.data?.url ?? '#/'}`;
 	event.waitUntil(
 		sw.clients.matchAll({ type: 'window' }).then((list) => {
 			const open = list[0] as WindowClient | undefined;

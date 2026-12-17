@@ -34,11 +34,11 @@
 	});
 
 	const tabs = [
-		{ href: '#/', match: (p: string) => p === '/' || p.startsWith('/line') || p.startsWith('/train'), label: 'Board' },
-		{ href: '#/timetable', match: (p: string) => p.startsWith('/timetable') || p.startsWith('/station'), label: 'Timetable' },
-		{ href: '#/almanac', match: (p: string) => p.startsWith('/almanac'), label: 'Almanac' },
+		{ href: '#/', match: (p: string) => p === '/' || p.startsWith('/express'), label: 'Office' },
+		{ href: '#/board', match: (p: string) => p.startsWith('/board') || p.startsWith('/line') || p.startsWith('/train'), label: 'Board' },
 		{ href: '#/passport', match: (p: string) => p.startsWith('/passport'), label: 'Passport' },
-		{ href: '#/express', match: (p: string) => p.startsWith('/express'), label: 'Express' }
+		{ href: '#/almanac', match: (p: string) => p.startsWith('/almanac'), label: 'Almanac' },
+		{ href: '#/timetable', match: (p: string) => p.startsWith('/timetable') || p.startsWith('/station'), label: 'Timetable' }
 	];
 	const path = $derived(page.url.hash.replace(/^#/, '') || '/');
 	const age = $derived(live.updatedAt ? Math.round((now - live.updatedAt) / 1000) : null);
@@ -66,7 +66,7 @@
 </header>
 
 {#if latest && Date.now() - latest.t < 10 * 60_000 && !path.startsWith('/express')}
-	<a class="telegraph" href="#/express" class:bad={latest.kind === 'bad'}>{latest.text}</a>
+	<a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a>
 {/if}
 
 <main>

@@ -25,7 +25,7 @@
 <section class="pad">
 	{#if !v || !route}
 		<h1>Train not reporting</h1>
-		<p>This train has finished its trip or stopped sending its position. <a href="#/">Back to the board</a></p>
+		<p>This train has finished its trip or stopped sending its position. <a href="#/board">Back to the board</a></p>
 	{:else}
 		<p><Chip id={route.id} /></p>
 		<h1>{route.mode === 'commuter' ? 'Train' : 'Car'} <span class="num">{v.label}</span></h1>

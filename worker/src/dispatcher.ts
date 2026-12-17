@@ -421,7 +421,7 @@ export class Dispatcher extends DurableObject<Env> {
 				try {
 					const status = await sendPush(
 						device,
-						{ title: 'Boston Express Co.', body: e.text, tag: e.shipment ?? 'bx', url: '#/express' },
+						{ title: 'Boston Express Co.', body: e.text, tag: e.shipment ?? 'bx', url: '#/' },
 						vapid,
 						{ urgency: e.kind === 'bad' ? 'high' : 'normal', topic: e.shipment }
 					);
