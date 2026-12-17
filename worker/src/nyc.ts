@@ -48,7 +48,7 @@ export class NewYork implements CityLive {
 	departures: Record<string, Departure[]> = {};
 	departuresAt = 0;
 	/** What each railroad feed gave last time, for /health. */
-	railFeeds: Record<string, { entities: number; trains: number; error?: string }> = {};
+	railFeeds: Record<string, { entities: number; trains: number; error?: string; vehicles?: number; skips?: Record<string, number>; sample?: string[] }> = {};
 	private netCheckedAt = 0;
 
 	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
@@ -99,8 +99,15 @@ export class NewYork implements CityLive {
 					const failedRoutes = feeds.length - ok.length + rails.length - railOk.length;
 					const fresh = { ...nycVehicles(ok, this.net, this.vehicles, now) };
 					for (const r of railOk) {
-						const got = nycVehicles([r.feed], this.net, this.vehicles, now, railIds(r.key));
-						if (this.railFeeds[r.key]) this.railFeeds[r.key].trains = Object.keys(got).length;
+						const diag = { skips: {}, sample: [] as string[] };
+						const got = nycVehicles([r.feed], this.net, this.vehicles, now, railIds(r.key), diag);
+						if (this.railFeeds[r.key])
+							Object.assign(this.railFeeds[r.key], {
+								trains: Object.keys(got).length,
+								vehicles: r.feed.entities.filter((e) => e.vehicle).length,
+								skips: diag.skips,
+								sample: diag.sample
+							});
 						Object.assign(fresh, got);
 					}
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;

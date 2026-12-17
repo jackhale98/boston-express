@@ -223,7 +223,21 @@ function railDirection(net: Network, routeId: string, trip: RtTrip, tu: { stops:
 	return null;
 }
 
-export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, prev: Record<string, Vehicle>, nowMs: number, ids: RtIds = SUBWAY_IDS): Record<string, Vehicle> {
+/** Why trains were left out, for the server's status page: a count per reason and a few raw examples. */
+export interface VehicleDiag {
+	skips: Record<string, number>;
+	sample: string[];
+}
+
+export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, prev: Record<string, Vehicle>, nowMs: number, ids: RtIds = SUBWAY_IDS, diag?: VehicleDiag): Record<string, Vehicle> {
+	const skip = (why: string, e: RtEntity) => {
+		if (!diag) return;
+		diag.skips[why] = (diag.skips[why] ?? 0) + 1;
+		if (diag.sample.length < 4) {
+			const vp = e.vehicle;
+			diag.sample.push(`${why}: route ${vp?.trip?.routeId ?? '-'} stop ${vp?.stopId ?? '-'} trip ${vp?.trip?.tripId ?? '-'} ts ${vp?.timestamp ?? '-'}`);
+		}
+	};
 	const routeIds = new Set(net.routes.map((r) => r.id));
 	const updates = new Map<string, NonNullable<RtEntity['trip']>>();
 	for (const f of feeds) for (const e of f.entities) if (e.trip) updates.set(e.trip.trip.tripId, e.trip);
@@ -232,18 +246,34 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 		for (const e of f.entities) {
 			const vp = e.vehicle;
 			const trip = vp?.trip;
-			if (!vp || !trip?.tripId) continue;
+			if (!vp) continue;
+			if (!trip?.tripId) {
+				skip('no trip', e);
+				continue;
+			}
 			const routeId = ids.route(trip.routeId);
-			if (!routeIds.has(routeId)) continue;
+			if (!routeIds.has(routeId)) {
+				skip('route', e);
+				continue;
+			}
 			const ts = (vp.timestamp ?? 0) * 1000;
 			// A train silent for a quarter of an hour has finished its run or lost its signal.
-			if (ts && nowMs - ts > 15 * 60_000) continue;
+			if (ts && nowMs - ts > 15 * 60_000) {
+				skip('stale', e);
+				continue;
+			}
 			// The MTA lists trains waiting to start with a position stamped at their departure time: not running yet.
-			if (ts && ts - nowMs > 60_000) continue;
+			if (ts && ts - nowMs > 60_000) {
+				skip('future', e);
+				continue;
+			}
 			const tu = updates.get(trip.tripId);
 			const rawStop = vp.stopId ?? tu?.stops[0]?.stopId;
 			const stop = stationOf(net, ids, rawStop);
-			if (!stop) continue;
+			if (!stop) {
+				skip('stop', e);
+				continue;
+			}
 			const id = ids.trip(trip.tripId);
 			const p = prev[id];
 			const prevStop = p ? (p.stop !== stop ? p.stop : p.prevStop) : null;
