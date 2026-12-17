@@ -332,6 +332,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				updates.set(e.trip.trip.tripId, e.trip);
 				for (const k of [e.trip.train?.id, e.trip.train?.label, e.trip.trip.trainId]) if (k) byTrain.set(k, e.trip);
 			}
+	/** Updates already matched to a reported position. */
+	const placed = new Set<NonNullable<RtEntity['trip']>>();
 	const updateFor = (vp: NonNullable<RtEntity['vehicle']>, tripId: string) =>
 		updates.get(tripId) ?? byTrain.get(vp.train?.label ?? '') ?? byTrain.get(vp.train?.id ?? '') ?? byTrain.get(tripId);
 	const next: Record<string, Vehicle> = {};
@@ -397,6 +399,55 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[direction] || '',
 				tripId: trip.tripId,
 				updatedAt: ts || nowMs,
+				carriages: [],
+				occupancy: null
+			};
+			if (tu) placed.add(tu);
+		}
+	}
+	// The railroads' updates carry every train's remaining stops and times, positions or not (Metro-North's
+	// positions name no line, stop or place): a train with no usable position is placed from its timetable,
+	// heading for its next stop.
+	if (ids !== SUBWAY_IDS) {
+		const nowS = nowMs / 1000;
+		for (const tu of updates.values()) {
+			if (placed.has(tu)) continue;
+			const id = ids.trip(tu.trip.tripId);
+			if (next[id]) continue;
+			const routeId = routeFor(net, ids, tu.trip, tu, routeIds);
+			if (!routeId) continue;
+			const at = (x: RtStopTime) => x.departure ?? x.arrival;
+			const k = tu.stops.findIndex((x) => (at(x) ?? 0) >= nowS - 30);
+			if (k < 0) continue; // every stop is behind it: the run is over
+			const first = at(tu.stops[0]);
+			if (k === 0 && first !== undefined && first - nowS > 10 * 60) continue; // not running yet
+			const stop = stationOf(net, ids, tu.stops[k].stopId);
+			if (!stop) continue;
+			const p = prev[id];
+			const before = k > 0 ? stationOf(net, ids, tu.stops[k - 1].stopId) : null;
+			const prevStop = before ?? (p ? (p.stop !== stop ? p.stop : p.prevStop) : null);
+			const arr = tu.stops[k].arrival ?? at(tu.stops[k]) ?? 0;
+			const dwell = arr <= nowS + 30;
+			const status = dwell ? 'STOPPED_AT' : 'IN_TRANSIT_TO';
+			const here = net.stations[stop];
+			const from = prevStop ? net.stations[prevStop] : undefined;
+			const between = !dwell && from;
+			const last = stationOf(net, ids, tu.stops[tu.stops.length - 1]?.stopId) ?? undefined;
+			const direction = railDirection(net, routeId, tu.trip, tu, ids) ?? (prevStop ? directionFromStops(net, routeId, prevStop, stop) : null) ?? p?.direction ?? 0;
+			next[id] = {
+				id,
+				label: startWords(tu.trip),
+				routeId,
+				direction,
+				lat: between ? (here.lat + from.lat) / 2 : here.lat,
+				lon: between ? (here.lon + from.lon) / 2 : here.lon,
+				bearing: 0,
+				status,
+				stop,
+				prevStop,
+				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[direction] || '',
+				tripId: tu.trip.tripId,
+				updatedAt: (tu.timestamp ?? 0) * 1000 || nowMs,
 				carriages: [],
 				occupancy: null
 			};
