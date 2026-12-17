@@ -230,12 +230,19 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		min-width: 0;
+		padding: 0 2px;
 		font-family: var(--display);
 		font-weight: 700;
-		font-size: 1.05rem;
+		/* Five labels across a phone: sized to the screen so the longest keeps clear air on each side. */
+		font-size: clamp(0.85rem, 3.5vw, 1.05rem);
+		letter-spacing: 0.03em;
 		color: color-mix(in srgb, var(--lamp) 70%, transparent);
 		text-decoration: none;
 		border-top: 4px solid transparent;
+	}
+	.tabs a + a {
+		border-left: 1px solid color-mix(in srgb, var(--lamp) 12%, transparent);
 	}
 	.tabs a[aria-current='page'] {
 		color: var(--lamp);
