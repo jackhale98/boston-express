@@ -473,7 +473,7 @@
 	}
 	.sections {
 		position: sticky;
-		top: calc(env(safe-area-inset-top) + 56px);
+		top: 0;
 		z-index: 10;
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);

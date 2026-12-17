@@ -4,6 +4,7 @@
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { afterNavigate, onNavigate } from '$app/navigation';
+	import { scrollPageTo } from '#lib/scroller.ts';
 	import { page } from '$app/state';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -34,28 +35,14 @@
 			}
 		});
 		const t = setInterval(() => (now = Date.now()), 5000);
-		// iPhone keeps the fixed bars (masthead and tabs) where they were when a page gets shorter under a
-		// scrolled view (a tab switch, a section closing), so they float mid-screen until the next scroll.
-		// Scrolling to where the page now ends puts them back.
-		let tall = document.documentElement.scrollHeight;
-		const ro = new ResizeObserver(() => {
-			const h = document.documentElement.scrollHeight;
-			if (h < tall) {
-				const end = Math.max(0, h - window.innerHeight);
-				if (window.scrollY >= end - 1) window.scrollTo({ top: end, behavior: 'instant' as ScrollBehavior });
-			}
-			tall = h;
-		});
-		ro.observe(document.body);
 		return () => {
 			clearInterval(t);
-			ro.disconnect();
 			live.stop();
 		};
 	});
 	// Moving between pages: the old page fades into the new one, already at its top, while the masthead and
 	// the tabs stay put. Without view transitions (or with reduced motion) the new page just starts at the top.
-	const toTop = () => window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+	const toTop = () => scrollPageTo(0);
 	let fading = false;
 	onNavigate((nav) => {
 		const vt = (document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown }).startViewTransition;
@@ -93,6 +80,7 @@
 	const night = $derived(isNight(now, city.pack));
 </script>
 
+<div class="shell">
 <header class="mast">
 	<a class="brand" class:with-city={cities.length > 1} href="#/">
 		<Logo size={40} />
@@ -125,6 +113,7 @@
 	<a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a>
 {/if}
 
+<div class="scroll">
 <main>
 	{#if network.error && !network.net}
 		<section class="pad">
@@ -143,20 +132,36 @@
 		<p class="pad small muted">The MBTA is rate-limiting this app, so updates are slower for a minute.</p>
 	{/if}
 </main>
-
-{#if game.state && !game.founding}<Fanfare />{/if}
+</div>
 
 <nav class="tabs" aria-label="Main">
 	{#each tabs as t (t.href)}
 		<a href={t.href} aria-current={t.match(path) ? 'page' : undefined}>{t.label}</a>
 	{/each}
 </nav>
+</div>
+
+{#if game.state && !game.founding}<Fanfare />{/if}
 
 <style>
+	/* The whole screen: masthead, the page in its own scrolling frame, the tabs. Nothing floats. */
+	.shell {
+		display: flex;
+		flex-direction: column;
+		height: 100dvh;
+		overflow: hidden;
+	}
+	.scroll {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		-webkit-overflow-scrolling: touch;
+	}
 	.mast {
 		view-transition-name: mast;
-		position: sticky;
-		top: 0;
+		flex: none;
+		position: relative;
 		z-index: 20;
 		display: flex;
 		align-items: center;
@@ -240,6 +245,7 @@
 		color: var(--lamp);
 	}
 	.telegraph {
+		flex: none;
 		display: block;
 		font-style: italic;
 		padding: 6px 14px;
@@ -253,7 +259,7 @@
 		background: #e9b8a8;
 	}
 	main {
-		padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px);
+		padding-bottom: 16px;
 		max-width: 900px;
 		margin: 0 auto;
 	}
@@ -262,10 +268,8 @@
 	}
 	.tabs {
 		view-transition-name: tabs;
-		position: fixed;
-		left: 0;
-		right: 0;
-		bottom: 0;
+		flex: none;
+		position: relative;
 		z-index: 20;
 		display: grid;
 		grid-template-columns: repeat(5, 1fr);

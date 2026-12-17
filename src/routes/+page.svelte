@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { scrollPageTo } from '#lib/scroller.ts';
 	import { clockWords } from '#lib/feed.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
@@ -52,9 +53,19 @@
 	const net = $derived(network.net!);
 	const s = $derived(game.state);
 	const name = (id: string) => net.stations[id]?.name ?? id;
-	const active = $derived(s?.shipments.filter((x) => x.status === 'active') ?? []);
-	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered').slice(0, 6) ?? []);
-	const boardJobs = $derived(active.filter((x) => x.contract.kind !== 'mail').length);
+	// Shipments ride in their own city: the office shows the city on screen's, and says where the rest are.
+	const cityOf = (x: { city?: string }) => x.city ?? s?.city ?? 'boston';
+	const activeAll = $derived(s?.shipments.filter((x) => x.status === 'active') ?? []);
+	const active = $derived(activeAll.filter((x) => cityOf(x) === view.id));
+	const elsewhere = $derived(
+		Object.entries(
+			activeAll
+				.filter((x) => cityOf(x) !== view.id)
+				.reduce<Record<string, number>>((m, x) => ((m[cityOf(x)] = (m[cityOf(x)] ?? 0) + 1), m), {})
+		)
+	);
+	const done = $derived(s?.shipments.filter((x) => x.status === 'delivered' && cityOf(x) === view.id).slice(0, 6) ?? []);
+	const boardJobs = $derived(activeAll.filter((x) => x.contract.kind !== 'mail').length);
 	// Stations closed right now (some for good): jobs starting or ending there can't be done, so they're not shown.
 	const closed = $derived(
 		new Set(live.alerts.filter((a) => (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))
@@ -321,7 +332,7 @@
 	// RailMap's newest props (quiet, withCommuter, follow, cargo) are passed through here.
 	function showOnMap(f: { vehicle?: string; station?: string }) {
 		follow = f;
-		window.scrollTo({ top: 0, behavior: 'smooth' });
+		scrollPageTo(0, 'smooth');
 	}
 
 	let now = $state(Date.now());
@@ -488,6 +499,13 @@
 
 	<section class="pad">
 		{#if tab === 'transit'}
+			{#each elsewhere as [c, n] (c)}
+				<p class="elsewhere">
+					{n}
+					{n === 1 ? 'shipment is' : 'shipments are'} riding in {CITIES[c]?.name ?? c}.
+					<button class="btn small" onclick={() => goToCity(c)}>Go to {CITIES[c]?.name ?? c}</button>
+				</p>
+			{/each}
 			{#if active.length === 0}
 				<p class="muted">Nothing on the rails. Take a contract and your goods ride the next real train.</p>
 				<button class="btn" onclick={() => switchTab('contracts')}>See today’s contracts</button>
@@ -1141,6 +1159,15 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
+	}
+	.elsewhere {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 10px;
+		margin: 0 0 12px;
+		padding: 8px 12px;
+		border: 1px solid var(--rule);
 	}
 	/* Lists with a cargo stamp at the start of each line. */
 	.done li,

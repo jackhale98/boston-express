@@ -74,8 +74,11 @@ body {
 	font-variant-numeric: tabular-nums;
 	-webkit-text-size-adjust: 100%;
 }
+/* The window never scrolls: the layout's .scroll frame does (see scroller.ts). */
+html,
 body {
-	min-height: 100dvh;
+	height: 100%;
+	overflow: hidden;
 }
 h1,
 h2,

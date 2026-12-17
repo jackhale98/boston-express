@@ -129,10 +129,8 @@
 		}
 	});
 
-	/** iPhone can leave the fixed bars where they were drawn under the dialog: scrolling to where the page already is puts them back. */
-	function resync() {
-		requestAnimationFrame(() => window.scrollTo({ top: window.scrollY, behavior: 'instant' as ScrollBehavior }));
-	}
+	/** Nothing to put back now the page scrolls in its own frame (scroller.ts); kept as the one place to do it. */
+	function resync() {}
 
 	function next() {
 		queue = queue.slice(1);
