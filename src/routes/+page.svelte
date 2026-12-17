@@ -7,8 +7,25 @@
 
 	const net = $derived(network.net!);
 	const city = $derived(net.routes.filter((r) => r.mode !== 'commuter'));
-	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter'));
+	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
 	let selected = $state('Red');
+
+	type Section = 'lines' | 'commuter' | 'alerts';
+	let section = $state<Section>(((): Section => {
+		try {
+			return (sessionStorage.getItem('bx.board') as Section) || 'lines';
+		} catch {
+			return 'lines';
+		}
+	})());
+	function show(s: Section) {
+		section = s;
+		try {
+			sessionStorage.setItem('bx.board', s);
+		} catch {
+			/* ignore */
+		}
+	}
 
 	const counts = $derived.by(() => {
 		const m: Record<string, number> = {};
@@ -18,104 +35,166 @@
 	const serviceAlerts = $derived(service(live.alerts).filter((a) => a.routes.length));
 	const lifts = $derived(elevatorOutages(live.alerts));
 	const healthWord = { normal: 'Running normally', delays: 'Delays', disrupted: 'Disrupted' };
+	const crTrouble = $derived(commuter.filter((r) => routeHealth(live.alerts, r.id) !== 'normal').length);
+	const trains = (n: number | undefined) => `${n ?? 0} ${n === 1 ? 'train' : 'trains'}`;
 </script>
 
 <RailMap />
 
-<section class="pad">
-	<h1>The Dispatcher’s Board</h1>
-	<p class="muted small">
-		{Object.keys(live.vehicles).length} trains are reporting their positions. {serviceAlerts.length || 'No'} service alert{serviceAlerts.length === 1 ? '' : 's'}, {lifts.length || 'no'} elevator{lifts.length === 1 ? '' : 's'} out.
-	</p>
+<div class="sections" role="tablist" aria-label="Board sections">
+	<button role="tab" aria-selected={section === 'lines'} onclick={() => show('lines')}>Subway</button>
+	<button role="tab" aria-selected={section === 'commuter'} onclick={() => show('commuter')}>
+		Commuter Rail{#if crTrouble}<span class="badge">{crTrouble}</span>{/if}
+	</button>
+	<button role="tab" aria-selected={section === 'alerts'} onclick={() => show('alerts')}>
+		Alerts<span class="badge quiet">{serviceAlerts.length + lifts.length}</span>
+	</button>
+</div>
 
-	<table class="health">
-		<tbody>
+<section class="pad">
+	{#if section === 'lines'}
+		<ul class="health">
 			{#each city as r (r.id)}
 				{@const h = routeHealth(live.alerts, r.id)}
-				<tr>
-					<td><Chip id={r.id} /></td>
-					<td><a href="#/line/{r.id}">{r.name}</a></td>
-					<td class="num">{counts[r.id] ?? 0} <span class="muted small">{counts[r.id] === 1 ? 'train' : 'trains'}</span></td>
-					<td class="health-{h}">{healthWord[h]}</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-
-	<h2>On the line</h2>
-	<div class="picker" role="tablist" aria-label="Choose a line">
-		{#each city as r (r.id)}
-			<button role="tab" aria-selected={selected === r.id} onclick={() => (selected = r.id)} style:--c={r.color}>{r.short}</button>
-		{/each}
-	</div>
-	{#key selected}
-		<Strip routeId={selected} />
-	{/key}
-
-	<h2>Service alerts</h2>
-	{#if serviceAlerts.length === 0}
-		<p class="muted">No service alerts on the rail lines right now.</p>
-	{:else}
-		<ul class="alerts">
-			{#each serviceAlerts.slice(0, 12) as a (a.id)}
 				<li>
-					<span class="chips">{#each a.routes.slice(0, 4) as r (r)}<Chip id={r} />{/each}</span>
-					<span>{a.short}</span>
+					<Chip id={r.id} />
+					<a href="#/line/{r.id}">{r.name}</a>
+					<span class="state">
+						<b class="health-{h}">{healthWord[h]}</b>
+						<span class="muted small num">{trains(counts[r.id])}</span>
+					</span>
 				</li>
 			{/each}
 		</ul>
-	{/if}
 
-	<h2>Elevators out of service</h2>
-	{#if lifts.length === 0}
-		<p class="muted">Every elevator on the rail lines is reported working.</p>
-	{:else}
-		<ul class="alerts">
-			{#each lifts as a (a.id)}
-				<li>
-					{#each a.stops.slice(0, 1) as s (s)}<a href="#/station/{s}"><b>{net.stations[s]?.name}</b></a>{/each}
-					<span class="small">{a.short}</span>
-				</li>
+		<h2>On the line</h2>
+		<div class="picker" role="tablist" aria-label="Choose a line">
+			{#each city as r (r.id)}
+				<button role="tab" aria-selected={selected === r.id} onclick={() => (selected = r.id)} style:--c={r.color} aria-label={r.name}>{r.short}</button>
 			{/each}
-		</ul>
-	{/if}
-
-	<h2>Commuter Rail</h2>
-	<table class="health">
-		<tbody>
+		</div>
+		{#key selected}
+			<Strip routeId={selected} />
+		{/key}
+	{:else if section === 'commuter'}
+		<ul class="health">
 			{#each commuter as r (r.id)}
 				{@const h = routeHealth(live.alerts, r.id)}
-				<tr>
-					<td><Chip id={r.id} /></td>
-					<td><a href="#/line/{r.id}">{r.name}</a></td>
-					<td class="num">{counts[r.id] ?? 0} <span class="muted small">{counts[r.id] === 1 ? 'train' : 'trains'}</span></td>
-					<td class="health-{h}">{healthWord[h]}</td>
-				</tr>
+				<li>
+					<Chip id={r.id} />
+					<a href="#/line/{r.id}">{r.name}</a>
+					<span class="state">
+						<b class="health-{h}">{healthWord[h]}</b>
+						<span class="muted small num">{trains(counts[r.id])}</span>
+					</span>
+				</li>
 			{/each}
-		</tbody>
-	</table>
+		</ul>
+	{:else}
+		<h2 class="first">Service alerts</h2>
+		{#if serviceAlerts.length === 0}
+			<p class="muted">No service alerts on the rail lines right now.</p>
+		{:else}
+			<ul class="alerts">
+				{#each serviceAlerts as a (a.id)}
+					<li>
+						<span class="chips">{#each a.routes.slice(0, 3) as r (r)}<Chip id={r} />{/each}</span>
+						<span>{a.short}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
+		<h2>Elevators out of service</h2>
+		{#if lifts.length === 0}
+			<p class="muted">Every elevator on the rail lines is reported working.</p>
+		{:else}
+			<ul class="alerts">
+				{#each lifts as a (a.id)}
+					<li class="stack">
+						{#each a.stops.slice(0, 1) as s (s)}<a href="#/station/{s}"><b>{net.stations[s]?.name}</b></a>{/each}
+						<span class="small">{a.short}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{/if}
 </section>
 
 <style>
 	.pad {
 		padding: 16px;
 	}
-	.health {
-		width: 100%;
-		border-collapse: collapse;
+	.sections {
+		position: sticky;
+		top: calc(env(safe-area-inset-top) + 56px);
+		z-index: 10;
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		background: var(--paper);
+		border-bottom: 2px solid var(--ink);
 	}
-	.health td {
-		padding: 7px 6px;
-		border-bottom: 1px solid var(--rule);
-	}
-	.health td:first-child {
-		width: 2.6em;
-	}
-	.health td:last-child {
-		text-align: right;
+	.sections button {
+		padding: 12px 4px 10px;
+		border: 0;
+		border-bottom: 4px solid transparent;
+		background: transparent;
 		font-family: var(--display);
 		font-weight: 700;
-		white-space: nowrap;
+		font-size: 1.1rem;
+		color: var(--ink-2);
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+	}
+	.sections button[aria-selected='true'] {
+		color: var(--ink);
+		border-bottom-color: var(--brass);
+	}
+	.badge {
+		min-width: 1.4em;
+		padding: 0 5px;
+		border-radius: 10px;
+		background: var(--oxblood);
+		color: var(--paper);
+		font-size: 0.8rem;
+		line-height: 1.4;
+	}
+	.badge.quiet {
+		background: var(--ink-2);
+	}
+	.health {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+	.health li {
+		display: grid;
+		grid-template-columns: 2.8em minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.health a {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.state {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		line-height: 1.2;
+		text-align: right;
+	}
+	.state b {
+		font-family: var(--display);
+		font-weight: 700;
+	}
+	h2.first {
+		margin-top: 0.2em;
 	}
 	.picker {
 		display: flex;
@@ -148,6 +227,10 @@
 		align-items: baseline;
 		padding: 8px 0;
 		border-bottom: 1px solid var(--rule);
+	}
+	.alerts li.stack {
+		flex-direction: column;
+		gap: 2px;
 	}
 	.chips {
 		display: inline-flex;
