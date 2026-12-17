@@ -1,6 +1,11 @@
-// Route planning over the real network. Pure functions: no Svelte, no network calls.
-import { haversineKm } from '../geo';
-import { legMinutes, type Mode, type Network } from '../network.svelte';
+// Route planning over the real network. Pure functions: no Svelte, no network calls,
+// so the browser, the Cloudflare Dispatcher and the balance simulator all run the same code.
+import { haversineKm } from '../geo.ts';
+import type { Mode as NetMode, Network } from '../network.svelte';
+
+/** Rail modes plus 'walk': a porter's cart or wagon between two nearby stations. */
+export type Mode = NetMode | 'walk';
+export const WALK = 'WALK';
 
 export interface Edge {
 	to: string;
@@ -33,13 +38,54 @@ export interface RouteOption {
 	minutes: number; // door to door estimate incl. waits and handling
 	tariff: number;
 	transfers: number;
+	risk: number; // 0..1 chance the trip runs well over its estimate
 	label: string;
 }
 
-/** Expected wait for the next train, minutes. A real headway model comes from history later. */
-export const WAIT: Record<Mode, number> = { subway: 5, light: 7, commuter: 40 };
+/** Expected wait for the next train, minutes. */
+export const WAIT: Record<Mode, number> = { subway: 5, light: 7, commuter: 40, walk: 0 };
 
-export function buildGraph(net: Network): Graph {
+/** Typical minutes between adjacent stations, from distance and mode. */
+export function legMinutes(km: number, mode: Mode): number {
+	if (mode === 'walk') return Math.max(3, km * 14 + 1); // a loaded cart at about 4 km/h
+	if (mode === 'commuter') return Math.max(3, km * 1.1 + 1);
+	if (mode === 'light') return Math.max(1.5, km * 2.6 + 0.6);
+	return Math.max(1.5, km * 1.9 + 0.6);
+}
+
+// ---------- reliability ----------
+
+/**
+ * Share of trips on each line that run close to their typical time. Defaults are a starting guess;
+ * the Almanac's history replaces them through `setReliability()`.
+ */
+const DEFAULT_RELIABILITY: Record<string, number> = {
+	Red: 0.9,
+	Orange: 0.92,
+	Blue: 0.94,
+	Mattapan: 0.9,
+	'Green-B': 0.82,
+	'Green-C': 0.85,
+	'Green-D': 0.88,
+	'Green-E': 0.83,
+	[WALK]: 0.98
+};
+let reliabilityTable: Record<string, number> = { ...DEFAULT_RELIABILITY };
+export function setReliability(table: Record<string, number>) {
+	reliabilityTable = { ...DEFAULT_RELIABILITY, ...table };
+}
+export function reliability(routeId: string): number {
+	return reliabilityTable[routeId] ?? (routeId.startsWith('CR-') ? 0.86 : 0.88);
+}
+
+// ---------- graph ----------
+
+export interface GraphOptions {
+	/** Metres within which stations are linked by porter's cart (needs the Wagons upgrade). */
+	walkRadiusM?: number;
+}
+
+export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 	const g: Graph = {};
 	const modeOf = new Map(net.routes.map((r) => [r.id, r.mode]));
 	const seen = new Set<string>();
@@ -58,7 +104,33 @@ export function buildGraph(net: Network): Graph {
 			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: legMinutes(km, mode) });
 		}
 	}
+	if (o.walkRadiusM) addWalkLinks(net, g, o.walkRadiusM);
 	return g;
+}
+
+/** Street links between stations that are a short cart ride apart and share no line. */
+export function walkLinks(net: Network, radiusM: number): { a: string; b: string; km: number }[] {
+	const list = Object.values(net.stations).filter((s) => !s.routes.every((r) => r.startsWith('CR-')));
+	const out: { a: string; b: string; km: number }[] = [];
+	for (let i = 0; i < list.length; i++) {
+		for (let j = i + 1; j < list.length; j++) {
+			const a = list[i],
+				b = list[j];
+			if (Math.abs(a.lat - b.lat) > 0.01 || Math.abs(a.lon - b.lon) > 0.014) continue;
+			const km = haversineKm(a.lat, a.lon, b.lat, b.lon);
+			if (km * 1000 > radiusM) continue;
+			if (a.routes.some((r) => b.routes.includes(r))) continue;
+			out.push({ a: a.id, b: b.id, km });
+		}
+	}
+	return out;
+}
+function addWalkLinks(net: Network, g: Graph, radiusM: number) {
+	for (const { a, b, km } of walkLinks(net, radiusM)) {
+		const minutes = legMinutes(km, 'walk');
+		(g[a] ??= []).push({ to: b, routeId: WALK, mode: 'walk', minutes });
+		(g[b] ??= []).push({ to: a, routeId: WALK, mode: 'walk', minutes });
+	}
 }
 
 export function acceptsFor(net: Network, from: string, to: string): Accept[] {
@@ -88,6 +160,8 @@ export interface PlanOptions {
 	noHandling?: Set<string>; // stations where cargo cannot be loaded or unloaded
 	handlingMinutes?: number;
 	penalty?: Map<string, number>; // per-route cost multiplier, used to find alternatives
+	transferPenalty?: number; // extra minutes charged per change of train in the search only
+	modeWeight?: Partial<Record<Mode, number>>; // multiply riding cost by mode in the search only
 }
 
 interface Node {
@@ -104,7 +178,6 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	const prev = new Map<string, { node: Node; edge: Edge | null }>();
 	const start: Node = { station: from, route: null };
 	dist.set(key(start), 0);
-	// Small binary heap.
 	const heap: [number, Node][] = [[0, start]];
 	const push = (d: number, n: Node) => {
 		heap.push([d, n]);
@@ -149,9 +222,10 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 			if (cut && (cut.has(n.station) || cut.has(e.to))) continue;
 			const changing = n.route !== e.routeId;
 			if (changing && o.noHandling?.has(n.station)) continue;
-			// Arriving somewhere we cannot unload is fine only if we ride through.
-			let cost = e.minutes * (o.penalty?.get(e.routeId) ?? 1);
-			if (changing) cost += WAIT[e.mode] + (n.route ? handling : 0);
+			// Two cart rides in a row are one longer cart ride; don't chain them.
+			if (e.routeId === WALK && n.route === WALK) continue;
+			let cost = e.minutes * (o.penalty?.get(e.routeId) ?? 1) * (o.modeWeight?.[e.mode] ?? 1);
+			if (changing) cost += WAIT[e.mode] + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
 			const nn: Node = { station: e.to, route: e.routeId };
 			const nd = d + cost;
 			if (nd < (dist.get(key(nn)) ?? Infinity)) {
@@ -163,7 +237,6 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	}
 	if (!goal || o.noHandling?.has(to)) return null;
 
-	// Walk back into edges, then group by route into legs.
 	const edges: { from: string; e: Edge }[] = [];
 	let cur: Node = goal;
 	while (prev.has(key(cur))) {
@@ -174,7 +247,7 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	const legs: Leg[] = [];
 	for (const { from: f, e } of edges) {
 		const last = legs[legs.length - 1];
-		if (last && last.routeId === e.routeId) {
+		if (last && last.routeId === e.routeId && e.routeId !== WALK) {
 			last.to = e.to;
 			last.stops.push(e.to);
 			last.minutes += e.minutes;
@@ -184,23 +257,36 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	}
 	for (const l of legs) {
 		l.minutes = Math.round(l.minutes);
-		l.accept = acceptsFor(net, l.from, l.to);
-		l.reject = rejectsFor(net, l.accept);
+		if (l.routeId !== WALK) {
+			l.accept = acceptsFor(net, l.from, l.to);
+			l.reject = rejectsFor(net, l.accept);
+		}
 	}
 	return legs;
 }
 
+// ---------- prices and risk ----------
+
+export interface TariffOptions {
+	charterLine?: string | null;
+	charterLevel?: number;
+}
+
 /** Freight tariff charged up front: subway is cheap per stop, Commuter Rail is priced by distance. */
-export function tariffFor(net: Network, legs: Leg[]): number {
+export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): number {
 	let t = 0;
 	for (const l of legs) {
 		const stops = l.stops.length - 1;
+		let leg: number;
 		if (l.mode === 'commuter') {
 			const a = net.stations[l.from],
 				b = net.stations[l.to];
-			t += 8 + 0.6 * haversineKm(a.lat, a.lon, b.lat, b.lon);
-		} else if (l.mode === 'light') t += 1 + 0.8 * stops;
-		else t += 2 + 1 * stops;
+			leg = 10 + 0.9 * haversineKm(a.lat, a.lon, b.lat, b.lon);
+		} else if (l.mode === 'walk') leg = 4;
+		else if (l.mode === 'light') leg = 1 + 0.8 * stops;
+		else leg = 2 + 1 * stops;
+		if (o.charterLine && l.routeId === o.charterLine) leg *= 1 - 0.06 * (o.charterLevel ?? 0);
+		t += leg;
 	}
 	t += 2 * Math.max(0, legs.length - 1); // transfer handling fee
 	return Math.round(t);
@@ -214,38 +300,108 @@ export function estimateMinutes(legs: Leg[], handling: number): number {
 	return Math.round(m);
 }
 
-/** Up to three genuinely different options: fastest, then ones that avoid the previous options' lines. */
-export function options(net: Network, g: Graph, from: string, to: string, o: PlanOptions = {}): RouteOption[] {
-	const out: RouteOption[] = [];
-	const penalty = new Map<string, number>();
-	const sigs = new Set<string>();
+export interface RiskAlert {
+	effect: string;
+	severity: number;
+	routes: string[];
+	lifecycle: string;
+}
+
+/** Chance the trip runs well over its estimate: each line's unreliability, live trouble, and every change. */
+export function riskFor(legs: Leg[], alerts: RiskAlert[] = []): number {
+	let ok = 1;
+	for (const l of legs) {
+		let r = reliability(l.routeId);
+		for (const a of alerts) {
+			if (a.lifecycle === 'UPCOMING' || !a.routes.includes(l.routeId)) continue;
+			if (a.effect === 'DELAY') r -= 0.04 * Math.max(1, a.severity / 3);
+			if (a.effect === 'SHUTTLE' || a.effect === 'SUSPENSION') r -= 0.25;
+		}
+		ok *= Math.max(0.2, r);
+	}
+	ok *= 0.97 ** Math.max(0, legs.length - 1);
+	return Math.min(0.95, Math.max(0.02, 1 - ok));
+}
+
+export function riskWord(r: number): string {
+	return r < 0.15 ? 'Low risk' : r < 0.3 ? 'Some risk' : 'High risk';
+}
+
+/**
+ * Up to four route options that are real alternatives: none is beaten on time, tariff and risk at once,
+ * and each differs from the others in at least two of the three.
+ */
+export function options(
+	net: Network,
+	g: Graph,
+	from: string,
+	to: string,
+	o: PlanOptions & TariffOptions & { alerts?: RiskAlert[] } = {}
+): RouteOption[] {
 	const handling = o.handlingMinutes ?? 4;
-	for (let k = 0; k < 4 && out.length < 3; k++) {
+	const variants: PlanOptions[] = [
+		{},
+		{ transferPenalty: 25 },
+		{ modeWeight: { commuter: 0.55 } },
+		{ modeWeight: { commuter: 6 } },
+		{ modeWeight: { walk: 0.6 } }
+	];
+	const cands: RouteOption[] = [];
+	const sigs = new Set<string>();
+	const add = (legs: Leg[] | null) => {
+		if (!legs) return;
+		const sig = legs.map((l) => `${l.routeId}:${l.from}:${l.to}`).join('/');
+		if (sigs.has(sig)) return;
+		sigs.add(sig);
+		cands.push(makeOption(net, legs, { ...o, handlingMinutes: handling }));
+	};
+	for (const v of variants) add(plan(net, g, from, to, { ...o, ...v }));
+	// Alternatives that avoid the lines already used.
+	const penalty = new Map<string, number>();
+	for (let k = 0; k < 3; k++) {
 		const legs = plan(net, g, from, to, { ...o, penalty });
 		if (!legs) break;
-		const sig = legs.map((l) => `${l.routeId}:${l.from}:${l.to}`).join('/');
 		for (const l of legs) penalty.set(l.routeId, (penalty.get(l.routeId) ?? 1) * 1.9);
-		if (sigs.has(sig)) continue;
-		sigs.add(sig);
-		const minutes = estimateMinutes(legs, handling);
-		out.push({
-			legs,
-			minutes,
-			tariff: tariffFor(net, legs),
-			transfers: legs.length - 1,
-			label: ''
-		});
+		add(legs);
 	}
+
+	return choose(cands);
+}
+
+export function makeOption(net: Network, legs: Leg[], o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[] } = {}): RouteOption {
+	return {
+		legs,
+		minutes: estimateMinutes(legs, o.handlingMinutes ?? 4),
+		tariff: tariffFor(net, legs, o),
+		transfers: legs.length - 1,
+		risk: riskFor(legs, o.alerts),
+		label: ''
+	};
+}
+
+/** Keep options that no other option beats on every count and that differ from each other in two ways. */
+export function choose(cands: RouteOption[]): RouteOption[] {
+	const better = (a: RouteOption, b: RouteOption) =>
+		a.minutes <= b.minutes && a.tariff <= b.tariff && a.risk <= b.risk + 0.005 && (a.minutes < b.minutes || a.tariff < b.tariff || a.risk < b.risk - 0.005);
+	const front = cands.filter((c) => !cands.some((d) => d !== c && better(d, c)));
+	front.sort((a, b) => a.minutes - b.minutes);
+	const distinct = (a: RouteOption, b: RouteOption) =>
+		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(a.risk - b.risk) >= 0.03) >= 2;
+	const out: RouteOption[] = [];
+	for (const c of front) if (out.every((x) => distinct(x, c)) && out.length < 4) out.push(c);
+
 	if (out.length) {
 		const fastest = Math.min(...out.map((r) => r.minutes));
 		const cheapest = Math.min(...out.map((r) => r.tariff));
+		const safest = Math.min(...out.map((r) => r.risk));
 		const fewest = Math.min(...out.map((r) => r.transfers));
 		for (const r of out) {
-			const tags = [];
+			const tags: string[] = [];
 			if (r.minutes === fastest) tags.push('Fastest');
 			if (r.tariff === cheapest) tags.push('Cheapest');
-			if (r.transfers === fewest) tags.push('Fewest changes');
-			r.label = tags.join(', ') || 'Alternative';
+			if (r.risk === safest) tags.push('Safest');
+			if (r.transfers === fewest && out.length > 1) tags.push('Fewest changes');
+			r.label = tags.join(', ') || 'A middle way';
 		}
 	}
 	return out;
