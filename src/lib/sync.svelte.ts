@@ -62,6 +62,7 @@ async function pull() {
 	try {
 		const r = await getSave<GameState>();
 		if (r.state && r.rev !== server.rev) adopt(r.rev, r.state, r.book);
+		sync.at = Date.now(); // checked, even when nothing changed
 		sync.error = '';
 	} catch (e) {
 		sync.error = (e as Error).message;

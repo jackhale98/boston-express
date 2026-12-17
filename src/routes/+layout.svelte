@@ -5,6 +5,7 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
+	import { isNight } from '#lib/game/engine.ts';
 	import { usage } from '#lib/api.svelte.ts';
 	import Logo from '#lib/components/Logo.svelte';
 	import { startSync } from '#lib/sync.svelte.ts';
@@ -50,9 +51,9 @@
 		<Logo size={36} />
 		<span class="name">Boston Express Co.</span>
 	</a>
-	<span class="status" class:stale={age !== null && age > 60} title="Time since the last live update">
+	<span class="status" class:stale={age !== null && age > 60} title={age !== null && age > 120 && isNight(Date.now()) ? 'The trains have stopped for the night' : 'Time since the last live update'}>
 		<span class="dot" class:on={age !== null && age < 60}></span>
-		{#if network.error}Offline{:else if age === null}Connecting{:else if age < 10}Live{:else}{age}s ago{/if}
+		{#if network.error}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && isNight(Date.now())}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}
 	</span>
 	<a class="cog" href="#/settings" aria-label="Settings">
 		<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">

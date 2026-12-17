@@ -34,6 +34,8 @@ export function serviceAlerts(alerts: Alert[], routeId?: string): Alert[] {
 	});
 }
 
+import { isNight } from './game/engine';
+
 class Live {
 	vehicles = $state<Record<string, Vehicle>>({});
 	alerts = $state<Alert[]>([]);
@@ -110,6 +112,9 @@ class Live {
 		if (!SERVER_URL || Date.now() - this.serverFailedAt < 5 * 60_000) return false;
 		try {
 			const snap = await fetchLive();
+			// A snapshot frozen for minutes in the day means the Dispatcher is stuck: read the MBTA directly.
+			// (At night it sleeps on purpose while the trains are stopped.)
+			if (Date.now() - snap.at > 3 * 60_000 && !isNight(Date.now())) throw new Error('Dispatcher snapshot is stale');
 			if (snap.at <= this.updatedAt) return true; // nothing new since our last look
 			const next: Record<string, Vehicle> = {};
 			for (const v of snap.vehicles) next[v.id] = v;
