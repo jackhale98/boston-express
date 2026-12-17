@@ -8,6 +8,7 @@ export const BOSTON: CityPack = {
 	timezone: 'America/New_York',
 	center: { lat: 42.36, lon: -71.06 },
 	feeds: { kind: 'mbta' },
+	oldMap: 'data/oldmap',
 	// Commuter Rail can carry city jobs from the start; its own long-haul work and its lines on the map
 	// come with the Mainline charter.
 	baseModes: ['subway', 'light', 'commuter'],

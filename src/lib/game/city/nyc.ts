@@ -9,6 +9,7 @@ export const NEW_YORK: CityPack = {
 	timezone: 'America/New_York',
 	center: { lat: 40.735, lon: -73.97 },
 	feeds: { kind: 'server', network: 'data/cities/nyc/network.json' },
+	oldMap: 'data/cities/nyc/oldmap',
 	allNight: true,
 	commuterName: 'LIRR and Metro-North',
 	baseModes: ['subway'],

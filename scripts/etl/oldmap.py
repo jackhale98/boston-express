@@ -1,4 +1,4 @@
-"""Historical base map for the app's map: USGS 15-minute topographic sheets of Boston, c. 1893-1903.
+"""Historical base map for the app's map: USGS 15-minute topographic sheets of Boston (c. 1893-1903) and New York (c. 1900).
 
 Source: the USGS Historical Topographic Map Collection (HTMC). All USGS topographic maps are in
 the public domain; USGS asks that it be credited as the source. The sheets are scanned and
@@ -32,6 +32,7 @@ A client draws level 0 always, then the smallest level whose pxPerDeg is at leas
 pixels per degree of longitude (times devicePixelRatio), loading only the tiles in view.
 
 Run:  python scripts/etl/oldmap.py --out static/data/oldmap --cache .etl-cache/oldmap
+      python scripts/etl/oldmap.py --city nyc --out static/data/cities/nyc/oldmap --cache .etl-cache/oldmap
       python scripts/etl/oldmap.py --discover   # list candidate sheets from the TNM API
 """
 
@@ -87,6 +88,19 @@ SHEETS: tuple[Sheet, ...] = (
     Sheet("Dedham", 1894, "MA_Dedham_352573_1894_62500_geo.tif", -71.25, 42.00, -71.00, 42.25),
     Sheet("Abington", 1893, "MA_Abington_352424_1893_62500_geo.tif", -71.00, 42.00, -70.75, 42.25),
 )
+
+
+# New York: the five boroughs, from Tottenville to Pelham Bay and out to Jamaica. No sheets are pinned: the
+# TNM API finds the 15-minute quadrangles (Harlem, Brooklyn, Staten Island, Paterson, Hempstead, Oyster Bay)
+# and the edition nearest 1900 of each, the years of the first subway.
+NYC_EXTENT = (-74.26, 40.49, -73.69, 40.92)
+NYC_LAT0 = 40.735  # New York's projection centre in the app (src/lib/game/city/nyc.ts)
+
+CITIES = {
+    "boston": {"extent": EXTENT, "lat0": LAT0, "sheets": SHEETS, "prefer": 1903, "widths": WIDTHS},
+    # 0.57 degrees across at about full resolution, like Boston's top level.
+    "nyc": {"extent": NYC_EXTENT, "lat0": NYC_LAT0, "sheets": (), "prefer": 1900, "widths": (2048, 4096, 9984)},
+}
 
 
 # ---------------------------------------------------------------- pure helpers (tested)
@@ -264,12 +278,12 @@ def warp_into(mosaic, extent, xres, yres, sheet: Sheet, path: Path) -> int:
 
 
 def build(out: Path, cache: Path, sheets=SHEETS, extent=EXTENT, widths=WIDTHS, tile=TILE,
-          quality=QUALITY, paper=(232, 226, 208)) -> dict:
+          quality=QUALITY, paper=(232, 226, 208), lat0: float = LAT0) -> dict:
     import numpy as np
     from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = None
-    height, width, xres, yres = grid_shape(extent, max(widths))
+    height, width, xres, yres = grid_shape(extent, max(widths), lat0)
     print(f"Mosaic {width} x {height}", flush=True)
     mosaic = np.empty((height, width, 3), dtype=np.uint8)
     mosaic[:] = paper
@@ -320,7 +334,7 @@ def build(out: Path, cache: Path, sheets=SHEETS, extent=EXTENT, widths=WIDTHS, t
     return index
 
 
-def sheets_for(extent=EXTENT, pinned=SHEETS) -> tuple:
+def sheets_for(extent=EXTENT, pinned=SHEETS, prefer: int = 1903) -> tuple:
     """The pinned sheets, plus the edition nearest 1903 of every other 15-minute quadrangle in
     `extent`, from the TNM products API. If the API can't be reached, the pinned sheets alone."""
     out = list(pinned)
@@ -341,7 +355,7 @@ def sheets_for(extent=EXTENT, pinned=SHEETS) -> tuple:
     for it in items:
         u = (it.get("urls") or {}).get("GeoTIFF") or it.get("downloadURL") or ""
         urls[u.rsplit("/", 1)[-1].replace("%20", " ")] = u
-    for ed in pick_editions(items):
+    for ed in pick_editions(items, prefer=prefer):
         box = (ed["west"], ed["south"], ed["east"], ed["north"])
         if None in box or abs((box[2] - box[0]) - 0.25) > 0.01 or not overlaps(box, extent):
             continue
@@ -370,11 +384,17 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=Path("static/data/oldmap"))
     ap.add_argument("--cache", type=Path, default=Path(".etl-cache/oldmap"))
     ap.add_argument("--discover", action="store_true", help="list candidate sheets from the TNM API and exit")
+    ap.add_argument("--city", choices=sorted(CITIES), default="boston")
     a = ap.parse_args(argv)
+    c = CITIES[a.city]
     if a.discover:
-        discover()
+        discover(c["extent"])
         return 0
-    build(a.out, a.cache, sheets=sheets_for())
+    sheets = sheets_for(c["extent"], c["sheets"], c["prefer"])
+    if not sheets:
+        print("No sheets found; nothing built.", flush=True)
+        return 1
+    build(a.out, a.cache, sheets=sheets, extent=c["extent"], widths=c["widths"], lat0=c["lat0"])
     return 0
 
 

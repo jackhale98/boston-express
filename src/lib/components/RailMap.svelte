@@ -168,7 +168,8 @@
 		}
 	});
 
-	// The 1893-1903 USGS survey sheets under the lines, built by the old-map job; optional too.
+	// The USGS survey sheets of the 1890s and 1900s under the lines, built by the old-map job; optional too.
+	const oldDir = cityPack(here).oldMap;
 	type OldImg = { href: string; level: number; west: number; south: number; east: number; north: number };
 	let old = $state<{
 		attribution: string;
@@ -185,8 +186,8 @@
 			/* storage blocked */
 		}
 		try {
-			if (here !== 'boston') return;
-			const res = await fetch(new URL('data/oldmap/index.json', document.baseURI));
+			if (!oldDir) return;
+			const res = await fetch(new URL(`${oldDir}/index.json`, document.baseURI));
 			if (res.ok) old = await res.json();
 		} catch {
 			/* no old map yet */
@@ -228,7 +229,7 @@
 					(pick.level > 0 && i.level === pick.level && i.east > west && i.west < east && i.north > south && i.south < north)
 			)
 			.map((i) => ({
-				href: new URL('data/oldmap/' + i.href, document.baseURI).href,
+				href: new URL(`${oldDir}/${i.href}`, document.baseURI).href,
 				x: px(i.west),
 				y: py(i.north),
 				w: px(i.east) - px(i.west),
@@ -537,7 +538,7 @@
 				<label><input type="checkbox" bind:checked={crOn} />Commuter Rail</label>
 				{#if hasBoats}<label><input type="checkbox" bind:checked={boatsOn} />Ferries</label>{/if}
 				{#if hasBuses}<label><input type="checkbox" bind:checked={busesOn} />Frequent buses</label>{/if}
-				{#if old}<label><input type="checkbox" checked={oldOn} onchange={toggleOld} />The 1903 survey</label>{/if}
+				{#if old}<label><input type="checkbox" checked={oldOn} onchange={toggleOld} />The {(old.year ?? '1903').split('-').at(-1)} survey</label>{/if}
 			</div>
 		{/if}
 	</div>

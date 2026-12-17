@@ -61,6 +61,8 @@ export interface CityPack {
 	 * served from this path under the app.
 	 */
 	feeds: { kind: 'mbta' } | { kind: 'server'; network: string };
+	/** Where the old survey sheets under the map are served, if the city has them (see scripts/etl/oldmap.py). */
+	oldMap?: string;
 	/** What riders call the city's Commuter Rail, for headings and filters. */
 	commuterName?: string;
 	/** Trains run all night (New York): no night pause, no last call. */

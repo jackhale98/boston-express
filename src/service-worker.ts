@@ -12,7 +12,7 @@ const SHELL = `shell-${version}`;
 const FONTS = 'fonts-v1';
 const OLDMAP = 'oldmap-v1';
 // The survey images (tens of MB at full zoom) are cached as they are viewed, never precached.
-const isOldTile = (p: string) => /\/data\/oldmap\/z/.test(p);
+const isOldTile = (p: string) => /\/data\/(?:cities\/[^/]+\/)?oldmap\/z/.test(p);
 // Manifest paths are relative to the base path; the worker's scope is that base.
 const abs = (p: string) => new URL(p.replace(/^\//, ''), sw.registration.scope).pathname;
 const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs).filter((p) => !isOldTile(p));
