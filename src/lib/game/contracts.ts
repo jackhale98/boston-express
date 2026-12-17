@@ -54,23 +54,22 @@ export function rng(seed: number) {
 const pick = <T>(r: () => number, xs: T[]) => xs[Math.floor(r() * xs.length)];
 const between = (r: () => number, [lo, hi]: [number, number]) => lo + Math.floor(r() * (hi - lo + 1));
 
-const CR_HUBS = ['place-sstat', 'place-north', 'place-bbsta', 'place-portr', 'place-rugg', 'place-forhl', 'place-mlmnl', 'place-qnctr', 'place-jfk'];
-const THEATRES = ['place-boyls', 'place-chncl', 'place-tumnl', 'place-pktrm', 'place-dwnxg', 'place-symcl'];
-const PRESSES = ['place-dwnxg', 'place-state', 'place-sstat', 'place-north', 'place-gover'];
+/** The city's own places (presses, theatres, mainline hubs), from its pack. */
+const placesOf = (net: Network, which: 'presses' | 'theatres' | 'hubs'): string[] => cityPack(net.city).places?.[which] ?? [];
 
 interface Slot {
 	kind: CargoKind;
 	km: [number, number];
-	from?: string[];
-	to?: string[];
+	from?: 'presses' | 'theatres' | 'hubs';
+	to?: 'presses' | 'theatres' | 'hubs';
 	hours?: [number, number];
 }
 /** The board's shape. Locked kinds still appear, so every player's board is identical. */
 const SLOTS: Slot[] = [
 	{ kind: 'parcels', km: [2, 8] },
 	{ kind: 'parcels', km: [4, 11] },
-	{ kind: 'newspapers', km: [3, 9], from: PRESSES, hours: [5, 10] },
-	{ kind: 'programmes', km: [2, 8], to: THEATRES, hours: [16, 20] },
+	{ kind: 'newspapers', km: [3, 9], from: 'presses', hours: [5, 10] },
+	{ kind: 'programmes', km: [2, 8], to: 'theatres', hours: [16, 20] },
 	{ kind: 'fragile', km: [3, 9] },
 	{ kind: 'heavy', km: [3, 11] },
 	{ kind: 'bulk', km: [2, 6] },
@@ -136,7 +135,7 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 	const crOnly = Object.values(net.stations).filter((s) => !isCity(s));
 	const out: Contract[] = [];
 	let n = 0;
-	const cityIds = (ids?: string[]) => (ids ? ids.filter((x) => net.stations[x] && isCity(net.stations[x])) : []);
+	const cityIds = (which?: 'presses' | 'theatres' | 'hubs') => (which ? placesOf(net, which).filter((x) => net.stations[x] && isCity(net.stations[x])) : []);
 	for (const slot of SLOTS) {
 		const froms = cityIds(slot.from);
 		const tos = cityIds(slot.to);
@@ -163,7 +162,7 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 		}
 	}
 	// One Commuter Rail mainline contract from a downtown hub.
-	const hubs = CR_HUBS.filter((h) => net.stations[h]?.routes.some((rt) => rt.startsWith('CR-')));
+	const hubs = placesOf(net, 'hubs').filter((h) => net.stations[h]?.routes.some((rt) => rt.startsWith('CR-')));
 	const hubList = hubs.length
 		? hubs
 		: Object.values(net.stations)
@@ -489,7 +488,7 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	for (const a of current.filter((x) => x.effect === 'DELAY' && x.routes.some((rt) => rt.startsWith('CR-'))).slice(0, 1)) {
 		const line = a.routes.find((rt) => rt.startsWith('CR-'))!;
 		const on = Object.values(net.stations).filter((x) => x.routes.includes(line));
-		const hub = on.find((x) => CR_HUBS.includes(x.id)) ?? on[0];
+		const hub = on.find((x) => placesOf(net, 'hubs').includes(x.id)) ?? on[0];
 		if (!hub) continue;
 		const r = rng(hash(`event|delay|${a.id}|${day}`));
 		const to = within(r, hub.id, 12, 45, on);

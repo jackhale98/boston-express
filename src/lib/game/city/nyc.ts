@@ -1,0 +1,106 @@
+// New York: the subway, around the clock. The second city pack; see pack.ts for what a pack holds.
+// The network comes from the MTA's static GTFS (scripts/cities/nyc-network.ts); station and line ids
+// carry an "nyc:" prefix.
+import type { CityPack } from './pack.ts';
+
+export const NEW_YORK: CityPack = {
+	id: 'nyc',
+	name: 'New York',
+	timezone: 'America/New_York',
+	allNight: true,
+	baseModes: ['subway'],
+	baseLines: ['subway'],
+	levelCap: 'rules',
+	places: {
+		// Newspaper Row by City Hall, the Times at Times Square, the Herald at Herald Square.
+		presses: ['nyc:640', 'nyc:R24', 'nyc:137', 'nyc:A36', 'nyc:127', 'nyc:R16', 'nyc:D17', 'nyc:R17'],
+		// The Broadway houses, from 42nd Street to 50th.
+		theatres: ['nyc:127', 'nyc:R16', 'nyc:902', 'nyc:A27', 'nyc:R15', 'nyc:126', 'nyc:A25', 'nyc:D15', 'nyc:D16']
+	},
+	ladder: [
+		{
+			id: 'cartage',
+			name: 'City cartage',
+			rule: 'Parcels on the subway, plus morning papers from Newspaper Row and evening programmes for the Broadway houses, which only run at those hours. The trains never stop for the night, so neither do you.',
+			need: {},
+			kinds: ['parcels', 'newspapers', 'programmes'],
+			upgrades: ['porters', 'depot', 'telegraph', 'insurance']
+		},
+		{
+			id: 'heavy',
+			name: 'Heavy freight',
+			rule: 'Heavy goods need a working elevator wherever they are loaded or change trains. Fragile glass cracks a little at every change. Bulk needs several trains.',
+			need: { deliveries: 8 },
+			kinds: ['heavy', 'fragile', 'bulk'],
+			upgrades: ['hoist', 'wagons']
+		},
+		{
+			id: 'perishables',
+			name: 'Perishables',
+			rule: 'Fish from Fulton Market and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way. Branch offices open.',
+			need: { deliveries: 22, onTime: 14 },
+			kinds: ['perishables', 'vip', 'multidrop'],
+			upgrades: ['cold'],
+			features: ['branches']
+		},
+		{
+			id: 'trunk',
+			name: 'Trunk lines',
+			rule: 'Take a charter on one line and its tariff drops. Express trains skip stops: quicker, but a missed stop means riding back.',
+			need: { deliveries: 45, repTotal: 30 },
+			kinds: [],
+			upgrades: ['charters']
+		},
+		{
+			id: 'mail',
+			name: 'Mail routes',
+			rule: 'Sign standing routes for the General Post Office that run every few hours, day and night, and pay while you are away.',
+			need: { deliveries: 80, lines: 10 },
+			kinds: ['mail'],
+			upgrades: [],
+			features: ['mail']
+		},
+		{
+			id: 'rules',
+			name: 'Dispatcher rules',
+			rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains.',
+			need: { deliveries: 130, mailRuns: 12 },
+			kinds: [],
+			upgrades: [],
+			features: ['rules']
+		},
+		{
+			id: 'rescue',
+			name: 'Rescue division',
+			rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
+			need: { deliveries: 190, rescues: 3 },
+			kinds: [],
+			upgrades: [],
+			features: ['rescue']
+		}
+	],
+	/** Recurring customers. Invented firms of the period, not real ones. */
+	clients: [
+		{ id: 'courier', name: 'The Morning Courier', trade: 'newspaper', kinds: ['newspapers', 'parcels'] },
+		{ id: 'bijou', name: 'The Broadway Bijou', trade: 'theatre', kinds: ['programmes', 'vip'] },
+		{ id: 'fulton', name: 'Fulton Market Fishmongers', trade: 'fishmongers', kinds: ['perishables'] },
+		{ id: 'hudson', name: 'Hudson Glassworks', trade: 'glassmakers', kinds: ['fragile'] },
+		{ id: 'redhook', name: 'Red Hook Iron Works', trade: 'ironworks', kinds: ['heavy'] },
+		{ id: 'washington', name: 'Washington Market Provisions', trade: 'grocers', kinds: ['bulk', 'perishables'] },
+		{ id: 'bleecker', name: 'Bleecker Street Milliners', trade: 'hatters', kinds: ['parcels', 'vip', 'multidrop'] },
+		{ id: 'pearl', name: 'Pearl Street Apothecary', trade: 'chemists', kinds: ['fragile', 'vip', 'multidrop'] },
+		{ id: 'gpo', name: 'General Post Office', trade: 'mail', kinds: ['mail'] }
+	],
+	objectives: [
+		{ id: 'ontime2', text: 'Deliver two contracts on time', reward: 40 },
+		{ id: 'nochange', text: 'Deliver something without changing trains', reward: 30 },
+		{ id: 'lines3', text: 'Use three different lines today', reward: 45 },
+		{ id: 'profit150', text: 'Clear $150 profit today', reward: 50 },
+		{ id: 'newstation', text: 'Deliver to a station you have never served', reward: 35 },
+		{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, after: 'heavy' },
+		{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, after: 'perishables' },
+		{ id: 'rescue', text: 'Complete a rescue job', reward: 80 },
+		{ id: 'event', text: 'Seize a live job', reward: 60, after: 'heavy' },
+		{ id: 'branch', text: 'Deliver a job posted by one of your branches', reward: 70, after: 'perishables' }
+	]
+};

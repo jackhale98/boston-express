@@ -1,6 +1,7 @@
 // Progression, clients, objectives, ranks and the day's conditions. Pure data and functions; the
 // city-specific parts (the charter ladder, clients, objectives) come from the city pack.
 import { BOSTON } from './city/boston.ts';
+import { NEW_YORK } from './city/nyc.ts';
 import type { CityPack, Client, Feature, ObjectiveTemplate, PackMode, Progress, Tier, TierId } from './city/pack.ts';
 
 export type CargoKind =
@@ -25,7 +26,7 @@ export type UpgradeKey = 'porters' | 'depot' | 'telegraph' | 'insurance' | 'wago
 export type { CityPack, Client, Feature, ObjectiveTemplate, PackMode, Progress, Tier, TierId };
 
 /** Every city the game knows, by id. */
-export const CITIES: Record<string, CityPack> = { [BOSTON.id]: BOSTON };
+export const CITIES: Record<string, CityPack> = { [BOSTON.id]: BOSTON, [NEW_YORK.id]: NEW_YORK };
 /** Where a company starts when nothing says otherwise. */
 export const DEFAULT_CITY = BOSTON.id;
 export function cityPack(id: string | undefined): CityPack {

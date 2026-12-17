@@ -55,6 +55,8 @@ export interface CityPack {
 	timezone: string;
 	/** Trains run all night (New York): no night pause, no last call. */
 	allNight?: boolean;
+	/** Stations some jobs start or end at: where the newspapers are printed, where the theatres are. */
+	places?: { presses?: string[]; theatres?: string[]; hubs?: string[] };
 	/** Services a new company may book on. */
 	baseModes: PackMode[];
 	/** Services a new company sees on its map and may charter. */

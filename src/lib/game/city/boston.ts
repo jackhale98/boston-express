@@ -11,6 +11,11 @@ export const BOSTON: CityPack = {
 	baseModes: ['subway', 'light', 'commuter'],
 	baseLines: ['subway', 'light'],
 	levelCap: 'rules',
+	places: {
+		presses: ['place-dwnxg', 'place-state', 'place-sstat', 'place-north', 'place-gover'],
+		theatres: ['place-boyls', 'place-chncl', 'place-tumnl', 'place-pktrm', 'place-dwnxg', 'place-symcl'],
+		hubs: ['place-sstat', 'place-north', 'place-bbsta', 'place-portr', 'place-rugg', 'place-forhl', 'place-mlmnl', 'place-qnctr', 'place-jfk']
+	},
 	/** Each tier adds a rule to learn, not just bigger numbers. */
 	ladder: [
 	{
