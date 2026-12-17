@@ -302,7 +302,7 @@ def backfill_only(args, hist: Path, cache: Path) -> None:
         months_elev = H.elevator_hours_by_month(alerts, load_child_to_parent(), sorted(states), int(datetime.now(timezone.utc).timestamp()))
     except Exception as e:
         log(f"  elevator months skipped: {e}")
-    write(hist / "months.json", H.months_json(list(states.values()), months_elev, meta.get("archive_start")))
+    write(hist / "months.json", H.months_json([_no_null_keys(s) for s in states.values()], months_elev, meta.get("archive_start")))
     log(f"months.json: {len(states)} months, archive start {meta.get('archive_start') or 'not reached yet'}")
 
 
@@ -392,7 +392,7 @@ def main() -> None:
             log(f"  elevator outages failed: {e}")
 
         try:
-            sizes["months.json"] = write(hist / "months.json", H.months_json(list(states.values()), months_elev, meta.get("archive_start")))
+            sizes["months.json"] = write(hist / "months.json", H.months_json([_no_null_keys(s) for s in states.values()], months_elev, meta.get("archive_start")))
         except Exception as e:
             failures.append(f"months.json: {e}")
             log(f"  months.json failed: {e}")
