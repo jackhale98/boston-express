@@ -3,9 +3,9 @@
 	import Fanfare from '#lib/components/Fanfare.svelte';
 	import '../app.css';
 	import { onMount } from 'svelte';
-	import { afterNavigate, onNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, onNavigate } from '$app/navigation';
 	import { scrollPageTo } from '#lib/scroller.ts';
-	import { page } from '$app/state';
+	import { page, updated } from '$app/state';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
@@ -43,6 +43,22 @@
 	// Moving between pages: the old page fades into the new one, already at its top, while the masthead and
 	// the tabs stay put. Without view transitions (or with reduced motion) the new page just starts at the top.
 	const toTop = () => scrollPageTo(0);
+	// An installed app can stay open for days on the same code. When a newer release is out, the next
+	// page change loads it fresh (the game itself lives on the server and in storage, so nothing is lost);
+	// coming back to the app checks straight away.
+	beforeNavigate((nav) => {
+		if (!updated.current || !nav.to || nav.willUnload) return;
+		nav.cancel();
+		location.replace(nav.to.url.href);
+		location.reload();
+	});
+	onMount(() => {
+		const back = () => {
+			if (document.visibilityState === 'visible') updated.check().catch(() => {});
+		};
+		document.addEventListener('visibilitychange', back);
+		return () => document.removeEventListener('visibilitychange', back);
+	});
 	let fading = false;
 	onNavigate((nav) => {
 		const vt = (document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown }).startViewTransition;

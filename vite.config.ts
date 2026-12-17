@@ -17,7 +17,8 @@ export default defineConfig({
 			// Hash routing: every route lives under #/..., so GitHub Pages never sees a deep link
 			// and the installed PWA works offline from a single index.html.
 			router: { type: 'hash' },
-			version: { name: process.env.GITHUB_SHA?.slice(0, 7) ?? 'dev' }
+			// The open app checks every few minutes for a newer release and swaps to it on the next page change.
+			version: { name: process.env.GITHUB_SHA?.slice(0, 7) ?? 'dev', pollInterval: 5 * 60_000 }
 		})
 	],
 	test: {

@@ -482,9 +482,6 @@
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-from" /></svg>Picked up</li>
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" class="k-ring k-to" /><circle cx="12" cy="12" r="10" class="k-ring k-to k-outer" /></svg>Delivering to</li>
 				<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line" /></svg>Still to ride</li>
-				{#if inTransitRoute.some((l) => l.faded)}
-					<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line k-done" /></svg>Already ridden</li>
-				{/if}
 				{#if anyAboard}<li>
 					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5" class="k-lamp" /><rect x="13" y="3" width="8" height="8" class="k-crate" /></svg>Your cargo aboard
 				</li>{/if}
@@ -1600,15 +1597,11 @@
 	.k-outer {
 		stroke-width: 1.6;
 	}
-	/* The route takes each line's own colour on the map, so the key shows the stroke in ink: thick still to come, thin and faint behind. */
+	/* The route takes each line's own colour on the map, so the key shows the stroke in ink. */
 	.k-line {
 		stroke: var(--ink);
 		stroke-width: 5;
 		stroke-linecap: round;
-	}
-	.k-done {
-		stroke-width: 2.5;
-		opacity: 0.45;
 	}
 	.k-lamp {
 		fill: var(--lamp);
