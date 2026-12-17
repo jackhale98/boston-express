@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areaAt, featuresFrom, inPolygon, plainArea } from './areas';
+import { areaAt, featuresFrom, inPolygon, nycResidential, plainArea } from './areas';
 
 const square = (x: number, y: number, s = 0.01): [number, number][] => [
 	[x, y],
@@ -32,5 +32,16 @@ describe('station areas', () => {
 		expect(areaAt(-73.915, 40.765, fs)?.name).toBe('Astoria');
 		expect(areaAt(-73.9205, 40.765, fs)?.name).toBe('Astoria'); // a few dozen metres outside
 		expect(areaAt(-74.5, 40.0, fs)).toBeNull();
+	});
+
+	it('gives a station by a park the neighbourhood beside it', () => {
+		const geo = {
+			features: [
+				{ properties: { ntaname: 'Central Park', boroname: 'Manhattan', ntatype: '9' }, geometry: { type: 'Polygon', coordinates: [square(-73.97, 40.78)] } },
+				{ properties: { ntaname: 'Upper West Side (Central)', boroname: 'Manhattan', ntatype: '0' }, geometry: { type: 'Polygon', coordinates: [square(-73.9805, 40.78)] } }
+			]
+		};
+		const fs = featuresFrom(geo, 'ntaname', 'boroname', nycResidential);
+		expect(areaAt(-73.9698, 40.785, fs)?.name).toBe('Upper West Side');
 	});
 });

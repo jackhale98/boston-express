@@ -60,11 +60,23 @@ export function areaAt(lon: number, lat: number, features: AreaFeature[]): AreaF
 	return bestD < 0.0001 ? best : null;
 }
 
+/**
+ * New York's tabulation areas include parks, airports and cemeteries (type other than 0). A station on Central
+ * Park West stands in the Upper West Side, not in the park, so those are left out and the nearest
+ * neighbourhood takes the station.
+ */
+export const nycResidential = (p: Record<string, unknown>) => p.ntatype === undefined || String(p.ntatype) === '0';
+
 /** GeoJSON Polygon or MultiPolygon features into AreaFeatures, with the given property names. */
-export function featuresFrom(geojson: { features: { properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } | null }[] }, nameKey: string, boroughKey: string): AreaFeature[] {
+export function featuresFrom(
+	geojson: { features: { properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } | null }[] },
+	nameKey: string,
+	boroughKey: string,
+	keep: (props: Record<string, unknown>) => boolean = () => true
+): AreaFeature[] {
 	const out: AreaFeature[] = [];
 	for (const f of geojson.features) {
-		if (!f.geometry) continue;
+		if (!f.geometry || !keep(f.properties)) continue;
 		const name = String(f.properties[nameKey] ?? f.properties[nameKey.toLowerCase()] ?? '');
 		const borough = String(f.properties[boroughKey] ?? f.properties[boroughKey.toLowerCase()] ?? '');
 		if (!name) continue;
