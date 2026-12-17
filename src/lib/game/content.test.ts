@@ -101,7 +101,7 @@ describe('tiers and locks', () => {
 		const next = settle(s, { type: 'catchup' }, ctx(T0));
 		expect(next.tier).toBe(1);
 		expect(next.log[0].text).toMatch(BOSTON.ladder[1].name);
-		const top = { deliveries: 500, onTime: 400, repTotal: 80, lines: 10, mailRuns: 25, rescues: 5, medals: 3 };
+		const top = { deliveries: 500, onTime: 400, repTotal: 80, lines: 10, mailRuns: 25, rescues: 3, medals: 3 };
 		expect(tierReached(BOSTON, top)).toBe(tierIndex(BOSTON, 'rescue'));
 		// Volume alone isn't enough for the last charters: they want line medals too.
 		expect(tierReached(BOSTON, { ...top, deliveries: 900, medals: 0 })).toBe(tierIndex(BOSTON, 'mail'));

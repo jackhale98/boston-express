@@ -627,8 +627,8 @@ export function bookingOffers(net: Network, g: Graph, week: string): BookingOffe
 			if (kind === 'mainline' ? km < 12 || km > 45 : km < 3 || km > 10) continue;
 			const c = make(net, g, r, `x`, week, kind, a, b);
 			if (!c) continue;
-			const loads = between(r, [6, 10]);
-			const days = loads <= 7 ? 7 : 10;
+			const loads = between(r, [5, 8]);
+			const days = loads <= 6 ? 7 : 10;
 			const spec = CARGO[kind];
 			const each = (c.rate * c.crates * Math.max(10, c.bestMin)) / 9;
 			out.push({

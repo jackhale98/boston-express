@@ -27,7 +27,8 @@ describe('long contracts', () => {
 		expect(bookingOffers(net, graph, '2026-12-21')).not.toEqual(offers);
 		for (const o of offers) {
 			expect(o.id).toMatch(/^nyc:2026-12-14#book[12]$/);
-			expect(o.loads).toBeGreaterThanOrEqual(6);
+			expect(o.loads).toBeGreaterThanOrEqual(5);
+			expect(o.loads).toBeLessThanOrEqual(8);
 			expect(o.bonus).toBeGreaterThan(0);
 			expect(net.stations[o.from] && net.stations[o.to]).toBeTruthy();
 		}

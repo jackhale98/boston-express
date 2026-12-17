@@ -96,7 +96,7 @@ export const BOSTON: CityPack = {
 		id: 'rescue',
 		name: 'Rescue division',
 		rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
-		need: { deliveries: 500, rescues: 5, medals: 3 },
+		need: { deliveries: 500, rescues: 3, medals: 3 },
 		kinds: [],
 		upgrades: [],
 		features: ['rescue']

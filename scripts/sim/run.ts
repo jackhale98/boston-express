@@ -1,7 +1,7 @@
 // Balance simulator. Replays synthetic days of trains (realistic headways, random delays, injected
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
-import { branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
+import { bookingJobs, bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
 import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
@@ -102,6 +102,8 @@ interface Result {
 	events: number;
 	rescues?: number;
 	career?: string;
+	/** Long contracts: signed, finished, lapsed, bonuses paid, and each finished one's loads (on time of total). */
+	bookings: { signed: number; done: number; lapsed: number; bonus: number; loadPay: number; detail: string[] };
 	spentOnGoals: number;
 	lateTaken: string[];
 	/** Per day: delivery profit, spent on upgrades, spent on branches, rent and closures. */
@@ -135,6 +137,7 @@ function play(st: Strategy, seed: number): Result {
 		events: 0,
 		spentOnGoals: 0,
 		lateTaken: [],
+		bookings: { signed: 0, done: 0, lapsed: 0, bonus: 0, loadPay: 0, detail: [] },
 		daily: [],
 		modes: {},
 		decisions: [],
@@ -142,9 +145,33 @@ function play(st: Strategy, seed: number): Result {
 	};
 	const modeOf = new Map<string, string>();
 	const seen = { tier: 0, branches: 0, medals: 0, milestones: 0, upgrades: 0 };
+	// What a job is worth to the player: its pay, and for a long contract's load a share of the bonus too.
+	const worth = (c: Contract) => {
+		const b = c.booking ? s.bookings?.find((x) => x.offer.id === c.booking) : undefined;
+		return basePay(c, CITY) + (b ? b.offer.bonus / b.offer.loads : 0);
+	};
+	let logSeen = 0;
+	// Long-contract outcomes, read from the log after every settle (it keeps only its last 80 lines).
+	const readLog = (now: number) => {
+		const d = Math.floor((now - START) / 86_400_000);
+		for (const e of [...s.log].reverse()) {
+			if (e.id <= logSeen) continue;
+			if (e.code === 'booking-done') {
+				res.bookings.done++;
+				res.bookings.bonus += Number(/Bonus \$(\d+)/.exec(e.text)?.[1] ?? 0);
+				res.bookings.detail.push(`d${d + 1} ${/all (\d+) loads/.exec(e.text)?.[1]} loads, ${/, (\d+) on time/.exec(e.text)?.[1]} on time`);
+			}
+			if (e.code === 'booking-lapsed') {
+				res.bookings.lapsed++;
+				res.bookings.detail.push(`d${d + 1} lapsed (${/with (\d+ of \d+)/.exec(e.text)?.[1]})`);
+			}
+		}
+		logSeen = s.logSeq;
+	};
 	const apply = (ev: GameEvent, now: number) => {
 		try {
 			s = settle(s, ev, ctx(now));
+			readLog(now);
 			return true;
 		} catch {
 			return false;
@@ -158,14 +185,18 @@ function play(st: Strategy, seed: number): Result {
 		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(dayStart + 3600_000));
 		const board = dailyBoard(net, graph, day);
 		const starter = starterContract(net, graph, day);
-		// Disruptions: half of days lose a stretch of one line for 45 minutes; some days an elevator fails.
+		// Disruptions: most days lose a stretch of one line for one to three hours (real suspensions and shuttle
+		// diversions are common and often long); some days an elevator fails. DISRUPT=old keeps the earlier
+		// half the days, 45 minutes, for comparison.
 		const alerts: { a: AlertView; from: number; to: number }[] = [];
-		if (r() < 0.5) {
+		const oldTrouble = process.env.DISRUPT === 'old';
+		if (r() < (oldTrouble ? 0.5 : 0.7)) {
 			const line = TROUBLE[Math.floor(r() * 4)];
 			const pat = net.patterns.find((p) => p.routeId === line)!;
 			const i = 1 + Math.floor(r() * (pat.stops.length - 3));
 			const from = dayStart + (2 + r() * 14) * 3600_000;
-			alerts.push({ a: { id: `s${d}`, effect: r() < 0.5 ? 'SUSPENSION' : 'SHUTTLE', severity: 7, routes: [line], stops: pat.stops.slice(i, i + 3), short: 'Service suspended', lifecycle: 'NEW' }, from, to: from + 45 * 60_000 });
+			const long = oldTrouble ? 45 : 60 + r() * 120;
+			alerts.push({ a: { id: `s${d}`, effect: r() < 0.5 ? 'SUSPENSION' : 'SHUTTLE', severity: 7, routes: [line], stops: pat.stops.slice(i, i + 3), short: 'Service suspended', lifecycle: 'NEW' }, from, to: from + long * 60_000 });
 		}
 		if (r() < 0.3) alerts.push({ a: { id: `e${d}`, effect: 'ELEVATOR_CLOSURE', severity: 3, routes: [], stops: [LIFT], short: 'Elevator out', lifecycle: 'NEW' }, from: dayStart, to: dayStart + 86_400_000 });
 		const sessions = away(d + 1)
@@ -239,6 +270,14 @@ function play(st: Strategy, seed: number): Result {
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: CHARTER }, now);
 			if (unlocked(CITY, s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
 			if (unlocked(CITY, s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
+			// A long contract whenever there's room: the biggest bonus among those it may carry.
+			if (process.env.BOOK !== '0') {
+				const held = s.bookings?.length ?? 0;
+				const offers = bookingOffers(net, graph, weekOf(day))
+					.filter((o) => kindTier(CITY, o.kind) <= s.tier && !s.bookings?.some((b) => b.offer.id === o.id))
+					.sort((a, b) => b.bonus - a.bonus);
+				if (offers[0] && held < (unlocked(CITY, s.tier, 'rules') ? 2 : 1) && apply({ type: 'sign-booking', offer: offers[0] }, now)) res.bookings.signed++;
+			}
 			const rescues = rescueContracts(net, graph, day, live);
 			const free = slots(s.upgrades.depot) + perks(s).depot - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
 			if (free <= 0) continue;
@@ -247,7 +286,8 @@ function play(st: Strategy, seed: number): Result {
 			const branchJobs = branchContracts(net, graph, day, s);
 			// RUSH=0 leaves the rush jobs out, to compare with the balance before them.
 			const rush = process.env.RUSH === '0' ? [] : rushJobs(net, graph, day, now);
-			const avail = [...(s.ledger.length === 0 && starter ? [starter] : []), ...rescues, ...rush, ...liveJobs, ...branchJobs, ...board]
+			const loads = process.env.BOOK === '0' ? [] : bookingJobs(s, CITY.id, day);
+			const avail = [...(s.ledger.length === 0 && starter ? [starter] : []), ...loads, ...rescues, ...rush, ...liveJobs, ...branchJobs, ...board]
 				.filter(
 					(c) =>
 						!s.taken.includes(c.id) &&
@@ -256,7 +296,7 @@ function play(st: Strategy, seed: number): Result {
 						(!c.hours || (hour >= c.hours[0] && hour < c.hours[1])) &&
 						(!c.open || (now >= c.open[0] && now <= c.open[1]))
 				)
-				.sort((a, b) => basePay(b, CITY) - basePay(a, CITY));
+				.sort((a, b) => worth(b) - worth(a));
 			for (const c of avail) {
 				const opts = optionsForContract(s, ctx(now), c, live);
 				if (!opts.length) continue;
@@ -400,6 +440,10 @@ for (const st of strategies) {
 	const r0 = rs[0];
 	console.log(`  branches by day (seed 1): ${r0.branches.join(' ')}; upkeep now $${r0.upkeep}/day; spent on branches $${r0.spentOnGoals}`);
 	console.log(`  career rank ${r0.career}; rescues ${r0.rescues}`);
+	const bk = r0.bookings;
+	console.log(
+		`  long contracts: ${bk.signed} signed, ${bk.done} finished, ${bk.lapsed} lapsed, bonuses $${bk.bonus}; ${bk.detail.join('; ')}`
+	);
 	console.log(`  medals ${r0.medals}; live jobs done ${r0.events}; milestones ${r0.milestones.length}/${MILESTONES.length}: ${r0.milestones.join(' ')}`);
 	const late = r0.news.filter((n) => n.day > 10);
 	const lateGaps = late.map((n, i) => n.day - (i ? late[i - 1].day : 10));
