@@ -5,7 +5,7 @@ import type { Network } from '../network.svelte';
 import { estimateMinutes, options, plan, tariffFor, WAIT, type Graph, type Leg, type RouteOption } from './routing';
 export type { RouteOption, Leg };
 
-export const ENGINE_VERSION = 1;
+export const ENGINE_VERSION = 2;
 
 // ---------- types ----------
 
@@ -20,6 +20,7 @@ export interface Contract {
 	from: string;
 	to: string;
 	km: number; // straight line, origin to destination
+	bestMin: number; // best planned door-to-door minutes when the board was drawn
 	windowMin: number; // full pay if delivered within this
 	rate: number; // $ per crate-km
 	rescue?: boolean;
@@ -129,11 +130,11 @@ export type GameEvent =
 // ---------- tuning ----------
 
 export const CARGO: Record<CargoKind, { rate: number; window: number; crates: [number, number]; goods: string[]; label: string }> = {
-	parcels: { rate: 1.6, window: 2.0, crates: [3, 8], goods: ['parcels', 'mail sacks', 'hat boxes', 'printed handbills'], label: 'Parcels' },
-	perishables: { rate: 2.6, window: 1.45, crates: [4, 8], goods: ['crates of cod', 'oysters on ice', 'cut flowers', 'fresh bread'], label: 'Perishables' },
-	heavy: { rate: 2.2, window: 1.9, crates: [6, 10], goods: ['cast-iron stoves', 'typewriters', 'printing type', 'machine parts'], label: 'Heavy freight' },
-	bulk: { rate: 1.25, window: 2.4, crates: [18, 30], goods: ['barrels of molasses', 'bolts of cloth', 'coal sacks', 'tea chests'], label: 'Bulk' },
-	mainline: { rate: 1.1, window: 1.8, crates: [8, 14], goods: ['cranberries', 'shoe leather', 'granite blocks', 'woolens'], label: 'Mainline freight' }
+	parcels: { rate: 1.6, window: 1.5, crates: [3, 8], goods: ['parcels', 'mail sacks', 'hat boxes', 'printed handbills'], label: 'Parcels' },
+	perishables: { rate: 2.4, window: 1.2, crates: [4, 8], goods: ['crates of cod', 'oysters on ice', 'cut flowers', 'fresh bread'], label: 'Perishables' },
+	heavy: { rate: 2.0, window: 1.5, crates: [6, 10], goods: ['cast-iron stoves', 'typewriters', 'printing type', 'machine parts'], label: 'Heavy freight' },
+	bulk: { rate: 0.9, window: 1.8, crates: [18, 30], goods: ['barrels of molasses', 'bolts of cloth', 'coal sacks', 'tea chests'], label: 'Bulk' },
+	mainline: { rate: 1.3, window: 1.4, crates: [8, 14], goods: ['cranberries', 'shoe leather', 'granite blocks', 'woolens'], label: 'Mainline freight' }
 };
 
 export const UPGRADES: Record<keyof Upgrades, { name: string; base: number; max: number; blurb: (lvl: number) => string }> = {
@@ -182,8 +183,9 @@ export function timeFactor(elapsedMin: number, windowMin: number, bonus: number)
 	return Math.max(0.25, 1 - 0.75 * over);
 }
 
+/** Pay grows with how much rail work the job really takes (planned minutes), not just distance. */
 export function basePay(c: Contract): number {
-	return c.rate * c.crates * Math.max(1, c.km) * (c.rescue ? 1.8 : 1);
+	return (c.rate * c.crates * Math.max(10, c.bestMin)) / 6 * (c.rescue ? 1.8 : 1);
 }
 
 export function repBonus(state: GameState, routes: string[]): number {
@@ -220,9 +222,13 @@ export function vehicleServes(v: VehicleView, leg: Leg): Leg['accept'][number] |
 function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING') continue;
-		if (!['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE'].includes(a.effect)) continue;
 		if (!a.routes.some((r) => leg.accept.some((x) => x.routeId === r))) continue;
-		if (!a.stops.length || a.stops.some((s) => leg.stops.includes(s))) return a;
+		if (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') {
+			if (!a.stops.length || a.stops.some((s) => leg.stops.includes(s))) return a;
+		} else if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') {
+			// Trains run through a closed station; you just can't load or unload there.
+			if (a.stops.includes(leg.from) || a.stops.includes(leg.to)) return a;
+		}
 	}
 	return null;
 }
@@ -477,7 +483,12 @@ export function routeOptionsFor(s: GameState, ctx: Ctx, from: string, to: string
 		if (['SUSPENSION', 'SHUTTLE'].includes(a.effect) && !a.stops.length) a.routes.forEach((r) => avoidRoutes.add(r));
 	}
 	const noHandling = new Set<string>();
-	if (kind === 'heavy') for (const a of alerts) if (a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
+		if (kind === 'heavy' && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
+	}
+	noHandling.delete(from);
 	return options(ctx.net, ctx.graph, from, to, { avoidRoutes, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) });
 }
 

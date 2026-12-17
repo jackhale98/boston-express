@@ -66,7 +66,7 @@ const veh = (id: string, routeId: string, stop: string, extra: Partial<VehicleVi
 	carriages: [],
 	...extra
 });
-const contract = (crates = 6): Contract => ({ id: 'd#1', day: '2026-12-17', kind: 'parcels', goods: 'parcels', crates, from: 's1', to: 's6', km: 4, windowMin: 40, rate: 1.6 });
+const contract = (crates = 6): Contract => ({ id: 'd#1', day: '2026-12-17', kind: 'parcels', goods: 'parcels', crates, from: 's1', to: 's6', km: 4, bestMin: 25, windowMin: 40, rate: 1.6 });
 
 describe('routing', () => {
 	it('finds a route with one transfer', () => {

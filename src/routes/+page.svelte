@@ -35,7 +35,7 @@
 				<tr>
 					<td><Chip id={r.id} /></td>
 					<td><a href="#/line/{r.id}">{r.name}</a></td>
-					<td class="num">{counts[r.id] ?? 0} <span class="muted small">trains</span></td>
+					<td class="num">{counts[r.id] ?? 0} <span class="muted small">{counts[r.id] === 1 ? 'train' : 'trains'}</span></td>
 					<td class="health-{h}">{healthWord[h]}</td>
 				</tr>
 			{/each}
@@ -88,7 +88,7 @@
 				<tr>
 					<td><Chip id={r.id} /></td>
 					<td><a href="#/line/{r.id}">{r.name}</a></td>
-					<td class="num">{counts[r.id] ?? 0} <span class="muted small">trains</span></td>
+					<td class="num">{counts[r.id] ?? 0} <span class="muted small">{counts[r.id] === 1 ? 'train' : 'trains'}</span></td>
 					<td class="health-{h}">{healthWord[h]}</td>
 				</tr>
 			{/each}

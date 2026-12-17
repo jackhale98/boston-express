@@ -9,7 +9,7 @@
 	let el: HTMLDivElement;
 	let map: any = null;
 	let ready = $state(false);
-	let failed = $state(false);
+	let failed = $state('');
 
 	function css(name: string) {
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#000';
@@ -175,8 +175,8 @@
 				}
 				ready = true;
 			});
-		} catch {
-			failed = true;
+		} catch (e) {
+			failed = (e as Error)?.message || 'unknown error';
 		}
 	});
 
@@ -190,7 +190,7 @@
 </script>
 
 <div class="map" bind:this={el} style:height role="region" aria-label="Map of rail lines and live trains">
-	{#if failed}<p class="muted">The map could not load. The lists below still work.</p>{/if}
+	{#if failed}<p class="muted fail">The map couldn’t start on this device ({failed}). Everything below still works.</p>{/if}
 </div>
 
 <style>
@@ -199,6 +199,9 @@
 		border-top: 2px solid var(--ink);
 		border-bottom: 2px solid var(--ink);
 		background: var(--paper-2);
+	}
+	.fail {
+		padding: 16px;
 	}
 	:global(.maplibregl-ctrl-attrib) {
 		font-family: var(--body);

@@ -46,7 +46,28 @@ export interface Network {
 	shapes: Record<string, LngLat[][]>;
 }
 
-const VERSION = 3;
+const VERSION = 4;
+
+/** Two- and three-letter line codes; letters always travel with colour so neither carries meaning alone. */
+const SHORT: Record<string, string> = {
+	Red: 'RL',
+	Orange: 'OL',
+	Blue: 'BL',
+	Mattapan: 'M',
+	'CR-Fairmount': 'FMT',
+	'CR-NewBedford': 'NBD',
+	'CR-Fitchburg': 'FBG',
+	'CR-Worcester': 'WOR',
+	'CR-Franklin': 'FRK',
+	'CR-Foxboro': 'FOX',
+	'CR-Greenbush': 'GRB',
+	'CR-Haverhill': 'HVL',
+	'CR-Kingston': 'KNG',
+	'CR-Lowell': 'LWL',
+	'CR-Needham': 'NDM',
+	'CR-Newburyport': 'NBP',
+	'CR-Providence': 'PVD'
+};
 const CACHE_KEY = 'bx.network';
 const MAX_AGE = 24 * 3600_000;
 
@@ -66,9 +87,7 @@ async function fetchNetwork(): Promise<Network> {
 		return {
 			id: r.id,
 			name: mode === 'commuter' ? a.long_name.replace(/ Line$/, '') : a.long_name,
-			short:
-				a.short_name ||
-				(r.id.startsWith('Green-') ? r.id.slice(6) : r.id === 'Mattapan' ? 'M' : r.id.replace('CR-', '').slice(0, 3)),
+			short: a.short_name || SHORT[r.id] || (r.id.startsWith('Green-') ? r.id.slice(6) : r.id.replace('CR-', '').slice(0, 3).toUpperCase()),
 			color: '#' + a.color,
 			textColor: '#' + a.text_color,
 			type: a.type,

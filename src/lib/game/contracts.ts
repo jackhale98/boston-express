@@ -64,7 +64,8 @@ function make(
 		from,
 		to,
 		km,
-		windowMin: Math.round(best * (rescue ? 2.4 : spec.window) + 4),
+		bestMin: best,
+		windowMin: Math.round(best * (rescue ? 1.8 : spec.window) + 4),
 		rate: spec.rate,
 		rescue
 	};

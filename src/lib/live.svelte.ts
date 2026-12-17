@@ -206,6 +206,8 @@ export function routeHealth(alerts: Alert[], routeId: string): Health {
 	let h: Health = 'normal';
 	for (const a of alerts) {
 		if (!a.routes.includes(routeId) || a.lifecycle === 'UPCOMING') continue;
+		// A closed station is shown on the strip; it does not stop the line.
+		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') continue;
 		if (BLOCKING.has(a.effect) && a.severity >= 5) return 'disrupted';
 		if (BLOCKING.has(a.effect) || (SLOWING.has(a.effect) && a.severity >= 3)) h = 'delays';
 	}
