@@ -172,9 +172,14 @@ function addWalkLinks(net: Network, g: Graph, radiusM: number) {
 	}
 }
 
-export function acceptsFor(net: Network, from: string, to: string): Accept[] {
+/** Vehicles that can carry a leg: same kind of service as the leg (subway and streetcar count as one). */
+const family = (m: Mode | undefined) => (m === 'subway' || m === 'light' ? 'rapid' : m);
+export function acceptsFor(net: Network, from: string, to: string, mode?: Mode): Accept[] {
 	const out: Accept[] = [];
+	const modeOf = new Map(net.routes.map((r) => [r.id, r.mode]));
 	for (const p of net.patterns) {
+		// A train leg never boards a bus that happens to stop at both ends, nor a bus leg a train.
+		if (mode && family(modeOf.get(p.routeId)) !== family(mode)) continue;
 		const i = p.stops.indexOf(from);
 		if (i < 0) continue;
 		const j = p.stops.indexOf(to, i + 1);
@@ -302,7 +307,7 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	for (const l of legs) {
 		l.minutes = Math.round(l.minutes);
 		if (l.routeId !== WALK) {
-			l.accept = acceptsFor(net, l.from, l.to);
+			l.accept = acceptsFor(net, l.from, l.to, l.mode);
 			l.reject = rejectsFor(net, l.accept);
 		}
 	}

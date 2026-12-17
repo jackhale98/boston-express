@@ -212,3 +212,22 @@ describe('the last trains', () => {
 		expect(lastCall(at(15), 60)).toBeNull();
 	});
 });
+
+import { legAccepts, routeFamily } from './engine';
+describe('boarding the right kind of vehicle', () => {
+	it('never puts a train leg on a bus that stops at both ends', () => {
+		expect(routeFamily('Green-B')).toBe('rapid');
+		expect(routeFamily('57')).toBe('bus');
+		expect(routeFamily('741')).toBe('bus');
+		expect(routeFamily('Boat-F1')).toBe('ferry');
+		expect(routeFamily('CR-Worcester')).toBe('commuter');
+		const leg = {
+			routeId: 'Green-B', mode: 'light' as const, from: 'k', to: 'b', stops: ['k', 'b'], minutes: 3, reject: [],
+			accept: [
+				{ routeId: 'Green-B', direction: 0, headsign: 'Boston College', stops: ['k', 'b'] },
+				{ routeId: '57', direction: 0, headsign: 'Watertown Yard', stops: ['k', 'b'] }
+			]
+		};
+		expect(legAccepts(leg).map((a) => a.routeId)).toEqual(['Green-B']);
+	});
+});

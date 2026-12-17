@@ -512,9 +512,26 @@ export function weatherOf(now: number, alerts: AlertView[]): Weather {
 	return { snow: conditions(now, alerts).some((c) => c.id === 'snow') };
 }
 
+/** The kind of service a route id belongs to: rapid transit, Commuter Rail, ferry or bus. */
+export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | 'bus' | null {
+	if (routeId.startsWith('Boat-')) return 'ferry';
+	if (routeId.startsWith('CR-')) return 'commuter';
+	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
+	if (/^\d+$/.test(routeId)) return 'bus'; // MBTA bus ids, the Silver Line's (741...) included
+	return null;
+}
+const legFamily = (leg: Leg) => (leg.mode === 'subway' || leg.mode === 'light' ? 'rapid' : leg.mode);
+/** The routes that may carry a leg: never a bus for a train leg (or the reverse), even in a save made before this rule. */
+export function legAccepts(leg: Leg): Leg['accept'] {
+	return leg.accept.filter((a) => {
+		const f = routeFamily(a.routeId);
+		return f === null || f === legFamily(leg);
+	});
+}
+
 /** Does this vehicle run the leg, and if it is on a branch, the right branch? */
 export function vehicleServes(v: VehicleView, leg: Leg): Leg['accept'][number] | null {
-	const cands = leg.accept.filter((a) => a.routeId === v.routeId && a.direction === v.direction);
+	const cands = legAccepts(leg).filter((a) => a.routeId === v.routeId && a.direction === v.direction);
 	if (!cands.length) return null;
 	if (v.headsign && leg.reject?.includes(v.headsign)) return null;
 	if (v.headsign) {
@@ -528,7 +545,7 @@ function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
 	if (leg.routeId === WALK) return null;
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING') continue;
-		if (!a.routes.some((r) => leg.accept.some((x) => x.routeId === r))) continue;
+		if (!a.routes.some((r) => legAccepts(leg).some((x) => x.routeId === r))) continue;
 		if (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') {
 			if (!a.stops.length || a.stops.some((s) => leg.stops.includes(s))) return a;
 		} else if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') {
