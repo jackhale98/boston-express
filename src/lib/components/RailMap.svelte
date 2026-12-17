@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The railway as a surveyor's plan, drawn by the app: no map tiles, no WebGL, works offline.
 	// Pan with a finger or mouse, pinch or scroll to zoom, tap a station to act on it.
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { live } from '../live.svelte';
 	import { network } from '../network.svelte';
 	import { game } from '../game/store.svelte';
@@ -19,7 +19,9 @@
 		marks = [],
 		selected = null,
 		onstation,
-		modes = ['subway', 'light', 'commuter']
+		modes = ['subway', 'light', 'commuter'],
+		follow = null,
+		cargo: cargoLabels = []
 	}: {
 		height?: string;
 		focus?: string[];
@@ -28,6 +30,10 @@
 		selected?: string | null;
 		onstation?: (id: string) => void;
 		modes?: string[];
+		/** Keep the view centred on a moving train, or on a station. */
+		follow?: { vehicle?: string; station?: string } | null;
+		/** Labels for trains carrying the player's goods. */
+		cargo?: { vehicle: string; label: string }[];
 	} = $props();
 
 	const LAT0 = 42.36,
@@ -77,10 +83,11 @@
 			)
 		)
 	);
+	const cargoText = $derived(new Map(cargoLabels.map((c) => [c.vehicle, c.label])));
 	const trains = $derived(
 		Object.values(live.vehicles)
 			.filter((v) => routes.some((r) => r.id === v.routeId))
-			.map((v) => ({ v, x: px(v.lon), y: py(v.lat), cargo: cargo.has(v.id) }))
+			.map((v) => ({ v, x: px(v.lon), y: py(v.lat), cargo: cargo.has(v.id) || cargoText.has(v.id), text: cargoText.get(v.id) }))
 	);
 	const routePath = $derived(
 		route.map((l) => ({
@@ -124,6 +131,28 @@
 		const w = Math.max(12, maxX - minX, (maxY - minY) / aspect) * 1.15;
 		view = { x: (minX + maxX) / 2 - w / 2, y: (minY + maxY) / 2 - (w * aspect) / 2, w };
 	}
+	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it.
+	$effect(() => {
+		if (!follow || !net) return;
+		let x: number | null = null,
+			y: number | null = null;
+		const v = follow.vehicle ? live.vehicles[follow.vehicle] : undefined;
+		if (v) {
+			x = px(v.lon);
+			y = py(v.lat);
+		} else if (follow.station && net.stations[follow.station]) {
+			x = px(net.stations[follow.station].lon);
+			y = py(net.stations[follow.station].lat);
+		}
+		if (x === null || y === null) return;
+		const cx = x,
+			cy = y;
+		untrack(() => {
+			const w = Math.min(view.w, 26);
+			const h = (w * pxHeight) / Math.max(1, width);
+			view = { x: cx - w / 2, y: cy - h / 2, w };
+		});
+	});
 	let fitted = false;
 	$effect(() => {
 		if (!fitted && stations.length && width > 0) {
@@ -252,6 +281,7 @@
 			<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)">
 				<circle r={5.5 * upp} class="lamp" stroke={color.get(t.v.routeId)} stroke-width={2.6 * upp} />
 				{#if t.cargo}<rect x={4 * upp} y={-11 * upp} width={8 * upp} height={8 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
+				{#if t.text}<text x={14 * upp} y={-4 * upp} font-size={12 * upp} stroke-width={3 * upp} class="name cargo-name">{t.text}</text>{/if}
 			</g>
 		{/each}
 	</svg>
@@ -313,6 +343,9 @@
 	}
 	.mark {
 		fill: none;
+	}
+	.cargo-name {
+		font-weight: 600;
 	}
 	.mark.origin {
 		stroke: var(--signal);

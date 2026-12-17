@@ -1,7 +1,8 @@
 <script lang="ts">
 	import Chip from '#lib/components/Chip.svelte';
+	import StationStamp from '#lib/components/StationStamp.svelte';
 	import { live } from '#lib/live.svelte.ts';
-	import { network } from '#lib/network.svelte.ts';
+	import { network, stripFor } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 
 	const net = $derived(network.net!);
@@ -28,19 +29,35 @@
 		if (!found) return;
 		const v = here.find((x) => x.id === train);
 		passport.stamp(found, v ? { label: v.label, routeId: v.routeId } : undefined);
+		peek = found;
 		status = 'idle';
 		train = '';
 	}
 
-	const collections = $derived(net.routes.filter((r) => r.mode !== 'commuter').map((r) => ({ r, ...passport.progress(net, r.id) })));
-	const crTotal = $derived(Object.values(net.stations).filter((s) => s.routes.some((r) => r.startsWith('CR-'))));
-	const crHave = $derived(crTotal.filter((s) => passport.stamps[s.id]).length);
-	const stamps = $derived(Object.values(passport.stamps).sort((a, b) => b.firstAt - a.firstAt));
+	// The book: one page per line, stations in line order.
+	const books = $derived(
+		net.routes
+			.filter((r) => r.id !== 'CR-Foxboro')
+			.map((r) => {
+				const s = stripFor(net, r.id);
+				const ids = [...s.main, ...s.branches.flatMap((b) => b.stops)];
+				return { r, ids, have: ids.filter((id) => passport.stamps[id]).length };
+			})
+	);
+	let page = $state('Red');
+	const book = $derived(books.find((b) => b.r.id === page) ?? books[0]);
+	let peek = $state<string | null>(null);
+	const total = $derived(Object.keys(passport.stamps).length);
+	const inkFor = (id: string) => {
+		const rs = net.routes.filter((x) => net.stations[id]?.routes.includes(x.id));
+		return (rs.find((x) => x.mode !== 'commuter') ?? rs[0])?.color ?? '#7d2121';
+	};
+	const lineName = (id: string) => net.routes.find((x) => net.stations[id]?.routes.includes(x.id))?.name ?? '';
 </script>
 
 <section class="pad">
 	<h1>The Ticket Book</h1>
-	<p>Stamp each station you visit in person. Your location is read once when you tap, and never stored. Stamped stations also become local agents for your express company, adding 10% to contracts that start or end there.</p>
+	<p>Collect a stamp at every station you visit in person. Your location is read once when you tap and never stored. Stamped stations become local agents for your express company and add 10% to contracts that start or end there.</p>
 
 	<div class="checkin">
 		{#if status === 'idle' || status === 'error' || status === 'far'}
@@ -52,45 +69,59 @@
 		{:else if status === 'found' && found}
 			<p>You’re at <b>{net.stations[found].name}</b>.</p>
 			{#if here.length}
-				<label class="small" for="train">Boarding a train? Log it in your train book:</label>
+				<label class="small" for="train">Boarding a train? Log it in your book:</label>
 				<select id="train" bind:value={train}>
 					<option value="">No train</option>
 					{#each here as v (v.id)}<option value={v.id}>{net.routes.find((r) => r.id === v.routeId)?.name} {v.label} to {v.headsign}</option>{/each}
 				</select>
 			{/if}
-			<p><button class="btn primary" onclick={confirm}>Stamp my passport</button></p>
+			<p><button class="btn primary" onclick={confirm}>Stamp my book</button></p>
 		{/if}
 	</div>
 
-	<h2>Collections</h2>
-	<ul class="coll">
-		{#each collections as c (c.r.id)}
-			<li>
-				<Chip id={c.r.id} />
-				<span>{c.r.name}</span>
-				<span class="bar" style:--c={c.r.color}><span style:width="{(c.have / Math.max(1, c.total)) * 100}%"></span></span>
-				<span class="num small">{c.have} of {c.total}</span>
-			</li>
-		{/each}
-		<li>
-			<span class="chip" style:background="#80276c" style:color="#fff">CR</span>
-			<span>Commuter Rail</span>
-			<span class="bar" style:--c="#80276c"><span style:width="{(crHave / Math.max(1, crTotal.length)) * 100}%"></span></span>
-			<span class="num small">{crHave} of {crTotal.length}</span>
-		</li>
-	</ul>
+	{#if peek && net.stations[peek]}
+		{@const st = passport.stamps[peek]}
+		<div class="peek">
+			<StationStamp id={peek} name={net.stations[peek].name} color={inkFor(peek)} date={st?.firstAt ?? null} line={lineName(peek)} size={220} />
+			<div>
+				<h2>{net.stations[peek].name}</h2>
+				{#if st}
+					<p>Stamped {new Date(st.firstAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, {st.visits} visit{st.visits === 1 ? '' : 's'}.</p>
+					{#if st.trains.length}<p class="small">Trains logged here: {st.trains.map((t) => t.label).join(', ')}.</p>{/if}
+				{:else}
+					<p class="muted">Not collected yet. Visit to stamp it in your book.</p>
+				{/if}
+				<p class="row"><a href="#/station/{peek}">Station details</a> <button class="btn small" onclick={() => (peek = null)}>Close</button></p>
+			</div>
+		</div>
+	{/if}
 
-	<h2>Your stamps</h2>
-	{#if stamps.length === 0}
-		<p class="muted">No stamps yet. Your first one is a check-in away.</p>
-	{:else}
-		<div class="stamps">
-			{#each stamps as st (st.station)}
-				<a class="stamp" href="#/station/{st.station}">
-					<span class="sname">{net.stations[st.station]?.name ?? st.station}</span>
-					<span class="sdate num">{new Date(st.firstAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-					{#if st.trains.length}<span class="strain">Train {st.trains[0].label}</span>{/if}
-				</a>
+	<h2>Your book</h2>
+	<p class="small muted">{total} station{total === 1 ? '' : 's'} stamped so far. Tap any stamp to see it up close.</p>
+	<div class="tabs" role="tablist" aria-label="Choose a line">
+		{#each books as b (b.r.id)}
+			<button role="tab" aria-selected={page === b.r.id} onclick={() => (page = b.r.id)} title={b.r.name}>
+				<Chip id={b.r.id} link={false} />
+				<span class="num small">{b.have}/{b.ids.length}</span>
+			</button>
+		{/each}
+	</div>
+	{#if book}
+		<h3>{book.r.name}</h3>
+		<div class="grid">
+			{#each book.ids as id (id)}
+				<button class="cell" onclick={() => (peek = id)} aria-label="{net.stations[id]?.name}{passport.stamps[id] ? ', stamped' : ', not stamped yet'}">
+					<StationStamp
+						{id}
+						name={net.stations[id]?.name ?? id}
+						color={book.r.color}
+						date={passport.stamps[id]?.firstAt ?? null}
+						line={book.r.name}
+						ghost={!passport.stamps[id]}
+						size={112}
+					/>
+					<span class="cap small">{net.stations[id]?.name}</span>
+				</button>
 			{/each}
 		</div>
 	{/if}
@@ -110,62 +141,73 @@
 		border: 2px solid var(--ink);
 		background: var(--paper);
 	}
-	.coll {
-		list-style: none;
-		padding: 0;
-	}
-	.coll li {
+	.peek {
 		display: grid;
-		grid-template-columns: 2.4em 1fr 90px 4.5em;
+		grid-template-columns: auto 1fr;
+		gap: 16px;
 		align-items: center;
-		gap: 8px;
-		padding: 6px 0;
-		border-bottom: 1px solid var(--rule);
+		border-top: 2px solid var(--ink);
+		border-bottom: 2px solid var(--ink);
+		padding: 16px 0;
+		margin: 8px 0 16px;
 	}
-	.bar {
-		height: 8px;
-		background: var(--paper-2);
-		border-radius: 4px;
-		overflow: hidden;
+	.peek h2 {
+		margin-top: 0;
 	}
-	.bar span {
-		display: block;
-		height: 100%;
-		background: var(--c);
+	.row {
+		display: flex;
+		gap: 12px;
+		align-items: center;
+		flex-wrap: wrap;
 	}
-	.stamps {
+	@media (max-width: 520px) {
+		.peek {
+			grid-template-columns: 1fr;
+			justify-items: center;
+			text-align: center;
+		}
+		.row {
+			justify-content: center;
+		}
+	}
+	.tabs {
+		display: flex;
+		gap: 6px;
+		overflow-x: auto;
+		padding-bottom: 6px;
+	}
+	.tabs button {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 4px 8px 4px 4px;
+		border: 2px solid transparent;
+		background: transparent;
+		border-radius: 20px;
+		cursor: pointer;
+		flex: none;
+	}
+	.tabs button[aria-selected='true'] {
+		border-color: var(--ink);
+	}
+	.grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-		gap: 14px;
+		grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+		gap: 14px 8px;
 	}
-	.stamp {
+	.cell {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
-		aspect-ratio: 1;
-		border: 3px double var(--oxblood);
-		border-radius: 50%;
-		color: var(--oxblood);
-		text-decoration: none;
+		gap: 4px;
+		background: none;
+		border: 0;
+		padding: 4px;
+		cursor: pointer;
+		color: inherit;
+	}
+	.cap {
 		text-align: center;
-		padding: 10px;
-		font-family: var(--display);
-		font-weight: 700;
-		letter-spacing: 0.04em;
-	}
-	.stamp:nth-child(3n + 1) {
-		transform: rotate(-4deg);
-	}
-	.stamp:nth-child(3n + 2) {
-		transform: rotate(3deg);
-	}
-	.sname {
-		font-size: 0.95rem;
-		line-height: 1.1;
-	}
-	.sdate,
-	.strain {
-		font-size: 0.72rem;
+		line-height: 1.2;
 	}
 </style>
