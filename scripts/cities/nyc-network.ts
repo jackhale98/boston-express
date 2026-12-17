@@ -147,8 +147,13 @@ function build(sys: System) {
 				const name = sys.key === 'MN' && !/line$/i.test(long) ? `${long} Line` : long;
 				const words = long.replace(/\b(Branch|Line)\b/gi, '').trim().split(/\s+/);
 				const short = (words.length > 1 ? words.map((w) => w[0]).join('') : words[0].slice(0, 3)).toUpperCase();
-				// Toward Manhattan (Penn Station, Grand Central and their kin) is inbound.
-				const inbound = (h: string) => /Penn|Grand Central|Atlantic|Hunterspoint|Long Island City|Jamaica|Harlem|Woodside/i.test(h);
+				// Inbound is the way that ends nearer Midtown, as riders mean it, whatever the line's far end.
+				const endKm = (d: number) => {
+					const last = patterns.find((p) => p.routeId === P(r.route_id, 'route') && p.direction === d)?.stops.at(-1);
+					const s = last ? parents.get(last.slice(4 + sys.key.length)) : undefined;
+					return s ? haversineKm(Number(s.stop_lat), Number(s.stop_lon), 40.752, -73.98) : Infinity;
+				};
+				const inDir = endKm(0) < endKm(1) ? 0 : 1;
 				return {
 					id: P(r.route_id, 'route'),
 					name: `${sys.key === 'LI' ? 'LIRR ' : 'Metro-North '}${name}`,
@@ -157,7 +162,7 @@ function build(sys: System) {
 					textColor: `#${r.route_text_color || 'FFFFFF'}`,
 					type: 2,
 					mode: 'commuter',
-					directionNames: [0, 1].map((d) => (inbound(dirs[d]) ? 'Inbound' : 'Outbound')),
+					directionNames: [0, 1].map((d) => (d === inDir ? 'Inbound' : 'Outbound')),
 					directionDestinations: dirs,
 					sort: 100 + (sys.key === 'LI' ? 0 : 50) + Number(r.route_sort_order || i),
 					desc: name

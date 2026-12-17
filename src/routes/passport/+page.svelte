@@ -49,16 +49,24 @@
 
 	// New York's book goes by borough and neighbourhood: a station is "86 St" on four lines, but only one of
 	// them is on the Upper East Side. Used wherever the network knows its stations' areas.
-	const BOROUGHS = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island'];
+	const BOROUGHS = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island', 'Long Island', 'Metro-North'];
+	// Railroad stations beyond the five boroughs go by railroad, and within it by line.
+	const placeOf = (s: (typeof net.stations)[string]) => {
+		if (s.borough) return { borough: s.borough, area: s.area ?? s.borough };
+		const line = net.routes.find((r) => s.routes.includes(r.id) && r.mode === 'commuter');
+		if (!line) return null;
+		return { borough: s.id.startsWith('nyc:LI') ? 'Long Island' : 'Metro-North', area: line.name.replace(/^(LIRR|Metro-North) /, '') };
+	};
 	const railIds = $derived(new Set(net.routes.filter((r) => isRail(r.mode)).map((r) => r.id)));
 	const byArea = $derived(Object.values(net.stations).some((s) => s.borough));
 	const boroughs = $derived.by(() => {
 		if (!byArea) return [];
 		const out = new Map<string, Map<string, { ids: string[]; lat: number }>>();
 		for (const s of Object.values(net.stations)) {
-			if (!s.borough || !s.routes.some((r) => railIds.has(r))) continue;
-			const areas = out.get(s.borough) ?? out.set(s.borough, new Map()).get(s.borough)!;
-			const a = areas.get(s.area ?? s.borough) ?? areas.set(s.area ?? s.borough, { ids: [], lat: 0 }).get(s.area ?? s.borough)!;
+			const at = placeOf(s);
+			if (!at || !s.routes.some((r) => railIds.has(r))) continue;
+			const areas = out.get(at.borough) ?? out.set(at.borough, new Map()).get(at.borough)!;
+			const a = areas.get(at.area) ?? areas.set(at.area, { ids: [], lat: 0 }).get(at.area)!;
 			a.ids.push(s.id);
 			a.lat += s.lat;
 		}
