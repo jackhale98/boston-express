@@ -112,13 +112,26 @@
 	.ui .opt .n { font: 700 1.05rem/1.2 var(--display); text-align: right; }
 	.ui .opt small { grid-column: 1 / -1; color: var(--ink-2); font-size: 0.82rem; }
 	.ui .opt.pick { background: color-mix(in srgb, var(--lamp) 45%, transparent); margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
-	.track { display: flex; gap: 8px; align-items: baseline; margin: 6px 0 12px; font-weight: 600; }
-	.flag { width: 12px; height: 12px; background: var(--caution); flex: none; transform: translateY(1px); }
-	.strip { position: relative; height: 26px; margin: 4px 6px 2px; }
-	.strip::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 4px; background: #00843d; border-radius: 2px; }
-	.strip i { position: absolute; top: 7px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--paper); border: 2.5px solid #00843d; }
-	.strip .crate { position: absolute; top: 3px; width: 14px; height: 14px; margin-left: -7px; background: var(--brass); border: 2px solid var(--slate); }
-	.ends { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--ink-2); }
+
+	/* The shipment card exactly as the office draws it. */
+	.card { border: 2px solid var(--ink); border-left-width: 6px; border-left-color: var(--caution); padding: 10px 12px 12px; background: var(--paper); font-size: 0.95rem; }
+	.card header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+	.card h3 { font-size: 1.4rem; margin: 0 0 4px; }
+	.card .muted { color: var(--ink-2); }
+	.card .small { font-size: 0.82rem; }
+	.card .trip { margin-bottom: 6px; }
+	.card .track { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 8px; color: var(--caution); }
+	.card .track b { font-weight: 600; }
+	.card .track .small { color: var(--ink-2); }
+	.card .flag { width: 10px; height: 10px; border-radius: 1px; background: var(--caution); flex: none; align-self: center; }
+	.card .strip { position: relative; height: 22px; margin: 4px 8px 0; }
+	.card .rail { position: absolute; left: 0; right: 0; top: 10px; height: 3px; background: var(--ink-2); }
+	.card .stop { position: absolute; top: 7px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-2); box-sizing: border-box; }
+	.card .stop.end { border-color: var(--ink); width: 11px; height: 11px; margin-left: -5.5px; top: 6px; }
+	.card .crate { position: absolute; top: 2px; width: 14px; height: 14px; margin-left: -7px; background: var(--brass); border: 2px solid var(--slate); box-sizing: border-box; }
+	.card .ends { display: flex; justify-content: space-between; margin: 2px 0 6px; }
+	.card .lot { font-size: 0.9rem; }
+	.card u { text-decoration-color: var(--brass); text-underline-offset: 3px; white-space: nowrap; }
 
 	/* Growth: tiers along a line. */
 	.grow { background: var(--slate); color: var(--paper); padding: 70px 0; }
@@ -278,12 +291,14 @@
 				<li>
 					<h2>Sweat the clock</h2>
 					<p>Follow your crates stop by stop as the real trains move.</p>
-					<div class="ui" aria-hidden="true">
-						<div class="track"><span class="flag"></span>Cutting it close, 4 min to spare</div>
-						<div class="strip"><i style="left:0%"></i><i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i><i style="left:100%"></i><span class="crate" style="left:62%"></span></div>
-						<div class="ends"><span>Government Center</span><span>Babcock Street</span></div>
-						<p class="muted" style="margin-top:10px;font-size:.88rem">Aboard B branch car 3687, between Kenmore and Blandford Street.</p>
-					</div>
+					<article class="card close" aria-hidden="true">
+						<header><h3>5 hat boxes</h3><span class="muted small">Parcels</span></header>
+						<p class="trip">Government Center to <b>Babcock Street</b>. <span class="muted">For Beacon Hill Milliners.</span></p>
+						<p class="track close"><span class="flag"></span><b>Cutting it close, about 4 min to spare.</b> <span class="small">Arrives in 14 to 19 min. 25 of 44 min used.</span></p>
+						<div class="strip"><div class="rail"></div><span class="stop end" style="left:0.00%" title="Government Center"></span><span class="stop" style="left:9.09%" title="Park Street"></span><span class="stop" style="left:18.18%" title="Boylston"></span><span class="stop" style="left:27.27%" title="Arlington"></span><span class="stop" style="left:36.36%" title="Copley"></span><span class="stop" style="left:45.45%" title="Hynes Convention Center"></span><span class="stop" style="left:54.55%" title="Kenmore"></span><span class="stop" style="left:63.64%" title="Blandford Street"></span><span class="stop" style="left:72.73%" title="Boston University East"></span><span class="stop" style="left:81.82%" title="Boston University Central"></span><span class="stop" style="left:90.91%" title="Amory Street"></span><span class="stop end" style="left:100.00%" title="Babcock Street"></span><span class="crate" style="left:59.09%"></span></div>
+						<div class="ends small muted"><span>Government Center</span><span>Babcock Street</span></div>
+						<p class="lot">Aboard Green Line B toward Boston College, between Kenmore and Blandford Street. Next stop Blandford Street, 4 stops to go. <u>Show on map</u></p>
+					</article>
 				</li>
 			</ol>
 		</div>
