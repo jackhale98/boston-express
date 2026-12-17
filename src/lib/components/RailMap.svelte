@@ -288,7 +288,7 @@
 	// ---- gestures ----
 	const pointers = new Map<number, { x: number; y: number }>();
 	let moved = 0;
-	let pinch: { d: number; w: number } | null = null;
+	let pinch: { d: number; w: number; mx: number; my: number } | null = null;
 	function toMap(cx: number, cy: number) {
 		const r = svg.getBoundingClientRect();
 		return { x: view.x + ((cx - r.left) / r.width) * view.w, y: view.y + ((cy - r.top) / r.height) * vh };
@@ -299,6 +299,15 @@
 		const k = w / view.w;
 		view = { x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k, w };
 	}
+	let wrapEl: HTMLDivElement;
+	$effect(() => {
+		if (!cooperative || !wrapEl) return;
+		const stop = (e: TouchEvent) => {
+			if (e.touches.length >= 2) e.preventDefault();
+		};
+		wrapEl.addEventListener('touchmove', stop, { passive: false });
+		return () => wrapEl.removeEventListener('touchmove', stop);
+	});
 	let hint = $state(false);
 	let hintTimer: ReturnType<typeof setTimeout> | undefined;
 	function showHint() {
@@ -313,7 +322,7 @@
 		moved = 0;
 		if (pointers.size === 2) {
 			const [a, b] = [...pointers.values()];
-			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w };
+			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 		}
 	}
 	function move(e: PointerEvent) {
@@ -332,9 +341,15 @@
 		} else if (pointers.size === 2 && pinch) {
 			const [a, b] = [...pointers.values()];
 			const d = Math.hypot(a.x - b.x, a.y - b.y);
+			const mx = (a.x + b.x) / 2,
+				my = (a.y + b.y) / 2;
 			moved += 10;
+			// Two fingers move the map with their midpoint and zoom with their spread.
+			view = { ...view, x: view.x - (mx - pinch.mx) * upp, y: view.y - (my - pinch.my) * upp };
+			pinch.mx = mx;
+			pinch.my = my;
 			const target = Math.min(600, Math.max(4, (pinch.w * pinch.d) / d));
-			zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, target / view.w);
+			zoomAt(mx, my, target / view.w);
 		}
 	}
 	function up(e: PointerEvent) {
@@ -384,7 +399,7 @@
 	});
 </script>
 
-<div class="wrap" class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
+<div class="wrap" bind:this={wrapEl} class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
 	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
 	<svg
 		bind:this={svg}
