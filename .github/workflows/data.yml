@@ -35,7 +35,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -62,14 +62,16 @@ jobs:
         run: python scripts/etl/build_history.py --days "${{ github.event.inputs.days || '90' }}" --out static/data --cache .etl-cache
 
       - name: Drop cached days older than the window
-        run: find .etl-cache/subway -name '*.parquet' -mtime +100 -delete || true
+        run: |
+          find .etl-cache/subway -name '*.parquet' -mtime +100 -delete || true
+          rm -rf .etl-cache/backfill
 
       - name: Commit if anything changed
         id: commit
         run: |
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
-          git add static/data
+          git add static/data data/almanac-state
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No data changes."

@@ -26,9 +26,10 @@
 		every?: number;
 	} = $props();
 
-	const W = 600,
-		H = 170,
-		left = 30,
+	// Drawn at the width it's given, so the lettering stays a readable size on a phone.
+	let W = $state(340);
+	const H = 170,
+		left = 34,
 		top = 8,
 		bottom = 22;
 	const present = $derived(rows.filter((r): r is RangeRow => r !== null));
@@ -40,6 +41,15 @@
 	const y = (v: number) => top + (H - top) * (1 - v / yMax);
 	const x = (i: number) => left + i * bw + bw / 2;
 	let hover = $state<number | null>(null);
+	// Dots shrink when the columns are narrow (90 days on a phone), so neighbours don't merge.
+	const dotR = $derived(Math.max(1.8, Math.min(4.5, bw / 2 - 0.6)));
+	// Label as many columns as fit (about one per 44 px), never closer than the caller asked.
+	const gap = $derived(Math.max(every, Math.ceil(rows.length / Math.max(2, Math.floor((W - left) / 44)))));
+	function pick(e: PointerEvent) {
+		const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+		const i = Math.floor((e.clientX - r.left - left) / bw);
+		hover = i >= 0 && i < rows.length ? i : null;
+	}
 
 	function niceStep(m: number) {
 		const raw = m / 4;
@@ -49,29 +59,28 @@
 	const fmt = (v: number | undefined) => (v === undefined ? '' : `${Math.round(v)} ${unit}`);
 </script>
 
-<figure>
-	<svg viewBox="0 0 {W} {H + bottom}" role="img" aria-label={label}>
+<figure bind:clientWidth={W}>
+	<svg width={W} height={H + bottom} viewBox="0 0 {W} {H + bottom}" role="img" aria-label={label} onpointermove={pick} onpointerdown={pick} onpointerleave={() => (hover = null)}>
 		{#each ticks as t (t)}
 			<line x1={left} x2={W} y1={y(t)} y2={y(t)} class="grid" />
 			<text x={left - 5} y={y(t) + 4} text-anchor="end" class="ax">{t}</text>
 		{/each}
 		{#each rows as r, i (i)}
-			<g role="presentation" onmouseenter={() => (hover = i)} onmouseleave={() => (hover = null)}>
-				<rect x={left + i * bw} y="0" width={bw} height={H} fill="transparent" />
+			<g role="presentation">
 				{#if r}
 					<line x1={x(i)} x2={x(i)} y1={y(r.lo ?? r.mid)} y2={y(r.hi)} class="whisker" class:on={hover === i} />
-					<circle cx={x(i)} cy={y(r.mid)} r="4.5" class="dot" class:on={hover === i} />
+					<circle cx={x(i)} cy={y(r.mid)} r={dotR} class="dot" class:on={hover === i} />
 				{/if}
 			</g>
-			{#if i % every === 0}
+			{#if i % gap === 0}
 				<text x={x(i)} y={H + 16} text-anchor="middle" class="ax">{rows[i] ? rows[i]!.label : ''}</text>
 			{/if}
 		{/each}
 		{#if hover !== null && rows[hover]}
 			{@const r = rows[hover]!}
-			{@const tx = Math.min(W - 150, Math.max(left, x(hover) - 70))}
+			{@const tx = Math.min(W - 166, Math.max(left, x(hover) - 80))}
 			<g class="tip">
-				<rect x={tx} y="2" width="148" height={r.lo === undefined ? 50 : 64} rx="3" />
+				<rect x={tx} y="2" width="164" height={r.lo === undefined ? 50 : 64} rx="3" />
 				<text x={tx + 8} y="17" class="strong">{r.label}</text>
 				<text x={tx + 8} y="32">{midName}: {fmt(r.mid)}</text>
 				{#if r.lo !== undefined}<text x={tx + 8} y="46">{loName}: {fmt(r.lo)}</text>{/if}
@@ -104,9 +113,8 @@
 		margin: 0;
 	}
 	svg {
-		width: 100%;
-		height: auto;
 		display: block;
+		touch-action: pan-y;
 	}
 	.grid {
 		stroke: var(--rule);
@@ -114,7 +122,7 @@
 	}
 	.ax {
 		fill: var(--ink-2);
-		font-size: 11px;
+		font-size: 13px;
 		font-family: var(--body);
 	}
 	.whisker {
@@ -139,7 +147,7 @@
 	}
 	.tip text {
 		fill: var(--lamp);
-		font-size: 11px;
+		font-size: 13px;
 		font-family: var(--body);
 	}
 	.tip .strong {

@@ -373,10 +373,8 @@ def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return [(s, e) for s, e in out]
 
 
-def elevator_outages(
-    alerts: pl.DataFrame, child_to_parent: dict[str, str], window_start: int, window_end: int
-) -> list[dict]:
-    """Hours each station had at least one elevator out, inside [window_start, window_end] (POSIX s)."""
+def station_outage_intervals(alerts: pl.DataFrame, child_to_parent: dict[str, str], window_start: int, window_end: int) -> dict[str, dict]:
+    """Per station: the elevator-out intervals clipped to [window_start, window_end], the alert ids and the facilities."""
     # The archive stores GTFS-realtime effects: elevator closures are ACCESSIBILITY_ISSUE with
     # effect_detail ELEVATOR_CLOSURE (confirmed from the archive's schema and values).
     cond = pl.col("effect") == "ELEVATOR_CLOSURE"
@@ -384,7 +382,7 @@ def elevator_outages(
         cond = cond | (pl.col("effect_detail") == "ELEVATOR_CLOSURE")
     a = alerts.filter(cond)
     if a.height == 0:
-        return []
+        return {}
     # Keep the newest version of each alert's periods.
     latest = a.group_by("id").agg(pl.col("last_modified_timestamp").max().alias("lm"))
     a = a.join(latest, on="id").filter(pl.col("last_modified_timestamp") == pl.col("lm"))
@@ -411,10 +409,18 @@ def elevator_outages(
         rec["alerts"].add(alert_id)
         if facility:
             rec["facilities"].add(facility)
+    for rec in per_station.values():
+        rec["intervals"] = merge_intervals(rec["intervals"])
+    return per_station
 
+
+def elevator_outages(
+    alerts: pl.DataFrame, child_to_parent: dict[str, str], window_start: int, window_end: int
+) -> list[dict]:
+    """Hours each station had at least one elevator out, inside [window_start, window_end] (POSIX s)."""
     out = []
-    for station, rec in per_station.items():
-        hours = sum(e - s for s, e in merge_intervals(rec["intervals"])) / 3600
+    for station, rec in station_outage_intervals(alerts, child_to_parent, window_start, window_end).items():
+        hours = sum(e - s for s, e in rec["intervals"]) / 3600
         out.append(
             {
                 "station": station,
@@ -425,6 +431,187 @@ def elevator_outages(
         )
     out.sort(key=lambda r: (-r["hours"], r["station"]))
     return out
+
+
+def month_bounds(month: str) -> tuple[int, int]:
+    """POSIX seconds of the first and last instant of a calendar month in Boston."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    y, m = (int(x) for x in month.split("-"))
+    tz = ZoneInfo(TZ)
+    start = datetime(y, m, 1, tzinfo=tz)
+    end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=tz)
+    return int(start.timestamp()), int(end.timestamp())
+
+
+def elevator_hours_by_month(alerts: pl.DataFrame, child_to_parent: dict[str, str], months: list[str], now: int) -> dict[str, dict]:
+    """{month: {"hours": station-hours with an elevator out, "top": [station, hours] or None}} for each month asked."""
+    if not months:
+        return {}
+    first, _ = month_bounds(min(months))
+    _, last = month_bounds(max(months))
+    per_station = station_outage_intervals(alerts, child_to_parent, first, min(last, now))
+    # Months before the alerts archive begins have no record, which is not the same as no outages.
+    starts = alerts["active_period.start_timestamp"].drop_nulls() if "active_period.start_timestamp" in alerts.columns else None
+    archive_from = int(starts.min()) if starts is not None and starts.len() else now
+    out: dict[str, dict] = {}
+    for m in months:
+        ms, me = month_bounds(m)
+        me = min(me, now)
+        if me <= archive_from:
+            continue
+        total, top = 0.0, None
+        for station, rec in per_station.items():
+            h = sum(max(0, min(e, me) - max(s, ms)) for s, e in rec["intervals"]) / 3600
+            if h > 0:
+                total += h
+                if top is None or h > top[1]:
+                    top = [station, round(h, 1)]
+        out[m] = {"hours": round(total, 1), "top": top}
+    return out
+
+
+# ---------- month by month ----------
+# A permanent record that only grows. Each service day is boiled down once to counts that add up
+# (trips, departures on schedule, station departures, time lost per stretch of track), and folded
+# into its month's state file. The months the page reads are written from those states.
+
+STATE_VERSION = 1
+KEEP_SEGMENTS = 80  # stretches of track kept per month (by time lost); the rest are noise for a top five
+
+
+def day_aggregates(df: pl.DataFrame) -> dict[str, dict]:
+    """{date: aggregate} for every service date in the frame. See month_add for the fields."""
+    out: dict[str, dict] = {}
+    for day in df.partition_by("date"):
+        date = str(day["date"][0])
+        stops = day.filter(pl.col("stop_timestamp").is_not_null())
+        sched = _on_schedule(day)
+        trips_key = ["service_date", "trip_id"]
+        agg: dict = {
+            "trips": day.select(pl.struct(trips_key).n_unique()).item(),
+            "stops": stops.height,
+            "on": int(sched["on"].sum() or 0),
+            "sched": sched.height,
+            "lines": {},
+            "stations": {st: n for st, n in stops.group_by("parent_station").agg(pl.len().alias("n")).iter_rows() if st},
+            "segments": {},
+            "cars": {},
+        }
+        on_by_line = {
+            t: (int(o or 0), n)
+            for t, o, n in sched.group_by("trunk_route_id").agg(pl.col("on").sum().alias("o"), pl.len().alias("n")).iter_rows()
+        }
+        e2e = {t: m for t, m in trip_durations(day).group_by("trunk_route_id").agg(pl.col("secs").median().alias("m")).iter_rows()}
+        for (t,), g in day.group_by(["trunk_route_id"], maintain_order=True):
+            o, n = on_by_line.get(t, (0, 0))
+            agg["lines"][t] = {
+                "trips": g.select(pl.struct(trips_key).n_unique()).item(),
+                "stops": g.filter(pl.col("stop_timestamp").is_not_null()).height,
+                "on": o,
+                "sched": n,
+                "e2e": int(e2e[t]) if e2e.get(t) is not None else None,
+            }
+        seg = (
+            _segment_rows(day)
+            .filter(pl.col("seg_idx") > 1)  # leaving a terminal includes the layover
+            .group_by(["trunk_route_id", "from", "parent_station"])
+            .agg(pl.col("secs").quantile(0.1, interpolation="nearest").alias("p10"), pl.col("secs").mean().alias("mean"), pl.len().alias("n"))
+        )
+        for t, f, to, p10, mean, n in seg.iter_rows():
+            if p10 is None or mean is None:
+                continue
+            agg["segments"][f"{t}|{f}|{to}"] = [round(max(0.0, (mean - p10) * n)), n]
+        if "vehicle_consist" in day.columns:
+            cars = (
+                day.filter(pl.col("vehicle_consist").is_not_null())
+                .select("trunk_route_id", pl.col("vehicle_consist").cast(pl.Utf8).str.split("|").alias("car"))
+                .explode("car")
+                .with_columns(pl.col("car").str.strip_chars())
+                .filter(pl.col("car") != "")
+                .unique()
+            )
+            for (t,), g in cars.group_by(["trunk_route_id"]):
+                agg["cars"][t] = sorted(g["car"].to_list())
+        out[date] = agg
+    return out
+
+
+def new_month_state(month: str) -> dict:
+    return {"v": STATE_VERSION, "month": month, "dates": [], "trips": 0, "stops": 0, "on": 0, "sched": 0, "lines": {}, "stations": {}, "segments": {}, "cars": {}}
+
+
+def month_add(state: dict, date: str, agg: dict) -> bool:
+    """Fold one service day into its month's state. Days already counted are skipped, so re-running
+    over the same days never double counts. Returns whether anything changed."""
+    if date in state["dates"]:
+        return False
+    state["dates"] = sorted(state["dates"] + [date])
+    for k in ("trips", "stops", "on", "sched"):
+        state[k] += agg[k]
+    for t, l in agg["lines"].items():
+        rec = state["lines"].setdefault(t, {"trips": 0, "stops": 0, "on": 0, "sched": 0, "e2e": []})
+        for k in ("trips", "stops", "on", "sched"):
+            rec[k] += l[k]
+        if l.get("e2e") is not None:
+            rec["e2e"].append(l["e2e"])
+    for st, n in agg["stations"].items():
+        state["stations"][st] = state["stations"].get(st, 0) + n
+    for k, (lost, n) in agg["segments"].items():
+        cur = state["segments"].get(k, [0, 0])
+        state["segments"][k] = [cur[0] + lost, cur[1] + n]
+    for t, cars in agg.get("cars", {}).items():
+        state["cars"][t] = sorted(set(state["cars"].get(t, [])) | set(cars))
+    return True
+
+
+def month_trim(state: dict) -> dict:
+    """Keep the state file small: only the stretches of track that lost the most time."""
+    top = sorted(state["segments"].items(), key=lambda kv: (-kv[1][0], kv[0]))[:KEEP_SEGMENTS]
+    state["segments"] = dict(top)
+    return state
+
+
+def month_record(state: dict, elevators: dict | None = None) -> dict:
+    """The month as the page reads it."""
+    import calendar
+
+    y, m = (int(x) for x in state["month"].split("-"))
+    days = len(state["dates"])
+    full = calendar.monthrange(y, m)[1]
+    share = lambda on, n: None if not n else round(on / n, 3)  # noqa: E731
+    lines = {}
+    for t, l in sorted(state["lines"].items()):
+        e2e = sorted(l["e2e"])
+        lines[t] = {
+            "trips": l["trips"],
+            "share": share(l["on"], l["sched"]),
+            "e2e": e2e[len(e2e) // 2] if e2e else None,
+            "cars": len(state["cars"][t]) if t in state["cars"] else None,
+        }
+    busiest = sorted(state["stations"].items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+    slow = sorted(state["segments"].items(), key=lambda kv: (-kv[1][0], kv[0]))[:5]
+    rec = {
+        "month": state["month"],
+        "days": days,
+        "partial": days < full,
+        "trips": state["trips"],
+        "stops": state["stops"],
+        "share": share(state["on"], state["sched"]),
+        "cars": sum(len(c) for c in state["cars"].values()) if state["cars"] else None,
+        "lines": lines,
+        "busiest": [[st, round(n / max(1, days), 1)] for st, n in busiest],
+        "slow": [k.split("|") + [round(v[0] / 3600, 1)] for k, v in slow],
+        "elevator_hours": elevators["hours"] if elevators else None,
+        "elevator_top": elevators["top"] if elevators else None,
+    }
+    return rec
+
+
+def months_json(states: list[dict], elevators: dict[str, dict], archive_start: str | None) -> dict:
+    months = [month_record(s, elevators.get(s["month"])) for s in sorted(states, key=lambda s: s["month"]) if s["dates"]]
+    return {"version": 1, "archive_start": archive_start, "months": months}
 
 
 # ---------- JSON shaping ----------

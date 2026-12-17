@@ -44,6 +44,44 @@ export interface NetworkSummary {
 	lines: Record<string, { trips: number; stops: number; trains: number | null; cars: number | null; top_train: { label: string; trips: number } | null }>;
 }
 
+/** One calendar month of the permanent record (months.json). */
+export interface MonthRecord {
+	month: string; // YYYY-MM
+	days: number; // service days recorded
+	partial: boolean; // fewer days than the calendar month has
+	trips: number;
+	stops: number;
+	share: number | null; // departures on schedule
+	cars: number | null;
+	lines: Record<string, { trips: number; share: number | null; e2e: number | null; cars: number | null }>;
+	busiest: [string, number][]; // [station, departures a day]
+	slow: [string, string, string, number][]; // [line, from, to, hours lost]
+	elevator_hours: number | null;
+	elevator_top: [string, number] | null;
+}
+export interface MonthsFile {
+	version: number;
+	archive_start: string | null; // set once the backfill has reached the start of the archive
+	months: MonthRecord[];
+}
+
+export const monthName = (m: string, style: 'long' | 'short' = 'long') =>
+	new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', { month: style, year: 'numeric' });
+export const monthShort = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', { month: 'short' });
+
+/** The latest month with a full record, compared with the same month a year earlier (or the month before). */
+export function compareMonths(months: MonthRecord[]): { now: MonthRecord; then: MonthRecord; yearAgo: boolean } | null {
+	const full = months.filter((m) => !m.partial && m.share !== null);
+	const now = full.at(-1);
+	if (!now) return null;
+	const [y, mo] = now.month.split('-').map(Number);
+	const lastYear = `${y - 1}-${String(mo).padStart(2, '0')}`;
+	const ya = months.find((m) => m.month === lastYear && m.share !== null && !m.partial);
+	if (ya) return { now, then: ya, yearAgo: true };
+	const prev = full.at(-2);
+	return prev ? { now, then: prev, yearAgo: false } : null;
+}
+
 const cache = new Map<string, Promise<unknown>>();
 
 /** Fetch a history file; resolves to null when it hasn't been generated yet. */
@@ -182,12 +220,13 @@ export function byWeek(days: NetworkSummary['days']): { start: string; trips: nu
 }
 
 /** Best and worst hour-of-week cells, ignoring empty ones. */
+/** Best and worst hour of the week, from 6 am to 10 pm: the thin service of the small hours is too noisy to headline. */
 export function extremes(week: NetworkSummary['week']) {
 	let best: { d: number; h: number; v: number } | null = null;
 	let worst: { d: number; h: number; v: number } | null = null;
 	week.forEach((row, d) =>
 		row.forEach((v, h) => {
-			if (v === null) return;
+			if (v === null || h < 6 || h > 22) return;
 			if (!best || v > best.v) best = { d, h, v };
 			if (!worst || v < worst.v) worst = { d, h, v };
 		})

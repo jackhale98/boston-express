@@ -1,7 +1,9 @@
 <script lang="ts">
-	import Chip from '#lib/components/Chip.svelte';
+	import DotPlot from '#lib/components/DotPlot.svelte';
+	import HBars, { type BarRow } from '#lib/components/HBars.svelte';
 	import RangeChart, { type RangeRow } from '#lib/components/RangeChart.svelte';
-	import ShareLine from '#lib/components/ShareLine.svelte';
+	import Sparkline from '#lib/components/Sparkline.svelte';
+	import TimeSeries, { type SeriesPoint } from '#lib/components/TimeSeries.svelte';
 	import WeekGrid from '#lib/components/WeekGrid.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { legMinutes, network, routeById, stripFor } from '#lib/network.svelte.ts';
@@ -26,8 +28,12 @@
 		type Elevators,
 		type Lines,
 		type Manifest,
+		type MonthsFile,
 		type Segments,
-		type Waits
+		type Waits,
+		compareMonths,
+		monthName,
+		monthShort
 	} from '#lib/history.ts';
 
 	const net = $derived(network.net!);
@@ -52,34 +58,85 @@
 		const weighted = netw.days.filter((d) => d[2] !== null);
 		const wsum = weighted.reduce((s, d) => s + d[1], 0);
 		const share = wsum ? weighted.reduce((s, d) => s + d[1] * (d[2] as number), 0) / wsum : null;
-		const rows: { k: string; v: string; note?: string }[] = [
-			{ k: 'Trips run', v: thousands(t.trips), note: `about ${thousands(Math.round(t.trips / t.days))} a day` },
+		const ms = months?.months ?? [];
+		const sparkTrips = ms.length >= 3 ? ms.map((m) => (m.days ? m.trips / m.days : null)) : undefined;
+		const sparkShare = ms.length >= 3 ? ms.map((m) => m.share) : undefined;
+		const rows: { k: string; v: string; note?: string; spark?: (number | null)[]; sparkLabel?: string }[] = [
+			{ k: 'Trips run', v: thousands(t.trips), note: `about ${thousands(Math.round(t.trips / t.days))} a day`, spark: sparkTrips, sparkLabel: 'Trips a day, month by month' },
 			{ k: 'Stops made at stations', v: thousands(t.stops) },
 			{ k: 'Stations served', v: thousands(t.stations) }
 		];
 		if (t.trains !== null) rows.push({ k: 'Trains seen, by lead car', v: thousands(t.trains) });
 		if (t.cars !== null) rows.push({ k: 'Cars seen', v: thousands(t.cars) });
-		if (share !== null) rows.push({ k: 'Departures on schedule', v: pct(share) });
+		if (share !== null) rows.push({ k: 'Departures on schedule', v: pct(share), spark: sparkShare, sparkLabel: 'Share on schedule, month by month' });
 		if (busy) rows.push({ k: 'Busiest day', v: thousands(busy[1]), note: `trips on ${longDate(busy[0])}` });
 		if (quiet && quiet !== busy) rows.push({ k: 'Quietest day', v: thousands(quiet[1]), note: `trips on ${longDate(quiet[0])}` });
 		if (netw.hours[h] > 0) rows.push({ k: 'Busiest hour', v: hourWords(h), note: `about ${thousands(Math.round(netw.hours[h]))} stops a day` });
 		return rows;
 	});
+	const netShare = $derived.by(() => {
+		const w = netw?.days.filter((d) => d[2] !== null) ?? [];
+		const sum = w.reduce((a, d) => a + d[1], 0);
+		return sum ? w.reduce((a, d) => a + d[1] * (d[2] as number), 0) / sum : null;
+	});
 	const ext = $derived(netw ? extremes(netw.week) : { best: null, worst: null });
-	const busiest = $derived(netw?.busiest.slice(0, 12) ?? []);
-	const busiestMax = $derived(Math.max(1, ...busiest.map((b) => b.per_day)));
-	const slow = $derived(netw?.slow ?? []);
-	const slowMax = $derived(Math.max(1, ...slow.map((z) => z.lost_hours)));
+	const stationLink = (id: string) => (net.stations[id] ? `#/station/${id}` : undefined);
+	const busiestRows = $derived(
+		(netw?.busiest.slice(0, 12) ?? []).map(
+			(b): BarRow => ({
+				key: b.station,
+				label: name(b.station),
+				href: stationLink(b.station),
+				marks: b.lines.map(trunkColor),
+				value: b.per_day,
+				text: thousands(Math.round(b.per_day)),
+				cells: [b.lines.map(trunkName).join(', ')]
+			})
+		)
+	);
 	const minSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-	const reliable = $derived(netw?.reliable.slice(0, 6) ?? []);
-	const unreliable = $derived(netw?.unreliable.slice(0, 6) ?? []);
-	const peakWaits = $derived(netw?.peak_waits.slice(0, 8) ?? []);
-	const weeks = $derived.by(() => {
+	const slowRows = $derived(
+		(netw?.slow ?? []).map(
+			(z): BarRow => ({
+				key: z.line + z.from + z.to + z.dir,
+				label: `${name(z.from)} to ${name(z.to)}`,
+				marks: [trunkColor(z.line)],
+				value: z.lost_hours,
+				text: `${thousands(Math.round(z.lost_hours))} h`,
+				range: { lo: z.fast, mid: z.typical, hi: z.slow },
+				cells: [minSec(z.fast), minSec(z.typical), minSec(z.slow)]
+			})
+		)
+	);
+	const dependable = $derived.by(() => {
+		if (!netw) return [];
+		const seen = new Set<string>();
+		return [...netw.reliable.slice(0, 6), ...netw.unreliable.slice(0, 6)]
+			.filter((r) => !seen.has(r.station) && seen.add(r.station))
+			.sort((a, b) => b.share - a.share)
+			.map((r) => ({ key: r.station, label: name(r.station), href: stationLink(r.station), value: r.share, note: `${thousands(r.n)} departures` }));
+	});
+	const waitRows = $derived(
+		(netw?.peak_waits.slice(0, 8) ?? []).map(
+			(w): BarRow => ({
+				key: w.station + w.line,
+				label: name(w.station),
+				href: stationLink(w.station),
+				marks: [trunkColor(w.line)],
+				value: w.p50,
+				text: `${minutes(w.p50)} min`,
+				range: { lo: w.p50, mid: w.p50, hi: w.p90 },
+				cells: [`${minutes(w.p90)} min`, trunkName(w.line)]
+			})
+		)
+	);
+	const waitMax = $derived(Math.max(1, ...(netw?.peak_waits.slice(0, 8) ?? []).map((w) => w.p90)));
+	const weeks = $derived.by((): SeriesPoint[] => {
 		if (!netw) return [];
 		const w = byWeek(netw.days);
 		// Drop a partial first or last week so the line isn't pulled by a stub of a day or two.
 		const full = w.filter((x, i) => (i > 0 && i < w.length - 1) || x.trips > (Math.max(...w.map((y) => y.trips)) * 4) / 7);
-		return full.map((x) => ({ label: shortDate(x.start), value: x.share, note: `${thousands(x.trips)} trips` }));
+		return full.map((x) => ({ key: x.start, label: shortDate(x.start), long: `Week of ${shortDate(x.start)}`, value: x.share, note: `${thousands(x.trips)} trips` }));
 	});
 	const fleet = $derived(
 		netw
@@ -88,8 +145,50 @@
 					.sort((a, b) => b[1].trips - a[1].trips)
 			: []
 	);
-	const hasFleet = $derived(fleet.some(([, f]) => f.trains !== null));
+	const fleetRows = $derived(
+		fleet
+			.filter(([, f]) => f.cars !== null || f.trains !== null)
+			.sort((a, b) => (b[1].cars ?? b[1].trains ?? 0) - (a[1].cars ?? a[1].trains ?? 0))
+			.map(([t, f]): BarRow => {
+				const n = f.cars ?? f.trains ?? 0;
+				const sub = [
+					f.cars !== null && f.trains !== null ? `${thousands(f.trains)} trains by lead car` : '',
+					f.top_train ? `car ${f.top_train.label} led the most trips (${thousands(f.top_train.trips)})` : ''
+				]
+					.filter(Boolean)
+					.join('; ');
+				return {
+					key: t,
+					label: trunkName(t),
+					marks: [trunkColor(t)],
+					value: n,
+					text: `${thousands(n)} ${f.cars !== null ? 'cars' : 'trains'}`,
+					sub: sub ? sub.charAt(0).toUpperCase() + sub.slice(1) + '.' : undefined,
+					cells: [f.trains === null ? '' : thousands(f.trains), f.top_train ? `${f.top_train.label} (${thousands(f.top_train.trips)})` : '']
+				};
+			})
+	);
 
+	// ---------- month by month ----------
+	let months = $state<MonthsFile | null>(null);
+	const ms = $derived(months?.months ?? []);
+	const cmp = $derived(compareMonths(ms));
+	const cmpText = $derived.by(() => {
+		if (!cmp || cmp.now.share === null || cmp.then.share === null) return '';
+		const d = Math.round((cmp.now.share - cmp.then.share) * 100);
+		const now = monthName(cmp.now.month).split(' ')[0];
+		const then = cmp.yearAgo ? `last ${now}` : monthName(cmp.then.month).split(' ')[0];
+		if (d === 0) return `${now} ran as close to schedule as ${then}, ${pct(cmp.now.share)} of departures on time.`;
+		return `${now} ran ${Math.abs(d)} point${Math.abs(d) === 1 ? '' : 's'} ${d > 0 ? 'more' : 'less'} on time than ${then}: ${pct(cmp.now.share)} of departures, against ${pct(cmp.then.share)}.`;
+	});
+	const monthPts = (f: (m: (typeof ms)[number]) => number | null): SeriesPoint[] =>
+		ms.map((m) => ({ key: m.month, label: monthShort(m.month), group: m.month.slice(0, 4), groupLabel: `${monthShort(m.month)} ’${m.month.slice(2, 4)}`, long: monthName(m.month), value: f(m), partial: m.partial, note: m.partial ? `${m.days} days recorded` : undefined }));
+	const shareByMonth = $derived(monthPts((m) => m.share));
+	const tripsByMonth = $derived(monthPts((m) => (m.days ? Math.round(m.trips / m.days) : null)));
+	let monthLine = $state('Red');
+	const e2eByMonth = $derived(monthPts((m) => (m.lines[monthLine]?.e2e ? m.lines[monthLine].e2e! / 60 : null)));
+	const monthTrunks = $derived(TRUNKS.filter((t) => ms.some((m) => m.lines[t]?.e2e) && routesOf(net, t).length));
+	const hasFleet = $derived(fleetRows.length > 0);
 	// ---------- files ----------
 	let manifest = $state<Manifest | null | undefined>(undefined);
 	let lines = $state<Lines | null>(null);
@@ -99,6 +198,7 @@
 		loadHistory<NetworkSummary>('network.json').then((n) => (netw = n));
 		loadHistory<Lines>('lines.json').then((l) => (lines = l));
 		loadHistory<Elevators>('elevators.json').then((e) => (elevators = e));
+		loadHistory<MonthsFile>('months.json').then((m) => (months = m));
 	});
 	const ready = $derived(manifest !== undefined && manifest !== null);
 	const fmtDate = (d: string | null | undefined) =>
@@ -199,8 +299,21 @@
 	});
 
 	// ---------- elevators ----------
-	const lifts = $derived(elevators?.stations.slice(0, 15) ?? []);
-	const liftMax = $derived(Math.max(1, ...lifts.map((x) => x.hours)));
+	// Stations with an elevator out for the whole window would all tie at the top; name them in a sentence instead.
+	const allWindow = $derived(elevators ? elevators.stations.filter((l) => l.hours >= elevators!.days * 24 - 1) : []);
+	const liftRows = $derived(
+		(elevators?.stations.filter((l) => !allWindow.includes(l)).slice(0, 12) ?? []).map(
+			(l): BarRow => ({
+				key: l.station,
+				label: name(l.station),
+				href: stationLink(l.station),
+				value: l.hours,
+				text: `${thousands(Math.round(l.hours))} h`,
+				sub: `${l.outages} outage${l.outages === 1 ? '' : 's'}${l.elevators ? `, ${l.elevators} elevator${l.elevators === 1 ? '' : 's'}` : ''}`,
+				cells: [String(l.outages)]
+			})
+		)
+	);
 
 	// ---------- spacing right now ----------
 	const spacing = $derived(
@@ -219,7 +332,33 @@
 				return { r, trains: vs.length, gap: vs.length ? Math.round(run / n) : null };
 			})
 	);
-	const spacingMax = $derived(Math.max(1, ...spacing.map((x) => x.gap ?? 0)));
+	const spacingRows = $derived(
+		spacing.map(
+			(x): BarRow => ({
+				key: x.r.id,
+				label: x.r.name,
+				href: `#/line/${x.r.id}`,
+				marks: [x.r.color],
+				value: x.gap ?? 0,
+				text: x.gap ? `${x.gap} min` : 'No trains',
+				sub: x.trains ? `${x.trains} train${x.trains === 1 ? '' : 's'} reporting` : undefined,
+				cells: [String(x.trains)]
+			})
+		)
+	);
+	const rankingRows = $derived(
+		ranking.map(
+			(x): BarRow => ({
+				key: x.t,
+				label: trunkName(x.t),
+				marks: [trunkColor(x.t)],
+				value: x.s!.regularity ?? 0,
+				text: x.s!.regularity === null ? 'No data' : pct(x.s!.regularity),
+				sub: `${minutes(x.s!.trip)} min end to end; a slow trip takes ${x.s!.spread.toFixed(1)} times as long.`,
+				cells: [`${minutes(x.s!.trip)} min`, `${x.s!.spread.toFixed(1)}×`]
+			})
+		)
+	);
 </script>
 
 <section class="pad">
@@ -238,26 +377,54 @@
 		</p>
 	{/if}
 
-	{#if netw}
 	<h2>The network in numbers</h2>
 	{#if !netw}
-		<p class="muted">{PENDING}</p>
+		<p class="muted">The busiest stations, when trains keep time, where they lose it and the fleet appear after tonight’s data run.</p>
 	{:else}
 		<dl class="ledger">
 			{#each ledger as r (r.k)}
 				<div class="entry">
 					<dt>{r.k}</dt>
 					<span class="leader" aria-hidden="true"></span>
-					<dd><b class="num">{r.v}</b>{#if r.note}<span class="note muted small">{r.note}</span>{/if}</dd>
+					<dd>
+						{#if r.spark}<span class="spark"><Sparkline values={r.spark} label={r.sparkLabel ?? r.k} /></span>{/if}
+						<b class="num">{r.v}</b>{#if r.note}<span class="note muted small">{r.note}</span>{/if}
+					</dd>
 				</div>
 			{/each}
 		</dl>
 	{/if}
 
-	<h2>When the trains keep time</h2>
-	{#if !netw}
-		<p class="muted">{PENDING}</p>
+	<h2>Month by month</h2>
+	{#if !months || !ms.length}
+		<p class="muted">The monthly record starts with tonight’s data run, then reaches back through the MBTA’s archive a few weeks at a time.</p>
 	{:else}
+		{#if cmpText}<p class="lead">{cmpText}</p>{/if}
+		<p class="small muted">
+			{#if months.archive_start}Every month since {monthName(ms[0].month)}, when the MBTA’s archive begins.{:else}Back to {monthName(ms[0].month)} so far. Older months are added every night until the archive runs out.{/if}
+			Hollow dots and paler bars are months not fully recorded.
+		</p>
+		{#if ms.length >= 2}
+			<h3>Departures on schedule</h3>
+			<TimeSeries points={shareByMonth} label="Share of departures on schedule across the network, month by month" format={pct} valueName="on schedule" />
+			<h3>Trips a day</h3>
+			<TimeSeries points={tripsByMonth} kind="bar" label="Average trips run a day across the network, month by month" format={(v) => thousands(Math.round(v))} valueName="trips a day" />
+			{#if monthTrunks.length}
+				<h3>End to end, by line</h3>
+				<div class="chips" role="radiogroup" aria-label="Line">
+					{#each monthTrunks as t (t)}
+						<button role="radio" aria-checked={monthLine === t} onclick={() => (monthLine = t)}><span class="mark" style:background={trunkColor(t)}></span>{trunkName(t)}</button>
+					{/each}
+				</div>
+				<TimeSeries points={e2eByMonth} label="{trunkName(monthLine)} typical end-to-end trip, month by month" format={(v) => `${Math.round(v)} min`} valueName="typical trip" />
+			{/if}
+		{:else}
+			<p class="muted">One month on record so far; the charts appear once there are two.</p>
+		{/if}
+	{/if}
+
+	{#if netw}
+		<h2>When the trains keep time</h2>
 		{#if ext.best && ext.worst}
 			<p class="lead">
 				Trains keep closest to their planned gaps on {WEEKDAYS[ext.best.d]}s around {hourWords(ext.best.h)} ({pct(ext.best.v)} on
@@ -266,152 +433,82 @@
 		{/if}
 		<WeekGrid week={netw.week} label="Share of departures on schedule across the network, by day of the week and hour" />
 		<p class="small muted">Every line together. A departure counts as on schedule when it came no later than one and a half times the planned gap after the train before it.</p>
-	{/if}
 
-	<h2>The busiest stations</h2>
-	{#if !netw}
-		<p class="muted">{PENDING}</p>
-	{:else}
+		<h2>The busiest stations</h2>
 		<p class="small muted">Trains stopping each day, on average, counting every line that serves the station.</p>
-		<ol class="board">
-			{#each busiest as b, i (b.station)}
-				<li>
-					<span class="rank num">{i + 1}</span>
-					<span class="who">
-						{#if net.stations[b.station]}<a href="#/station/{b.station}">{name(b.station)}</a>{:else}{b.station}{/if}
-						<span class="marks">{#each b.lines as t (t)}<span class="mark" style:background={trunkColor(t)} title={trunkName(t)}></span>{/each}</span>
-					</span>
-					<span class="fig num"><span class="bar"><span style:width="{(b.per_day / busiestMax) * 100}%"></span></span>{thousands(Math.round(b.per_day))}</span>
-				</li>
-			{/each}
-		</ol>
-	{/if}
+		<HBars rows={busiestRows} label="Busiest stations by trains stopping a day" columns={['Station', 'Trains a day', 'Lines']} />
 
-	<h2>Where trains lose time</h2>
-	{#if !netw}
-		<p class="muted">{PENDING}</p>
-	{:else if !slow.length}
-		<p class="muted">No stretch of track stood out in this edition.</p>
-	{:else}
-		<p class="small muted">
-			Stretches between two stations where the run is most often slower than a good run, added up over every train in the window.
-		</p>
-		<ol class="board slow">
-			{#each slow as z, i (z.line + z.from + z.to + z.dir)}
-				<li>
-					<span class="rank num">{i + 1}</span>
-					<span class="who">
-						<span class="mark" style:background={trunkColor(z.line)} title={trunkName(z.line)}></span>
-						{name(z.from)} to {name(z.to)}
-						<span class="small muted sub">A good run takes {minSec(z.fast)}, a typical one {minSec(z.typical)}, a slow one {minSec(z.slow)}.</span>
-					</span>
-					<span class="fig num"><span class="bar"><span style:width="{(z.lost_hours / slowMax) * 100}%"></span></span>{thousands(Math.round(z.lost_hours))} h</span>
-				</li>
-			{/each}
-		</ol>
-		<p class="small muted">Run times in minutes and seconds. Hours: train time lost against a good run on that stretch, all trains together.</p>
-	{/if}
+		<h2>Where trains lose time</h2>
+		{#if !slowRows.length}
+			<p class="muted">No stretch of track stood out in this edition.</p>
+		{:else}
+			<p class="small muted">
+				Stretches between two stations where trains most often run slower than a good run, added up over every train in the
+				window. Under each bar: a good run, the typical run (dot) and a slow one, in minutes and seconds.
+			</p>
+			<HBars
+				rows={slowRows}
+				label="Stretches of track by hours lost against a good run"
+				columns={['Stretch', 'Hours lost', 'Good run', 'Typical', 'Slow run']}
+				rangeLabel={(r) => `Good run ${minSec(r.lo)}, typical ${minSec(r.mid)}, slow ${minSec(r.hi)}`}
+			/>
+		{/if}
 
-	<h2>Stations that keep time, and those that don’t</h2>
-	{#if !netw}
-		<p class="muted">{PENDING}</p>
-	{:else}
-		<div class="pair">
-			<div>
-				<h3>Most dependable</h3>
-				<table>
-					<tbody>
-						{#each reliable as r (r.station)}
-							<tr><td>{#if net.stations[r.station]}<a href="#/station/{r.station}">{name(r.station)}</a>{:else}{r.station}{/if}</td><td class="num">{pct(r.share)}</td></tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-			<div>
-				<h3>Least dependable</h3>
-				<table>
-					<tbody>
-						{#each unreliable as r (r.station)}
-							<tr><td>{#if net.stations[r.station]}<a href="#/station/{r.station}">{name(r.station)}</a>{:else}{r.station}{/if}</td><td class="num">{pct(r.share)}</td></tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		</div>
-		<p class="small muted">Share of departures on schedule at each station, all lines and directions. Stations with only a few hundred departures in the window are left out.</p>
-	{/if}
+		<h2>Stations that keep time, and those that don’t</h2>
+		{#if netShare !== null && dependable.length}
+			<p class="small muted">
+				Share of departures on schedule at each station, all lines and directions, against the whole network. The most and least
+				dependable stations with at least a few hundred departures in the window.
+			</p>
+			<DotPlot rows={dependable} avg={netShare} format={pct} label="Station on-schedule share against the network average" />
+		{:else}
+			<p class="muted">Not enough departures recorded yet.</p>
+		{/if}
 
-	<h2>The longest waits at rush hour</h2>
-	{#if !netw}
-		<p class="muted">{PENDING}</p>
-	{:else if !peakWaits.length}
-		<p class="muted">Not enough rush-hour departures recorded yet.</p>
-	{:else}
-		<p class="small muted">Weekdays 7 to 9 am and 4 to 7 pm. The typical gap between trains, and the gap one train in ten leaves behind it.</p>
-		<table>
-			<thead><tr><th>Station</th><th>Typical</th><th>A bad gap</th></tr></thead>
-			<tbody>
-				{#each peakWaits as w (w.station + w.line)}
-					<tr>
-						<td>
-							<span class="mark" style:background={trunkColor(w.line)} title={trunkName(w.line)}></span>
-							{#if net.stations[w.station]}<a href="#/station/{w.station}">{name(w.station)}</a>{:else}{w.station}{/if}
-						</td>
-						<td class="num">{minutes(w.p50)} min</td>
-						<td class="num">{minutes(w.p90)} min</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
+		<h2>The longest waits at rush hour</h2>
+		{#if !waitRows.length}
+			<p class="muted">Not enough rush-hour departures recorded yet.</p>
+		{:else}
+			<p class="small muted">
+				Weekdays 7 to 9 am and 4 to 7 pm. The bar is the typical gap between trains; the line under it runs on to the gap one
+				train in ten leaves behind it.
+			</p>
+			<HBars
+				rows={waitRows}
+				label="Longest typical gaps between trains at rush hour"
+				columns={['Station', 'Typical gap', 'One in ten', 'Line']}
+				max={waitMax}
+				rangeMax={waitMax}
+				rangeLabel={(r) => `One gap in ten reaches ${minutes(r.hi)} min`}
+			/>
+		{/if}
 
-	<h2>Week by week</h2>
-	{#if !netw || weeks.length < 2}
-		<p class="muted">{PENDING}</p>
-	{:else}
-		<p class="small muted">Share of departures on schedule across the network, each week of the window.</p>
-		<ShareLine points={weeks} label="Network share of departures on schedule, week by week" />
-	{/if}
-
-	{:else}
-		<h2>The network in numbers</h2>
-		<p class="muted">
-			Network-wide pages (the busiest stations, when trains keep time, where they lose it, and the fleet) appear after
-			tonight’s data run.
-		</p>
+		<h2>Week by week</h2>
+		{#if weeks.length < 2}
+			<p class="muted">{PENDING}</p>
+		{:else}
+			<p class="small muted">Share of departures on schedule across the network, each week of the window.</p>
+			<TimeSeries points={weeks} label="Network share of departures on schedule, week by week" format={pct} valueName="on schedule" />
+		{/if}
 	{/if}
 
 	<h2>The lines, side by side</h2>
-	{#if !ranking.length}
+	{#if !rankingRows.length}
 		<p class="muted">{ready ? 'No line records yet.' : 'The ranking appears after the first nightly run.'}</p>
 	{:else}
 		<p class="small muted">
-			Last 30 days. On schedule: the share of departures no later than one and a half times the planned gap. End to end: a
-			typical trip from one terminal to the other. Slow trip: how many times longer the slowest one in ten takes.
+			Last 30 days. The bar is the share of departures no later than one and a half times the planned gap; under it, a typical
+			trip from one end of the line to the other.
 		</p>
-		<table>
-			<thead>
-				<tr><th>Line</th><th>On schedule</th><th>End to end</th><th>Slow trip</th></tr>
-			</thead>
-			<tbody>
-				{#each ranking as x (x.t)}
-					<tr>
-						<td class="nm"><span class="mark" style:background={trunkColor(x.t)}></span><button class="linkish" onclick={() => (trendLine = x.t)}>{trunkName(x.t)}</button></td>
-						<td class="num">
-							{#if x.s!.regularity !== null}
-								<span class="bar"><span style:width="{x.s!.regularity * 100}%"></span></span>
-								{Math.round(x.s!.regularity * 100)}%
-							{:else}<span class="muted">No data</span>{/if}
-						</td>
-						<td class="num">{minutes(x.s!.trip)} min</td>
-						<td class="num">{x.s!.spread.toFixed(1)}×</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+		<HBars rows={rankingRows} label="Lines by share of departures on schedule" max={1} columns={['Line', 'On schedule', 'End to end', 'Slow trip']} />
 		{#if trend.length}
-			<h3>{trunkName(trendLine)}, day by day</h3>
-			<p class="small muted">End-to-end trip from {trendEnds}. Dot: typical trip that day. Line up to the slowest one in ten. Tap a line name above to switch.</p>
+			<h3>Day by day</h3>
+			<div class="chips" role="radiogroup" aria-label="Line">
+				{#each ranking as x (x.t)}
+					<button role="radio" aria-checked={trendLine === x.t} onclick={() => (trendLine = x.t)}><span class="mark" style:background={trunkColor(x.t)}></span>{trunkName(x.t)}</button>
+				{/each}
+			</div>
+			<p class="small muted">End-to-end trip from {trendEnds}. Dot: typical trip that day. Line up to the slowest one in ten.</p>
 			<RangeChart rows={trend} label="{trunkName(trendLine)} end-to-end trip time by day" midName="typical" hiName="slow" every={7} />
 		{/if}
 	{/if}
@@ -419,53 +516,35 @@
 	<h2>Elevators out the longest</h2>
 	{#if !elevators}
 		<p class="muted">{ready ? 'No elevator records in this edition.' : 'The league table appears after the first nightly run.'}</p>
-	{:else if !lifts.length}
+	{:else if !liftRows.length && !allWindow.length}
 		<p class="muted">No elevator outages recorded in the last {elevators.days} days.</p>
 	{:else}
-		<p class="small muted">Hours with at least one elevator out of service, last {elevators.days} days.</p>
-		<table>
-			<thead>
-				<tr><th>Station</th><th>Hours out</th><th>Outages</th></tr>
-			</thead>
-			<tbody>
-				{#each lifts as l (l.station)}
-					<tr>
-						<td>{#if net.stations[l.station]}<a href="#/station/{l.station}">{name(l.station)}</a>{:else}{l.station}{/if}</td>
-						<td class="num">
-							<span class="bar"><span style:width="{(l.hours / liftMax) * 100}%"></span></span>
-							{Math.round(l.hours)}
-						</td>
-						<td class="num">{l.outages}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+		{#if allWindow.length}
+			<p class="lead">
+				{allWindow.length === 1 ? `${name(allWindow[0].station)} had` : `${allWindow.length} stations had`} an elevator out of service for
+				all {elevators.days} days.
+			</p>
+			{#if allWindow.length > 1}
+				<details class="small">
+					<summary class="muted">Which stations</summary>
+					<p>{allWindow.map((l) => name(l.station)).sort().join(', ')}.</p>
+				</details>
+			{/if}
+		{/if}
+		{#if liftRows.length}
+			<p class="small muted">{allWindow.length ? 'The rest, by' : 'Stations by'} hours with at least one elevator out of service, last {elevators.days} days.</p>
+			<HBars rows={liftRows} label="Stations by hours with an elevator out" columns={['Station', 'Hours out', 'Outages']} />
+		{/if}
 	{/if}
 
-	{#if !netw}
-		<!-- Mentioned with the network pages above. -->
-	{:else if !hasFleet}
+	{#if netw}
 		<h2>The fleet</h2>
-		<p class="muted">The records in this edition don’t name the cars, so the fleet count will come later.</p>
-	{:else}
-		<h2>The fleet</h2>
-		<p class="small muted">
-			Trains counted by the number of the car at the front; cars counted one by one where the records list every car. The
-			busiest car is the one that led the most trips.
-		</p>
-		<table>
-			<thead><tr><th>Line</th><th>Trains</th><th>Cars</th><th>Busiest car</th></tr></thead>
-			<tbody>
-				{#each fleet as [t, f] (t)}
-					<tr>
-						<td><span class="mark" style:background={trunkColor(t)}></span>{trunkName(t)}</td>
-						<td class="num">{f.trains ?? ''}</td>
-						<td class="num">{f.cars ?? ''}</td>
-						<td>{#if f.top_train}<span class="num">{f.top_train.label}</span> <span class="muted small">({thousands(f.top_train.trips)} trips)</span>{/if}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+		{#if !hasFleet}
+			<p class="muted">The records in this edition don’t name the cars, so the fleet count will come later.</p>
+		{:else}
+			<p class="small muted">Cars counted one by one where the records list every car in a train; trains counted by the car at the front.</p>
+			<HBars rows={fleetRows} label="Cars seen on each line" columns={['Line', 'Seen', 'Trains', 'Busiest car']} />
+		{/if}
 	{/if}
 
 	<h2 class="plan">Plan a trip</h2>
@@ -551,26 +630,7 @@
 
 	<h3>Spacing between trains, right now</h3>
 	<p class="small muted">Estimated from the trains reporting this minute and a typical end-to-end run. Shorter is better.</p>
-	<table>
-		<thead>
-			<tr><th></th><th>Line</th><th>Trains</th><th>About every</th></tr>
-		</thead>
-		<tbody>
-			{#each spacing as x (x.r.id)}
-				<tr>
-					<td><Chip id={x.r.id} /></td>
-					<td>{x.r.name}</td>
-					<td class="num">{x.trains}</td>
-					<td class="num">
-						{#if x.gap}
-							<span class="bar"><span style:width="{(x.gap / spacingMax) * 100}%" style:background={x.r.color}></span></span>
-							{x.gap} min
-						{:else}<span class="muted">No trains</span>{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
+	<HBars rows={spacingRows} label="Estimated minutes between trains on each line right now" columns={['Line', 'About every', 'Trains']} />
 </section>
 
 <style>
@@ -626,51 +686,6 @@
 		background: var(--ink);
 		color: var(--paper);
 	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	th {
-		text-align: left;
-		font-family: var(--display);
-		font-weight: 700;
-		color: var(--ink-2);
-		padding: 4px 6px;
-		border-bottom: 2px solid var(--ink);
-	}
-	td {
-		padding: 7px 6px;
-		border-bottom: 1px solid var(--rule);
-	}
-	td.num {
-		white-space: nowrap;
-	}
-	td.nm {
-		white-space: nowrap;
-	}
-	h2 + p + table + h3,
-	table + h3 {
-		margin-top: 22px;
-	}
-	td:first-child:has(:global(.chip)) {
-		width: 2.6em;
-	}
-	.bar {
-		display: inline-block;
-		width: 64px;
-		height: 8px;
-		background: var(--paper-2);
-		border-radius: 4px;
-		overflow: hidden;
-		vertical-align: middle;
-		margin-right: 6px;
-	}
-	.bar span {
-		display: block;
-		height: 100%;
-		background: var(--brass);
-		border-radius: 4px;
-	}
 	.ledger {
 		margin: 8px 0 0;
 		border-top: 2px solid var(--ink);
@@ -711,45 +726,6 @@
 		font-family: var(--display);
 		font-size: 1.2rem;
 	}
-	.board {
-		list-style: none;
-		padding: 0;
-		margin: 8px 0 0;
-		border-top: 2px solid var(--ink);
-	}
-	.board li {
-		display: grid;
-		grid-template-columns: 1.8em minmax(0, 1fr) auto;
-		gap: 8px;
-		align-items: baseline;
-		padding: 7px 0;
-		border-bottom: 1px solid var(--rule);
-	}
-	.rank {
-		font-family: var(--display);
-		font-weight: 700;
-		color: var(--ink-2);
-	}
-	.who {
-		min-width: 0;
-	}
-	.sub {
-		display: block;
-		margin-top: 2px;
-	}
-	.fig {
-		white-space: nowrap;
-		text-align: right;
-	}
-	.fig .bar {
-		width: 48px;
-	}
-	.marks {
-		display: inline-flex;
-		gap: 3px;
-		margin-left: 6px;
-		vertical-align: middle;
-	}
 	.mark {
 		display: inline-block;
 		width: 9px;
@@ -758,22 +734,6 @@
 		margin-right: 5px;
 		vertical-align: middle;
 		box-shadow: 0 0 0 1px var(--paper);
-	}
-	.marks .mark {
-		margin-right: 0;
-	}
-	.pair {
-		display: grid;
-		grid-template-columns: 1fr;
-		gap: 4px 20px;
-	}
-	@media (min-width: 560px) {
-		.pair {
-			grid-template-columns: 1fr 1fr;
-		}
-	}
-	.pair h3 {
-		margin: 10px 0 4px;
 	}
 	h2.plan {
 		margin-top: 2.2em;
@@ -786,15 +746,33 @@
 		font-size: 1.05rem;
 		margin: 14px 0 4px;
 	}
-	.linkish {
-		border: 0;
-		background: none;
-		padding: 0;
-		font: inherit;
-		color: inherit;
-		text-decoration: underline;
-		text-decoration-color: var(--brass);
-		text-underline-offset: 3px;
+	.spark {
+		margin-right: 8px;
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin: 4px 0 8px;
+	}
+	.chips button {
+		border: 2px solid var(--ink);
+		background: var(--paper);
+		border-radius: 999px;
+		padding: 5px 12px;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 0.95rem;
 		cursor: pointer;
+	}
+	.chips button[aria-checked='true'] {
+		background: var(--ink);
+		color: var(--paper);
+	}
+	.chips .mark {
+		margin-right: 6px;
+	}
+	h3 {
+		margin-top: 18px;
 	}
 </style>
