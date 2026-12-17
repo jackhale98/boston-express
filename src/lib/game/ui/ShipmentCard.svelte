@@ -27,6 +27,15 @@
 	const statusClass = $derived(p ? p.status : 'ontrack');
 	/** What happened when the player asked for another way: said right here, not somewhere off screen. */
 	let rerouteNote = $state('');
+	// The price of another way, worked out before the player commits: half the new route's tariff.
+	const canReroute = $derived(!!sh.stranded || (p?.status === 'late' && sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
+	const reroutePrice = $derived.by(() => {
+		if (!canReroute) return null;
+		void live.vehicles;
+		const after = game.preview({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes });
+		const now = after?.shipments.find((x) => x.id === sh.id);
+		return now ? Math.max(0, now.tariff - sh.tariff) : null;
+	});
 	function tryReroute() {
 		rerouteNote = game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })
 			? ''
@@ -88,9 +97,9 @@
 
 	{#if sh.stranded}
 		<p class="held">{sh.stranded}</p>
-		<button class="btn small" onclick={tryReroute}>Reroute around it</button>
+		<button class="btn small" onclick={tryReroute}>Reroute around it{#if reroutePrice !== null} for ${reroutePrice}{/if}</button>
 	{:else if p?.status === 'late' && sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')}
-		<button class="btn small" onclick={tryReroute}>Try another way</button>
+		<button class="btn small" onclick={tryReroute}>Try another way{#if reroutePrice !== null} for ${reroutePrice}{/if}</button>
 	{/if}
 	{#if rerouteNote}<p class="reroute-note" role="status">{rerouteNote}</p>{/if}
 </article>

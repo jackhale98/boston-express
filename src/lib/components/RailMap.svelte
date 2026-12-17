@@ -558,7 +558,7 @@
 
 		{#each trains as t (t.v.id)}
 			{#if t.cargo || (!quiet && (!t.bus || near || t.v.routeId === line))}
-				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)">
+				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)" opacity={line && !t.cargo && t.v.routeId !== line ? 0.3 : undefined}>
 					<circle
 						r={(t.cargo ? 5 : t.bus ? 2.4 : view.w > 80 ? 2.6 : 3.6) * upp}
 						class="lamp"

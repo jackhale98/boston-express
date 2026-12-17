@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { followId } from '#lib/goto.ts';
 	import { page } from '$app/state';
 	import { onDestroy } from 'svelte';
 	import { get, indexIncluded, relId } from '#lib/api.svelte.ts';
@@ -15,6 +16,7 @@
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
 	const station = $derived(net.stations[id]);
+	$effect(() => followId(id, !!station));
 
 	interface Dep {
 		/** The trip: a live prediction and the timetable entry for the same trip are one departure. */

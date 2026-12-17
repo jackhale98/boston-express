@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { followId } from '#lib/goto.ts';
 	import { page } from '$app/state';
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap from '#lib/components/RailMap.svelte';
@@ -9,6 +10,7 @@
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
 	const route = $derived(routeById(net, id));
+	$effect(() => followId(id, !!route));
 	const alerts = $derived(serviceAlerts(live.alerts, id));
 	const trains = $derived(Object.values(live.vehicles).filter((v) => v.routeId === id));
 	const stations = $derived(Object.values(net.stations).filter((s) => s.routes.includes(id)).map((s) => s.id));

@@ -172,6 +172,19 @@ class Game {
 		return true;
 	}
 
+	/** What an action would do, without doing it: the state after it, or null if it would be refused. */
+	preview(ev: GameEvent): GameState | null {
+		const c = this.ctx();
+		if (!c || !this.state) return null;
+		if (ev.type !== 'tick' && ev.type !== 'catchup' && !ev.city && c.city.id !== this.state.city) ev = { ...ev, city: c.city.id };
+		try {
+			return settle($state.snapshot(this.state) as GameState, ev, c);
+		} catch (e) {
+			if (e instanceof GameError) return null;
+			throw e;
+		}
+	}
+
 	accept(contract: Contract, option: RouteOption) {
 		return this.dispatch({ type: 'accept', contract, option, alerts: live.alerts });
 	}
