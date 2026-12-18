@@ -110,6 +110,8 @@ export interface Shipment {
 	acceptedAt: number;
 	tariff: number;
 	window: number; // full-pay window after upgrades and conditions
+	/** Minutes added to the window for trouble already on the lines when it was taken. */
+	allowance?: number;
 	payMul: number; // conditions when accepted (rush hour, snow, late night)
 	lots: Lot[];
 	status: 'active' | 'delivered';

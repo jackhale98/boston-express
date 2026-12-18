@@ -16,6 +16,7 @@ import {
 	migrate,
 	newGame,
 	optionsForContract,
+	disruptionAllowance,
 	noRoute,
 	type NoRoute,
 	projection,
@@ -216,6 +217,13 @@ class Game {
 		const c = this.ctx();
 		if (!c || !this.state) return [];
 		return optionsForContract(this.state, c, contract, live.alerts);
+	}
+
+	/** Extra minutes the job would get for trouble already on the lines, if taken now. */
+	allowance(contract: Contract): { minutes: number; lines: string[] } | null {
+		const c = this.ctx();
+		if (!c || !this.state) return null;
+		return disruptionAllowance(this.state, c, contract, live.alerts);
 	}
 
 	/** Why a job has no route (something to buy or earn, or trouble on the lines), and the way it would go. */

@@ -2,7 +2,7 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
-import { type PlanOptions, type RouteOption, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween } from '../routing.ts';
+import { type PlanOptions, type RouteOption, legRouteIds, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -65,6 +65,37 @@ export function routeOptionsFor(
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []) {
 	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via);
+}
+
+/** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */
+const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE']);
+
+/**
+ * Extra minutes for trouble already on the lines when a job is taken: how much longer its quickest way
+ * is today than it would be without it, never more than the window itself. Trouble that starts after
+ * the job is taken earns nothing: that is the risk the company runs. Rescue jobs are priced around the
+ * trouble already.
+ */
+export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): { minutes: number; lines: string[] } | null {
+	if (c.rescue || c.carry) return null;
+	const blocking = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && BLOCKING.has(a.effect));
+	if (!blocking.length) return null;
+	const today = optionsForContract(s, ctx, c, blocking);
+	const usual = optionsForContract(s, ctx, c, []);
+	if (!today.length || !usual.length) return null;
+	const quickest = (o: RouteOption[]) => o.reduce((a, b) => (b.minutes < a.minutes ? b : a));
+	const was = quickest(usual);
+	const minutes = Math.min(c.windowMin, Math.round(quickest(today).minutes - was.minutes));
+	if (minutes < 3) return null;
+	const used = new Set(was.legs.flatMap((l) => legRouteIds(l)));
+	const lines = [...new Set(blocking.flatMap((a) => a.routes).filter((r) => used.has(r)))];
+	return { minutes, lines };
+}
+
+/** What the extra minutes are for: the lines in trouble, or the closures when no one line is to blame. */
+export function allowanceWhy(ctx: Pick<Ctx, 'net'>, lines: string[]): string {
+	const names = lines.slice(0, 2).map((r) => ctx.net.routes.find((x) => x.id === r)?.name ?? r);
+	return names.length ? `trouble on the ${names.join(' and ')}` : 'today’s closures';
 }
 
 /** Late in the evening, a route that runs past the last trains carries that risk, plainly. */

@@ -38,7 +38,8 @@
 		type NoRoute,
 		type Rules,
 		type UpgradeKey,
-		whereIs
+		whereIs,
+		allowanceWhy
 	} from '#lib/game/engine.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
@@ -209,6 +210,7 @@
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
 	let why = $state<NoRoute | null>(null);
+	let allowed = $state<{ minutes: number; lines: string[] } | null>(null);
 	let choice = $state(0);
 	const openContract = $derived(available.find((c) => c.id === open));
 	function planFor(c: Contract) {
@@ -219,6 +221,7 @@
 		open = c.id;
 		opts = game.options(c);
 		why = opts.length ? null : game.noRoute(c);
+		allowed = opts.length ? game.allowance(c) : null;
 		choice = 0;
 	}
 	/** The office's own tabs swap with the same short fade as pages, keeping the section in view. */
@@ -757,15 +760,17 @@
 							</span>
 						</button>
 						{#if isOpen}
+							{@const win = c.windowMin + (allowed?.minutes ?? 0)}
 							<div class="ticket">
 								<p>
 									<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
 										<a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
-									<span class="muted">{CARGO[c.kind].label}, full pay within {c.windowMin} min.</span>
+									<span class="muted">{CARGO[c.kind].label}, full pay within {win} min.</span>
 								</p>
+								{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed.lines)}.</p>{/if}
 								{#if opts[choice]}
-									{@const spare = c.windowMin - opts[choice].minutes}
-									<div class="spare-bar" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / c.windowMin) * 100)}%"></span></div>
+									{@const spare = win - opts[choice].minutes}
+									<div class="spare-bar" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
 									<p class="small muted">{spare >= 0 ? `About ${spare} min to spare on this route.` : `This route runs about ${-spare} min past the window.`}</p>
 								{/if}
 								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
@@ -801,7 +806,7 @@
 												<span class="num">~{o.minutes} min</span>
 												<span class="num">${o.tariff}</span>
 												<span class="small meta"
-													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin)}.
+													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin + (allowed?.minutes ?? 0))}.
 													<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
 													{#if o.lastCall}
 														<span class="lastcall"

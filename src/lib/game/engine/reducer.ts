@@ -3,6 +3,7 @@ import { branchCost, officeCost, totalUpkeep } from '../company.ts';
 import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
+import { allowanceWhy, disruptionAllowance } from './planning.ts';
 import { hasBranch } from './pay.ts';
 import { afterChange } from './progress.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
@@ -70,7 +71,18 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (c.booking) loadTaken(s, c);
 			if (s.taken.length > 200) s.taken = s.taken.slice(-200);
 			startShipment(s, ctx, c, option, tariff, conditions(ctx.now, alerts), alerts);
-			log(s, ctx, 'took', `Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.`, `S${s.seq}`);
+			const extra = disruptionAllowance(s, ctx, c, alerts);
+			if (extra) {
+				s.shipments[0].window += extra.minutes;
+				s.shipments[0].allowance = extra.minutes;
+			}
+			log(
+				s,
+				ctx,
+				'took',
+				`Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.${extra ? ` ${extra.minutes} extra minutes allowed for ${allowanceWhy(ctx, extra.lines)}.` : ''}`,
+				`S${s.seq}`
+			);
 			break;
 		}
 		case 'reroute': {
@@ -205,3 +217,4 @@ function needsFeature(city: CityPack, f: Feature, what: string): string {
 export function fmtHour(h: number) {
 	return h === 0 ? 'midnight' : h < 12 ? `${h} am` : h === 12 ? 'noon' : `${h - 12} pm`;
 }
+
