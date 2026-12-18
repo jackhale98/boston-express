@@ -36,6 +36,9 @@ class Music {
 	private bus: GainNode | null = null;
 	private buffers = new Map<string, { buf: AudioBuffer; used: number }>();
 	private loading = new Map<string, Promise<AudioBuffer | null>>();
+	// The files themselves (about 1.5 MB each), kept once fetched: decoding is quick, the download is what lags.
+	private bytes = new Map<string, Promise<ArrayBuffer>>();
+	private prefetched = false;
 	private playing: { version: Version; src: AudioBufferSourceNode; g: GainNode } | null = null;
 	private t0: number | null = null;
 	private want: Version = 'office';
@@ -109,6 +112,7 @@ class Music {
 		this.playing = this.start(buf, version);
 		if (was) this.fadeOut(was);
 		this.whistleOnceADay();
+		this.prefetch();
 	}
 
 	private audio(): AudioContext | null {
@@ -133,10 +137,9 @@ class Music {
 		}
 		let p = this.loading.get(name);
 		if (!p) {
-			// The edition in the query, so a re-recorded file isn't served from an old cache.
-			p = fetch(new URL(`music/${name}.${this.ext}?v=${MUSIC_EDITION}`, document.baseURI))
-				.then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-				.then((data) => this.ctx!.decodeAudioData(data))
+			p = this.fetchBytes(name)
+				// Decoding takes the buffer over, so decode a copy and keep the file for next time.
+				.then((data) => this.ctx!.decodeAudioData(data.slice(0)))
 				.then((buf) => {
 					this.buffers.set(name, { buf, used: Date.now() });
 					return buf;
@@ -146,6 +149,31 @@ class Music {
 			this.loading.set(name, p);
 		}
 		return p;
+	}
+
+	private fetchBytes(name: string): Promise<ArrayBuffer> {
+		let p = this.bytes.get(name);
+		if (!p) {
+			// The edition in the query, so a re-recorded file isn't served from an old cache.
+			p = fetch(new URL(`music/${name}.${this.ext}?v=${MUSIC_EDITION}`, document.baseURI)).then((r) =>
+				r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))
+			);
+			p.catch(() => this.bytes.delete(name)); // a failed fetch is tried again next time
+			this.bytes.set(name, p);
+		}
+		return p;
+	}
+
+	/**
+	 * Once the music is playing, fetch the other versions quietly, so the first switch to each is as quick as
+	 * any later one, whether by a tab or by a link from a job.
+	 */
+	private prefetch() {
+		if (this.prefetched) return;
+		this.prefetched = true;
+		setTimeout(() => {
+			for (const v of ['office', 'line', 'ledger'] as Version[]) void this.fetchBytes(`stand-clear-${v}`).catch(() => {});
+		}, 4000);
 	}
 
 	/** One clock for every version: a new one starts where the loop has got to, fading in. */
