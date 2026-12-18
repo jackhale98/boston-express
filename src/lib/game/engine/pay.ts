@@ -3,16 +3,18 @@ import { BRANCH_PAY, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
 import { perks } from './career.ts';
 import { type CityPack, cityPack, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { WALK } from '../routing.ts';
-import { CARGO, crackShare, onTimeBonus, payFloor, refundShare } from './tuning.ts';
+import { CARGO, crackShare, EARLY, LATE, onTimeBonus, payFloor, refundShare } from './tuning.ts';
 import type { Contract, GameState, Shipment } from './types.ts';
 
 // ---------- pay ----------
 
-/** Full pay (plus on-time bonus) inside the window, then a straight decline to the floor. */
+/** Full pay (plus on-time bonus, and a little more well inside the window) inside it, then a straight decline to the floor. */
 export function timeFactor(elapsedMin: number, windowMin: number, bonus: number, floor = 0.25, decay = 2): number {
+	if (elapsedMin <= windowMin * EARLY.within) return 1 + bonus + EARLY.bonus;
 	if (elapsedMin <= windowMin) return 1 + bonus;
 	const over = (elapsedMin - windowMin) / (decay * windowMin);
-	return Math.max(floor, 1 - (1 - floor) * over);
+	const start = Math.max(floor, 1 - LATE.drop);
+	return Math.max(floor, start - (start - floor) * over);
 }
 
 /** What a job pays at full speed. A company with the city's rescue division gets more for rescues. */

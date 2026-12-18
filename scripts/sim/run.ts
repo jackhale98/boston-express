@@ -5,6 +5,11 @@ import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, l
 import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
+	porterShare,
+	WINDOW,
+	PORTER_SHARE,
+	EARLY,
+	LATE as LATE_PAY,
 	basePay,
 	careerProfit,
 	careerRank,
@@ -42,6 +47,12 @@ import { cityNet } from './city.ts';
 import { scheduleDay, useNetwork, vehiclesAt } from './trains.ts';
 
 const DAYS = Number(process.argv[2] ?? 14);
+// Window tuning to try: WIN_MUL=0.95 WIN_ADD=2 PORTER_SHARE=0.5 EARLY_BONUS=0.1 (see engine/tuning.ts).
+if (process.env.WIN_MUL) WINDOW.mul = Number(process.env.WIN_MUL);
+if (process.env.WIN_ADD) WINDOW.add = Number(process.env.WIN_ADD);
+if (process.env.PORTER_SHARE) PORTER_SHARE.share = Number(process.env.PORTER_SHARE);
+if (process.env.EARLY_BONUS) EARLY.bonus = Number(process.env.EARLY_BONUS);
+if (process.env.LATE_DROP) LATE_PAY.drop = Number(process.env.LATE_DROP);
 /** LATE=1 adds a short last-call session just before the trains stop. */
 const LATE = process.env.LATE === '1';
 /** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
@@ -83,18 +94,71 @@ function rng(seed: number) {
 }
 
 // ---------- bots ----------
-type Strategy = 'fastest' | 'cheapest' | 'safest' | 'value';
+/** standard: plays as most people do, the quickest standard-service route every time, no thought for risk. */
+/** careful: thinks it over: weighs each way's chance of making the window (its risk and its spare minutes) against its price. */
+/**
+ * How a thinking player reads the cards: the cheapest way that leaves six minutes in hand
+ * (DIAG runs: that is nearly always enough, fewer is a coin toss weighted to on time), else the one with most in hand.
+ * value: the minutes in hand of the way it would take.
+ */
+function carefulPick(opts: RouteOption[], c: Contract, state?: GameState) {
+	const spare = (o: RouteOption) => c.windowMin - (state ? porterShare(state, o) : 0) - o.minutes;
+	const comfy = opts.filter((o) => spare(o) >= 6).sort((a, b) => a.tariff - b.tariff);
+	const o = comfy[0] ?? [...opts].sort((a, b) => spare(b) - spare(a))[0];
+	return { o, value: spare(o) };
+}
+/** DIAG=1: each job's promised minutes and window as taken, to set against how it really went. */
+const predicted = new Map<string, { service: string; minutes: number; legs: number; window: number; risk: number }>();
+function diag(s: GameState) {
+	const by = new Map<string, { n: number; late: number; over: number[] }>();
+	for (const l of s.ledger) {
+		const p = predicted.get(l.contractId);
+		if (!p) continue;
+		for (const k of [p.service, `${p.legs} leg${p.legs > 1 ? 's' : ''}`]) {
+			const g = by.get(k) ?? by.set(k, { n: 0, late: 0, over: [] }).get(k)!;
+			g.n++;
+			if (!l.onTime) g.late++;
+			g.over.push(l.minutes - p.minutes);
+		}
+	}
+	const spareBy = new Map<string, { n: number; ok: number }>();
+	for (const l of s.ledger) {
+		const p = predicted.get(l.contractId);
+		if (!p) continue;
+		const sp = p.window - p.minutes;
+		const k = sp < 0 ? '<0' : sp < 3 ? '0-3' : sp < 6 ? '3-6' : sp < 10 ? '6-10' : sp < 15 ? '10-15' : '15+';
+		const kr = `${k} risk${p.risk < 0.1 ? '<.1' : p.risk < 0.2 ? '<.2' : '.2+'}`;
+		for (const kk of [k, kr]) {
+			const g = spareBy.get(kk) ?? spareBy.set(kk, { n: 0, ok: 0 }).get(kk)!;
+			g.n++;
+			if (l.onTime) g.ok++;
+		}
+	}
+	for (const [k, g] of [...spareBy].sort()) console.log(`  spare ${k}: ${g.n} jobs, ${Math.round((100 * g.ok) / g.n)}% on time`);
+	for (const [k, g] of by) {
+		const o = [...g.over].sort((a, b) => a - b);
+		console.log(`  diag ${k}: ${g.n} jobs, ${Math.round((100 * g.late) / g.n)}% late; actual minus promised: median ${Math.round(o[o.length >> 1])}, 90th ${Math.round(o[Math.floor(o.length * 0.9)])}`);
+	}
+}
+type Strategy = 'fastest' | 'cheapest' | 'safest' | 'value' | 'standard' | 'careful';
 const PRIORITY: Record<Strategy, UpgradeKey[]> = {
 	fastest: ['porters', 'depot', 'telegraph', 'wagons', 'charters', 'cold', 'hoist', 'insurance'],
 	cheapest: ['depot', 'porters', 'charters', 'insurance', 'wagons', 'telegraph', 'cold', 'hoist'],
 	safest: ['insurance', 'porters', 'depot', 'wagons', 'hoist', 'telegraph', 'cold', 'charters'],
-	value: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters']
+	value: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
+	standard: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
+	careful: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters']
 };
-function pickOption(st: Strategy, opts: RouteOption[], c: Contract): RouteOption {
+function pickOption(st: Strategy, opts: RouteOption[], c: Contract, state?: GameState): RouteOption {
 	const by = (f: (o: RouteOption) => number) => [...opts].sort((a, b) => f(a) - f(b))[0];
 	if (st === 'fastest') return by((o) => o.minutes);
 	if (st === 'cheapest') return by((o) => o.tariff);
 	if (st === 'safest') return by((o) => o.risk);
+	if (st === 'careful') return carefulPick(opts, c, state).o;
+	if (st === 'standard') {
+		const std = opts.filter((o) => o.service === 'standard');
+		return [...(std.length ? std : opts)].sort((a, b) => a.minutes - b.minutes)[0];
+	}
 	return by((o) => -(basePay(c, CITY) * (o.minutes <= c.windowMin ? 1.2 : 0.7) * (1 - o.risk * 0.6) - o.tariff));
 }
 
@@ -313,12 +377,21 @@ function play(st: Strategy, seed: number): Result {
 						(!c.open || (now >= c.open[0] && now <= c.open[1]))
 				)
 				.sort((a, b) => worth(b) - worth(a));
+			if (st === 'careful') {
+				// Looks over the best few jobs and takes the one worth most once its odds are counted.
+				const looked = avail.slice(0, 6).map((c) => ({ c, opts: optionsForContract(s, ctx(now), c, live) })).filter((x) => x.opts.length);
+				// Passes over a job with no way to make it in time while a better-timed one is on the board.
+				const ranked = looked.map((x) => ({ c: x.c, ...carefulPick(x.opts, x.c, s) }));
+				const fine = ranked.filter((r) => r.value >= 3);
+				avail.splice(0, avail.length, ...(fine.length ? fine : ranked).map((r) => r.c));
+			}
 			for (const c of avail) {
 				const opts = optionsForContract(s, ctx(now), c, live);
 				if (!opts.length) continue;
-				const o = pickOption(st, opts, c);
+				const o = pickOption(st, opts, c, s);
 				if (o.tariff > s.cash) continue;
 				if (apply({ type: 'accept', contract: c, option: o, alerts: live }, now)) {
+					if (process.env.DIAG) predicted.set(c.id, { service: o.service, minutes: o.minutes, legs: o.legs.length, window: s.shipments.find((x) => x.contract.id === c.id)?.window ?? c.windowMin, risk: o.risk });
 					choose();
 					modeOf.set(c.id, o.legs.some((l) => l.mode === 'ferry') ? 'boat' : o.legs.some((l) => l.mode === 'bus') ? 'bus' : 'rail');
 				if (lateSession && now >= lateSession[0]) res.lateTaken.push(c.id);
@@ -365,6 +438,10 @@ function play(st: Strategy, seed: number): Result {
 	res.career = careerRank(careerProfit(s)).rank.name;
 	res.milestones = s.milestones.map((m) => m.id);
 	res.events = s.ledger.filter((l) => l.event).length;
+	if (process.env.DIAG) {
+		console.log(`  [${st}] promised against actual:`);
+		diag(s);
+	}
 	const lateRows = s.ledger.filter((l) => res.lateTaken.includes(l.contractId));
 	if (res.lateTaken.length)
 		console.log(

@@ -10,7 +10,7 @@ import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
-import { CARGO, capacity, handlingMinutes, hoistMinutes, walkRadius } from './tuning.ts';
+import { BASE_HANDLING, CARGO, capacity, handlingMinutes, hoistMinutes, PORTER_SHARE, walkRadius } from './tuning.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -243,11 +243,22 @@ function firstHandling(s: GameState, c: Contract, option: RouteOption, now: numb
 	return minutes > 0 ? { state: 'handling', readyAt: now + minutes * 60_000 } : { state: 'waiting', readyAt: now };
 }
 
+/**
+ * Windows are built on 3-minute changes. A company whose porters change quicker keeps half the time they
+ * save as spare and gives the other half back: upgrades still buy time, without making every job easy.
+ */
+export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>): number {
+	const saved = Math.max(0, BASE_HANDLING - handlingMinutes(s.upgrades.porters));
+	const changes = option.legs.filter((l) => l.routeId !== WALK).length - 1;
+	return Math.max(0, changes) * saved * PORTER_SHARE.share;
+}
+
 export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
 	const m = combine(conds);
 	let window = c.windowMin * m.windowMul;
 	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * s.upgrades.cold;
 	if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) window *= 1.1;
+	window -= porterShare(s, option);
 	const id = `S${++s.seq}`;
 	s.shipments.unshift({
 		id,

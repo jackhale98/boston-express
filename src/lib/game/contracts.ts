@@ -2,7 +2,7 @@
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
-import { CARGO, RUSH, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { CARGO, RUSH, WINDOW, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
@@ -122,7 +122,7 @@ function make(
 		to,
 		km: kmBetween(net, from, to),
 		bestMin: best,
-		windowMin: Math.round(best * (extra.rescue ? 1.8 : spec.window) + 4),
+		windowMin: Math.round(best * (extra.rescue ? 1.8 : spec.window * WINDOW.mul) + WINDOW.add),
 		rate: spec.rate,
 		client: clientFor(net, r, kind),
 		...extra

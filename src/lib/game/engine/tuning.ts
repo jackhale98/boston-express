@@ -105,3 +105,20 @@ export const NO_UPGRADES: Upgrades = { porters: 0, depot: 0, telegraph: 0, insur
 
 /** How sure the estimate is: a wide band without a telegraph office, tighter with each level. */
 export const etaSpread = (telegraph: number) => [0.35, 0.2, 0.15, 0.12, 0.1, 0.08][Math.min(5, telegraph)];
+
+// ---------- how tight the windows are ----------
+/**
+ * A job's full-pay window: its best time by the real timetable (weekday midday, 3-minute changes) times its
+ * cargo's allowance, times `mul`, plus `add` minutes. Tuned in the simulator so that taking the quickest
+ * standard route without a thought lands on time about four times in five, and choosing well (a sure line,
+ * priority at a tight change) nearly always. Mutable only so the simulator can try settings.
+ */
+export const WINDOW = { mul: 0.9, add: 0 };
+/** Changes the company's own porters make quicker than the 3 minutes windows assume: this share of the time saved is taken off the window, the rest kept as spare time. */
+export const PORTER_SHARE = { share: 0.5 };
+/** Delivered with at least this share of the window unused: a bonus on top of on-time pay. */
+export const EARLY = { within: 0.75, bonus: 0.1 };
+/** Missing the window costs this share of the pay at once, before the slide toward the floor. */
+export const LATE = { drop: 0.15 };
+/** The 3-minute change the windows are built on. */
+export const BASE_HANDLING = 3;

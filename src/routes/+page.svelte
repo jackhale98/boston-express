@@ -39,6 +39,7 @@
 		type UpgradeKey,
 		whereIs,
 		allowanceWhy,
+		porterShare,
 		type Allowance
 	} from '#lib/game/engine.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
@@ -808,7 +809,7 @@
 							</span>
 						</button>
 						{#if isOpen}
-							{@const win = c.windowMin + (allowed?.minutes ?? 0)}
+							{@const win = Math.round(c.windowMin + (allowed?.minutes ?? 0) - (s && opts[choice] ? porterShare(s, opts[choice]) : 0))}
 							<div class="ticket">
 								<p>
 									<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
@@ -854,7 +855,7 @@
 												<span class="num">~{o.minutes} min</span>
 												<span class="num">${o.tariff}</span>
 												<span class="small meta"
-													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin + (allowed?.minutes ?? 0))}.
+													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin + (allowed?.minutes ?? 0) - (s ? porterShare(s, o) : 0))}.
 													<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
 													{#if o.lastCall}
 														<span class="lastcall"

@@ -5,6 +5,7 @@ import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../n
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
 import { bandAt, headway, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
+import { EARLY } from './engine/tuning.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -645,7 +646,9 @@ export function tradeoffWords(o: RouteOption, all: RouteOption[], windowMin: num
 	}
 	const spare = windowMin - o.minutes;
 	if (spare < 0) parts.push('too slow for full pay');
-	else if (spare < Math.max(3, windowMin * 0.12) || o.risk >= 0.3) parts.push('may miss full pay');
+	// Under about six minutes in hand, an ordinary hold-up is enough to miss (the simulator's record).
+	else if (spare < Math.max(6, windowMin * 0.12) || o.risk >= 0.3) parts.push('may miss full pay');
+	else if (spare >= windowMin * (1 - EARLY.within)) parts.push(`about ${spare} min to spare, early enough for the bonus`);
 	else parts.push(`about ${spare} min to spare`);
 	const s = parts.join(', ');
 	return s.charAt(0).toUpperCase() + s.slice(1);
