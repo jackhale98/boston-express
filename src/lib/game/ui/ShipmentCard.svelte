@@ -5,6 +5,7 @@
 	import { network } from '../../network.svelte';
 	import { passport } from '../../passport.svelte';
 	import { cargoTitle } from '../engine/messenger';
+	import { WALK } from '../routing';
 	import { game } from '../store.svelte';
 	import { activeMinutes, CARGO, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
@@ -48,6 +49,36 @@
 			? Math.max(0, Math.round((sh.carry.deadline - now) / 60_000))
 			: Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
 	});
+	// Which train the player is on: trains on the job's remaining lines, at or past where that line is boarded
+	// and short of where it's left, nearest the boarding first. Saying so lets the job be followed like any other.
+	const riding = $derived(sh.lots.find((l) => l.vehicleId && l.vehicleId !== 'messenger'));
+	const trainsHere = $derived.by(() => {
+		void live.updatedAt;
+		if (sh.carry?.stage !== 'riding') return [];
+		const lot = sh.lots[0];
+		const out: { id: string; label: string; routeId: string; text: string; rank: number }[] = [];
+		lot.legs.forEach((leg, j) => {
+			if (j < lot.leg || leg.routeId === WALK) return;
+			for (const v of Object.values(live.vehicles)) {
+				if (v.routeId !== leg.routeId || !v.stop) continue;
+				const i = leg.stops.indexOf(v.stop);
+				if (i < 0 || i >= leg.stops.length - 1) continue;
+				const line = net.routes.find((r) => r.id === v.routeId)?.name ?? v.routeId;
+				out.push({ id: v.id, label: v.label, routeId: v.routeId, text: `${line} ${v.label} to ${v.headsign || '?'}, at ${name(v.stop)}`, rank: j * 1000 + i });
+			}
+		});
+		return out.sort((a, b) => a.rank - b.rank).slice(0, 8);
+	});
+	let pickTrain = $state('');
+	let changing = $state(false);
+	function board() {
+		const t = trainsHere.find((x) => x.id === pickTrain);
+		if (!t) return;
+		if (game.dispatch({ type: 'board', shipmentId: sh.id, vehicleId: t.id, label: t.label, routeId: t.routeId })) {
+			changing = false;
+			pickTrain = '';
+		} else checkNote = game.message;
+	}
 	let checking = $state(false);
 	let quitting = $state(false);
 	let checkNote = $state('');
@@ -96,6 +127,22 @@
 					<b>With you, bound for {name(carryAt)}.</b>
 					<span class="small">{carryLeft >= 0 ? `${carryLeft} of ${sh.window} min left.` : `${-carryLeft} min over; it still pays, a little less each minute.`}</span>
 				</p>
+			{/if}
+			{#if sh.carry.stage === 'riding'}
+				{#if riding && !changing}
+					<p class="small">
+						On {net.routes.find((r) => r.id === riding.legs[riding.leg]?.routeId)?.name ?? 'the train'} {riding.vehicleLabel}.
+						<button class="linkish small" onclick={() => (changing = true)}>Changed trains?</button>
+					</p>
+				{:else}
+					<p class="pick-train">
+						<label class="small" for="train-{sh.id}">Which train are you on? Then it's followed like any other job.</label>
+						<select id="train-{sh.id}" bind:value={pickTrain} onchange={board}>
+							<option value="">{trainsHere.length ? 'Pick your train' : 'No trains on this route nearby yet'}</option>
+							{#each trainsHere as t (t.id)}<option value={t.id}>{t.text}</option>{/each}
+						</select>
+					</p>
+				{/if}
 			{/if}
 			<button class="btn primary" onclick={checkInHere} disabled={checking}>{checking ? 'Finding you…' : `Check in at ${name(carryAt)}`}</button>
 			{#if checkNote}<p class="small note" role="status">{checkNote}</p>{/if}
@@ -168,6 +215,13 @@
 	}
 	.carry-box p {
 		margin: 0 0 8px;
+	}
+	.pick-train {
+		display: grid;
+		gap: 4px;
+	}
+	.pick-train select {
+		max-width: 100%;
 	}
 	.quit {
 		display: flex;

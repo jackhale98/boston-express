@@ -28,6 +28,7 @@ export const PLAYER_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['
 	'sign-booking',
 	'check-in',
 	'give-up',
+	'board',
 	'open-branch',
 	'close-branch',
 	'open-office',

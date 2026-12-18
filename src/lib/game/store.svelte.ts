@@ -232,8 +232,9 @@ class Game {
 	}
 
 	projection(sh: Shipment): Projection | null {
-		// A messenger job's progress is the player's own trip: nothing to project.
-		if (!this.state || sh.carry) return null;
+		// A messenger job is followed once the player has said which train they're on; until then, nothing to project.
+		if (!this.state) return null;
+		if (sh.carry && (sh.carry.stage !== 'riding' || sh.lots.every((l) => !l.vehicleId || l.vehicleId === 'messenger'))) return null;
 		return projection(this.state, sh, Date.now(), live.vehicles, this.predicted);
 	}
 

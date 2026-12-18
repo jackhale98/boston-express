@@ -317,7 +317,8 @@
 	/** Where the goods are now, in a few words, for the in-transit list. */
 	function whereWords(sh: (typeof active)[number]) {
 		void now;
-		if (sh.carry) return sh.carry.stage === 'pickup' ? `Pick it up at ${name(sh.contract.from)}` : 'With you';
+		if (sh.carry?.stage === 'pickup') return `Pick it up at ${name(sh.contract.from)}`;
+		if (sh.carry && !sh.lots.some((l) => l.vehicleId && l.vehicleId !== 'messenger')) return 'With you';
 		const lot = sh.lots.find((l) => l.state !== 'delivered');
 		if (!lot) return `Delivered to ${name(sh.contract.to)}`;
 		if (lot.state === 'waiting' || lot.state === 'handling') return `Waiting at ${name(lot.at)}`;
@@ -326,7 +327,7 @@
 	}
 	/** How long until it is delivered, in a few words. */
 	function toGoWords(sh: (typeof active)[number]) {
-		if (sh.carry) {
+		if (sh.carry && !projections.get(sh.id)) {
 			if (sh.carry.stage === 'pickup') return `${Math.max(0, Math.round((sh.carry.deadline - now) / 60_000))} min to pick up`;
 			const left = Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
 			return left >= 0 ? `${left} min left` : `${-left} min over`;

@@ -110,4 +110,18 @@ describe('messenger jobs', () => {
 		const next = messengerJobs(net, graph, day, FROM, TO)[1];
 		expect(() => settle(after, { type: 'accept', contract: next, option: optionsForContract(after, ctx(), next)[0] }, ctx(T0 + 2 * 60_000))).not.toThrow();
 	});
+
+	it('follow the train the player says they are on, and refuse one off the route', () => {
+		let { s } = take(company());
+		const id = s.shipments[0].id;
+		const route = s.shipments[0].lots[0].legs[0].routeId;
+		expect(() => settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1', routeId: route }, ctx(T0 + 60_000))).toThrow(/Pick it up/);
+		s = settle(s, { type: 'check-in', shipmentId: id, station: FROM }, ctx(T0 + 2 * 60_000));
+		expect(() => settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1', routeId: 'nowhere' }, ctx(T0 + 3 * 60_000))).toThrow(/isn’t on this job’s route/);
+		s = settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1234', routeId: route }, ctx(T0 + 3 * 60_000));
+		const lot = s.shipments[0].lots[0];
+		expect(lot.vehicleId).toBe('v1');
+		expect(lot.vehicleLabel).toBe('1234');
+		expect(s.shipments[0].status).toBe('active');
+	});
 });

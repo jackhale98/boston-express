@@ -130,6 +130,26 @@ export function checkIn(s: GameState, ctx: Ctx, shipmentId: string, station: str
 	maybeComplete(s, ctx, sh);
 }
 
+/**
+ * The player says which train they are on, so the job can be followed like any other: its position, minutes
+ * to go and the spare time. It only steers the estimate; the check-in at the end still delivers. A train on a
+ * line further along the planned route moves the job on to that leg (the player has changed trains).
+ */
+export function boardTrain(s: GameState, ctx: Ctx, shipmentId: string, vehicleId: string, label: string, routeId: string) {
+	const sh = s.shipments.find((x) => x.id === shipmentId);
+	if (!sh || sh.status !== 'active' || sh.carry?.stage !== 'riding') throw new GameError('Pick it up first.');
+	for (const lot of sh.lots) {
+		const j = lot.legs.findIndex((l, i) => i >= lot.leg && l.routeId === routeId);
+		if (j < 0) throw new GameError('That train isn’t on this job’s route.');
+		lot.leg = j;
+		lot.at = lot.legs[j].from;
+		lot.state = 'riding';
+		lot.vehicleId = vehicleId.slice(0, 60);
+		lot.vehicleLabel = label.slice(0, 40);
+		lot.boardedAt = ctx.now;
+	}
+}
+
 /** The player gives up a messenger job: it goes back to the client, unpaid. */
 export function giveUp(s: GameState, ctx: Ctx, shipmentId: string) {
 	const sh = s.shipments.find((x) => x.id === shipmentId);
