@@ -1,6 +1,7 @@
 // Synthetic trains for the simulator: departures at realistic headways, some slow, a few held.
 import type { VehicleView } from '../../src/lib/game/engine.ts';
-import { legMinutes } from '../../src/lib/game/routing.ts';
+import { legMinutes, reliability } from '../../src/lib/game/routing.ts';
+import { bandAt, SCHEDULE_DAYS } from '../../src/lib/schedule.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
 import type { Network } from '../../src/lib/netbuild.ts';
 import { cityNet } from './city.ts';
@@ -21,7 +22,71 @@ export interface Run {
 	stops: string[];
 	times: number[]; // arrival time (ms) at each stop
 }
+/**
+ * A day's trains from the real timetable (when the network carries one): railroads and boats train by train
+ * as published, everything else at the frequency the timetable gives for each part of the day, each run
+ * taking the timetable's times. On top, delays as often as each line's real record says it runs late: a
+ * late trip is held 4 to 15 minutes somewhere along the way (buses up to 20), an on-time one wanders a
+ * little either side of its times, and now and then a trip doesn't run at all.
+ */
+function timetableDay(dayStart: number, r: () => number): Run[] {
+	const sched = net.schedule!;
+	const runs: Run[] = [];
+	const midnight = dayStart - 5 * 3600_000; // dayStart is 5 am
+	const wd = new Date(dayStart + 7 * 3600_000).getUTCDay();
+	const day = wd === 0 ? 'sunday' : wd === 6 ? 'saturday' : 'weekday';
+	const di = SCHEDULE_DAYS.indexOf(day);
+	const modeOf = new Map(net.routes.map((x) => [x.id, x.mode]));
+	const name = (id: string) => net.stations[id]?.name ?? '';
+	for (const [routeId, rs] of Object.entries(sched.r)) {
+		const mode = modeOf.get(routeId);
+		if (!mode) continue;
+		const onTime = reliability(routeId);
+		for (const [dir, d] of Object.entries(rs.d)) {
+			for (const [ci, c] of d.c.entries()) {
+				let starts: number[];
+				if (c.x) starts = (c.x[di] ?? []).map((m) => midnight + m * 60_000);
+				else {
+					// Every few minutes between the first and last trains, at this stopping order's share of them.
+					const first = c.s[0];
+					const e = d.e[first];
+					if (!e || e[di * 2] < 0) continue;
+					const from = d.c.filter((o) => o.s.indexOf(first) >= 0 && o.s.indexOf(first) < o.s.length - 1);
+					const share = (c.w ?? 1) / from.reduce((t, o) => t + (o.w ?? 1), 0);
+					starts = [];
+					for (let t = midnight + e[di * 2] * 60_000; t <= midnight + e[di * 2 + 1] * 60_000; ) {
+						starts.push(t);
+						const h = d.h[first]?.[bandAt(t)] ?? 0;
+						if (!h) {
+							// A gap in service (the small hours): pick up at the next band that runs.
+							t += 30 * 60_000;
+							continue;
+						}
+						t += (h / share) * 60_000 * (0.8 + r() * 0.4);
+					}
+				}
+				let n = 0;
+				for (const t0 of starts) {
+					if (r() < 0.015) continue; // cancelled
+					const pace = rs.pace[bandAt(t0)] || 1;
+					const late = r() > onTime;
+					const holdAt = late ? 1 + Math.floor(r() * (c.s.length - 1)) : -1;
+					const times = [t0];
+					for (let j = 1; j < c.s.length; j++) {
+						let m = ((c.t[j] - c.t[j - 1]) / 60) * pace * (0.97 + r() * 0.11);
+						if (j === holdAt) m += 4 + r() * (mode === 'bus' ? 16 : 11);
+						times.push(times[j - 1] + Math.max(0.5, m) * 60_000);
+					}
+					runs.push({ id: `${routeId}-${dir}-${ci}-${dayStart}-${n++}`, label: `${routeId}${n}`, routeId, direction: Number(dir), headsign: name(c.s[c.s.length - 1]), stops: c.s, times });
+				}
+			}
+		}
+	}
+	return runs;
+}
+
 export function scheduleDay(dayStart: number, r: () => number): Run[] {
+	if (net.schedule) return timetableDay(dayStart, r);
 	const runs: Run[] = [];
 	const modeOf = new Map(net.routes.map((x) => [x.id, x.mode]));
 	for (const p of net.patterns) {

@@ -146,12 +146,21 @@ jobs:
           node scripts/cities/schedule.ts boston .gtfs/mbta:mbta > static/data/cities/boston/schedule.json.new
           mv static/data/cities/boston/schedule.json.new static/data/cities/boston/schedule.json
           ls -la static/data/cities/boston
+      - name: Boston's network for the balance simulator
+        continue-on-error: true
+        env:
+          MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
+        run: |
+          mkdir -p scripts/sim/data
+          node scripts/cities/boston-network.ts > scripts/sim/data/boston-network.json.new && mv scripts/sim/data/boston-network.json.new scripts/sim/data/boston-network.json
+          ls -la scripts/sim/data
       - name: Commit if anything changed
         id: commit
         run: |
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
           git add static/data/cities/boston/schedule.json
+          [ -f scripts/sim/data/boston-network.json ] && git add scripts/sim/data/boston-network.json || true
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else

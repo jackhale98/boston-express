@@ -47,11 +47,27 @@ const LATE = process.env.LATE === '1';
 /** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
 const AWAY = (process.env.AWAY ?? '').split('-').map(Number);
 const away = (day: number) => AWAY.length === 2 && day >= AWAY[0] && day <= AWAY[1];
-const net: Network = SIM === 'nyc' ? (JSON.parse(readFileSync('static/data/cities/nyc/network.json', 'utf8')) as Network) : cityNet();
-if (SIM !== 'boston') useNetwork(net);
+/**
+ * The real network and its real timetable where we have them (New York's network is in the repo; Boston's
+ * is snapshotted weekly in CI into scripts/sim/data), so trains run as the timetable has them and run late
+ * as often as each line's record says. SYNTH=1 (or a missing file) plays the synthetic city instead.
+ */
+const readJson = (p: string) => {
+	try {
+		return JSON.parse(readFileSync(p, 'utf8'));
+	} catch {
+		return null;
+	}
+};
+const realNet: Network | null =
+	process.env.SYNTH === '1' ? null : SIM === 'nyc' ? readJson('static/data/cities/nyc/network.json') : readJson('scripts/sim/data/boston-network.json');
+const realSchedule = realNet ? readJson(`static/data/cities/${SIM}/schedule.json`) : null;
+const net: Network = realNet ? { ...realNet, ...(realSchedule ? { schedule: realSchedule } : {}) } : cityNet();
+const REAL = !!realNet;
+if (REAL) useNetwork(net);
 /** Lines that lose a stretch on bad days, the station whose elevator fails, and the line a charter goes to. */
-const TROUBLE = SIM === 'nyc' ? ['nyc:A', 'nyc:4', 'nyc:L', 'nyc:7'] : ['Red', 'Orange', 'Blue', 'Green'];
-const LIFT = SIM === 'nyc' ? 'nyc:127' : 'Dtx';
+const TROUBLE = SIM === 'nyc' ? ['nyc:A', 'nyc:4', 'nyc:L', 'nyc:7'] : REAL ? ['Red', 'Orange', 'Blue', 'Green-D'] : ['Red', 'Orange', 'Blue', 'Green'];
+const LIFT = SIM === 'nyc' ? 'nyc:127' : REAL ? 'place-dwnxg' : 'Dtx';
 const CHARTER = SIM === 'nyc' ? 'nyc:A' : 'Red';
 const graph = buildGraph(net);
 const START = Date.parse('2026-12-14T10:00:00Z'); // Monday 05:00 Boston
@@ -423,7 +439,9 @@ function play(st: Strategy, seed: number): Result {
 
 const strategies = (process.env.STRATS ?? 'fastest,cheapest,safest,value').split(',') as Strategy[];
 const SEEDS = (process.env.SEEDS ?? '11,23').split(',').map(Number);
-console.log(`Simulating ${DAYS} days, ${SEEDS.length} seeds per strategy. Sessions 8:00-8:40 and 18:00-18:45 Boston time.\n`);
+console.log(
+	`Simulating ${DAYS} days in ${CITY.name}, ${SEEDS.length} seeds per strategy, on ${REAL ? `the real network${net.schedule ? ' and timetable' : ''}` : 'the synthetic city'}. Sessions 8:00-8:40 and 18:00-18:45 Eastern.\n`
+);
 for (const st of strategies) {
 	const rs = SEEDS.map((seed) => play(st, seed));
 	const avg = (f: (r: Result) => number) => Math.round(rs.reduce((a, r) => a + f(r), 0) / rs.length);
