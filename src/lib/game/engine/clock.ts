@@ -79,6 +79,11 @@ export function lastCall(now: number, minutes: number, city?: Night): { status: 
 	return null;
 }
 
+/** A moment as a clock time in Boston and New York, for messages: "5:12 am". */
+export function clockWords(t: number): string {
+	return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(t)).toLowerCase().replace(':00', '');
+}
+
 /** "12:30 am" or "1 am": tonight's end of service, for messages. */
 export function endOfServiceWords(t: number): string {
 	return endOfServiceMinute(t) === 60 ? '1 am' : '12:30 am';
@@ -88,9 +93,9 @@ export function endOfServiceWords(t: number): string {
 
 // ---------- service day, objectives, weekly ledger ----------
 
-/** Boston service day: trains after midnight still belong to yesterday until 3 am. */
+/** The service day: trains after midnight still belong to yesterday until 4 am, as in the timetables. */
 export function dayOf(now: number): string {
-	const d = new Date(now - 3 * 3600_000);
+	const d = new Date(now - 4 * 3600_000);
 	const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 	return parts; // en-CA formats as YYYY-MM-DD
 }

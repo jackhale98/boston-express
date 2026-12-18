@@ -1,1 +1,5 @@
 service_id,date,exception_type
+SA,20261219,2
+SAX,20261219,1
+WK,20261225,2
+SA,20261225,1

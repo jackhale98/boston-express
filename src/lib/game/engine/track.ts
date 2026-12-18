@@ -1,8 +1,8 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
-import { WALK, estimateMinutes, lastTrains, legTiming, serviceNow } from '../routing.ts';
-import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
+import { WALK, estimateMinutes, lastTrains, legTiming, rideFor, serviceNow } from '../routing.ts';
+import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, clockWords, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
@@ -64,8 +64,10 @@ export function projection(
 				const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
 				const i = v?.stop ? cur.stops.indexOf(v.stop) : -1;
 				const hops = cur.stops.length - 1;
-				if (i >= 0 && hops > 0) m += (cur.minutes * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5))) / hops;
-				else m += Math.max(0, cur.minutes - (now - (lot.boardedAt ?? now)) / 60_000);
+				// The leg's run time at this hour's pace (rush-hour traffic, night running), as the timetable has it.
+				const ride = rideFor(cur, lot.boardedAt ?? now);
+				if (i >= 0 && hops > 0) m += (ride * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5))) / hops;
+				else m += Math.max(0, ride - (now - (lot.boardedAt ?? now)) / 60_000);
 			}
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
@@ -104,6 +106,7 @@ export function projection(
 	const night = waiting.length > 0 && (timed ? stopped.length > 0 : serviceOver(now, city) || lastGone);
 	let resumesAt: number | undefined;
 	let endSpareMin: number | undefined;
+	let endAt: number | undefined;
 	if (night) {
 		if (timed) {
 			// The ETA already waits for the morning's first train (legTiming); say when that is.
@@ -120,7 +123,10 @@ export function projection(
 			let worst: number | undefined;
 			for (const l of waiting) {
 				const call = lastTrains(l.legs.slice(l.leg), handling, l.state === 'handling' ? Math.max(now, l.readyAt) : now);
-				if (call) worst = Math.min(worst ?? Infinity, call.minutesLeft);
+				if (call && call.minutesLeft < (worst ?? Infinity)) {
+					worst = call.minutesLeft;
+					endAt = call.lastAt;
+				}
 			}
 			if (worst !== undefined) endSpareMin = Math.round(worst);
 		} else {
@@ -149,7 +155,7 @@ export function projection(
 		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
 		live,
 		...(resumesAt ? { resumesAt } : {}),
-		...(endSpareMin !== undefined ? { endSpareMin, endWords: endOfServiceWords(now) } : {})
+		...(endSpareMin !== undefined ? { endSpareMin, endWords: endAt ? clockWords(endAt) : endOfServiceWords(now) } : {})
 	};
 }
 
@@ -160,7 +166,7 @@ export function trackWords(p: Projection): string {
 			return 'Held up: it will be late unless it moves soon';
 		case 'night': {
 			const then = p.spareMin >= 0 ? `should still make full pay` : `will be about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
-			return `The trains have stopped for the night. It moves again when service starts around 5:30 am and ${then}`;
+			return `The trains have stopped for the night. It moves again when service starts around ${p.resumesAt ? clockWords(p.resumesAt) : '5:30 am'} and ${then}`;
 		}
 		case 'lastcall':
 			return (p.endSpareMin ?? 0) >= 0
@@ -195,7 +201,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 	recordMargin(sh, ctx.now, p);
 	if (p.status === 'night' && was !== 'night') {
 		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
-		log(s, ctx, 'night', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around 5:30 am, ${how}.`, sh.id);
+		log(s, ctx, 'night', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around ${p.resumesAt ? clockWords(p.resumesAt) : '5:30 am'}, ${how}.`, sh.id);
 		return;
 	}
 	if (p.status === 'lastcall' && was !== 'lastcall') {

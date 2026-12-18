@@ -6,7 +6,7 @@ import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, 
 // (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
 // weekdays; and a local bus the game leaves out.
 const built = JSON.parse(
-	execFileSync('node', ['scripts/cities/schedule.ts', 'boston', 'scripts/cities/fixtures/gtfs-mini:mbta'], { encoding: 'utf8' })
+	execFileSync('node', ['scripts/cities/schedule.ts', 'boston', 'scripts/cities/fixtures/gtfs-mini:mbta'], { encoding: 'utf8', env: { ...process.env, SCHEDULE_TODAY: '2026-12-14' } })
 ) as Schedule;
 const at = (iso: string) => Date.parse(iso); // Eastern times below are written with their offset
 
@@ -21,6 +21,19 @@ describe('the real timetable', () => {
 		expect(built.r.Red.pace[1]).toBe(1.1); // the morning rush runs slower
 		expect(red.e['place-a'].slice(0, 2)).toEqual([300, 1464]); // 5:00 am to 12:24 am
 		expect(red.h['place-c']).toBeUndefined(); // nothing leaves from the end of the line
+	});
+
+	it('reads each line from a day of its usual service, and knows the holidays', () => {
+		// The 19th is a diverted Saturday (only A to B): the next Saturday is read instead.
+		expect(built.dates.mbta.saturday).toBe('2026-12-26');
+		expect(built.r.Red.d['0'].h['place-b'][BANDS.findIndex((b) => b.id === 'saturday')]).toBe(10);
+		// Christmas runs the Saturday timetable.
+		expect(built.days?.['2026-12-25']).toBe('saturday');
+		useSchedule(built);
+		expect(BANDS[bandAt(at('2026-12-25T12:00:00-05:00'))].id).toBe('saturday');
+		expect(BANDS[bandAt(at('2026-12-24T12:00:00-05:00'))].id).toBe('weekday midday');
+		// 2 to 4 am is still the night before.
+		expect(BANDS[bandAt(at('2026-12-19T03:00:00-05:00'))].id).toBe('weekday night');
 	});
 
 	it('times runs and waits by the band of the week', () => {

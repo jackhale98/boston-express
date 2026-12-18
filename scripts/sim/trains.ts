@@ -52,7 +52,10 @@ function timetableDay(dayStart: number, r: () => number): Run[] {
 					const e = d.e[first];
 					if (!e || e[di * 2] < 0) continue;
 					const from = d.c.filter((o) => o.s.indexOf(first) >= 0 && o.s.indexOf(first) < o.s.length - 1);
-					const share = (c.w ?? 1) / from.reduce((t, o) => t + (o.w ?? 1), 0);
+					const w = (o: { w?: number | number[] }) => (Array.isArray(o.w) ? (o.w[di] ?? 0) : (o.w ?? 1));
+					const all = from.reduce((t, o) => t + w(o), 0);
+					if (!all || !w(c)) continue;
+					const share = w(c) / all;
 					starts = [];
 					for (let t = midnight + e[di * 2] * 60_000; t <= midnight + e[di * 2 + 1] * 60_000; ) {
 						starts.push(t);

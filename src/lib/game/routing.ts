@@ -17,6 +17,8 @@ export interface Edge {
 	routeId: string;
 	mode: Mode;
 	minutes: number;
+	/** Which way the line's trains run on this hop (the pattern's direction); 0 for carts and passages. */
+	dir?: number;
 }
 export type Graph = Record<string, Edge[]>;
 
@@ -64,7 +66,7 @@ export interface RouteOption {
 	label: string;
 	/** Late at night: the route finishes close to, or after, the last trains. */
 	/** Near the last trains: 'miss' waits for the morning; 'close' has only minutesLeft in hand at the tightest connection. */
-	lastCall?: { status: 'close' | 'miss'; minutesLeft: number };
+	lastCall?: { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number };
 }
 
 /** Expected wait for the next train, boat or bus, minutes. Boats sail about hourly; frequent buses come often but bunch. */
@@ -157,26 +159,32 @@ export function serviceNow(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' |
  * after its line's last train (it then waits for the morning), and how close does the tightest come?
  * Null when every connection has more than three hours in hand, or the timetable doesn't know the lines.
  */
-export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number } | null {
+export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number } | null {
 	let m = 0;
 	let left = Infinity;
+	let lastAt: number | undefined;
 	let known = false;
 	for (let i = 0; i < legs.length; i++) {
 		const l = legs[i];
 		if (i > 0) m += handling;
 		const t = at + m * 60_000;
 		const r = serviceNow(l, t);
+		const lt = legTiming(l, t);
 		if (r) {
 			known = true;
-			if (!r.open) return { status: 'miss', minutesLeft: Math.round(Math.min(left, 0)) };
-			left = Math.min(left, (r.last - t) / 60_000 - waitFor(l, t));
+			if (!r.open) return { status: 'miss', minutesLeft: Math.round(Math.min(left, 0)), ...(lastAt ? { lastAt } : {}) };
+			// In hand here: from boarding (the next train it can take, a railroad's actual next one) to the last.
+			const spare = (r.last - t) / 60_000 - lt.wait;
+			if (spare < left) {
+				left = spare;
+				lastAt = r.last;
+			}
 		}
-		const lt = legTiming(l, t);
 		m += lt.wait + lt.ride;
 	}
 	if (!known) return null;
 	// minutesLeft: minutes in hand at the tightest connection.
-	return left < 10 ? { status: 'close', minutesLeft: Math.round(left) } : null;
+	return left < 10 ? { status: 'close', minutesLeft: Math.round(left), ...(lastAt ? { lastAt } : {}) } : null;
 }
 
 /** A leg's riding minutes at a moment: the timetable's run time slowed or quickened for that part of the week. */
@@ -261,7 +269,7 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 		for (let i = 0; i < p.stops.length - 1; i++) {
 			const a = p.stops[i],
 				b = p.stops[i + 1];
-			const key = `${a}>${b}>${p.routeId}`;
+			const key = `${a}>${b}>${p.routeId}>${p.direction}`;
 			if (seen.has(key)) continue;
 			seen.add(key);
 			const sa = net.stations[a],
@@ -270,7 +278,7 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 			// Buses carry the along-the-street distance of the kerbside stops folded into each hop.
 			const km = p.hopKm?.[i] ?? haversineKm(sa.lat, sa.lon, sb.lat, sb.lon);
 			// The timetable's run time where it lists one; otherwise a typical time for the distance.
-			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: runMinutes(p.routeId, a, b) ?? legMinutes(km, mode) });
+			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: runMinutes(p.routeId, a, b) ?? legMinutes(km, mode), dir: p.direction });
 		}
 	}
 	addPassages(net, g);
@@ -367,16 +375,35 @@ export interface Weather {
 interface Node {
 	station: string;
 	route: string | null;
+	/** Which way the train aboard runs: going back the other way, or onto another branch through a junction, is a change. */
+	dir: number;
 }
 
-/** Dijkstra over (station, current route) so changing trains costs a wait plus handling time. */
+/**
+ * Dijkstra over (station, current route and direction) so changing trains costs a wait plus handling time.
+ * The wait to board is the timetable's for that line, station and part of the week; a typical one where the
+ * timetable says nothing.
+ */
 export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOptions = {}): Leg[] | null {
 	if (from === to) return null;
 	const handling = o.handlingMinutes ?? 4;
-	const key = (n: Node) => `${n.station}|${n.route ?? ''}`;
+	const band = o.at === undefined ? MIDDAY : bandAt(o.at);
+	const waits = new Map<string, number>();
+	const boardWait = (e: Edge, at: string): number => {
+		if (e.routeId === WALK) return 0;
+		const k = `${e.routeId}|${at}|${e.to}`;
+		let w = waits.get(k);
+		if (w === undefined) {
+			const h = headway(e.routeId, at, e.to, band);
+			w = h === null ? WAIT[e.mode] : h > 0 ? WAIT_SHARE * h : NO_SERVICE_WAIT;
+			waits.set(k, w);
+		}
+		return w;
+	};
+	const key = (n: Node) => `${n.station}|${n.route ?? ''}|${n.dir}`;
 	const dist = new Map<string, number>();
 	const prev = new Map<string, { node: Node; edge: Edge | null }>();
-	const start: Node = { station: from, route: null };
+	const start: Node = { station: from, route: null, dir: 0 };
 	dist.set(key(start), 0);
 	const heap: [number, Node][] = [[0, start]];
 	const push = (d: number, n: Node) => {
@@ -420,13 +447,14 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 			if (o.avoidRoutes?.has(e.routeId)) continue;
 			const cut = o.avoidStops?.get(e.routeId);
 			if (cut && (cut.has(n.station) || cut.has(e.to))) continue;
-			const changing = n.route !== e.routeId;
+			const dir = e.dir ?? 0;
+			const changing = n.route !== e.routeId || (e.routeId !== WALK && n.dir !== dir);
 			if (changing && o.noHandling?.has(n.station)) continue;
 			// Two cart rides in a row are one longer cart ride; don't chain them.
 			if (e.routeId === WALK && n.route === WALK) continue;
 			let cost = e.minutes * (o.penalty?.get(e.routeId) ?? 1) * (o.modeWeight?.[e.mode] ?? 1);
-			if (changing) cost += WAIT[e.mode] + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
-			const nn: Node = { station: e.to, route: e.routeId };
+			if (changing) cost += boardWait(e, n.station) + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
+			const nn: Node = { station: e.to, route: e.routeId, dir };
 			const nd = d + cost;
 			if (nd < (dist.get(key(nn)) ?? Infinity)) {
 				dist.set(key(nn), nd);
@@ -444,26 +472,48 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 		edges.unshift({ from: p.node.station, e: p.edge! });
 		cur = p.node;
 	}
-	const legs: Leg[] = [];
+	const runs: { routeId: string; mode: Mode; dir: number; stops: string[]; hops: number[] }[] = [];
 	for (const { from: f, e } of edges) {
-		const last = legs[legs.length - 1];
-		if (last && last.routeId === e.routeId && e.routeId !== WALK) {
-			last.to = e.to;
+		const last = runs[runs.length - 1];
+		if (last && last.routeId === e.routeId && e.routeId !== WALK && last.dir === (e.dir ?? 0)) {
 			last.stops.push(e.to);
-			last.minutes += e.minutes;
+			last.hops.push(e.minutes);
 		} else {
-			legs.push({ routeId: e.routeId, mode: e.mode, from: f, to: e.to, stops: [f, e.to], minutes: e.minutes, accept: [], reject: [] });
+			runs.push({ routeId: e.routeId, mode: e.mode, dir: e.dir ?? 0, stops: [f, e.to], hops: [e.minutes] });
 		}
 	}
-	for (const l of legs) {
-		l.minutes = Math.round(l.minutes);
-		if (l.routeId !== WALK) {
+	return runs.flatMap((r) => legsOf(net, r.routeId, r.mode, r.stops, r.hops));
+}
+
+/**
+ * A stretch ridden on one line, as legs some train really runs: one leg if a single train can carry the
+ * cargo all the way, otherwise split where the trains that can do the first part stop going its way (the
+ * cargo changes there). Hop minutes are the graph's, one per pair of stops.
+ */
+function legsOf(net: Network, routeId: string, mode: Mode, stops: string[], hops: number[]): Leg[] {
+	const leg = (a: number, b: number): Leg => {
+		const l: Leg = { routeId, mode, from: stops[a], to: stops[b], stops: stops.slice(a, b + 1), minutes: Math.round(hops.slice(a, b).reduce((x, y) => x + y, 0)), accept: [], reject: [] };
+		if (routeId !== WALK) {
 			l.accept = acceptsFor(net, l.from, l.to, l.mode);
 			l.reject = rejectsFor(net, l.accept);
 		}
+		return l;
+	};
+	if (routeId === WALK) return [leg(0, stops.length - 1)];
+	const out: Leg[] = [];
+	let a = 0;
+	while (a < stops.length - 1) {
+		// The furthest stop one train goes to from here; at least the next one (every hop is on some pattern).
+		let b = stops.length - 1;
+		while (b > a + 1 && !acceptsFor(net, stops[a], stops[b], mode).some((x) => x.routeId === routeId || sameKind(x.routeId, mode))) b--;
+		out.push(leg(a, b));
+		a = b;
 	}
-	return legs;
+	return out;
 }
+
+/** A leg some train can carry: every rail, boat or bus leg needs at least one pattern that runs it. */
+export const runnable = (l: Pick<Leg, 'routeId' | 'accept'>) => l.routeId === WALK || l.accept.length > 0;
 
 /**
  * The legs a player chose, laid again on this graph: each on its own line, from where the last one left
@@ -488,22 +538,28 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 		if (o.avoidRoutes?.has(x.routeId)) return null;
 		// Loaded at the start of every leg: never where cargo can't be handled.
 		if (o.noHandling?.has(x.from)) return null;
-		// The stops along this line from one end of the leg to the other.
+		// The stops along this line from one end of the leg to the other, one way: trains run one direction.
 		const cut = o.avoidStops?.get(x.routeId);
-		const back = new Map<string, string>([[x.from, '']]);
-		const queue = [x.from];
+		let back = new Map<string, string>();
+		let mins = new Map<string, number>();
 		let mode: Mode | null = null;
-		const mins = new Map<string, number>([[x.from, 0]]);
-		while (queue.length && !back.has(x.to)) {
-			const at = queue.shift()!;
-			for (const e of g[at] ?? []) {
-				if (e.routeId !== x.routeId || back.has(e.to)) continue;
-				if (cut && (cut.has(at) || cut.has(e.to))) continue;
-				mode = e.mode;
-				back.set(e.to, at);
-				mins.set(e.to, mins.get(at)! + e.minutes);
-				queue.push(e.to);
+		const dirs = new Set((g[x.from] ?? []).filter((e) => e.routeId === x.routeId).map((e) => e.dir ?? 0));
+		for (const d of dirs) {
+			back = new Map([[x.from, '']]);
+			mins = new Map([[x.from, 0]]);
+			const queue = [x.from];
+			while (queue.length && !back.has(x.to)) {
+				const at = queue.shift()!;
+				for (const e of g[at] ?? []) {
+					if (e.routeId !== x.routeId || (e.dir ?? 0) !== d || back.has(e.to)) continue;
+					if (cut && (cut.has(at) || cut.has(e.to))) continue;
+					mode = e.mode;
+					back.set(e.to, at);
+					mins.set(e.to, mins.get(at)! + e.minutes);
+					queue.push(e.to);
+				}
 			}
+			if (back.has(x.to)) break;
 		}
 		if (!back.has(x.to) || !mode) return null;
 		const stops = [x.to];
@@ -512,6 +568,8 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 		if (leg.routeId !== WALK) {
 			leg.accept = acceptsFor(net, leg.from, leg.to, leg.mode);
 			leg.reject = rejectsFor(net, leg.accept);
+			// No train runs the whole of it (round a junction, or back on itself): not a way anyone can send cargo.
+			if (!leg.accept.length) return null;
 		}
 		legs.push(leg);
 	}
@@ -639,7 +697,7 @@ export function options(
 	const cands: RouteOption[] = [];
 	const sigs = new Set<string>();
 	const add = (legs: Leg[] | null) => {
-		if (!legs) return;
+		if (!legs || !legs.every(runnable)) return;
 		// D or E over the same stretch is the same trip: any train on the shared track carries it.
 		const sig = legs.map((l) => `${legRouteIds(l).sort().join('+')}:${l.from}:${l.to}`).join('/');
 		if (sigs.has(sig)) return;

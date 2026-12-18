@@ -11,9 +11,9 @@
 //   NF, SF    NYC Ferry and the Staten Island Ferry: lines "nyc:NF-ER", landings "nyc:NF12"
 //
 // Output (see src/lib/schedule.ts for the reader):
-//   { v, city, dates: {weekday, saturday, sunday}, bands: [...],
-//     r: { routeId: { pace: [per band], d: { "0": { c: [{ s: [stops], t: [seconds from the first] }], h: { stop: [minutes between departures per band, 0 none] },
-//                                                  e: { stop: [first, last] x weekday/saturday/sunday, minutes after midnight } } } } } }
+//   { v, city, dates: {weekday, saturday, sunday} (most lines'; each line is read from its own), days: {date: kind} (holidays), bands: [...],
+//     r: { routeId: { pace: [per band], d: { "0": { c: [{ s: [stops], t: [seconds from the first], w: [trains per kind of day] }], h: { stop: [minutes between departures per band, 0 none] },
+//                                                  e: { stop: [first, last] x weekday/saturday/sunday, minutes after the service day's midnight (past 1440 in the small hours) } } } } } }
 import { createReadStream, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -106,25 +106,45 @@ function servicesOn(cal: Record<string, string>[], dates: Record<string, string>
 	return on;
 }
 
-/**
- * The days to read: in the three weeks from today, the Wednesday, Saturday and Sunday with the most trips
- * (a holiday runs fewer, so it isn't picked).
- */
-function pickDates(cal: Record<string, string>[], dates: Record<string, string>[], tripsBySvc: Map<string, number>): Record<Day, string> {
-	const out = {} as Record<Day, string>;
-	const best: Record<Day, number> = { weekday: -1, saturday: -1, sunday: -1 };
-	const start = new Date();
-	for (let i = 0; i < 21; i++) {
+/** The dates to look at: three weeks from today, each with its kind of day by the calendar. */
+function windowDates(days = 21): { date: string; kind: Day | null }[] {
+	const out: { date: string; kind: Day | null }[] = [];
+	// SCHEDULE_TODAY (YYYY-MM-DD) fixes the start, for tests.
+	const start = process.env.SCHEDULE_TODAY ? new Date(`${process.env.SCHEDULE_TODAY}T12:00:00Z`) : new Date();
+	for (let i = 0; i < days; i++) {
 		const d = new Date(start.getTime() + i * 86_400_000);
 		const dow = d.getUTCDay();
-		const day: Day | null = dow === 3 ? 'weekday' : dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : null;
-		if (!day) continue;
-		const on = servicesOn(cal, dates, ymd(d));
-		const n = [...on].reduce((t, s) => t + (tripsBySvc.get(s) ?? 0), 0);
-		if (n > best[day]) {
-			best[day] = n;
-			out[day] = ymd(d);
+		out.push({ date: ymd(d), kind: dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : dow >= 2 && dow <= 4 ? 'weekday' : null });
+	}
+	return out;
+}
+
+/**
+ * For each line and kind of day, the date to read it from: of the Tuesdays to Thursdays (or Saturdays, or
+ * Sundays) in the next three weeks, the one on which the line makes the most station calls. A weekend when
+ * part of the line is replaced by buses, or a holiday, makes fewer, so the line's usual service is the one
+ * kept: each line on its own, since one line's diversion says nothing about another's.
+ */
+function pickDates(
+	routes: string[],
+	cands: { date: string; kind: Day | null }[],
+	on: Map<string, Set<string>>,
+	callsByRouteSvc: Map<string, Map<string, number>>
+): Map<string, Partial<Record<Day, string>>> {
+	const out = new Map<string, Partial<Record<Day, string>>>();
+	for (const r of routes) {
+		const bySvc = callsByRouteSvc.get(r) ?? new Map<string, number>();
+		const pick: Partial<Record<Day, string>> = {};
+		const best: Record<Day, number> = { weekday: 0, saturday: 0, sunday: 0 };
+		for (const { date, kind } of cands) {
+			if (!kind) continue;
+			const n = [...(on.get(date) ?? [])].reduce((t, svc) => t + (bySvc.get(svc) ?? 0), 0);
+			if (n > best[kind]) {
+				best[kind] = n;
+				pick[kind] = date;
+			}
 		}
+		out.set(r, pick);
 	}
 	return out;
 }
@@ -151,7 +171,59 @@ function system(name: string): System {
 	};
 }
 
-type RouteOut = { pace: number[]; d: Record<string, { c: { s: string[]; t: number[]; w: number; x?: number[][] }[]; h: Record<string, number[]>; e: Record<string, number[]> }> };
+/**
+ * The service day a departure belongs to and its time in it (seconds after that day's midnight, past 24 h in
+ * the small hours). Some agencies list the small hours under the next calendar day (New York: 01:30 on
+ * Sunday's schedule), others under the day before (Boston: 25:30 on Saturday's). Both count as the night before.
+ */
+function serviceOf(day: Day, s: number): { day: Day; s: number } {
+	if (s < 4 * 3600) return { day: day === 'sunday' ? 'saturday' : 'weekday', s: s + 24 * 3600 };
+	return { day, s };
+}
+
+/** How far ahead to look for holidays. */
+const HOLIDAY_DAYS = 60;
+/** Per date, each feed's say on what kind of day it runs, weighted by its trips that day. */
+const votes = new Map<string, Map<Day, number>>();
+const naturalKind = (date: string): Day => {
+	const dow = new Date(`${dash(date)}T12:00:00Z`).getUTCDay();
+	return dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : 'weekday';
+};
+
+/**
+ * What kind of day each date of the window runs, by the services on it: a holiday runs the very services of
+ * a usual Sunday (or Saturday), while a diversion only swaps a few, so dates are compared by the trips they
+ * share with each kind's usual day, not by how many there are.
+ */
+function voteHolidays(on: Map<string, Set<string>>, trips: Map<string, number>) {
+	const weight = (xs: Iterable<string>) => [...xs].reduce((t, x) => t + (trips.get(x) ?? 0), 0);
+	const keyOf = (set: Set<string>) => [...set].sort().join('|');
+	const usual = {} as Record<Day, Set<string>>;
+	for (const day of DAYS) {
+		const count = new Map<string, { n: number; set: Set<string> }>();
+		for (const [date, set] of on) if (naturalKind(date) === day) {
+			const k = keyOf(set);
+			count.set(k, { n: (count.get(k)?.n ?? 0) + 1, set });
+		}
+		usual[day] = [...count.values()].sort((a, b) => b.n - a.n)[0]?.set ?? new Set();
+	}
+	for (const [date, set] of on) {
+		const total = weight(set);
+		if (!total) continue;
+		const like = (day: Day) => {
+			const both = [...set].filter((x) => usual[day].has(x));
+			const all = new Set([...set, ...usual[day]]);
+			return weight(both) / Math.max(1, weight(all));
+		};
+		const own = naturalKind(date);
+		const best = DAYS.reduce((a, b) => (like(b) > like(a) ? b : a), own);
+		const kind = best !== own && like(best) >= 0.6 && like(own) < 0.4 ? best : own;
+		const v = votes.get(date) ?? votes.set(date, new Map()).get(date)!;
+		v.set(kind, (v.get(kind) ?? 0) + total);
+	}
+}
+
+type RouteOut = { pace: number[]; d: Record<string, { c: { s: string[]; t: number[]; w: number[]; x?: number[][] }[]; h: Record<string, number[]>; e: Record<string, number[]> }> };
 
 async function read(dir: string, sysName: string, out: Record<string, RouteOut>, used: Record<string, Record<Day, string>>) {
 	const sys = system(sysName);
@@ -162,27 +234,49 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	const cal = csv(dir, 'calendar.txt');
 	const calDates = csv(dir, 'calendar_dates.txt');
 	const trips = csv(dir, 'trips.txt').filter((t) => keptRoutes.has(t.route_id));
+	// Every date of the window, with the services that run on it; and how many trips run each date (for holidays).
+	const cands = windowDates(HOLIDAY_DAYS);
+	const on = new Map(cands.map((c) => [c.date, servicesOn(cal, calDates, c.date)]));
 	const tripsBySvc = new Map<string, number>();
 	for (const t of trips) tripsBySvc.set(t.service_id, (tripsBySvc.get(t.service_id) ?? 0) + 1);
-	const dates = pickDates(cal, calDates, tripsBySvc);
-	used[sysName] = Object.fromEntries(Object.entries(dates).map(([k, v]) => [k, dash(v)])) as Record<Day, string>;
-	const runs = Object.fromEntries(DAYS.map((d) => [d, dates[d] ? servicesOn(cal, calDates, dates[d]) : new Set<string>()])) as Record<Day, Set<string>>;
-	// A trip may run on more than one of the days.
-	const tripDays = new Map<string, Day[]>();
-	for (const t of trips) {
-		const ds = DAYS.filter((d) => runs[d].has(t.service_id));
-		if (ds.length) tripDays.set(t.trip_id, ds);
-	}
-	const tripInfo = new Map(trips.map((t) => [t.trip_id, t]));
+	voteHolidays(on, tripsBySvc);
+	const pickFrom = cands.slice(0, 21);
+	const wanted = new Set(pickFrom.flatMap((c) => (c.kind ? [...on.get(c.date)!] : [])));
 
 	// Stations: a platform counts as its parent station, as in the game's network.
 	const parentOf = new Map<string, string>();
 	for (const s of csv(dir, 'stops.txt')) parentOf.set(s.stop_id, s.location_type === '1' ? s.stop_id : s.parent_station || s.stop_id);
 
+	// Every trip that runs on any candidate date: the dates are chosen by what the trips really call at.
+	const tripInfo = new Map(trips.map((t) => [t.trip_id, t]));
 	const calls = new Map<string, { seq: number; stop: string; arr: number; dep: number }[]>();
-	await stopTimes(dir, new Set(tripDays.keys()), (trip, seq, stop, arr, dep) => {
+	await stopTimes(dir, new Set(trips.filter((t) => wanted.has(t.service_id)).map((t) => t.trip_id)), (trip, seq, stop, arr, dep) => {
 		(calls.get(trip) ?? calls.set(trip, []).get(trip)!).push({ seq, stop, arr, dep });
 	});
+	const callsByRouteSvc = new Map<string, Map<string, number>>();
+	for (const [id, cs] of calls) {
+		const t = tripInfo.get(id)!;
+		const m = callsByRouteSvc.get(t.route_id) ?? callsByRouteSvc.set(t.route_id, new Map()).get(t.route_id)!;
+		m.set(t.service_id, (m.get(t.service_id) ?? 0) + cs.length);
+	}
+	const picks = pickDates([...keptRoutes], pickFrom, on, callsByRouteSvc);
+	// The dates most lines were read from, to say in the file which week it shows.
+	const common = {} as Record<Day, string>;
+	for (const day of DAYS) {
+		const count = new Map<string, number>();
+		for (const p of picks.values()) if (p[day]) count.set(p[day]!, (count.get(p[day]!) ?? 0) + 1);
+		const top = [...count].sort((a, b) => b[1] - a[1])[0];
+		if (top) common[day] = dash(top[0]);
+	}
+	used[sysName] = common;
+	// The days each trip counts for: those of its own line's chosen dates that it runs on.
+	const tripDays = new Map<string, Day[]>();
+	for (const t of trips) {
+		const p = picks.get(t.route_id) ?? {};
+		const ds = DAYS.filter((d) => p[d] && on.get(p[d]!)!.has(t.service_id));
+		if (ds.length && calls.has(t.trip_id)) tripDays.set(t.trip_id, ds);
+	}
+	for (const id of [...calls.keys()]) if (!tripDays.has(id)) calls.delete(id);
 
 	type Trip = { route: string; dir: string; stations: string[]; arr: number[]; dep: number[]; days: Day[] };
 	const list: Trip[] = [];
@@ -209,11 +303,8 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	// Some agencies list the small hours under the next calendar day (New York: 01:30 on Sunday's
 	// schedule), others under the day before (Boston: 25:30 on Saturday's). Both count as the night before.
 	const bandOf = (day: Day, s: number) => {
-		if (s < 4 * 3600) {
-			s += 24 * 3600;
-			day = day === 'sunday' ? 'saturday' : 'weekday';
-		}
-		return BANDS.findIndex((b) => b.day === day && s >= b.from * 3600 && s < b.to * 3600);
+		const x = serviceOf(day, s);
+		return BANDS.findIndex((b) => b.day === x.day && x.s >= b.from * 3600 && x.s < b.to * 3600);
 	};
 	const byRoute = new Map<string, Trip[]>();
 	for (const t of list) (byRoute.get(t.route) ?? byRoute.set(t.route, []).get(t.route)!).push(t);
@@ -233,7 +324,7 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 			}
 			const sorted = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
 			const total = dts.length;
-			const c: { s: string[]; t: number[]; w: number; x?: number[][] }[] = [];
+			const c: { s: string[]; t: number[]; w: number[]; x?: number[][] }[] = [];
 			const clock = timed.has(route);
 			sorted.forEach(([k, g], i) => {
 				// The usual stopping orders; a railroad's every one, since each train is kept to its time.
@@ -243,7 +334,12 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 				const use = mid.length >= 2 ? mid : g;
 				const stations = g[0].stations;
 				// w: how many of the line's trains run this way, so a branch's wait counts only its own trains.
-				const chain: { s: string[]; t: number[]; w: number; x?: number[][] } = { s: stations.map(sys.stop), t: stations.map((_, j) => median(use.map((t) => t.arr[j] - t.dep[0]))), w: g.length };
+				// Per kind of day (weekday, Saturday, Sunday): a pattern that runs only at weekends doesn't share weekday trains.
+				const chain: { s: string[]; t: number[]; w: number[]; x?: number[][] } = {
+					s: stations.map(sys.stop),
+					t: stations.map((_, j) => median(use.map((t) => t.arr[j] - t.dep[0]))),
+					w: DAYS.map((day) => g.filter((t) => t.days.includes(day)).length)
+				};
 				// Each train's departure from the first stop, minutes after the service day's midnight, per day.
 				if (clock) chain.x = DAYS.map((day) => g.filter((t) => t.days.includes(day)).map((t) => Math.round(t.dep[0] / 60)).sort((a, b) => a - b));
 				c.push(chain);
@@ -261,9 +357,12 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 					for (const day of t.days) {
 						const b = bandOf(day, t.dep[j]);
 						if (b >= 0) tb[b].push(t.dep[j]);
-						const k = DAYS.indexOf(day) * 2;
-						sp[k] = Math.min(sp[k], t.dep[j]);
-						sp[k + 1] = Math.max(sp[k + 1], t.dep[j]);
+						// First and last by service day (4 am to 4 am), as the game reads them: a train in the small
+						// hours closes the evening before, wherever the agency lists it.
+						const { day: sday, s: sec } = serviceOf(day, t.dep[j]);
+						const k = DAYS.indexOf(sday) * 2;
+						sp[k] = Math.min(sp[k], sec);
+						sp[k + 1] = Math.max(sp[k + 1], sec);
 					}
 				});
 			}
@@ -292,10 +391,53 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	}
 }
 
+/** Dates that run another kind of day's timetable (Christmas on Sunday service): the kind most of the feeds' trips say. */
+function holidays(): Record<string, Day> {
+	const out: Record<string, Day> = {};
+	for (const [date, v] of votes) {
+		const total = [...v.values()].reduce((a, b) => a + b, 0);
+		const [kind, n] = [...v].sort((a, b) => b[1] - a[1])[0];
+		if (kind !== naturalKind(date) && n > total / 2) out[dash(date)] = kind;
+	}
+	return out;
+}
+
+/**
+ * A check before the file is written: a rapid transit line that runs on a kind of day should call at most
+ * of the stations it serves on weekdays. If not, the dates read caught a diversion or a fault in the feed:
+ * fail, so CI keeps the last good timetable rather than teach the game the line is closed.
+ */
+function sanity(out: Record<string, RouteOut>, strict: (route: string) => boolean): string[] {
+	const problems: string[] = [];
+	for (const [route, ro] of Object.entries(out)) {
+		if (!strict(route)) continue;
+		for (const [dir, d] of Object.entries(ro.d)) {
+			const stations = Object.entries(d.e);
+			const weekday = stations.filter(([, e]) => e[0] >= 0);
+			if (weekday.length < 3) continue;
+			for (const [k, day] of [[1, 'Saturday'], [2, 'Sunday']] as const) {
+				const runs = stations.filter(([, e]) => e[k * 2] >= 0).length;
+				if (runs && runs < weekday.length * 0.6) problems.push(`${route} direction ${dir}: ${runs} of ${weekday.length} stations on ${day}`);
+			}
+		}
+	}
+	return problems;
+}
+
 const out: Record<string, RouteOut> = {};
 const used: Record<string, Record<Day, string>> = {};
+const rapid = new Set<string>();
 for (const f of FEEDS) {
 	const i = f.lastIndexOf(':');
-	await read(f.slice(0, i), f.slice(i + 1), out, used);
+	const dir = f.slice(0, i);
+	const name = f.slice(i + 1);
+	await read(dir, name, out, used);
+	// Boston's subway and streetcars are checked strictly; elsewhere lines change at weekends by design (New York's B and W).
+	if (name === 'mbta') for (const r of csv(dir, 'routes.txt')) if (r.route_type === '0' || r.route_type === '1') rapid.add(r.route_id);
 }
-process.stdout.write(JSON.stringify({ v: 1, city: CITY, dates: used, bands: BANDS.map((b) => b.id), r: out }));
+const problems = sanity(out, (r) => rapid.has(r));
+if (problems.length) {
+	process.stderr.write(`The timetable looks wrong:\n  ${problems.join('\n  ')}\n`);
+	process.exit(1);
+}
+process.stdout.write(JSON.stringify({ v: 1, city: CITY, dates: used, days: holidays(), bands: BANDS.map((b) => b.id), r: out }));

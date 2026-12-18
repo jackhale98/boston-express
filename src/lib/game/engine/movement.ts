@@ -3,7 +3,7 @@ import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
 import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
 import { routeSchedule } from '../../schedule.ts';
-import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, legTiming, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
+import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, legTiming, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
 import { hasBranch, payAt } from './pay.ts';
@@ -491,13 +491,15 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 		while (m.nextAt <= ctx.now && guard++ < 4) {
 			const at = m.nextAt;
 			m.nextAt += m.everyMin * 60_000;
-			const { hour } = bostonClock(at);
-			if (!ctx.city.allNight && hour >= 1 && hour < 6) continue; // no mail while the subway sleeps (New York's never does)
 			if (ctx.now - at > 12 * 3600_000) continue; // don't invent a day's worth of runs
-			const legs = plan(ctx.net, graphFor(s, ctx), m.from, m.to, { handlingMinutes: handlingMinutes(s.upgrades.porters) });
+			const legs = plan(ctx.net, graphFor(s, ctx), m.from, m.to, { handlingMinutes: handlingMinutes(s.upgrades.porters), at });
 			if (!legs) continue;
-			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts });
-			const best = estimateMinutes(legs, 4);
+			// No mail while its first line is shut for the night, by the timetable (New York's subway never is).
+			const open = serviceNow(legs[0], at);
+			if (open ? !open.open : !ctx.city.allNight && bostonClock(at).hour >= 1 && bostonClock(at).hour < 6) continue;
+			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts, at });
+			// The run's window from the timetable of its hour, on the changes the windows assume, like every job's.
+			const best = estimateMinutes(legs, BASE_HANDLING, at);
 			const run = ++m.runs;
 			const c: Contract = {
 				id: `mail:${m.id}:${run}`,

@@ -7,18 +7,18 @@
 // loaded sit in one table. Where a schedule has nothing (a new line, an old save), callers fall back to the
 // rule-of-thumb times they used before.
 
-/** The parts of the week timed separately. Hours run past midnight (26 = 2 am) within a service day. */
+/** The parts of the week timed separately. Hours run past midnight (26 = 2 am) within a service day, which ends at 4 am. */
 export const BANDS = [
 	{ id: 'weekday early', day: 'weekday', from: 4, to: 7 },
 	{ id: 'weekday morning rush', day: 'weekday', from: 7, to: 9.5 },
 	{ id: 'weekday midday', day: 'weekday', from: 9.5, to: 15.5 },
 	{ id: 'weekday evening rush', day: 'weekday', from: 15.5, to: 18.5 },
 	{ id: 'weekday evening', day: 'weekday', from: 18.5, to: 22 },
-	{ id: 'weekday night', day: 'weekday', from: 22, to: 26 },
+	{ id: 'weekday night', day: 'weekday', from: 22, to: 28 },
 	{ id: 'saturday', day: 'saturday', from: 4, to: 22 },
-	{ id: 'saturday night', day: 'saturday', from: 22, to: 26 },
+	{ id: 'saturday night', day: 'saturday', from: 22, to: 28 },
 	{ id: 'sunday', day: 'sunday', from: 4, to: 22 },
-	{ id: 'sunday night', day: 'sunday', from: 22, to: 26 }
+	{ id: 'sunday night', day: 'sunday', from: 22, to: 28 }
 ] as const;
 export const MIDDAY = 2;
 export const SCHEDULE_DAYS = ['weekday', 'saturday', 'sunday'] as const;
@@ -35,7 +35,8 @@ export interface RouteSchedule {
 			 * also list each train's departure from the first stop (x: weekday, saturday, sunday; minutes after
 			 * the service day's midnight), since they run to the clock, not every few minutes.
 			 */
-			c: { s: string[]; t: number[]; w?: number; x?: number[][] }[];
+			/** w: how many of the line's trains run this way, per kind of day (older files: one count). */
+			c: { s: string[]; t: number[]; w?: number | number[]; x?: number[][] }[];
 			/** Minutes between departures from each station, per band; 0 when nothing leaves then. */
 			h: Record<string, number[]>;
 			/** First and last departures from each station, minutes after the service day's midnight (may pass 1440): weekday, saturday, sunday; -1 when none. */
@@ -47,8 +48,18 @@ export interface Schedule {
 	v: number;
 	city: string;
 	dates: Record<string, Record<string, string>>;
+	/** Dates (YYYY-MM-DD) that run another kind of day's timetable: a weekday holiday on Sunday service. */
+	days?: Record<string, (typeof SCHEDULE_DAYS)[number]>;
 	bands: string[];
 	r: Record<string, RouteSchedule>;
+}
+
+/** Holidays by date, from every schedule loaded (the cities keep the same ones near enough). */
+const holidays = new Map<string, (typeof SCHEDULE_DAYS)[number]>();
+const KINDS = ['sunday', 'weekday', 'weekday', 'weekday', 'weekday', 'weekday', 'saturday'] as const;
+/** A calendar date's kind of day: its timetable's, a holiday's where the agency runs another one. */
+function kindOf(date: string, wd: number): (typeof SCHEDULE_DAYS)[number] {
+	return holidays.get(date) ?? KINDS[wd];
 }
 
 const table = new Map<string, RouteSchedule>();
@@ -82,24 +93,37 @@ export function atStations(s: Schedule, toStation?: Record<string, string>): Sch
 export function useSchedule(s: Schedule | undefined | null, toStation?: Record<string, string>) {
 	if (!s?.r) return;
 	for (const [id, r] of Object.entries(atStations(s, toStation).r)) table.set(id, r);
+	for (const [date, kind] of Object.entries(s.days ?? {})) holidays.set(date, kind);
 }
 /** For tests: forget every schedule. */
 export function clearSchedules() {
 	table.clear();
+	holidays.clear();
 }
 export const routeSchedule = (routeId: string) => table.get(routeId);
 
 /** The service day and hour of a moment in Eastern time: before 4 am still counts as the night before. */
 function serviceClock(now: number): { day: (typeof SCHEDULE_DAYS)[number]; hour: number } {
-	const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(now));
+	let hour = easternHour(now);
+	// Before 4 am: the service day that began the morning before.
+	const at = hour < 4 ? now - 12 * 3600_000 : now;
+	if (hour < 4) hour += 24;
+	const { date, wd } = easternDate(at);
+	return { day: kindOf(date, wd), hour };
+}
+
+const HOURS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
+const DATES = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
+function easternHour(at: number): number {
+	const parts = HOURS.formatToParts(new Date(at));
+	const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+	return get('hour') + get('minute') / 60 + get('second') / 3600;
+}
+/** The Eastern calendar date (YYYY-MM-DD) of a moment, and its day of the week (0 = Sunday). */
+function easternDate(at: number): { date: string; wd: number } {
+	const parts = DATES.formatToParts(new Date(at));
 	const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-	let hour = Number(get('hour')) + Number(get('minute')) / 60;
-	let wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
-	if (hour < 4) {
-		hour += 24;
-		wd = (wd + 6) % 7;
-	}
-	return { day: wd === 0 ? 'sunday' : wd === 6 ? 'saturday' : 'weekday', hour };
+	return { date: `${get('year')}-${get('month')}-${get('day')}`, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')) };
 }
 
 /** Which band a moment falls in. */
@@ -139,6 +163,7 @@ export function headway(routeId: string, from: string, to: string, band: number)
 	const h = hit.d.h[from]?.[band];
 	if (h === undefined || h === null) return null;
 	if (!h) return 0;
+	const dayIndex = SCHEDULE_DAYS.indexOf(BANDS[band]?.day ?? 'weekday');
 	// Of the trains leaving this station this way, the share that goes on to the other: on a branching line,
 	// only the branch's own trains count. (Stopping orders the timetable left out count as going everywhere.)
 	let all = 0;
@@ -146,7 +171,7 @@ export function headway(routeId: string, from: string, to: string, band: number)
 	for (const c of hit.d.c) {
 		const i = c.s.indexOf(from);
 		if (i < 0 || i === c.s.length - 1) continue;
-		const w = c.w ?? 1;
+		const w = Array.isArray(c.w) ? (c.w[dayIndex] ?? 0) : (c.w ?? 1);
 		all += w;
 		if (c.s.indexOf(to, i + 1) > i) going += w;
 	}
@@ -155,11 +180,9 @@ export function headway(routeId: string, from: string, to: string, band: number)
 
 /** Midnight (Eastern) of the calendar day a moment falls on, and that day's kind. */
 function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number] } {
-	const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(at));
-	const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
-	const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.find((p) => p.type === 'weekday')?.value ?? '');
-	const midnight = at - ((get('hour') * 60 + get('minute')) * 60 + get('second')) * 1000 - (at % 1000);
-	return { midnight, day: wd === 0 ? 'sunday' : wd === 6 ? 'saturday' : 'weekday' };
+	const midnight = at - Math.round(easternHour(at) * 3600) * 1000 - (at % 1000);
+	const { date, wd } = easternDate(at);
+	return { midnight, day: kindOf(date, wd) };
 }
 
 /**
@@ -248,7 +271,7 @@ export function running(routeId: string, from: string, to: string, at: number): 
 		if (prev && s.first <= prev.last + 60 * 60_000) prev.last = Math.max(prev.last, s.last);
 		else merged.push({ ...s });
 	}
-	const now = merged.find((s) => at >= s.first - 30 * 60_000 && at <= s.last);
+	const now = merged.find((s) => at >= s.first && at <= s.last);
 	if (now) return { open: true, last: now.last };
 	const next = merged.find((s) => s.first > at);
 	return { open: false, resumes: next ? next.first : at + 24 * 3600_000 };

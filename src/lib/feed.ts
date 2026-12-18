@@ -259,7 +259,7 @@ export const timetabledRoutes = (net: FeedNet) => net.routes.filter((r) => r.mod
 /** Boston service day: boats after midnight still belong to yesterday until 3 am. */
 export function serviceDayOf(now: number): string {
 	return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-		new Date(now - 3 * 3600_000)
+		new Date(now - 4 * 3600_000)
 	);
 }
 

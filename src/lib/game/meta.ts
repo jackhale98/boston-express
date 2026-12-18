@@ -1,5 +1,6 @@
 // Progression, clients, objectives, ranks and the day's conditions. Pure data and functions; the
 // city-specific parts (the charter ladder, clients, objectives) come from the city pack.
+import { BANDS, bandAt } from '../schedule.ts';
 import { BOSTON } from './city/boston.ts';
 import { NEW_YORK } from './city/nyc.ts';
 import type { CityPack, Client, Feature, ObjectiveTemplate, PackMode, Progress, Tier, TierId } from './city/pack.ts';
@@ -138,10 +139,12 @@ export function bostonClock(now: number): { hour: number; minute: number; weekda
 
 /** The real city sets the mood: rush hours crowd trains, snow slows everything, late nights pay extra. */
 export function conditions(now: number, alerts: { short?: string; header?: string }[] = []): Condition[] {
-	const { hour, minute, weekday } = bostonClock(now);
+	const { hour, minute } = bostonClock(now);
 	const t = hour + minute / 60;
 	const out: Condition[] = [];
-	const weekdayRush = weekday >= 1 && weekday <= 5 && ((t >= 7 && t < 9.5) || (t >= 16.5 && t < 18.5));
+	// The timetable's own rush hours (holidays run as the kind of day they are), not a clock of our own.
+	const band = BANDS[bandAt(now)]?.id;
+	const weekdayRush = band === 'weekday morning rush' || band === 'weekday evening rush';
 	if (weekdayRush)
 		out.push({ id: 'rush', label: 'Rush hour: trains are packed, so less fits aboard, but city deliveries pay 15% more.', payMul: 1.15, windowMul: 1, capacityMul: 0.75 });
 	if (alerts.some((a) => /snow|winter storm|blizzard/i.test(`${a.short ?? ''} ${a.header ?? ''}`)))
