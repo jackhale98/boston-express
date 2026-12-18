@@ -11,7 +11,8 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 const SHELL = `shell-${version}`;
 const FONTS = 'fonts-v1';
 const OLDMAP = 'oldmap-v1';
-const MUSIC = 'music-v1';
+// Bumped whenever the music files are re-recorded: the old copies are dropped when the new worker takes over.
+const MUSIC = 'music-v2';
 // The survey images (tens of MB at full zoom) are cached as they are viewed, never precached.
 const isOldTile = (p: string) => /\/data\/(?:cities\/[^/]+\/)?oldmap\/z/.test(p);
 // So is the music (about 1.5 MB a version): only what a player actually hears is downloaded, once.

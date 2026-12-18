@@ -50,8 +50,9 @@ def attack(path):
 class Inst:
     """regions: {layer: [(key, [paths...]), ...]}. mode 'sustain' holds until note-off; 'damped' stops at note-off
     (piano dampers); 'ring' lets the string ring on for `ring` seconds after note-off."""
-    def __init__(self, regions, mode, release=0.25, ring=0.0, gain=1.0, lead=0.0):
+    def __init__(self, regions, mode, release=0.25, ring=0.0, gain=1.0, lead=0.0, even=False):
         self.reg, self.mode, self.rel, self.ring, self.gain = regions, mode, release, ring, gain
+        self.even = even   # bring every note's attack to the same loudness, so no sample jumps out of the line
         self.lead = lead   # most of a slow attack is played ahead of the beat, as a sampler's negative delay would
         self.layers = sorted(regions)
         self.rr = 0
@@ -71,6 +72,9 @@ class Inst:
             y[h:] *= np.exp(-np.arange(n - h) / (self.rel / 5 * SR))[:, None]
         y[-64:] *= np.linspace(1, 0, min(64, len(y)))[:, None]
         pre = min(attack(paths[self.rr % len(paths)]) * 0.7, self.lead) / ratio if self.lead else 0.0
+        if self.even:
+            early = y[:int(0.15 * SR)]
+            y = y * (0.12 / max(1e-4, float(np.sqrt((early ** 2).mean()))))
         return y * self.gain * (vel / 100) ** 1.4, pre
 
 def files(d):
@@ -106,7 +110,9 @@ INST = {
     'violin': Inst(by_name('VSCO-2-CE/Strings/Solo Violin/Arco Vib', r'_([pf])\.wav', 0), 'sustain', 0.35, gain=1.0, lead=0.15),
     'clar':   Inst(by_name('VSCO-2-CE/Woodwinds/Clarinet/susLong', r'_v(\d)_', 12), 'sustain', 0.25, lead=0.15),
     'flute':  Inst(by_name('VSCO-2-CE/Woodwinds/Flute/susvib', r'_v(\d)_', 12), 'sustain', 0.3, lead=0.15),
-    'cbass':  Inst(by_name('VSCO-2-CE/Strings/Solo Contrabass/Pizz', r'_v(\d)_', 12), 'ring', 0.4, ring=0.3),
+    # One loudness layer only: the louder layer covers just the lowest notes, so higher ones were stretched far from
+    # their sample and some plucks jumped out. Each pluck is evened to the same attack level as well.
+    'cbass':  Inst({k: v for k, v in by_name('VSCO-2-CE/Strings/Solo Contrabass/Pizz', r'_v(\d)_', 12).items() if k == '1'}, 'ring', 0.4, ring=0.3, even=True),
     'vlnens': Inst(by_name('VSCO-2-CE/Strings/Violin Section/susVib', r'_v(\d)', 12), 'sustain', 0.6, lead=0.3),
     'horn':   Inst(by_name('VSCO-2-CE/Brass/F Horn/sus', r'_v(\d)_', 12), 'sustain', 0.5, lead=0.1),
     'harp':   Inst(by_name('VCSL/Chordophones/Composite Chordophones/Folk Harp', r'_v(\d)_', 12), 'ring', 0.8, ring=1.2),
@@ -283,10 +289,10 @@ LOW_MID = [(350, -2.0, 1.0)]
 PRESENCE = [(3000, 1.5, 0.8)]
 #             level vs first part (dB, while playing)  pan   reverb  eq
 TABLES = {
-    'office': {'piano': (0, -0.10, 0.22, LOW_MID), 'cbass': (-4, 0.0, 0.10, []), 'clar': (+1, 0.25, 0.30, PRESENCE),
+    'office': {'piano': (0, -0.10, 0.22, LOW_MID), 'cbass': (-8, 0.0, 0.10, []), 'clar': (+1, 0.25, 0.30, PRESENCE),
                'violin': (+1, -0.25, 0.32, PRESENCE), 'vlnens': (-9, 0.10, 0.45, LOW_MID), 'horn': (-11, -0.15, 0.45, LOW_MID),
                'shk_dn': (-15, 0.20, 0.15, []), 'shk_up': (-18, 0.20, 0.15, []), 'snare': (-20, 0.10, 0.25, [])},
-    'line':   {'harp': (0, 0.10, 0.35, LOW_MID), 'cbass': (-4, 0.0, 0.15, []), 'violin': (+2, -0.25, 0.38, PRESENCE),
+    'line':   {'harp': (0, 0.10, 0.35, LOW_MID), 'cbass': (-8, 0.0, 0.15, []), 'violin': (+2, -0.25, 0.38, PRESENCE),
                'flute': (+1, 0.25, 0.40, []), 'shk_dn': (-18, 0.30, 0.25, []), 'shk_up': (-21, 0.30, 0.25, [])},
     'ledger': {'piano': (0, 0.0, 0.30, LOW_MID)},
 }

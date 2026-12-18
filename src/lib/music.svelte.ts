@@ -6,6 +6,8 @@
 // The files are fetched only when first played and kept by the service worker; decoded, each takes about
 // 44 MB of memory, so versions not heard for a couple of minutes are let go.
 
+/** Raised whenever the music files are re-recorded (here and in the service worker's cache name). */
+const MUSIC_EDITION = 2;
 export const MUSIC_KEY = 'bx.music';
 type Version = 'office' | 'line' | 'ledger';
 const LOOP = 124.8;
@@ -131,7 +133,8 @@ class Music {
 		}
 		let p = this.loading.get(name);
 		if (!p) {
-			p = fetch(new URL(`music/${name}.${this.ext}`, document.baseURI))
+			// The edition in the query, so a re-recorded file isn't served from an old cache.
+			p = fetch(new URL(`music/${name}.${this.ext}?v=${MUSIC_EDITION}`, document.baseURI))
 				.then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
 				.then((data) => this.ctx!.decodeAudioData(data))
 				.then((buf) => {

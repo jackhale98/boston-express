@@ -4,7 +4,6 @@ Form: Intro (4) | A (16, piano melody) | B (16, trio in Bb, clarinet + strings) 
 """
 import sys, random
 import numpy as np
-import tinysoundfont as tsf
 from scipy.signal import fftconvolve, butter, sosfilt
 from scipy.io import wavfile
 
@@ -201,6 +200,7 @@ STEMS = {'piano': [PIANO], 'pmel': [PMEL], 'bass': [BASS], 'clar': [CLAR], 'viol
 TOTAL = int((2 * LOOP_SEC + 4.0) * SR)   # two passes + tail; we keep the second pass
 
 def render(channels):
+    import tinysoundfont as tsf   # only the old General MIDI render needs it; render_real.py imports this file for the notes
     s = tsf.Synth(samplerate=SR, gain=-6)
     sf = s.sfload(SF2)
     for ch in channels:

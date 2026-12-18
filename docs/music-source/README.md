@@ -45,4 +45,4 @@ The instruments are real recordings from Versilian Studios' VSCO 2 Community Edi
 
 ## Rebuilding
 
-`compose.py` holds the tune, chords and Office arrangement. `render_real.py` holds the Board and Almanac arrangements, the sample player and the mix. To rebuild, clone the two sample repositories (only the instrument folders listed in `render_real.py` are needed) and run `python3 render_real.py`.
+`compose.py` holds the tune, chords and Office arrangement. The double bass plays from one loudness layer of its samples, each pluck evened to the same attack and mixed 8 dB under the lead, so no single note jumps out (December 2026). `render_real.py` holds the Board and Almanac arrangements, the sample player and the mix. To rebuild, clone the two sample repositories (only the instrument folders listed in `render_real.py` are needed) and run `python3 render_real.py`. After replacing the files, raise `MUSIC_EDITION` in `src/lib/music.svelte.ts` and the `MUSIC` cache name in `src/service-worker.ts`, so players get the new recording.
