@@ -71,7 +71,7 @@
 
 	// Label as many periods along the bottom as fit, always the first and last.
 	const every = $derived(Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor(innerW / 64)))));
-	const shown = (i: number) => i === 0 || i === points.length - 1 || (i % every === 0 && points.length - 1 - i >= every * 0.6);
+	const shown = (i: number) => i === 0 || i === points.length - 1 || (i % every === 0 && points.length - 1 - i >= every * 0.9);
 	const ticks = $derived.by(() => {
 		let lastGroup: string | undefined;
 		return points.map((p, i) => {

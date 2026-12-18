@@ -565,11 +565,11 @@
 	);
 	// The Almanac reads in parts, like an almanac's chapters, so a phone isn't one long scroll.
 	const SECTIONS = [
-		['network', 'The network'],
+		['network', 'Network'],
 		['stations', 'Stations'],
 		['lines', 'Lines'],
 		['buses', 'Buses'],
-		['plan', 'Plan a trip']
+		['plan', 'Plan']
 	] as const;
 	type Part = (typeof SECTIONS)[number][0];
 	let part = $state<Part>(
@@ -1093,7 +1093,7 @@
 		top: 0;
 		z-index: 10;
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
+		grid-template-columns: repeat(5, 1fr);
 		margin: 12px -16px 8px;
 		background: var(--paper);
 		border-top: 2px solid var(--ink);
