@@ -18,23 +18,48 @@
 	let distance = $state(0);
 	let nearest = $state<string | null>(null);
 	let accuracy = $state(0);
+	let near = $state<string[]>([]);
+	let foundAt = 0;
 	let errorText = $state('');
 	let train = $state('');
 
 	async function checkIn() {
 		status = 'locating';
+		found = null;
+		near = [];
+		train = '';
 		try {
 			const r = await passport.locate(net);
 			distance = r.distanceKm;
 			nearest = r.nearest;
 			accuracy = r.accuracyKm;
+			near = r.near;
 			found = r.station;
+			foundAt = Date.now();
 			status = r.station ? 'found' : 'far';
 		} catch (e) {
-			errorText = (e as GeolocationPositionError).code === 1 ? 'Location permission was declined.' : 'Your location is unavailable right now.';
+			const code = (e as GeolocationPositionError)?.code;
+			errorText =
+				code === 1
+					? 'Location permission was declined. Allow it for this app in your phone’s settings to check in.'
+					: code === 2 || code === 3
+						? 'Your phone couldn’t find where you are. Underground that can take a moment: try again, or step to the entrance.'
+						: `Something went wrong reading your location (${e instanceof Error ? e.message : String(e)}).`;
 			status = 'error';
 		}
 	}
+	// Stations in reach can share a name (New York's complexes): the lines tell them apart.
+	const nearLabel = (id: string) => {
+		const st = net.stations[id];
+		if (!st) return id;
+		if (near.filter((x) => net.stations[x]?.name === st.name).length < 2) return st.name;
+		const ok = stampRoutes(net);
+		const lines = st.routes
+			.filter((r) => ok.has(r))
+			.map((r) => net.routes.find((x) => x.id === r)?.short ?? r)
+			.join(' ');
+		return `${st.name} (${lines})`;
+	};
 	const here = $derived(found ? Object.values(live.vehicles).filter((v) => v.stop === found) : []);
 	function confirm() {
 		if (!found) return;
@@ -44,6 +69,19 @@
 		status = 'idle';
 		train = '';
 	}
+	// A check-in answer is for where the player stood then: after a few minutes away (the app in a pocket,
+	// a ride to the next stop) it is dropped, so the next tap asks the phone again.
+	$effect(() => {
+		const stale = () => {
+			if (status === 'found' && Date.now() - foundAt > 3 * 60_000) status = 'idle';
+		};
+		const t = setInterval(stale, 15_000);
+		document.addEventListener('visibilitychange', stale);
+		return () => {
+			clearInterval(t);
+			document.removeEventListener('visibilitychange', stale);
+		};
+	});
 
 	// The book: one page per line, stations in line order.
 	// Ferry landings share one page, west to east: the boats are few and their landings fewer.
@@ -53,7 +91,8 @@
 			.filter((r) => r.id !== 'CR-Foxboro' && isRail(r.mode))
 			.map((r) => {
 				const s = stripFor(net, r.id);
-				const ids = [...s.main, ...s.branches.flatMap((b) => b.stops)];
+				// Each station once, even where a branch's run repeats one of the main line's (a keyed list can't hold twins).
+				const ids = [...new Set([...s.main, ...s.branches.flatMap((b) => b.stops)])];
 				return { r: r as { id: string; name: string; color: string }, ids, have: ids.filter((id) => passport.stamps[id]).length };
 			});
 		const boats = new Set(net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id));
@@ -116,8 +155,12 @@
 	let sheet = $state<HTMLDialogElement>();
 	$effect(() => {
 		if (!sheet) return;
-		if (peek && !sheet.open) sheet.showModal();
-		if (!peek && sheet.open) sheet.close();
+		try {
+			if (peek && !sheet.open) sheet.showModal();
+			if (!peek && sheet.open) sheet.close();
+		} catch {
+			// Already open some other way: leave it be.
+		}
 	});
 	let flipped = $state(false);
 	$effect(() => {
@@ -135,7 +178,7 @@
 
 <section class="pad">
 	<h1>The Ticket Book</h1>
-	<p>Collect a stamp at every station you visit in person. Your location is read once when you tap and never stored. Stamped stations become local agents for your express company and add 10% to contracts that start or end there.</p>
+	<p>Collect a stamp at every station you visit in person. Your location is read only while you tap, stays on your phone and is never stored; only the station you stamp is kept. Stamped stations become local agents for your express company and add 10% to contracts that start or end there.</p>
 
 	<div class="checkin">
 		{#if status === 'idle' || status === 'error' || status === 'far'}
@@ -146,9 +189,18 @@
 				</p>{/if}
 			{#if status === 'error'}<p class="small">{errorText}</p>{/if}
 		{:else if status === 'locating'}
-			<p class="muted">Finding your station…</p>
+			<p class="muted">Asking your phone where you are…</p>
 		{:else if status === 'found' && found}
-			<p>You’re at <b>{net.stations[found].name}</b>.</p>
+			{#if near.length > 1}
+				<p>You’re near {near.length} stations. Which one?</p>
+				<div class="near" role="radiogroup" aria-label="Your station">
+					{#each near as id (id)}
+						<button class="btn small" role="radio" aria-checked={found === id} onclick={() => ((found = id), (train = ''))}>{nearLabel(id)}</button>
+					{/each}
+				</div>
+			{:else}
+				<p>You’re at <b>{net.stations[found].name}</b>.</p>
+			{/if}
 			{#if here.length}
 				<label class="small" for="train">Boarding a train? Log it in your book:</label>
 				<select id="train" bind:value={train}>
@@ -156,7 +208,10 @@
 					{#each here as v (v.id)}<option value={v.id}>{net.routes.find((r) => r.id === v.routeId)?.name} {v.label} to {v.headsign}</option>{/each}
 				</select>
 			{/if}
-			<p><button class="btn primary" onclick={confirm}>Stamp my book</button></p>
+			<p class="near">
+				<button class="btn primary" onclick={confirm}>Stamp {nearLabel(found)}</button>
+				<button class="btn" onclick={checkIn}>Not here? Look again</button>
+			</p>
 		{/if}
 	</div>
 
@@ -266,6 +321,16 @@
 <style>
 	.pad {
 		padding: 16px;
+	}
+	.near {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin: 8px 0;
+	}
+	.near [aria-checked='true'] {
+		background: var(--ink);
+		color: var(--paper);
 	}
 	.boats {
 		font-family: var(--display);

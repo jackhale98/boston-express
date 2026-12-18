@@ -33,6 +33,9 @@
 						var land = matchMedia('(orientation: landscape)').matches;
 						var h = land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
 						document.documentElement.style.setProperty('--app-h', h + 'px');
+						// The page itself, not only the app frame, must reach the bottom: iPhone draws nothing past the
+						// page's own height, which is the short one.
+						document.documentElement.style.height = h + 'px';
 					};
 					fit();
 					addEventListener('resize', fit);

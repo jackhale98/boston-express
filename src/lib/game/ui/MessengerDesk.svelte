@@ -65,6 +65,8 @@
 	}
 </script>
 
+<!-- Gone while a messenger job is under way: there is only one messenger. -->
+{#if !busy}
 <details class="desk">
 	<summary>
 		<span class="lead">Riding the trains yourself?</span>
@@ -74,9 +76,6 @@
 		Say where you’re starting and where you’re going. Take a job, check in at the first station to pick it up, and the clock starts. Check in at the
 		last station to hand it over. You have {START_WITHIN_MIN} min to pick it up.
 	</p>
-	{#if busy}
-		<p class="small"><b>You’re carrying {busy.contract.goods}</b> from {name(busy.contract.from)} to {name(busy.contract.to)}. Check in from its waybill under In transit.</p>
-	{:else}
 		<div class="pick">
 			<StationPicker label="From" bind:value={from} {stations} {lines} linesOf={(id) => net?.stations[id]?.routes ?? []} {name} />
 			<StationPicker label="To" bind:value={to} {stations} {lines} linesOf={(id) => net?.stations[id]?.routes ?? []} {name} />
@@ -100,8 +99,8 @@
 			</ul>
 		{/if}
 		{#if error}<p class="small err" role="status">{error}</p>{/if}
-	{/if}
 </details>
+{/if}
 
 <style>
 	.desk {

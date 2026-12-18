@@ -9,6 +9,15 @@ export type { Stamp };
 
 const KEY = 'bx.passport';
 
+/** Where a check-in put the player: the stations in reach (nearest first), or how far off the nearest one is. */
+export interface Located {
+	station: string | null;
+	near: string[];
+	nearest: string | null;
+	distanceKm: number;
+	accuracyKm: number;
+}
+
 /** The lines whose stations take a stamp: every railway and every ferry. Bus stops have none. */
 export function stampRoutes(net: Network): Set<string> {
 	return new Set(net.routes.filter((r) => isRail(r.mode) || r.mode === 'ferry').map((r) => r.id));
@@ -37,31 +46,47 @@ class Passport {
 	}
 
 	/**
-	 * A fresh position, as good as the phone can get in a few seconds. Just off a train, in a cut or underground,
-	 * the phone's last fix can be the previous station's, so no cached fix is taken: fixes are watched for up to
-	 * eight seconds and the most precise kept, stopping early once one is good to 40 m.
+	 * A fresh position, good enough to tell stations apart, as fast as the phone can give one. Just off a
+	 * train, in a cut or underground, the phone's last fix can be the previous station's, and phones hand
+	 * that out first even when asked not to, so fixes from before the tap count only as a last resort (and
+	 * only if under 30 seconds old). It stops at the first fresh fix good to 100 m, at 4 seconds with one good
+	 * to 300 m, and at 10 seconds with the best it has. The position stays in this function: only the
+	 * station it points to leaves it.
 	 */
 	private fix(): Promise<GeolocationPosition> {
+		const asked = Date.now();
 		return new Promise((res, rej) => {
 			let best: GeolocationPosition | null = null;
+			let stale: GeolocationPosition | null = null;
+			let lastError: GeolocationPositionError | undefined;
 			let done = false;
 			const finish = (err?: GeolocationPositionError) => {
 				if (done) return;
 				done = true;
 				navigator.geolocation.clearWatch(watch);
+				clearTimeout(early);
 				clearTimeout(timer);
-				if (best) res(best);
-				else rej(err ?? { code: 3, message: 'timeout' });
+				const pick = best ?? stale;
+				if (pick) res(pick);
+				else rej(err ?? lastError ?? { code: 3, message: 'timeout' });
 			};
 			const watch = navigator.geolocation.watchPosition(
 				(p) => {
+					if (p.timestamp < asked - 1_000) {
+						if (Date.now() - p.timestamp < 30_000 && (!stale || p.coords.accuracy < stale.coords.accuracy)) stale = p;
+						return;
+					}
 					if (!best || p.coords.accuracy < best.coords.accuracy) best = p;
-					if (p.coords.accuracy <= 40) finish();
+					if (p.coords.accuracy <= 100) finish();
 				},
-				(e) => (e.code === 1 || !best ? finish(e) : undefined),
-				{ enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }
+				// Only a refusal ends it at once: "unavailable" underground often clears within the wait.
+				(e) => (e.code === 1 ? finish(e) : (lastError = e)),
+				{ enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 }
 			);
-			const timer = setTimeout(() => finish(), 8_000);
+			const early = setTimeout(() => {
+				if (best && best.coords.accuracy <= 300) finish();
+			}, 4_000);
+			const timer = setTimeout(() => finish(), 10_000);
 		});
 	}
 
@@ -75,25 +100,21 @@ class Passport {
 	}
 
 	/** Find the station within reach of the device's current position. */
-	async locate(net: Network): Promise<{ station: string | null; nearest: string | null; distanceKm: number; accuracyKm: number }> {
+	async locate(net: Network): Promise<Located> {
 		const pos = await this.fix();
-		let best: string | null = null;
-		let bestD = Infinity;
 		// Stamps are for stations and ferry landings: bus stops have none.
 		const rail = stampRoutes(net);
-		for (const s of Object.values(net.stations)) {
-			if (!s.routes.some((r) => rail.has(r))) continue;
-			const d = haversineKm(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon);
-			if (d < bestD) {
-				bestD = d;
-				best = s.id;
-			}
-		}
+		const all = Object.values(net.stations)
+			.filter((s) => s.routes.some((r) => rail.has(r)))
+			.map((s) => ({ id: s.id, km: haversineKm(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon) }))
+			.sort((a, b) => a.km - b.km);
 		// The phone's own error counts in the player's favour (to half a kilometre): a fix that says
 		// "within 300 m" and lands 350 m from the platform is someone standing at the station.
 		const accuracyKm = pos.coords.accuracy / 1000;
 		const reach = CHECKIN_RADIUS_KM + Math.min(accuracyKm, 0.5);
-		return { station: bestD <= reach ? best : null, nearest: best, distanceKm: bestD, accuracyKm };
+		// Stations close together (Park Street and Downtown Crossing, say) can both be in reach: the player picks.
+		const near = all.filter((x) => x.km <= reach).slice(0, 4);
+		return { station: near[0]?.id ?? null, near: near.map((x) => x.id), nearest: all[0]?.id ?? null, distanceKm: all[0]?.km ?? Infinity, accuracyKm };
 	}
 
 	stamp(station: string, train?: { label: string; routeId: string }) {

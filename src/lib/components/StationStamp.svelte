@@ -117,7 +117,14 @@
 			ext = known;
 			return;
 		}
-		const m = measure(iconG);
+		// Measuring leans on the browser's geometry calls, which differ between engines: if one fails, the
+		// picture keeps its standard placement rather than taking the page down.
+		let m: Extent | null = null;
+		try {
+			m = measure(iconG);
+		} catch (e) {
+			console.warn('stamp measure', icon, e);
+		}
 		if (m) {
 			extents.set(icon, m);
 			ext = m;
