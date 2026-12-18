@@ -14,6 +14,7 @@ on:
       - 'src/lib/geo.ts'
       - 'src/lib/network.svelte.ts'
       - 'src/lib/schedule.ts'
+      - 'scripts/rules-print.sh'
       - '.github/workflows/worker.yml'
   workflow_dispatch:
 
@@ -62,7 +63,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
-        run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets.json" --var BUILD:${{ github.sha }}
+        run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets.json" --var BUILD:${{ github.sha }} --var RULES:$(sh ../scripts/rules-print.sh)
       - name: Remove secrets file
         if: always()
         run: rm -f "$RUNNER_TEMP/secrets.json"

@@ -31,6 +31,8 @@ export interface PackedLive {
 	vs: PackedVehicle[];
 	alerts: LiveSnapshot['alerts'];
 	ferries?: LiveSnapshot['ferries'];
+	offers?: LiveSnapshot['offers'];
+	data?: LiveSnapshot['data'];
 }
 
 // Four places: about 10 metres, finer than a train drawn on the map.
@@ -73,7 +75,9 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 			return p;
 		}),
 		alerts: snap.alerts,
-		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {})
+		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {}),
+		...(snap.offers ? { offers: snap.offers } : {}),
+		...(snap.data ? { data: snap.data } : {})
 	};
 }
 
@@ -103,6 +107,8 @@ export function unpackLive(w: PackedLive): LiveSnapshot {
 			})
 		),
 		alerts: w.alerts,
-		...(w.ferries !== undefined ? { ferries: w.ferries } : {})
+		...(w.ferries !== undefined ? { ferries: w.ferries } : {}),
+		...(w.offers ? { offers: w.offers } : {}),
+		...(w.data ? { data: w.data } : {})
 	};
 }

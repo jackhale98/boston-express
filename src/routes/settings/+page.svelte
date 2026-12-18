@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { SOUND_KEY, soundOn } from '#lib/components/Fanfare.svelte';
 	import { music, musicOn } from '#lib/music.svelte.ts';
-	import { apiKey } from '#lib/api.svelte.ts';
-	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import {
@@ -301,7 +299,7 @@
 
 	<section class="group">
 		<h2>Train data</h2>
-		<p>Live trains refresh every {live.interval / 1000} seconds{live.source === 'server' ? ', through the Dispatcher' : apiKey() ? ', through the Dispatcher' : ', straight from the MBTA'}. {city.pack.name}’s network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
+		<p>Live trains refresh every 10 seconds, through the Dispatcher. {city.pack.name}’s network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
 		<div class="actions">
 			<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
 		</div>

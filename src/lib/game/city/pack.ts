@@ -58,9 +58,9 @@ export interface CityPack {
 	/** Where the map is centred, and the projection's reference latitude. */
 	center: { lat: number; lon: number };
 	/**
-	 * Where the network and live trains come from. 'mbta': the MBTA's API, which the app can read directly when
-	 * the Dispatcher is unreachable. 'server': only through the Dispatcher, with the network built in CI and
-	 * served from this path under the app.
+	 * Where a station's departures and a train's predictions come from. 'mbta': the MBTA's API, through the
+	 * Dispatcher's keyed pass-through. 'server': the Dispatcher's own /departures. Either way the network is
+	 * the file CI builds (static/data/cities/<city>/network.json) and live trains come from the Dispatcher.
 	 */
 	feeds: { kind: 'mbta' } | { kind: 'server'; network: string };
 	/** Where the old survey sheets under the map are served, if the city has them (see scripts/etl/oldmap.py). */

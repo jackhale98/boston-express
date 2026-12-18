@@ -1,10 +1,9 @@
-// Thin client for the MBTA V3 API (JSON:API).
-// With the Dispatcher configured, requests go through its /mbta pass-through, which adds the
-// server's key and caches for a few seconds, so the public site carries no key. Without it, or if
-// the Dispatcher can't be reached, requests go straight to the MBTA without a key (20 a minute).
+// Thin client for the MBTA V3 API (JSON:API), for the pages that ask about one station or one train
+// (departures, predictions). Requests go through the Dispatcher's /mbta pass-through, which adds the
+// server's key and caches for a few seconds, so the public site carries no key and no phone ever needs one.
+// Only a development build without a Dispatcher asks the MBTA directly (keyless, 20 a minute).
 
 export const API_ROOT = 'https://api-v3.mbta.com';
-let proxyDownUntil = 0;
 // Read here rather than from dispatcher.svelte so the Worker (which shares this file's helpers)
 // doesn't pull in browser-only code; import.meta.env doesn't exist there.
 const SERVER_URL = (((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVER_URL as string | undefined) ?? '').replace(/\/$/, '');
@@ -18,11 +17,6 @@ export interface Resource<A = Record<string, any>> {
 export interface Doc<A = Record<string, any>> {
 	data: Resource<A>[];
 	included?: Resource[];
-}
-
-/** True when requests can use the Dispatcher's keyed pass-through (and so refresh faster). */
-export function apiKey(): string {
-	return SERVER_URL && Date.now() > proxyDownUntil ? 'server' : '';
 }
 
 export const usage = $state({ last: 0, recent: [] as number[], limited: false, error: '' });
@@ -42,18 +36,9 @@ export function get<A = Record<string, any>>(path: string, params: Record<string
 }
 
 async function request<A>(path: string, params: Record<string, string>): Promise<Doc<A>> {
-	if (apiKey()) {
-		try {
-			// A Dispatcher that's slow to answer is treated as down: the MBTA itself is quicker than waiting.
-			return await fetchDoc<A>(new URL(`${SERVER_URL}/mbta${path}?${new URLSearchParams(params)}`), path, 8000);
-		} catch (e) {
-			if (e instanceof RateLimited) throw e;
-			proxyDownUntil = Date.now() + 5 * 60_000; // go direct for a while
-		}
-	}
-	const url = new URL(API_ROOT + path);
+	const url = SERVER_URL ? new URL(`${SERVER_URL}/mbta${path}`) : new URL(API_ROOT + path);
 	for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-	return fetchDoc<A>(url, path);
+	return fetchDoc<A>(url, path, SERVER_URL ? 15_000 : undefined);
 }
 
 async function fetchDoc<A>(url: URL, path: string, timeoutMs?: number): Promise<Doc<A>> {

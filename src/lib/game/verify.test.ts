@@ -21,7 +21,7 @@ import {
 } from './engine';
 import { kindTier, weekOf } from './meta';
 import { OfferBook } from './offers';
-import { buildGraph } from './routing';
+import { buildGraph, relayLegs } from './routing';
 
 const net = cityNet();
 const graph = buildGraph(net);
@@ -167,7 +167,7 @@ describe('the server checks what the app sends', () => {
 		}
 		// A line that doesn't run between those stations is refused.
 		const bogus = { ...o, legs: o.legs.map((l, i) => (i === 0 ? { ...l, routeId: 'Imaginary' } : l)) };
-		expect(() => settle(s0, { type: 'accept', contract: c, option: bogus }, strict(s0))).toThrow(/route has changed/);
+		expect(() => settle(s0, { type: 'accept', contract: c, option: bogus }, strict(s0))).toThrow(/can’t be run right now/);
 	});
 
 	it('trusts the device when it plays alone', () => {
@@ -240,5 +240,40 @@ describe('the offer book', () => {
 		b.observe(net, graph, T0 + 60 * 60_000, [], [], true);
 		const gone = b.authority(net, graph, T0 + 60 * 60_000, s, []);
 		for (const id of ids) expect(gone.contract(id)).toBeUndefined();
+	});
+
+	it('publishes what it saw last, and keeps it through a restart', () => {
+		const b = new OfferBook();
+		const alerts = [
+			{ id: 'a1', effect: 'SUSPENSION', lifecycle: 'NEW', routes: ['Orange'], stops: [], short: 'Suspended', header: '', severity: 7 } as any
+		];
+		expect(b.observe(net, graph, T0, alerts, [], true)).toBe(true);
+		expect(b.observe(net, graph, T0 + 1000, alerts, [])).toBe(false); // once a minute
+		const shown = b.onOffer();
+		expect(shown.rescues.length + shown.live.length).toBeGreaterThan(0);
+		// A new copy of the server (every deploy) still honours and shows them.
+		const again = new OfferBook();
+		again.load(b.save(), T0 + 5 * 60_000);
+		expect(again.onOffer()).toEqual(shown);
+		const s = newGame(T0);
+		for (const c of [...shown.rescues, ...shown.live]) expect(again.authority(net, graph, T0 + 5 * 60_000, s, []).contract(c.id)?.id).toBe(c.id);
+		// Long gone: forgotten.
+		const stale = new OfferBook();
+		stale.load(b.save(), T0 + 3 * 3600_000);
+		expect(stale.onOffer()).toEqual({ live: [], rescues: [] });
+	});
+});
+
+describe('laying a chosen way on the map again', () => {
+	it('joins two legs on one line, and refuses loading at a closed station', () => {
+		const s0: GameState = { ...newGame(T0), tier: 9, cash: 500 };
+		const { o } = firstJob(s0);
+		const last = o.legs[o.legs.length - 1];
+		const mid = last.stops[1];
+		const split = [...o.legs.slice(0, -1), { ...last, to: mid }, { ...last, from: mid }];
+		const laid = relayLegs(net, graph, split)!;
+		expect(laid.map((l) => [l.routeId, l.from, l.to])).toEqual(o.legs.map((l) => [l.routeId, l.from, l.to]));
+		expect(relayLegs(net, graph, o.legs, { noHandling: new Set([o.legs[0].from]) })).toBeNull();
+		if (o.legs.length > 1) expect(relayLegs(net, graph, o.legs, { noHandling: new Set([o.legs[1].from]) })).toBeNull();
 	});
 });

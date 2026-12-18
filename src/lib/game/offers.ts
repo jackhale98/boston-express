@@ -18,21 +18,53 @@ export function idleFerries(net: Network, ferries: FerryService | null | undefin
 /** How long a live or rescue job stays good after it was last seen on offer. */
 const KEEP_MIN = 45;
 
+/** The live and rescue jobs on offer at the server's last look: what every app shows (see /live). */
+export interface OnOffer {
+	live: Contract[];
+	rescues: Contract[];
+}
+
 export class OfferBook {
 	private board = { key: '', jobs: new Map<string, Contract>() };
 	private mail = { week: '', offers: new Map<string, MailRoute>() };
 	private books = { key: '', offers: new Map<string, BookingOffer>() };
 	private recent = new Map<string, { c: Contract; until: number }>();
 	private seenAt = 0;
+	/** What was on offer at the last look, published to every app so they show only jobs this book honours. */
+	private shown: OnOffer = { live: [], rescues: [] };
 
-	/** Note the live and rescue jobs on offer right now; at most once a minute unless forced. */
-	observe(net: Network, g: Graph, now: number, alerts: AlertView[], vehicles: VehicleView[], force = false) {
-		if (!force && now - this.seenAt < 60_000) return;
+	/** Note the live and rescue jobs on offer right now; at most once a minute unless forced. True when it looked. */
+	observe(net: Network, g: Graph, now: number, alerts: AlertView[], vehicles: VehicleView[], force = false): boolean {
+		if (!force && now - this.seenAt < 60_000) return false;
 		this.seenAt = now;
 		const day = serviceDay(now);
 		const until = now + KEEP_MIN * 60_000;
-		for (const c of [...rescueContracts(net, g, day, alerts, 3), ...liveContracts(net, g, day, alerts, vehicles, now)]) this.recent.set(c.id, { c, until });
+		const rescues = rescueContracts(net, g, day, alerts, 3);
+		const live = liveContracts(net, g, day, alerts, vehicles, now);
+		for (const c of [...rescues, ...live]) this.recent.set(c.id, { c, until });
 		for (const [id, r] of this.recent) if (r.until < now) this.recent.delete(id);
+		this.shown = { live, rescues };
+		return true;
+	}
+
+	/** The jobs to show now: those of the last look. Each stays good to take for a while after it goes. */
+	onOffer(): OnOffer {
+		return this.shown;
+	}
+
+	/** Kept in the server's storage, so a restart (every deploy) doesn't forget jobs a player can still take. */
+	save(): string {
+		return JSON.stringify({ seenAt: this.seenAt, shown: this.shown, recent: [...this.recent.values()] });
+	}
+	load(text: string | undefined, now: number) {
+		if (!text) return;
+		try {
+			const x = JSON.parse(text) as { seenAt: number; shown: OnOffer; recent: { c: Contract; until: number }[] };
+			for (const r of x.recent ?? []) if (r.until >= now) this.recent.set(r.c.id, r);
+			if (now - x.seenAt < KEEP_MIN * 60_000) this.shown = x.shown ?? this.shown;
+		} catch {
+			/* start afresh */
+		}
 	}
 
 	/** The server's say for one company at one moment. */

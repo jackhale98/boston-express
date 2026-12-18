@@ -1,22 +1,6 @@
-// Live vehicles and alerts. With a Dispatcher server configured (VITE_SERVER_URL) every client reads
-// one shared, edge-cached /live snapshot; without it the app polls the MBTA directly, paused while hidden.
-import { apiKey, get, RateLimited } from './api.svelte';
-import {
-	ALERT_PARAMS,
-	ferryService,
-	normalizeAlerts,
-	normalizeTimetable,
-	normalizeVehicles,
-	serviceDayOf,
-	timetabledRoutes,
-	timetableParams,
-	timetableVehicles,
-	vehicleParams,
-	type Alert,
-	type FerryService,
-	type Timetable,
-	type Vehicle
-} from './feed';
+// Live vehicles, alerts and the jobs they make: one shared, edge-cached /live snapshot from the Dispatcher
+// for every player, read every ten seconds while the app is in view. Only the Dispatcher calls the agencies.
+import type { Alert, DataPrint, FerryService, LiveSnapshot, Vehicle } from './feed';
 import { network } from './network.svelte';
 import { city } from './city.svelte';
 import { fetchLive, SERVER_URL } from './dispatcher.svelte';
@@ -55,28 +39,19 @@ class Live {
 	alerts = $state<Alert[]>([]);
 	updatedAt = $state(0);
 	alertsAt = $state(0);
-	/** Which ferries sail today and until when: from the Dispatcher, or our own timetable request. */
+	/** Which ferries sail today and until when. */
 	ferries = $state<FerryService | null>(null);
+	/** The live and rescue jobs the Dispatcher has on offer and will honour. */
+	offers = $state<LiveSnapshot['offers'] | null>(null);
+	/** Which network and timetable files the Dispatcher plans with. */
+	data = $state<DataPrint | null>(null);
 	error = $state('');
-	private timetable: Timetable | null = null;
-	private timetableTriedAt = 0;
-	/** Live vehicles only, without boats placed from the timetable: the next poll's `prev`. */
-	private reported: Record<string, Vehicle> = {};
 	running = false;
-	private vTimer: ReturnType<typeof setTimeout> | null = null;
-	private aTimer: ReturnType<typeof setTimeout> | null = null;
+	private timer: ReturnType<typeof setTimeout> | null = null;
 	private listeners = new Set<() => void>();
+	private failures = 0;
 
-	/** 'server' while the shared Dispatcher snapshot is working, otherwise 'mbta'. */
-	source = $state<'server' | 'mbta'>(SERVER_URL ? 'server' : 'mbta');
-	private serverFailedAt = 0;
-
-	get interval() {
-		if (this.source === 'server') return 10_000;
-		return apiKey() ? 10_000 : 15_000;
-	}
-
-	/** Called after every vehicle refresh (the game engine ticks here). */
+	/** Called after every refresh (the game updates its view here). */
 	onUpdate(fn: () => void) {
 		this.listeners.add(fn);
 		return () => this.listeners.delete(fn);
@@ -85,46 +60,34 @@ class Live {
 	start() {
 		if (this.running) return;
 		this.running = true;
-		this.pollVehicles();
-		this.pollAlerts();
+		this.poll();
 		document.addEventListener('visibilitychange', this.onVisibility);
 	}
 	stop() {
 		this.running = false;
-		if (this.vTimer) clearTimeout(this.vTimer);
-		if (this.aTimer) clearTimeout(this.aTimer);
+		if (this.timer) clearTimeout(this.timer);
 		document.removeEventListener('visibilitychange', this.onVisibility);
 	}
 	private onVisibility = () => {
 		if (document.hidden) {
-			if (this.vTimer) clearTimeout(this.vTimer);
-			if (this.aTimer) clearTimeout(this.aTimer);
-		} else if (this.running) {
-			this.pollVehicles();
-			this.pollAlerts();
-		}
+			if (this.timer) clearTimeout(this.timer);
+		} else if (this.running) this.poll();
 	};
 
-	private async pollVehicles() {
-		if (this.vTimer) clearTimeout(this.vTimer);
-		let wait = this.interval;
+	/** Every ten seconds while the app is in view: one shared snapshot from the Dispatcher, for every player. */
+	private async poll() {
+		if (this.timer) clearTimeout(this.timer);
+		let wait = 10_000;
 		try {
-			await this.refreshVehicles();
+			await this.refresh();
 			this.error = '';
+			this.failures = 0;
 		} catch (e) {
-			this.error = e instanceof RateLimited ? 'Rate limited; slowing down' : (e as Error).message;
-			wait = e instanceof RateLimited ? 60_000 : 30_000;
+			this.error = (e as Error).message;
+			this.failures++;
+			wait = Math.min(60_000, 10_000 * this.failures);
 		}
-		if (this.running && !document.hidden) this.vTimer = setTimeout(() => this.pollVehicles(), wait);
-	}
-	private async pollAlerts() {
-		if (this.aTimer) clearTimeout(this.aTimer);
-		try {
-			await this.refreshAlerts();
-		} catch {
-			/* keep the last alerts */
-		}
-		if (this.running && !document.hidden) this.aTimer = setTimeout(() => this.pollAlerts(), 60_000);
+		if (this.running && !document.hidden) this.timer = setTimeout(() => this.poll(), wait);
 	}
 
 	/** Forget the last city's trains and alerts, and read the city now on screen. */
@@ -134,86 +97,32 @@ class Live {
 		this.updatedAt = 0;
 		this.alertsAt = 0;
 		this.ferries = null;
-		this.timetable = null;
-		this.timetableTriedAt = 0;
-		this.reported = {};
-		this.serverFailedAt = 0;
+		this.offers = null;
+		this.data = null;
 		this.error = '';
-		if (this.running && !document.hidden) {
-			this.pollVehicles();
-			this.pollAlerts();
-		}
+		if (this.running && !document.hidden) this.poll();
 	}
 
-	/** Try the shared snapshot first (it carries alerts too); Boston falls back to the MBTA for a few minutes. */
-	private async fromServer(): Promise<boolean> {
+	async refresh() {
+		const net = network.net;
 		const id = city.id;
-		// Only Boston can be read directly; any other city waits for the Dispatcher.
-		if (!SERVER_URL) {
-			if (!city.mbta) throw new Error(`${city.pack.name}'s trains come through the Dispatcher, and none is set up`);
-			return false;
-		}
-		if (city.mbta && Date.now() - this.serverFailedAt < 5 * 60_000) return false;
-		try {
-			const snap = await fetchLive(id);
-			if (id !== city.id) return true; // the city changed while we waited: drop this one
-			// A snapshot more than a few minutes old means the Dispatcher is behind: read the MBTA directly.
-			if (Date.now() - snap.at > 4 * 60_000) throw new Error('Dispatcher snapshot is stale');
-			if (snap.at <= this.updatedAt) return true; // nothing new since our last look
-			const next: Record<string, Vehicle> = {};
-			for (const v of snap.vehicles) next[v.id] = v;
-			this.vehicles = next;
-			this.alerts = snap.alerts;
-			this.alertsAt = snap.alertsAt;
-			this.ferries = snap.ferries ?? null;
-			this.updatedAt = snap.at;
-			this.source = 'server';
-			for (const fn of this.listeners) fn();
-			return true;
-		} catch (e) {
-			if (!city.mbta) throw e;
-			this.serverFailedAt = Date.now();
-			this.source = 'mbta';
-			return false;
-		}
-	}
-
-	async refreshVehicles() {
-		const net = network.net;
-		if (!net || (net.city ?? 'boston') !== city.id) return;
-		if (await this.fromServer()) return;
-		const doc = await get('/vehicles', vehicleParams(net));
-		this.reported = normalizeVehicles(doc, net, this.reported);
-		await this.ensureTimetable().catch(() => {});
-		const now = Date.now();
-		const boats = timetableVehicles(this.timetable, net, now, Object.values(this.reported), this.alerts);
-		this.vehicles = { ...this.reported, ...Object.fromEntries(boats.map((v) => [v.id, v])) };
-		this.updatedAt = now;
+		if (!net || (net.city ?? 'boston') !== id) return;
+		if (!SERVER_URL) throw new Error('Live trains come through the Dispatcher, and none is set up');
+		const snap = await fetchLive(id);
+		if (id !== city.id) return; // the city changed while we waited: drop this one
+		if (snap.at <= this.updatedAt) return; // nothing new since our last look
+		const next: Record<string, Vehicle> = {};
+		for (const v of snap.vehicles) next[v.id] = v;
+		this.vehicles = next;
+		this.alerts = snap.alerts;
+		this.alertsAt = snap.alertsAt;
+		this.ferries = snap.ferries ?? null;
+		this.offers = snap.offers ?? null;
+		this.data = snap.data ?? null;
+		this.updatedAt = snap.at;
+		// The Dispatcher moved to newer network or timetable files: load the same ones.
+		if (snap.data) network.follow(snap.data);
 		for (const fn of this.listeners) fn();
-	}
-
-	/** Today's ferry timetable, fetched once a service day (the Dispatcher does this when it is in use). */
-	private async ensureTimetable() {
-		const net = network.net;
-		if (!net) return;
-		const routes = timetabledRoutes(net);
-		const now = Date.now();
-		const day = serviceDayOf(now);
-		if (!routes.length || (this.timetable?.day === day && this.timetable.routes.join() === routes.join())) return;
-		if (now - this.timetableTriedAt < 10 * 60_000) return;
-		this.timetableTriedAt = now;
-		const doc = await get('/schedules', timetableParams(routes, day));
-		this.timetable = normalizeTimetable(doc, net, day, routes, now);
-		this.ferries = ferryService(this.timetable);
-	}
-
-	async refreshAlerts() {
-		const net = network.net;
-		if (!net || !city.mbta || (net.city ?? 'boston') !== city.id) return;
-		if (this.source === 'server' && Date.now() - this.alertsAt < 120_000) return; // came with /live
-		const doc = await get('/alerts', ALERT_PARAMS);
-		this.alerts = normalizeAlerts(doc, net);
-		this.alertsAt = Date.now();
 	}
 }
 export const live = new Live();

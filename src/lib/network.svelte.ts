@@ -1,12 +1,11 @@
-// The network: rail lines, ferries and the key buses, with stop patterns and line shapes.
-// Boston's is loaded from the MBTA's V3 API, other cities' from a file built in CI; once a day, cached in
-// IndexedDB per city so the app starts offline.
+// The network: rail lines, ferries and the key buses, with stop patterns and line shapes, and the real
+// timetable. Every city's comes from files built in CI and served with the site, the same ones the Dispatcher
+// plans with; kept in IndexedDB per city so the app starts offline.
 import { get as idbGet, set as idbSet } from 'idb-keyval';
-import { get } from './api.svelte';
 import { city } from './city.svelte';
-import { cityPack } from './game/meta';
 import { haversineKm } from './geo';
-import { buildNetwork, isRail, NETWORK_VERSION, patternParams, ROUTE_PARAMS, routesFrom, type Network } from './netbuild';
+import { NETWORK_VERSION, type Network } from './netbuild';
+import type { DataPrint } from './feed';
 import type { Schedule } from './schedule';
 
 export type { Mode, Route, Station, Pattern, Network } from './netbuild';
@@ -18,54 +17,45 @@ export interface Strip {
 }
 
 const VERSION = NETWORK_VERSION;
-const MAX_AGE = 24 * 3600_000;
-/** Networks built by CI change when a job runs, not on the MBTA's clock: look for a new one more often. */
-const STATIC_MAX_AGE = 3 * 3600_000;
+/** How often an open app looks for newer files itself; /live also says when the Dispatcher has moved on. */
+const CHECK_EVERY = 30 * 60_000;
 const cacheKey = (cityId: string) => (cityId === 'boston' ? 'bx.network' : `bx.network.${cityId}`);
 
-async function fetchMbtaNetwork(): Promise<Network> {
-	const routes = routesFrom(await get('/routes', ROUTE_PARAMS));
-	const rail = routes.filter((r) => isRail(r.mode)).map((r) => r.id);
-	const other = routes.filter((r) => !isRail(r.mode)).map((r) => r.id);
-	const [railDoc, otherDoc] = await Promise.all([
-		get('/route_patterns', patternParams(rail, 'rail', true)),
-		other.length ? get('/route_patterns', patternParams(other, 'other', true)) : Promise.resolve(null)
-	]);
-	return { ...buildNetwork(routes, railDoc as any, otherDoc as any, { shapes: true, now: Date.now() }), city: 'boston' };
+/** The network as kept on the device: with the versions of the files it came from, and when they were last checked. */
+type Kept = Network & { print?: DataPrint; checkedAt?: number };
+
+const baseURI = () => (globalThis as unknown as { document: { baseURI: string } }).document.baseURI;
+async function siteFile(path: string): Promise<Response> {
+	const res = await fetch(new URL(path, baseURI()), { cache: 'no-cache' });
+	if (!res.ok) throw new Error(`the ${path.split('/').pop()} file answered ${res.status}`);
+	return res;
 }
 
-/** A network built in CI from the city's published timetable, served with the app. */
-async function fetchStaticNetwork(path: string): Promise<Network> {
-	// Relative to the app's own address (this module is also compiled into the server, which never calls this).
-	const baseURI = (globalThis as unknown as { document: { baseURI: string } }).document.baseURI;
-	const res = await fetch(new URL(path, baseURI), { cache: 'no-cache' });
-	if (!res.ok) throw new Error(`the timetable file answered ${res.status}`);
-	const net = (await res.json()) as Network;
-	// The file's own date is when the timetable was published; when we fetched it is what ages the cache.
-	return { ...net, fetchedAt: Date.now() };
-}
-
-/** The city's real timetable, built weekly in CI; undefined when it can't be had (trips are then timed by rule of thumb). */
-async function fetchSchedule(cityId: string): Promise<Schedule | undefined> {
+/** Which versions of the city's files the site serves (data.json, written at deploy). */
+async function sitePrint(cityId: string): Promise<DataPrint | null> {
 	try {
-		const baseURI = (globalThis as unknown as { document: { baseURI: string } }).document.baseURI;
-		const res = await fetch(new URL(`data/cities/${cityId}/schedule.json`, baseURI), { cache: 'no-cache' });
-		if (!res.ok) return undefined;
-		const s = (await res.json()) as Schedule;
-		return s?.r ? s : undefined;
+		const p = (await (await siteFile(`data/cities/${cityId}/data.json`)).json()) as Partial<DataPrint>;
+		return { network: String(p.network ?? ''), schedule: String(p.schedule ?? '') };
 	} catch {
-		return undefined;
+		return null;
 	}
 }
 
+const samePrint = (a?: DataPrint | null, b?: DataPrint | null) => !!a && !!b && a.network === b.network && a.schedule === b.schedule;
+
 class NetworkStore {
-	net = $state<Network | null>(null);
+	net = $state<Kept | null>(null);
 	error = $state('');
 	loading = $state(false);
 	/** The city whose network is loading or loaded. */
 	private for = '';
+	/** The last versions the Dispatcher named that this device went to fetch, so a mismatch is chased once. */
+	private chased = '';
 
-	/** Load the network of the city on screen: from the device's cache at once, then fresh once a day. */
+	/**
+	 * Load the network and timetable of the city on screen: the device's copy at once, then the site's files
+	 * whenever they are newer (the very files the Dispatcher plans with: static/data/cities/<city>/).
+	 */
 	async load(force = false) {
 		const id = city.id;
 		if (this.loading && this.for === id) return;
@@ -77,28 +67,34 @@ class NetworkStore {
 		}
 		this.loading = true;
 		try {
-			const cached = (await idbGet(cacheKey(id)).catch(() => null)) as Network | null;
+			const cached = (await idbGet(cacheKey(id)).catch(() => null)) as Kept | null;
 			if (this.for !== id) return;
-			const feeds = cityPack(id).feeds;
-			if (cached && cached.version === VERSION) {
-				this.net = cached;
-				if (!force && Date.now() - cached.fetchedAt < (feeds.kind === 'mbta' ? MAX_AGE : STATIC_MAX_AGE)) {
-					// A network kept from before timetables came along: fetch its timetable now.
-					if (!cached.schedule) {
-						const schedule = await fetchSchedule(id);
-						if (schedule && this.for === id) {
-							this.net = { ...cached, schedule };
-							await idbSet(cacheKey(id), $state.snapshot(this.net)).catch(() => {});
-						}
-					}
-					return;
-				}
+			const usable = cached && cached.version === VERSION && cached.city === id ? cached : null;
+			if (usable) this.net = usable;
+			if (usable && !force && Date.now() - (usable.checkedAt ?? 0) < CHECK_EVERY) return;
+			const print = await sitePrint(id);
+			if (this.for !== id) return;
+			if (usable && print && samePrint(usable.print, print)) {
+				usable.checkedAt = Date.now();
+				await idbSet(cacheKey(id), $state.snapshot(usable)).catch(() => {});
+				return;
 			}
-			const [built, schedule] = await Promise.all([feeds.kind === 'mbta' ? fetchMbtaNetwork() : fetchStaticNetwork(feeds.network), fetchSchedule(id)]);
+			// Fetch what changed: each file asked for by its version, so no cache along the way serves an older one.
+			const v = (h?: string) => (h ? `?v=${h}` : `?t=${Date.now()}`);
+			const netChanged = !usable || !print || usable.print?.network !== print.network;
+			const schedChanged = !usable?.schedule || !print || usable.print?.schedule !== print.schedule;
+			const [built, schedule] = await Promise.all([
+				netChanged ? siteFile(`data/cities/${id}/network.json${v(print?.network)}`).then((r) => r.json() as Promise<Network>) : Promise.resolve(usable!),
+				schedChanged
+					? siteFile(`data/cities/${id}/schedule.json${v(print?.schedule)}`)
+							.then((r) => r.json() as Promise<Schedule>)
+							.then((x) => (x?.r ? x : undefined))
+							.catch(() => usable?.schedule)
+					: Promise.resolve(usable!.schedule)
+			]);
 			if (this.for !== id) return;
-			// The real timetable rides with the network; the last one stays if this fetch failed.
-			const keep = schedule ?? cached?.schedule;
-			const fresh = keep ? { ...built, schedule: keep } : built;
+			if (built.version !== VERSION) throw new Error('This app is older than its network: reload to update it');
+			const fresh: Kept = { ...built, city: id, fetchedAt: netChanged ? Date.now() : usable!.fetchedAt, schedule, print: print ?? undefined, checkedAt: Date.now() };
 			this.net = fresh;
 			await idbSet(cacheKey(id), $state.snapshot(fresh)).catch(() => {});
 			this.error = '';
@@ -107,6 +103,15 @@ class NetworkStore {
 		} finally {
 			if (this.for === id) this.loading = false;
 		}
+	}
+
+	/** The Dispatcher plans with these versions: if they aren't the ones here, fetch the site's (once per version). */
+	follow(print: DataPrint) {
+		if (!this.net || samePrint(this.net.print, print)) return;
+		const key = `${this.for}|${print.network}|${print.schedule}`;
+		if (this.chased === key) return;
+		this.chased = key;
+		this.load(true);
 	}
 }
 export const network = new NetworkStore();

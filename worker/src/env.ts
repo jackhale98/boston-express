@@ -14,4 +14,6 @@ export interface Env {
 	VAPID_PRIVATE_KEY?: string;
 	/** The commit this deploy was built from, shown on /health. */
 	BUILD?: string;
+	/** Fingerprint of the game's rules (src/lib/game and what it reads), set at deploy; the app checks it matches its own. */
+	RULES?: string;
 }

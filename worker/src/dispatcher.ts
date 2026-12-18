@@ -33,16 +33,19 @@ import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
-import { fetchNetwork, mbtaGet, NETWORK_VERSION, setMbtaBase, fetchSchedule } from './network';
+import { mbtaGet, setMbtaBase } from './network';
+import { DATA_EVERY, loadCity } from './citydata';
+import type { DataPrint } from '../../src/lib/feed';
 import { sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, tripsCutoff, type FinishedTrip, type OpenTrip } from './trips';
 
 const NIGHT_START = 90; // 1:30 am, minutes after midnight, Boston: slow polling starts
 const NIGHT_END = 285; // 4:45 am
-const NETWORK_MAX_AGE = 24 * 3600_000;
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;
 const PLAYER_EVENT_TYPES: ReadonlySet<string> = PLAYER_EVENTS;
+/** Actions taken in one request; a device with more sends the rest next time. */
+const MAX_EVENTS = 100;
 
 interface PlayerDoc {
 	rev: number;
@@ -57,6 +60,8 @@ interface PlayerDoc {
 	 * played on a device and uploaded. Leaderboards count only what came after.
 	 */
 	checkedSince?: number;
+	/** Per device, the number of the last action applied: an action sent again (a lost answer) is skipped. */
+	seqs?: Record<string, number>;
 	savedAt: number;
 }
 
@@ -86,6 +91,10 @@ export class Dispatcher extends DurableObject<Env> {
 	private vehicles: Record<string, Vehicle> = {};
 	/** What was on offer, so jobs the app sends can be checked. */
 	private offers = new OfferBook();
+	/** The versions of the site's network and timetable files loaded now, told to the apps in /live. */
+	private print: DataPrint | null = null;
+	private dataCheckedAt = 0;
+	private dataError = '';
 	/** Today's ferry sailings, fetched once a service day; boats without live positions run from it. */
 	private timetable: Timetable | null = null;
 	private timetableTriedAt = 0;
@@ -131,6 +140,9 @@ export class Dispatcher extends DurableObject<Env> {
 			const net = get('network');
 			const sched = get('schedule:boston');
 			if (net) this.setNetwork({ ...JSON.parse(net), ...(sched ? { schedule: JSON.parse(sched) } : {}) });
+			const print = get('data:boston');
+			if (print) this.print = JSON.parse(print) as DataPrint;
+			this.offers.load(get('offers:boston'), Date.now());
 			const snap = get('snapshot');
 			if (snap) {
 				const s = JSON.parse(snap) as LiveSnapshot;
@@ -151,6 +163,9 @@ export class Dispatcher extends DurableObject<Env> {
 		});
 	}
 
+	private kv(k: string): string | undefined {
+		return this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]?.v;
+	}
 	private sql(query: string, ...args: unknown[]) {
 		return this.ctx.storage.sql.exec(query, ...args);
 	}
@@ -198,8 +213,6 @@ export class Dispatcher extends DurableObject<Env> {
 			await this.recordNycTrips(now);
 			await this.settlePlayers(now);
 			await this.sweep(now);
-			if (this.net && this.graph && this.players.size) this.offers.observe(this.net, this.graph, now, this.alerts, Object.values(this.vehicles));
-			if (this.nyc.net && this.nyc.graph && this.players.size) this.nyc.offers.observe(this.nyc.net, this.nyc.graph, now, this.nyc.alerts, Object.values(this.nyc.vehicles));
 			this.lastError = '';
 		} catch (e) {
 			console.error('dispatcher tick failed', e);
@@ -211,18 +224,35 @@ export class Dispatcher extends DurableObject<Env> {
 
 	// ---------- MBTA ----------
 
+	/**
+	 * Boston's network and timetable: the site's files (built in CI), the same ones every app loads. Looked at
+	 * every few minutes and reloaded only when data.json names new ones; if the site can't be read, the copy
+	 * kept in storage carries on.
+	 */
+	private async ensureData(now: number) {
+		if (this.net && now - this.dataCheckedAt < DATA_EVERY) return;
+		this.dataCheckedAt = now;
+		try {
+			const kept = this.net && this.print ? { netText: this.kv('network') ?? '', schedText: this.kv('schedule:boston') ?? '' } : null;
+			const got = await loadCity('boston', kept ? this.print : null, kept);
+			this.dataError = '';
+			if (!got) return;
+			this.put('network', got.netText);
+			if (got.schedText) this.put('schedule:boston', got.schedText);
+			this.put('data:boston', JSON.stringify(got.print));
+			this.print = got.print;
+			this.setNetwork(got.net);
+		} catch (e) {
+			this.dataError = String((e as Error)?.message ?? e).slice(0, 200);
+			console.warn('boston network refresh failed', e);
+		}
+	}
+
 	private async refresh(now: number) {
 		const key = this.env.MBTA_API_KEY ?? '';
-		if (!this.net || this.net.version !== NETWORK_VERSION || now - this.net.fetchedAt > NETWORK_MAX_AGE) {
-			const net = await fetchNetwork(key);
-			this.put('network', JSON.stringify(net));
-			// The real timetable times every trip; kept apart from the network, and the last one kept if this fails.
-			const sched = await fetchSchedule('boston');
-			if (sched) this.put('schedule:boston', sched.text);
-			const schedule = sched?.schedule ?? this.net?.schedule;
-			this.setNetwork(schedule ? { ...net, schedule } : net);
-		}
-		const net = this.net!;
+		await this.ensureData(now);
+		if (!this.net) throw new Error(`no Boston network yet: ${this.dataError}`);
+		const net = this.net;
 		const vdoc = await mbtaGet('/vehicles', vehicleParams(net), key);
 		// Only reported vehicles carry over: boats placed from the timetable are worked out afresh each time.
 		const reported = Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => !v.source));
@@ -240,12 +270,16 @@ export class Dispatcher extends DurableObject<Env> {
 		const live = Object.values(this.vehicles);
 		const boats = timetableVehicles(this.timetable, net, now, live, this.alerts);
 		for (const b of boats) this.vehicles[b.id] = b;
+		// The jobs on offer, worked out from the same trains and alerts every app is shown, and kept across restarts.
+		if (this.graph && this.offers.observe(net, this.graph, now, this.alerts, Object.values(this.vehicles))) this.put('offers:boston', this.offers.save());
 		const snap: LiveSnapshot = {
 			at: this.at,
 			alertsAt: this.alertsAt,
 			vehicles: Object.values(this.vehicles),
 			alerts: this.alerts,
-			ferries: ferryService(this.timetable)
+			ferries: ferryService(this.timetable),
+			offers: this.offers.onOffer(),
+			...(this.print ? { data: this.print } : {})
 		};
 		this.liveJson = JSON.stringify(snap);
 		if (now - this.snapshotSavedAt > SNAPSHOT_PERSIST_MS) {
@@ -351,6 +385,8 @@ export class Dispatcher extends DurableObject<Env> {
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
 			network: this.net ? this.net.fetchedAt : 0,
+			data: this.print,
+			dataError: this.dataError,
 			swept: this.swept,
 			nyc: { ...this.nyc.status(), openTrips: this.nycTrips.size }
 		};
@@ -386,7 +422,7 @@ export class Dispatcher extends DurableObject<Env> {
 				case 'pushTest':
 					return out(200, await this.pushTest(auth));
 				case 'getSave':
-					return out(200, await this.getSave(auth));
+					return out(200, await this.getSave(auth, Number.isInteger(body?.since) ? body.since : undefined));
 				case 'putSave':
 					return out(200, await this.putSave(auth, body));
 				case 'events':
@@ -446,21 +482,37 @@ export class Dispatcher extends DurableObject<Env> {
 		return id;
 	}
 
+	private locks = new Map<string, Promise<unknown>>();
+	/**
+	 * One change at a time per company. Reads and writes to D1 let other requests run in between, so without
+	 * this a tick and a player's action could each save their own copy and the later write would undo the other.
+	 */
+	private withPlayer<T>(id: string, fn: () => Promise<T>): Promise<T> {
+		const prev = this.locks.get(id) ?? Promise.resolve();
+		const run = prev.catch(() => {}).then(fn);
+		const tail = run.catch(() => {});
+		this.locks.set(id, tail);
+		tail.then(() => {
+			if (this.locks.get(id) === tail) this.locks.delete(id);
+		});
+		return run;
+	}
+
 	private async loadPlayer(id: string): Promise<PlayerDoc | null> {
 		const cached = this.players.get(id);
 		if (cached) return cached;
 		const row = await this.env.DB.prepare('SELECT rev, state FROM saves WHERE player_id = ?').bind(id).first<{ rev: number; state: unknown }>();
 		if (!row) return null;
-		const { state, stamps, book, checkedSince } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book; checkedSince?: number }>(
+		const { state, stamps, book, checkedSince, seqs } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book; checkedSince?: number; seqs?: Record<string, number> }>(
 			blobBytes(row.state)
 		);
-		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], book: book ?? {}, key: stableKey(state), savedAt: Date.now(), checkedSince };
+		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], book: book ?? {}, key: stableKey(state), savedAt: Date.now(), checkedSince, seqs: seqs ?? {} };
 		this.players.set(id, doc);
 		return doc;
 	}
 
 	private async storePlayer(id: string, doc: PlayerDoc) {
-		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps, book: doc.book, checkedSince: doc.checkedSince });
+		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps, book: doc.book, checkedSince: doc.checkedSince, seqs: doc.seqs ?? {} });
 		const now = Date.now();
 		await this.env.DB.batch([
 			this.env.DB.prepare(
@@ -475,10 +527,17 @@ export class Dispatcher extends DurableObject<Env> {
 		this.players.set(id, doc);
 	}
 
-	async getSave(authHeader: string | null) {
+	/** The company. With `since`, the revision the device already has, only whether it changed: polling stays cheap. */
+	async getSave(authHeader: string | null, since?: number) {
 		const id = await this.auth(authHeader);
 		const doc = await this.loadPlayer(id);
-		return { rev: doc?.rev ?? 0, state: doc?.state ?? null, book: doc?.book ?? {} };
+		if (doc && since !== undefined && doc.rev === since) return { rev: doc.rev, unchanged: true, rules: this.rules() };
+		return { rev: doc?.rev ?? 0, state: doc?.state ?? null, book: doc?.book ?? {}, rules: this.rules() };
+	}
+
+	/** A fingerprint of the game's rules this server runs (the engine's source files, hashed at deploy). */
+	private rules(): string {
+		return this.env.RULES ?? '';
 	}
 
 	/** Stamps from every device count: union of ids, and of the books. */
@@ -490,6 +549,9 @@ export class Dispatcher extends DurableObject<Env> {
 
 	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
 		const id = await this.auth(authHeader);
+		return this.withPlayer(id, () => this.putSaveLocked(id, body));
+	}
+	private async putSaveLocked(id: string, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
 		const doc = await this.loadPlayer(id);
 		if (doc) {
 			// A company already on the Dispatcher changes only through events, which the server checks.
@@ -504,7 +566,7 @@ export class Dispatcher extends DurableObject<Env> {
 		} catch (e) {
 			throw new HttpError(400, `That save can’t be used: ${(e as Error).message}`);
 		}
-		const next: PlayerDoc = { rev: 1, state, ...this.stampsFrom(null, body), key: '', savedAt: 0, checkedSince: now };
+		const next: PlayerDoc = { rev: 1, state, ...this.stampsFrom(null, body), key: '', savedAt: 0, checkedSince: now, seqs: {} };
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book };
 	}
@@ -525,23 +587,38 @@ export class Dispatcher extends DurableObject<Env> {
 		return { vehicles: Object.values(this.vehicles), alerts: this.alerts, offers: this.offers, ferries: ferryService(this.timetable), ready: !!this.net };
 	}
 
-	async events(authHeader: string | null, body: { events: GameEvent[]; stamps?: string[]; book?: Book }) {
+	/**
+	 * A device's actions, in order. Each comes numbered (seq) by the device that sent it; one already applied
+	 * (sent again after a lost answer) is skipped, so nothing is ever done twice. Every action gets an answer:
+	 * refused ones say why, and none can stop the ones after it. `applied` is the last number dealt with; the
+	 * device keeps sending anything after it.
+	 */
+	async events(authHeader: string | null, body: { device?: string; events: unknown[]; seqs?: unknown[]; stamps?: string[]; book?: Book }) {
 		const id = await this.auth(authHeader);
+		return this.withPlayer(id, () => this.eventsLocked(id, body));
+	}
+	private async eventsLocked(id: string, body: { device?: string; events: unknown[]; seqs?: unknown[]; stamps?: string[]; book?: Book }) {
 		const doc = await this.loadPlayer(id);
 		if (!doc) throw new HttpError(404, 'Upload your company first');
 		if (!this.net) await this.refresh(Date.now());
 		Object.assign(doc, this.stampsFrom(doc, body));
+		const device = typeof body.device === 'string' && /^[\w-]{8,64}$/.test(body.device) ? body.device : '';
+		const seqs = { ...(doc.seqs ?? {}) };
 		const errors: string[] = [];
 		let state = doc.state;
 		if (!(state.lastTick > 0)) state = { ...state, lastTick: Date.now() };
 		let checkedSince = doc.checkedSince;
-		const events = Array.isArray(body.events) ? body.events.slice(0, 50) : [];
-		for (const ev of events) {
-			if (!ev || !PLAYER_EVENT_TYPES.has((ev as { type: string }).type)) {
-				errors.push(`Ignored event ${(ev as { type?: string })?.type ?? '?'}`);
-				continue;
-			}
+		let applied = device ? (seqs[device] ?? 0) : 0;
+		// Each action with its number from the device (seqs, side by side); older apps send none.
+		const seqList = Array.isArray(body.seqs) ? body.seqs : [];
+		const items = (Array.isArray(body.events) ? body.events : []).slice(0, MAX_EVENTS).map((ev, i) => ({
+			seq: Number.isInteger(seqList[i]) && (seqList[i] as number) > 0 ? (seqList[i] as number) : 0,
+			ev: ev as GameEvent
+		}));
+		for (const { seq, ev } of items) {
+			if (device && seq && seq <= (seqs[device] ?? 0)) continue; // done already
 			try {
+				if (!ev || !PLAYER_EVENT_TYPES.has((ev as { type: string }).type)) throw new GameError('That action isn’t one the Dispatcher knows.');
 				const now = Date.now();
 				// An action names its city when it isn't the company's home (a New York job, say).
 				const city = typeof ev.city === 'string' && cityKnown(ev.city) ? ev.city : (state.city ?? 'boston');
@@ -553,13 +630,17 @@ export class Dispatcher extends DurableObject<Env> {
 				// Starting over on the server: the new company is checked from its first minute.
 				if (ev.type === 'reset') checkedSince = now;
 			} catch (e) {
-				if (e instanceof GameError) errors.push(e.message);
-				else throw e;
+				if (e instanceof GameError || e instanceof HttpError) errors.push(e.message);
+				else {
+					console.error('event failed', id, (ev as { type?: string })?.type, e);
+					errors.push('The Dispatcher couldn’t do that just now. Try again.');
+				}
 			}
+			if (device && seq) seqs[device] = applied = Math.max(applied, seq);
 		}
-		const next: PlayerDoc = { ...doc, rev: doc.rev + 1, state, checkedSince };
+		const next: PlayerDoc = { ...doc, rev: doc.rev + 1, state, checkedSince, seqs };
 		await this.storePlayer(id, next);
-		return { rev: next.rev, state: next.state, book: next.book, errors };
+		return { rev: next.rev, state: next.state, book: next.book, errors, applied, rules: this.rules() };
 	}
 
 	// ---------- push ----------
@@ -653,8 +734,18 @@ export class Dispatcher extends DurableObject<Env> {
 			for (const r of results ?? []) await this.loadPlayer(r.player_id);
 			this.activeLoaded = true;
 		}
-		for (const [id, doc] of this.players) {
-			if (!hasCargo(doc.state)) continue;
+		for (const id of [...this.players.keys()]) {
+			const fresh = await this.withPlayer(id, () => this.settleOne(id, now));
+			// Notifications go out after the company is free again, so a slow push service doesn't hold up its player.
+			if (fresh.length) await this.notify(id, fresh);
+		}
+	}
+
+	/** One company's tick, under its lock, on its latest copy. */
+	private async settleOne(id: string, now: number): Promise<LogEntry[]> {
+		{
+			const doc = this.players.get(id);
+			if (!doc || !hasCargo(doc.state)) return [];
 			const before = doc.state;
 			// Each city with cargo moving, plus home for its mail routes, settled on that city's trains.
 			const home = before.city ?? 'boston';
@@ -668,7 +759,7 @@ export class Dispatcher extends DurableObject<Env> {
 				}
 			} catch (e) {
 				console.error('settle failed for', id, e);
-				continue;
+				return [];
 			}
 			const fresh = logSince(after, logHead(before));
 			doc.state = after;
@@ -677,7 +768,7 @@ export class Dispatcher extends DurableObject<Env> {
 				doc.rev++;
 				await this.storePlayer(id, doc);
 			}
-			if (fresh.length) await this.notify(id, fresh);
+			return fresh;
 		}
 	}
 }

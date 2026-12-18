@@ -471,14 +471,23 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
  * where cargo can't be handled). Null when any part isn't possible here. The server uses it to take a way
  * its own search didn't happen to list, at its own times and prices.
  */
-export function relayLegs(net: Network, g: Graph, sent: Pick<Leg, 'routeId' | 'from' | 'to'>[], o: PlanOptions = {}): Leg[] | null {
-	if (!Array.isArray(sent) || !sent.length || sent.length > 8) return null;
-	const legs: Leg[] = [];
-	for (const [i, x] of sent.entries()) {
+export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | 'from' | 'to'>[], o: PlanOptions = {}): Leg[] | null {
+	if (!Array.isArray(given) || !given.length || given.length > 8) return null;
+	// Two legs in a row on the same line are one ride (the cargo stays aboard): join them.
+	const sent: Pick<Leg, 'routeId' | 'from' | 'to'>[] = [];
+	for (const x of given) {
 		if (typeof x?.routeId !== 'string' || typeof x.from !== 'string' || typeof x.to !== 'string' || x.from === x.to) return null;
-		if (i > 0 && x.from !== sent[i - 1].to) return null;
+		const last = sent[sent.length - 1];
+		if (last && x.from !== last.to) return null;
+		if (last && last.routeId === x.routeId && x.routeId !== WALK) last.to = x.to;
+		else sent.push({ routeId: x.routeId, from: x.from, to: x.to });
+	}
+	const legs: Leg[] = [];
+	for (const x of sent) {
+		if (x.from === x.to) return null;
 		if (o.avoidRoutes?.has(x.routeId)) return null;
-		if (o.noHandling?.has(x.from) && (i === 0 || sent[i - 1].routeId !== x.routeId)) return null;
+		// Loaded at the start of every leg: never where cargo can't be handled.
+		if (o.noHandling?.has(x.from)) return null;
 		// The stops along this line from one end of the leg to the other.
 		const cut = o.avoidStops?.get(x.routeId);
 		const back = new Map<string, string>([[x.from, '']]);

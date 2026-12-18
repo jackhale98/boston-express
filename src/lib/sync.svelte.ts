@@ -1,6 +1,10 @@
-// Keeps the company in step with the Dispatcher so cargo keeps moving while the app is closed.
-// The server copy is authoritative: player actions are sent as events and the result is adopted;
-// on open and every minute the app pulls the server copy, which the Dispatcher has been ticking.
+// Keeps the company in step with the Dispatcher, which runs it: cargo moves there, the app shows the
+// server's copy. Player actions apply on the device at once (so the app answers instantly) and go into an
+// outbox kept on the device, numbered, until the server has applied them. The server skips a number it has
+// already done, so an action resent after a lost answer never happens twice. Whenever the server's copy comes
+// back, any actions still waiting are laid on top of it again, so nothing the player did disappears from screen.
+import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { updated } from '$app/state';
 import { game } from './game/store.svelte';
 import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
@@ -9,8 +13,15 @@ import type { Book } from './book';
 import { PLAYER_EVENTS } from './game/engine/verify.ts';
 
 const SYNC_KEY = 'bx.sync';
+const OUTBOX_KEY = 'bx.outbox';
+/** Most actions sent in one request; the server takes up to 100. */
+const BATCH = 50;
+/** How often to look for news from the server while the app is open. */
+const PULL_EVERY = 15_000;
+/** The rules this app was built with (scripts/rules-print.sh); the server says which it runs. */
+const RULES = ((import.meta.env.VITE_RULES as string | undefined) ?? '').trim();
 
-export const sync = $state({ on: false, at: 0, error: '' });
+export const sync = $state({ on: false, at: 0, error: '', waiting: 0 });
 
 export function syncWanted(): boolean {
 	try {
@@ -20,56 +31,125 @@ export function syncWanted(): boolean {
 	}
 }
 
+/** Actions waiting for the server, numbered per device. The device id lives with them, so the two are never lost apart. */
+interface Outbox {
+	device: string;
+	seq: number;
+	pending: { seq: number; ev: GameEvent }[];
+}
+
+const newDevice = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `d${Date.now()}${Math.random().toString(36).slice(2)}`);
+
+let box: Outbox = { device: '', seq: 0, pending: [] };
+let boxLoaded = false;
+async function loadBox() {
+	if (boxLoaded) return;
+	boxLoaded = true;
+	const saved = (await idbGet(OUTBOX_KEY).catch(() => null)) as Outbox | null;
+	box = saved && saved.device && Array.isArray(saved.pending) ? saved : { device: newDevice(), seq: 0, pending: [] };
+	sync.waiting = box.pending.length;
+}
+function saveBox() {
+	sync.waiting = box.pending.length;
+	return idbSet(OUTBOX_KEY, { device: box.device, seq: box.seq, pending: box.pending.map((p) => ({ seq: p.seq, ev: JSON.parse(JSON.stringify(p.ev)) })) }).catch(() => {});
+}
+
 let started = false;
-let queue: GameEvent[] = [];
 let flushing = false;
+let flushAgain = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let failures = 0;
+/** Bumped by every action: a pull that started before one is out of date when it answers. */
+let actions = 0;
 
 const stamps = () => Object.keys(passport.stamps);
-
 const book = () => passport.stamps;
 
+function schedule(ms: number) {
+	if (flushTimer) clearTimeout(flushTimer);
+	flushTimer = setTimeout(() => {
+		flushTimer = null;
+		flush();
+	}, ms);
+}
+
+/** Take the server's copy, with any actions still waiting laid on top of it. */
 function adopt(rev: number, state: GameState | null, remoteBook?: Book) {
 	passport.merge(remoteBook);
 	if (!state) return;
 	server.rev = rev;
-	game.state = state;
-	game.save(true);
+	game.adopt(
+		state,
+		box.pending.map((p) => p.ev)
+	);
 	sync.at = Date.now();
+}
+
+/** The server runs other rules than this app: load the newer app if there is one (once per version). */
+async function checkRules(theirs: string | undefined) {
+	if (!theirs || !RULES || theirs === RULES) return;
+	try {
+		if (sessionStorage.getItem('bx.rules') === theirs) return;
+		sessionStorage.setItem('bx.rules', theirs);
+		if (await updated.check()) location.reload();
+	} catch {
+		/* keep going on this version */
+	}
 }
 
 let flushPending = false;
 
 async function flush() {
-	if (flushing || (!queue.length && !flushPending)) return;
+	if (flushing) {
+		flushAgain = true;
+		return;
+	}
+	if (!box.pending.length && !flushPending) return;
 	flushPending = false;
 	flushing = true;
-	const events = queue.splice(0);
+	const batch = box.pending.slice(0, BATCH);
+	let retryIn = 0;
 	try {
-		const r = await postEvents<GameState, GameEvent>(events, stamps(), book());
+		const r = await postEvents<GameState>(box.device, batch, stamps(), book());
+		// Done: everything up to the number the server reports (an old server reports none: all of this batch).
+		const done = typeof r.applied === 'number' ? r.applied : (batch.at(-1)?.seq ?? 0);
+		box.pending = box.pending.filter((p) => p.seq > done);
+		await saveBox();
 		adopt(r.rev, r.state, r.book);
+		failures = 0;
 		sync.error = r.errors?.length ? r.errors.join(' ') : '';
-		// The server turned something down (a job it couldn't plan the same way): it has already gone from
-		// the office, so say why where the player is looking, as for any other refusal.
+		// The server turned something down: it has already gone from the office, so say why where the player is looking.
 		if (r.errors?.length) {
 			game.message = r.errors.join(' ');
 			game.refusedAt = Date.now();
 		}
+		checkRules(r.rules);
 	} catch (e) {
-		queue.unshift(...events);
 		sync.error = (e as Error).message;
+		// Offline or the server is busy: try again, waiting longer each time (up to a minute).
+		failures++;
+		retryIn = Math.min(60_000, 2000 * 2 ** Math.min(5, failures - 1));
 	} finally {
 		flushing = false;
+	}
+	if (retryIn) schedule(retryIn);
+	else if (box.pending.length || flushAgain) {
+		flushAgain = false;
+		schedule(0);
 	}
 }
 
 async function pull() {
-	if (flushing || queue.length || document.hidden) return;
+	if (!sync.on || flushing || box.pending.length || document.hidden) return;
+	const at = actions;
 	try {
-		const r = await getSave<GameState>();
-		if (r.state && r.rev !== server.rev) adopt(r.rev, r.state, r.book);
+		const r = await getSave<GameState>(server.rev || undefined);
+		// Something was done meanwhile: its own answer brings the newer copy.
+		if (at !== actions || flushing || box.pending.length) return;
 		sync.at = Date.now(); // checked, even when nothing changed
 		sync.error = '';
+		if (!r.unchanged && r.state && r.rev > server.rev) adopt(r.rev, r.state, r.book);
+		checkRules(r.rules);
 	} catch (e) {
 		sync.error = (e as Error).message;
 	}
@@ -79,28 +159,38 @@ async function pull() {
 export async function startSync(): Promise<void> {
 	if (!syncWanted() || !game.state) return;
 	sync.on = true;
+	game.serverDriven = true;
 	if (started) return;
 	started = true;
+	await loadBox();
 
-	// Player actions still apply instantly on the device, and are also sent to the server.
+	// Player actions apply on the device at once and go into the outbox for the server.
 	const local = game.dispatch.bind(game);
 	game.dispatch = (ev: GameEvent) => {
 		const ok = local(ev);
 		if (ok && sync.on && PLAYER_EVENTS.has(ev.type)) {
-			queue.push(ev);
-			if (flushTimer) clearTimeout(flushTimer);
-			flushTimer = setTimeout(flush, 300);
+			actions++;
+			box.seq++;
+			box.pending.push({ seq: box.seq, ev: JSON.parse(JSON.stringify(ev)) });
+			saveBox();
+			schedule(300);
 		}
 		return ok;
 	};
 
 	try {
-		const remote = await getSave<GameState>();
-		if (!remote.state) {
-			const r = await putSave(game.state, stamps(), null, book());
-			server.rev = r.rev;
+		if (box.pending.length) {
+			// Actions left from last time (the app was closed or offline): send them first; the answer brings the company.
+			await flush();
 		} else {
-			adopt(remote.rev, remote.state, remote.book);
+			const remote = await getSave<GameState>();
+			if (!remote.state) {
+				const r = await putSave(game.state, stamps(), null, book());
+				server.rev = r.rev;
+			} else {
+				adopt(remote.rev, remote.state, remote.book);
+			}
+			checkRules(remote.rules);
 		}
 	} catch (e) {
 		sync.error = (e as Error).message;
@@ -108,13 +198,17 @@ export async function startSync(): Promise<void> {
 
 	// A stamp collected here goes up with the next sync, so the other devices see it.
 	passport.onstamp = () => {
-		if (flushTimer) clearTimeout(flushTimer);
-		flushTimer = setTimeout(flush, 300);
 		flushPending = true;
+		schedule(300);
 	};
 
-	setInterval(pull, 60_000);
-	document.addEventListener('visibilitychange', () => !document.hidden && pull());
+	setInterval(pull, PULL_EVERY);
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) return;
+		if (box.pending.length) schedule(0);
+		else pull();
+	});
+	addEventListener('online', () => box.pending.length && schedule(0));
 }
 
 /** Opt in from Settings: upload this device's company and keep it running on the server. */
@@ -126,7 +220,9 @@ export async function enableSync(): Promise<void> {
 export function disableSync(): void {
 	localStorage.removeItem(SYNC_KEY);
 	sync.on = false;
-	queue = [];
+	game.serverDriven = false;
+	box = { ...box, pending: [] };
+	saveBox();
 }
 
 /**
@@ -136,6 +232,10 @@ export function disableSync(): void {
 export async function joinCompany(p: Player): Promise<void> {
 	setPlayer(p);
 	localStorage.setItem(SYNC_KEY, '1');
+	await loadBox();
+	// Actions waiting for the old company mean nothing to this one.
+	box = { ...box, pending: [] };
+	await saveBox();
 	const remote = await getSave<GameState>();
 	if (remote.state) adopt(remote.rev, remote.state, remote.book);
 	await startSync();

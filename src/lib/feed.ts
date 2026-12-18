@@ -1,5 +1,6 @@
 // MBTA feed normalisation shared by the app and the Cloudflare Dispatcher.
 // Pure functions only: no Svelte runes, no browser APIs, so the Worker can bundle this file as is.
+import type { Contract } from './game/engine/types';
 
 export interface Carriage {
 	label: string;
@@ -215,6 +216,16 @@ export interface LiveSnapshot {
 	alerts: Alert[];
 	/** Today's ferry sailings in brief, so clients know which boats run and until when. */
 	ferries?: FerryService | null;
+	/** The live and rescue jobs the server will honour right now: the app shows these and no others. */
+	offers?: { live: Contract[]; rescues: Contract[] };
+	/** Fingerprints of the network and timetable files the server plans with (the site's data.json). */
+	data?: DataPrint;
+}
+
+/** Which version of a city's network and timetable files: short content hashes, as in the site's data.json. */
+export interface DataPrint {
+	network: string;
+	schedule: string;
 }
 
 // ---------- timetabled boats ----------

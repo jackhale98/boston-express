@@ -29,6 +29,8 @@ function cors(req: Request, env: Env): Record<string, string> {
 		'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
 		'access-control-allow-headers': 'authorization, content-type',
 		'access-control-max-age': '86400',
+		// The app reads the server's clock from Date, so the game runs on one clock everywhere.
+		'access-control-expose-headers': 'date',
 		vary: 'origin'
 	};
 }
@@ -111,15 +113,12 @@ export default {
 				case 'GET /live': {
 					const now = Date.now();
 					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
-					// v=2 asks for the slim shape (src/lib/livewire.ts); without it, the full one older apps read.
-					const slim = url.searchParams.get('v') === '2';
-					const key = slim ? `${city}:2` : city;
-					const hit = liveCache.get(key);
+					// Always the slim shape (src/lib/livewire.ts).
+					const hit = liveCache.get(city);
 					let body = hit && hit.until >= now ? hit.body : '';
 					if (!body) {
-						const full = await dispatcher(env).live(city);
-						body = slim ? JSON.stringify(packLive(JSON.parse(full))) : full;
-						liveCache.set(key, { body, until: now + LIVE_MAX_AGE_S * 1000 });
+						body = JSON.stringify(packLive(JSON.parse(await dispatcher(env).live(city))));
+						liveCache.set(city, { body, until: now + LIVE_MAX_AGE_S * 1000 });
 					}
 					return json(body, 200, h, { 'cache-control': `public, max-age=${LIVE_MAX_AGE_S}` });
 				}
@@ -142,7 +141,8 @@ export default {
 					return json(r.json, r.status, h);
 				}
 				case 'GET /save': {
-					const r = await dispatcher(env).handle('getSave', auth);
+					const since = url.searchParams.get('since');
+					const r = await dispatcher(env).handle('getSave', auth, since !== null && /^\d+$/.test(since) ? { since: Number(since) } : undefined);
 					return json(r.json, r.status, h);
 				}
 				case 'PUT /save': {

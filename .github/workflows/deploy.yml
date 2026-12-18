@@ -55,6 +55,8 @@ jobs:
             printf '{"network":"%s","schedule":"%s"}' "$(fp "$d/network.json")" "$(fp "$d/schedule.json")" > "$d/data.json"
             echo "$d: $(cat "$d/data.json")"
           done
+      - name: Fingerprint the game's rules
+        run: echo "VITE_RULES=$(sh scripts/rules-print.sh)" >> "$GITHUB_ENV"
       - run: npm run build
         env:
           BASE_PATH: ''

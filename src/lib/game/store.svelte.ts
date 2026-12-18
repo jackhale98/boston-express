@@ -6,7 +6,8 @@ import { network } from '../network.svelte';
 import { city } from '../city.svelte';
 import { passport } from '../passport.svelte';
 import { idleFerries } from './offers.ts';
-import { bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, serviceDay, starterContract } from './contracts.ts';
+import { bookingOffers, branchContracts, dailyBoard, mailOffers, rushJobs, serviceDay, starterContract } from './contracts.ts';
+import { serverNow } from '../dispatcher.svelte';
 import {
 	ENGINE_VERSION,
 	GameError,
@@ -52,7 +53,6 @@ class Game {
 	private rushKey = '';
 	/** Jobs posted by the company's own branch offices. */
 	branchJobs = $state<Contract[]>([]);
-	private liveAt = 0;
 	private branchKey = '';
 	private boardKey = '';
 	/** A short, well-paid first job, offered until the company's first delivery. */
@@ -75,6 +75,11 @@ class Game {
 		return this.loaded && !this.state;
 	}
 	private lastPredict = 0;
+	/**
+	 * The company runs on the Dispatcher: the server moves the cargo and the app shows its copy (sync.svelte.ts),
+	 * so the app doesn't tick the game itself. Played on the device alone, it does.
+	 */
+	serverDriven = false;
 
 	ctx(): Ctx | null {
 		const net = network.net;
@@ -84,7 +89,7 @@ class Game {
 			this.graph = buildGraph(net);
 			this.graphFor = net;
 		}
-		const now = Date.now();
+		const now = serverNow();
 		return { city: city.pack, net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
 	}
 
@@ -95,16 +100,21 @@ class Game {
 		// No company yet: it is founded once the player picks a city (found), or arrives from another device.
 		this.state = saved ? migrate(saved, Date.now()) : null;
 		this.loaded = true;
+		// A company on the Dispatcher is moved there: no catching up here (sync.svelte.ts brings its copy).
+		try {
+			this.serverDriven ||= localStorage.getItem('bx.sync') === '1';
+		} catch {
+			/* no storage: played here */
+		}
 		live.onUpdate(() => this.tick());
 		document.addEventListener('visibilitychange', () => document.hidden && this.save(true));
 		this.refreshBoard();
-		this.dispatch({ type: 'catchup' });
+		if (!this.serverDriven) this.dispatch({ type: 'catchup' });
 	}
 
 	/** The city on screen changed: every job list is that city's now. */
 	cityChanged() {
 		this.boardKey = this.branchKey = this.day = '';
-		this.liveAt = 0;
 		this.board = this.rescues = this.live = this.branchJobs = this.rush = [];
 		this.rushKey = '';
 		this.starter = null;
@@ -112,7 +122,7 @@ class Game {
 		this.bookingOffers = [];
 		this.predicted = {};
 		this.refreshBoard();
-		this.dispatch({ type: 'catchup' });
+		if (!this.serverDriven) this.dispatch({ type: 'catchup' });
 	}
 
 	/** Is the city on screen the company's home? Mail routes and the first job belong there. */
@@ -137,12 +147,11 @@ class Game {
 			this.offers = this.atHome() ? mailOffers(c.net, c.graph, weekOf(day)) : [];
 			this.bookingOffers = bookingOffers(c.net, c.graph, weekOf(day));
 		}
-		this.rescues = rescueContracts(c.net, c.graph, day, live.alerts, this.state && unlocked(c.city, tierIn(this.state, c.city), 'rescue') ? 3 : 2);
-		// Live jobs follow the trains, but planning routes costs a little: once a minute is plenty.
-		if (c.now - this.liveAt > 60_000) {
-			this.liveAt = c.now;
-			this.live = liveContracts(c.net, c.graph, day, live.alerts, Object.values(live.vehicles), c.now);
-		}
+		// Live and rescue jobs: exactly the ones the Dispatcher has on offer and will honour (it works them out
+		// from the same trains and alerts once a minute).
+		const onOffer = live.offers;
+		this.rescues = (onOffer?.rescues ?? []).slice(0, this.state && unlocked(c.city, tierIn(this.state, c.city), 'rescue') ? 3 : 2);
+		this.live = onOffer?.live ?? [];
 		// Rush jobs open and close on the clock: look again whenever one might have changed.
 		const rushKey = `${c.city.id}|${day}|${Math.floor(c.now / 60_000)}`;
 		if (rushKey !== this.rushKey) {
@@ -159,8 +168,28 @@ class Game {
 
 	tick() {
 		this.refreshBoard();
-		this.dispatch({ type: 'tick', vehicles: Object.values(live.vehicles), alerts: live.alerts });
+		if (!this.serverDriven) this.dispatch({ type: 'tick', vehicles: Object.values(live.vehicles), alerts: live.alerts });
 		this.predict();
+	}
+
+	/**
+	 * The server's copy of the company, with this device's actions it hasn't applied yet laid on top again,
+	 * so a job just taken doesn't vanish while its answer is on the way. One the rules now refuse is dropped
+	 * here (the server's answer will say why).
+	 */
+	adopt(state: GameState, pending: GameEvent[] = []) {
+		const c = this.ctx();
+		let s = state;
+		if (c)
+			for (const ev of pending) {
+				try {
+					s = settle(s, ev, c);
+				} catch (e) {
+					if (!(e instanceof GameError)) throw e;
+				}
+			}
+		this.state = s;
+		this.save(true);
 	}
 
 	dispatch(ev: GameEvent): boolean {

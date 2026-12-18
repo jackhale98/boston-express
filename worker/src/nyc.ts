@@ -19,14 +19,13 @@ import {
 	type RtEntity,
 	type Timetable
 } from '../../src/lib/gtfsrt';
-import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
+import type { Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { bostonClock } from '../../src/lib/game/meta';
-import { fetchSchedule } from './network';
+import { DATA_EVERY, loadCity } from './citydata';
+import type { DataPrint } from '../../src/lib/feed';
 
-/** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
-const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
 /** Metro-North's train numbers -> the timetable's route id (scripts/cities/train-numbers.ts). */
 const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
 /** Ferry timetables (scripts/cities/timetable.ts): the Staten Island Ferry's only source, NYC Ferry's fallback. */
@@ -37,7 +36,8 @@ interface Crowding {
 	routes: Record<string, number[]>;
 }
 const TIMETABLE_URL = (key: string) => `https://standclear.org/data/cities/nyc/${key.toLowerCase()}-timetable.json`;
-const NETWORK_MAX_AGE = 12 * 3600_000;
+/** Crowding, ferry timetables and train numbers change with the timetable, not by the minute. */
+const EXTRAS_EVERY = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
 const VEHICLE_EVERY = 30_000;
 const ALERT_EVERY = 60_000;
@@ -79,12 +79,17 @@ export class NewYork implements CityLive {
 	railFeeds: Record<string, { entities: number; trains: number; error?: string; vehicles?: number; skips?: Record<string, number>; sample?: string[] }> = {};
 	private netCheckedAt = 0;
 	private schedText = '';
+	/** The versions of the site's files loaded now, told to the apps in /live. */
+	print: DataPrint | null = null;
 
 	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
 		const saved = store.get('network:nyc');
 		const savedSched = store.get('schedule:nyc');
 		if (saved) this.setNetwork({ ...JSON.parse(saved), ...(savedSched ? { schedule: JSON.parse(savedSched) } : {}) });
 		if (savedSched) this.schedText = savedSched;
+		const print = store.get('data:nyc');
+		if (print) this.print = JSON.parse(print) as DataPrint;
+		this.offers.load(store.get('offers:nyc'), Date.now());
 		const snap = store.get('snapshot:nyc');
 		if (snap) {
 			const s = JSON.parse(snap) as LiveSnapshot;
@@ -172,8 +177,20 @@ export class NewYork implements CityLive {
 					console.warn('nyc alerts refresh failed', e);
 				}
 			}
+			// The jobs on offer, worked out from the same trains and alerts every app is shown.
+			if (this.graph && this.offers.observe(this.net, this.graph, now, this.alerts, Object.values(this.vehicles))) {
+				this.store.put('offers:nyc', this.offers.save());
+				changed = true;
+			}
 			if (changed) {
-				const snap: LiveSnapshot = { at: this.at, alertsAt: this.alertsAt, vehicles: Object.values(this.vehicles), alerts: this.alerts };
+				const snap: LiveSnapshot = {
+					at: this.at,
+					alertsAt: this.alertsAt,
+					vehicles: Object.values(this.vehicles),
+					alerts: this.alerts,
+					offers: this.offers.onOffer(),
+					...(this.print ? { data: this.print } : {})
+				};
 				this.liveJson = JSON.stringify(snap);
 				this.store.put('snapshot:nyc', this.liveJson);
 			}
@@ -252,54 +269,55 @@ export class NewYork implements CityLive {
 		return key === 'MN' ? { ...ids, routeOfTrain: (train: string) => this.mnrTrains[train] } : ids;
 	}
 
+	/**
+	 * The network and timetable from the site's files, reloaded when data.json names new ones (looked at
+	 * every few minutes); the extras that come with them (crowding, ferry timetables, train numbers) twice a day.
+	 */
 	private async ensureNetwork(now: number) {
-		if (this.net && this.net.version === NETWORK_VERSION && now - this.netCheckedAt < NETWORK_MAX_AGE) return;
-		if (now - this.netCheckedAt < 10 * 60_000 && this.net) return;
+		if (this.net && now - this.netCheckedAt < DATA_EVERY) return;
 		this.netCheckedAt = now;
 		try {
-			const res = await fetch(NETWORK_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-			if (!res.ok) throw new Error(`${res.status} for the New York network`);
-			const text = await res.text();
-			const net = JSON.parse(text) as Network;
-			if (net.version !== NETWORK_VERSION || net.city !== 'nyc') throw new Error('New York network has the wrong version');
-			// Any change counts: a rebuild can add lines (the railroads) without a new timetable date.
-			// The real timetable, kept apart from the network; the last one stays if this fetch fails.
-			const sched = await fetchSchedule('nyc');
-			const newSchedule = !!sched && sched.text !== this.schedText;
-			if (newSchedule) {
-				this.store.put('schedule:nyc', sched!.text);
-				this.schedText = sched!.text;
-			}
-			if (!this.net || text !== this.store.get('network:nyc') || newSchedule) {
-				const schedule = newSchedule ? sched!.schedule : this.net?.schedule;
-				this.setNetwork(schedule ? { ...net, schedule } : net);
-				this.store.put('network:nyc', text);
-			}
-			try {
-				const c = await fetch(CROWDING_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-				if (c.ok) this.crowding = (await c.json()) as Crowding;
-			} catch (e) {
-				console.warn('crowding estimates unavailable', e);
-			}
-			for (const key of ['NF', 'SF'] as const) {
-				if (!net.routes.some((r) => r.id.startsWith(`nyc:${key}-`))) continue;
-				try {
-					const t = await fetch(TIMETABLE_URL(key), { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-					if (t.ok) this.timetables[key] = (await t.json()) as Timetable;
-				} catch (e) {
-					console.warn(`${key} timetable unavailable`, e);
-				}
-			}
-			try {
-				const t = await fetch(MNR_TRAINS_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-				if (t.ok) this.mnrTrains = (await t.json()) as Record<string, string>;
-			} catch (e) {
-				console.warn('Metro-North train numbers unavailable', e);
+			const got = await loadCity('nyc', this.net ? this.print : null, this.net ? { netText: this.store.get('network:nyc') ?? '', schedText: this.schedText } : null);
+			if (got) {
+				this.store.put('network:nyc', got.netText);
+				if (got.schedText) this.store.put('schedule:nyc', got.schedText);
+				this.store.put('data:nyc', JSON.stringify(got.print));
+				this.schedText = got.schedText;
+				this.print = got.print;
+				this.setNetwork(got.net);
 			}
 		} catch (e) {
 			console.warn('nyc network refresh failed', e);
 			if (!this.net) throw e;
 		}
+		if (now - this.extrasAt < EXTRAS_EVERY && !this.extrasMissing()) return;
+		this.extrasAt = now;
+		const net = this.net!;
+		try {
+			const c = await fetch(CROWDING_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+			if (c.ok) this.crowding = (await c.json()) as Crowding;
+		} catch (e) {
+			console.warn('crowding estimates unavailable', e);
+		}
+		for (const key of ['NF', 'SF'] as const) {
+			if (!net.routes.some((r) => r.id.startsWith(`nyc:${key}-`))) continue;
+			try {
+				const t = await fetch(TIMETABLE_URL(key), { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+				if (t.ok) this.timetables[key] = (await t.json()) as Timetable;
+			} catch (e) {
+				console.warn(`${key} timetable unavailable`, e);
+			}
+		}
+		try {
+			const t = await fetch(MNR_TRAINS_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
+			if (t.ok) this.mnrTrains = (await t.json()) as Record<string, string>;
+		} catch (e) {
+			console.warn('Metro-North train numbers unavailable', e);
+		}
+	}
+	private extrasAt = 0;
+	private extrasMissing() {
+		return !this.crowding || !Object.keys(this.mnrTrains).length;
 	}
 
 	status() {
@@ -314,6 +332,7 @@ export class NewYork implements CityLive {
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
 			network: this.net?.fetchedAt ?? 0,
+			data: this.print,
 			lastError: this.lastError
 		};
 	}

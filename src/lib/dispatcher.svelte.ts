@@ -32,20 +32,36 @@ class ServerState {
 }
 export const server = new ServerState();
 
+/**
+ * How far this device's clock is from the server's (ms to add to Date.now()), from the server's replies. The
+ * game runs on the server's clock, so a phone set a few minutes wrong still sees the same service day,
+ * rush hours and time limits as the server.
+ */
+export const clock = $state({ offset: 0 });
+export const serverNow = () => Date.now() + clock.offset;
+function readClock(res: Response, sentAt: number) {
+	const d = Date.parse(res.headers.get('date') ?? '');
+	if (!Number.isFinite(d)) return;
+	// The Date header counts whole seconds: halfway through the round trip, and only a real gap moves the clock.
+	const off = d + 500 - (sentAt + Date.now()) / 2;
+	if (Math.abs(off - clock.offset) > 2000) clock.offset = Math.abs(off) < 2000 ? 0 : Math.round(off);
+}
+
 export async function fetchLive(cityId = 'boston'): Promise<LiveSnapshot> {
-	// v=2: the slim shape (livewire.ts), a fraction of the size of the full one.
+	const sentAt = Date.now();
 	const res = await fetch(`${SERVER_URL}/live?v=2${cityId === 'boston' ? '' : `&city=${encodeURIComponent(cityId)}`}`, { cache: 'no-cache' });
 	if (!res.ok) throw new Error(`Dispatcher ${res.status}`);
-	const body = (await res.json()) as PackedLive | LiveSnapshot;
-	// A server not yet updated answers in the full shape: take either.
-	return 'vs' in body ? unpackLive(body) : body;
+	readClock(res, sentAt);
+	return unpackLive((await res.json()) as PackedLive);
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const headers = new Headers(init.headers);
 	if (server.player) headers.set('authorization', `Bearer ${server.player.id}.${server.player.secret}`);
 	if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+	const sentAt = Date.now();
 	const res = await fetch(`${SERVER_URL}${path}`, { ...init, headers });
+	readClock(res, sentAt);
 	if (!res.ok && res.status !== 409) {
 		const text = await res.text().catch(() => '');
 		let msg = text;
@@ -73,6 +89,10 @@ export interface SaveResponse<S> {
 	state: S | null;
 	book?: Book;
 	conflict?: boolean;
+	/** Asked with `since`: the server's copy is still that revision. */
+	unchanged?: boolean;
+	/** The rules the server runs (scripts/rules-print.sh). */
+	rules?: string;
 }
 
 /** Use credentials for an existing company (from a passkey or a link code) on this device. */
@@ -93,21 +113,28 @@ export async function putSave<S>(state: S, stamps: string[], baseRev: number | n
 	return r;
 }
 
-export async function getSave<S>(): Promise<SaveResponse<S>> {
+/** The company; with `since` (the revision this device has), only whether it changed. */
+export async function getSave<S>(since?: number): Promise<SaveResponse<S>> {
 	await ensurePlayer();
-	const r = await call<SaveResponse<S>>('/save');
-	return r;
+	return call<SaveResponse<S>>(since ? `/save?since=${since}` : '/save');
 }
 
-/** Apply player actions on the server copy (it is authoritative while the company is synced). */
-export async function postEvents<S, E>(events: E[], stamps: string[], book?: Book): Promise<SaveResponse<S> & { errors?: string[] }> {
+/**
+ * Apply this device's numbered actions on the server copy (it is authoritative while the company is synced).
+ * `applied` is the last number the server has dealt with; anything after it is still to send.
+ */
+export async function postEvents<S>(
+	device: string,
+	events: { seq: number; ev: unknown }[],
+	stamps: string[],
+	book?: Book
+): Promise<SaveResponse<S> & { errors?: string[]; applied?: number }> {
 	await ensurePlayer();
-	const r = await call<SaveResponse<S> & { errors?: string[] }>('/events', {
+	// The actions and their numbers side by side, so a server from before numbering still reads the actions.
+	return call<SaveResponse<S> & { errors?: string[]; applied?: number }>('/events', {
 		method: 'POST',
-		body: JSON.stringify({ events, stamps, book })
+		body: JSON.stringify({ device, events: events.map((e) => e.ev), seqs: events.map((e) => e.seq), stamps, book })
 	});
-	server.rev = r.rev;
-	return r;
 }
 
 function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
