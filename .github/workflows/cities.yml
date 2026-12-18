@@ -13,6 +13,7 @@ on:
     paths:
       - 'scripts/cities/**'
       - 'src/lib/netbuild.ts'
+      - 'src/lib/schedule.ts'
       - '.github/workflows/cities.yml'
   workflow_dispatch:
 
@@ -88,6 +89,12 @@ jobs:
           [ -f .gtfs/siferry/stop_times.txt ] && node scripts/cities/timetable.ts .gtfs/siferry SF > static/data/cities/nyc/sf-timetable.json
           [ -f .gtfs/nycferry/stop_times.txt ] && node scripts/cities/timetable.ts .gtfs/nycferry NF > static/data/cities/nyc/nf-timetable.json
           true
+          # The real timetable, for timing trips: every system the network was built from.
+          FEEDS=".gtfs/nyc:subway"
+          [ -n "$RAIL" ] && FEEDS="$FEEDS .gtfs/lirr:LI .gtfs/mnr:MN"
+          [ -f .gtfs/nycferry/stop_times.txt ] && FEEDS="$FEEDS .gtfs/nycferry:NF"
+          [ -f .gtfs/siferry/stop_times.txt ] && FEEDS="$FEEDS .gtfs/siferry:SF"
+          node scripts/cities/schedule.ts nyc $FEEDS > static/data/cities/nyc/schedule.json.new && mv static/data/cities/nyc/schedule.json.new static/data/cities/nyc/schedule.json
           ls -la static/data/cities/nyc
       - name: Commit if anything changed
         id: commit
@@ -96,7 +103,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add static/data/cities/nyc/network.json
           [ -f static/data/cities/nyc/mnr-trains.json ] && git add static/data/cities/nyc/mnr-trains.json
-          for f in sf-timetable nf-timetable; do [ -f static/data/cities/nyc/$f.json ] && git add static/data/cities/nyc/$f.json; done
+          for f in sf-timetable nf-timetable schedule; do [ -f static/data/cities/nyc/$f.json ] && git add static/data/cities/nyc/$f.json; done
           true
           # The file carries the schedule's own date, so an unchanged feed builds an identical file.
           if git diff --cached --quiet; then
@@ -111,6 +118,51 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Deploy the site with the new network
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
+
+  boston:
+    # Boston's network is built live from the MBTA's API; only its timetable is built here, from the MBTA's GTFS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: nyc
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch the MBTA's GTFS
+        run: |
+          mkdir -p .gtfs/mbta
+          curl -fsSL --retry 3 -o .gtfs/mbta.zip https://cdn.mbta.com/MBTA_GTFS.zip
+          unzip -o -q .gtfs/mbta.zip -d .gtfs/mbta
+          ls -la .gtfs/mbta
+      - name: Build the timetable
+        run: |
+          mkdir -p static/data/cities/boston
+          node scripts/cities/schedule.ts boston .gtfs/mbta:mbta > static/data/cities/boston/schedule.json.new
+          mv static/data/cities/boston/schedule.json.new static/data/cities/boston/schedule.json
+          ls -la static/data/cities/boston
+      - name: Commit if anything changed
+        id: commit
+        run: |
+          git config user.name "boston-express-data"
+          git config user.email "actions@users.noreply.github.com"
+          git add static/data/cities/boston/schedule.json
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "Boston timetable from the MBTA's GTFS"
+            for i in 1 2 3; do
+              git pull --rebase --autostash origin main && git push && break
+              sleep 5
+            done
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy the site with the new timetable
         if: steps.commit.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

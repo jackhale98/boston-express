@@ -1,0 +1,9 @@
+stop_id,stop_name,location_type,parent_station
+place-a,A,1,
+place-b,B,1,
+place-c,C,1,
+a1,A platform,0,place-a
+b1,B platform,0,place-b
+c1,C platform,0,place-c
+s1,Bus stop 1,0,
+s2,Bus stop 2,0,

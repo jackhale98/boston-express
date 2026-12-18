@@ -1,0 +1,50 @@
+import { execFileSync } from 'node:child_process';
+import { afterEach, describe, expect, it } from 'vitest';
+import { bandAt, BANDS, clearSchedules, headway, MIDDAY, runMinutes, type Schedule, serviceSpan, useSchedule } from './schedule';
+
+// A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
+// (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
+// weekdays; and a local bus the game leaves out.
+const built = JSON.parse(
+	execFileSync('node', ['scripts/cities/schedule.ts', 'boston', 'scripts/cities/fixtures/gtfs-mini:mbta'], { encoding: 'utf8' })
+) as Schedule;
+const at = (iso: string) => Date.parse(iso); // Eastern times below are written with their offset
+
+afterEach(() => clearSchedules());
+
+describe('the real timetable', () => {
+	it('is read from the feed: run times, how often each line comes, first and last trains', () => {
+		expect(Object.keys(built.r).sort()).toEqual(['77', 'Red']); // the local bus is left out
+		const red = built.r.Red.d['0'];
+		expect(red.c[0]).toEqual({ s: ['place-a', 'place-b', 'place-c'], t: [0, 180, 420] });
+		expect(red.h['place-a']).toEqual([6, 6, 6, 6, 6, 12, 10, 15, 0, 0]);
+		expect(built.r.Red.pace[1]).toBe(1.1); // the morning rush runs slower
+		expect(red.e['place-a'].slice(0, 2)).toEqual([300, 1464]); // 5:00 am to 12:24 am
+		expect(red.h['place-c']).toBeUndefined(); // nothing leaves from the end of the line
+	});
+
+	it('times runs and waits by the band of the week', () => {
+		useSchedule(built);
+		expect(runMinutes('Red', 'place-a', 'place-c')).toBe(7);
+		expect(runMinutes('Red', 'place-a', 'place-c', 1)).toBeCloseTo(7.7);
+		expect(runMinutes('Red', 'place-c', 'place-a')).toBeNull(); // not listed that way
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY)).toBe(6);
+		expect(headway('Red', 'place-a', 'place-b', BANDS.findIndex((b) => b.id === 'sunday'))).toBe(0); // no Sunday service
+		expect(headway('Green-B', 'x', 'y', MIDDAY)).toBeNull();
+	});
+
+	it('knows which band a moment is in, the small hours counting as the night before', () => {
+		expect(BANDS[bandAt(at('2026-12-16T08:00:00-05:00'))].id).toBe('weekday morning rush'); // a Wednesday
+		expect(BANDS[bandAt(at('2026-12-16T12:00:00-05:00'))].id).toBe('weekday midday');
+		expect(BANDS[bandAt(at('2026-12-19T01:30:00-05:00'))].id).toBe('weekday night'); // Friday night, after midnight
+		expect(BANDS[bandAt(at('2026-12-19T14:00:00-05:00'))].id).toBe('saturday');
+		expect(BANDS[bandAt(at('2026-12-21T00:30:00-05:00'))].id).toBe('sunday night');
+	});
+
+	it('gives the first and last departures of the service day', () => {
+		useSchedule(built);
+		const span = serviceSpan('Red', 'place-a', 'place-b', at('2026-12-16T23:00:00-05:00'))!;
+		expect(new Date(span.last).toISOString()).toBe('2026-12-17T05:24:00.000Z'); // 12:24 am Eastern
+		expect(serviceSpan('Red', 'place-a', 'place-b', at('2026-12-20T12:00:00-05:00'))).toBeNull(); // Sunday: none
+	});
+});
