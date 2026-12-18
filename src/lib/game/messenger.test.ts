@@ -99,4 +99,15 @@ describe('messenger jobs', () => {
 		expect(later.log.some((e) => e.code === 'carry-dropped')).toBe(true);
 		expect(later.cash).toBe(500);
 	});
+
+	it('can be given up, unpaid, freeing the player for another', () => {
+		const { s } = take(company());
+		const id = s.shipments[0].id;
+		const after = settle(s, { type: 'give-up', shipmentId: id }, ctx(T0 + 60_000));
+		expect(after.shipments[0].status).toBe('delivered');
+		expect(after.shipments[0].payout).toBe(0);
+		expect(after.cash).toBe(500);
+		const next = messengerJobs(net, graph, day, FROM, TO)[1];
+		expect(() => settle(after, { type: 'accept', contract: next, option: optionsForContract(after, ctx(), next)[0] }, ctx(T0 + 2 * 60_000))).not.toThrow();
+	});
 });

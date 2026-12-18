@@ -130,6 +130,17 @@ export function checkIn(s: GameState, ctx: Ctx, shipmentId: string, station: str
 	maybeComplete(s, ctx, sh);
 }
 
+/** The player gives up a messenger job: it goes back to the client, unpaid. */
+export function giveUp(s: GameState, ctx: Ctx, shipmentId: string) {
+	const sh = s.shipments.find((x) => x.id === shipmentId);
+	if (!sh || sh.status !== 'active' || !sh.carry) throw new GameError('That job isn’t yours to give up.');
+	sh.status = 'delivered';
+	sh.payout = 0;
+	sh.onTime = false;
+	sh.deliveredAt = ctx.now;
+	log(s, ctx, 'carry-dropped', `You handed ${sh.contract.goods} back to the client, unpaid.`, sh.id);
+}
+
 /** A messenger job not picked up in time, or never checked in at the end, is dropped without pay. */
 export function dropStaleCarries(s: GameState, ctx: Ctx) {
 	for (const sh of s.shipments) {

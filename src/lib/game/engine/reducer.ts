@@ -14,7 +14,7 @@ import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
 import { authorizeAccept, authorizeBooking, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
 import { newGame } from './save.ts';
-import { START_WITHIN_MIN, carrying, checkIn, dropStaleCarries } from './messenger.ts';
+import { START_WITHIN_MIN, carrying, checkIn, dropStaleCarries, giveUp } from './messenger.ts';
 
 export { GameError };
 
@@ -135,6 +135,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			break;
 		case 'check-in':
 			checkIn(s, ctx, ev.shipmentId, ev.station);
+			break;
+		case 'give-up':
+			giveUp(s, ctx, ev.shipmentId);
 			break;
 		case 'open-branch': {
 			const st = ctx.net.stations[ev.station];

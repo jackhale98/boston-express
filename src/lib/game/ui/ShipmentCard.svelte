@@ -49,6 +49,7 @@
 			: Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
 	});
 	let checking = $state(false);
+	let quitting = $state(false);
 	let checkNote = $state('');
 	async function checkInHere() {
 		if (!carryAt) return;
@@ -98,6 +99,15 @@
 			{/if}
 			<button class="btn primary" onclick={checkInHere} disabled={checking}>{checking ? 'Finding you…' : `Check in at ${name(carryAt)}`}</button>
 			{#if checkNote}<p class="small note" role="status">{checkNote}</p>{/if}
+			<p class="quit">
+				{#if quitting}
+					<span class="small">Give it back unpaid?</span>
+					<button class="btn small" onclick={() => game.dispatch({ type: 'give-up', shipmentId: sh.id })}>Give it up</button>
+					<button class="btn small" onclick={() => (quitting = false)}>Keep it</button>
+				{:else}
+					<button class="linkish small" onclick={() => (quitting = true)}>Give up this job</button>
+				{/if}
+			</p>
 		</div>
 	{/if}
 
@@ -158,6 +168,22 @@
 	}
 	.carry-box p {
 		margin: 0 0 8px;
+	}
+	.quit {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin-top: 10px !important;
+	}
+	.linkish {
+		background: none;
+		border: 0;
+		padding: 0;
+		color: inherit;
+		text-decoration: underline;
+		cursor: pointer;
+		font: inherit;
 	}
 	.note {
 		color: var(--oxblood);
