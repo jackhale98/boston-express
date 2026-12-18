@@ -175,8 +175,12 @@
 		if (v?.stop) {
 			const c = onLeg(v.stop);
 			if (c) return { row: c.row, col: c.col, between: v.status !== 'STOPPED_AT' };
+			// Somewhere among the stops folded into "9 more stops": the crate sits on that fold.
+			const fold = layout.cells.find((x) => x.leg === cargo.leg && x.kind === 'fold');
+			if (fold && legs[cargo.leg]?.stops.slice(1, -1).includes(v.stop)) return { row: fold.row, col: fold.col, between: false };
 		}
-		const c = layout.cells.find((x) => x.id === cargo.at && (x.leg === cargo.leg || x.kind === 'end'));
+		// Otherwise where it was loaded, on this leg's own column (a change station appears on both lines).
+		const c = onLeg(cargo.at) ?? layout.cells.find((x) => x.id === cargo.at && x.kind === 'end');
 		return c ? { row: c.row, col: c.col, between: false } : null;
 	});
 	// The grid's columns: rail, label, rail, label.
