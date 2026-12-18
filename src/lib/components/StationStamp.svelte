@@ -117,18 +117,26 @@
 			ext = known;
 			return;
 		}
-		// Measuring leans on the browser's geometry calls, which differ between engines: if one fails, the
-		// picture keeps its standard placement rather than taking the page down.
-		let m: Extent | null = null;
-		try {
-			m = measure(iconG);
-		} catch (e) {
-			console.warn('stamp measure', icon, e);
-		}
-		if (m) {
-			extents.set(icon, m);
-			ext = m;
-		}
+		// Safari refuses to measure a picture that isn't on screen yet (a stamp in a card that is still
+		// opening throws "invalid state"), so a failed measure waits a frame and tries again, a few times,
+		// keeping the standard placement meanwhile. It never takes the page down.
+		const g = iconG;
+		let tries = 0;
+		let frame = 0;
+		const attempt = () => {
+			let m: Extent | null = null;
+			try {
+				m = measure(g);
+			} catch {
+				m = null;
+			}
+			if (m) {
+				extents.set(icon, m);
+				ext = m;
+			} else if (++tries < 6) frame = requestAnimationFrame(attempt);
+		};
+		attempt();
+		return () => cancelAnimationFrame(frame);
 	});
 	function place(shape: string, e: Extent | null): string {
 		if (shape === 'circle') {

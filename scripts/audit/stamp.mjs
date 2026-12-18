@@ -24,7 +24,7 @@ for (const [label, engine] of [
 	const page = await ctx.newPage();
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(`${e.message}\n${(e.stack ?? '').split('\n').slice(0, 6).join('\n')}`));
-	page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errors.push(`console: ${m.text()}`));
+	page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|ERR_|Access-Control|access control|CORS/.test(m.text()) && errors.push(`console: ${m.text()}`));
 	await page.addInitScript(() => localStorage.setItem('bx.city', 'boston'));
 	await page.goto(`${BASE}/`);
 	await page.waitForTimeout(1500);

@@ -59,18 +59,6 @@ jobs:
           npx vite preview --port 4173 &
           sleep 4
           node scripts/audit/stamp.mjs
-      # Temporary: the same check against the build a player last saw fail, to tell whether the guards fixed it.
-      - name: Stamp check on the earlier build
-        if: always()
-        run: |
-          cp scripts/audit/stamp.mjs /tmp/stamp.mjs
-          git fetch -q --depth=60 origin main
-          git checkout 7f52cf5 -- src
-          npm run build
-          npx vite preview --port 4174 --bypass-lock &
-          sleep 4
-          cp /tmp/stamp.mjs scripts/audit/stamp.mjs
-          BASE=http://localhost:4174 node scripts/audit/stamp.mjs || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

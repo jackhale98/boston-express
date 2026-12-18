@@ -60,7 +60,12 @@
 			.join(' ');
 		return `${st.name} (${lines})`;
 	};
-	const here = $derived(found ? Object.values(live.vehicles).filter((v) => v.stop === found) : []);
+	// Trains and boats standing at the station, for the book's train log: buses passing the door aren't logged.
+	const here = $derived.by(() => {
+		if (!found) return [];
+		const ok = stampRoutes(net);
+		return Object.values(live.vehicles).filter((v) => v.stop === found && ok.has(v.routeId));
+	});
 	function confirm() {
 		if (!found) return;
 		const v = here.find((x) => x.id === train);
