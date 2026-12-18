@@ -3,7 +3,7 @@ import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
 import { bandAt, BANDS, routeSchedule } from '../../schedule.ts';
-import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legRouteIds, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan } from '../routing.ts';
+import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -38,7 +38,17 @@ export function routeOptionsFor(
 		weather: weatherOf(ctx.now, alerts)
 	};
 	const g = graphFor(s, ctx);
-	if (!via) return withLastCall(options(ctx.net, g, from, to, o), ctx.now, ctx.city, o.handlingMinutes);
+	if (!via) {
+		let opts = options(ctx.net, g, from, to, o);
+		// A line on the way that has stopped for the night (the 42 St Shuttle after midnight): look again
+		// without it, and offer whichever ways come out quicker.
+		const closed = closedOnTheWay(opts, o.handlingMinutes ?? 3, ctx.now);
+		if (closed.size) {
+			const around = options(ctx.net, g, from, to, { ...o, avoidRoutes: new Set([...avoidRoutes, ...closed]) });
+			if (around.length) opts = choose([...opts, ...around]);
+		}
+		return withLastCall(opts, ctx.now, ctx.city, o.handlingMinutes);
+	}
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
 	const first = options(ctx.net, g, from, via, o);
 	const second = options(ctx.net, g, via, to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
@@ -162,6 +172,23 @@ export function allowanceWhy(ctx: Pick<Ctx, 'net'>, a: Pick<Allowance, 'lines' |
 	}
 	if (a.hour) why.push(`the ${HOUR_WORDS[BANDS[bandAt(now)].id] ?? 'hour’s'} timetable`);
 	return why.join(' and ');
+}
+
+/** Lines that have stopped for the night by the time each option's cargo would reach them, by the timetable. */
+function closedOnTheWay(opts: RouteOption[], handling: number, now: number): Set<string> {
+	const out = new Set<string>();
+	for (const o of opts) {
+		let m = 0;
+		o.legs.forEach((l, i) => {
+			if (i > 0) m += handling;
+			const t = now + m * 60_000;
+			const r = serviceNow(l, t);
+			if (r && !r.open && r.resumes - t > 30 * 60_000) for (const id of legRouteIds(l)) out.add(id);
+			const lt = legTiming(l, t);
+			m += lt.wait + lt.ride;
+		});
+	}
+	return out;
 }
 
 /** Late in the evening, a route that runs past the last trains carries that risk, plainly. */

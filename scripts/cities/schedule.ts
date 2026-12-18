@@ -206,7 +206,15 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 		list.push({ route: t.route_id, dir: t.direction_id || '0', stations, arr, dep, days: tripDays.get(id)! });
 	}
 
-	const bandOf = (day: Day, s: number) => BANDS.findIndex((b) => b.day === day && s >= b.from * 3600 && s < b.to * 3600);
+	// Some agencies list the small hours under the next calendar day (New York: 01:30 on Sunday's
+	// schedule), others under the day before (Boston: 25:30 on Saturday's). Both count as the night before.
+	const bandOf = (day: Day, s: number) => {
+		if (s < 4 * 3600) {
+			s += 24 * 3600;
+			day = day === 'sunday' ? 'saturday' : 'weekday';
+		}
+		return BANDS.findIndex((b) => b.day === day && s >= b.from * 3600 && s < b.to * 3600);
+	};
 	const byRoute = new Map<string, Trip[]>();
 	for (const t of list) (byRoute.get(t.route) ?? byRoute.set(t.route, []).get(t.route)!).push(t);
 

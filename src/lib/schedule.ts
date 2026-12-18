@@ -127,17 +127,43 @@ export function headway(routeId: string, from: string, to: string, band: number)
 	return all && going ? h * (all / going) : h;
 }
 
-/** First and last departures (ms) of a route from a station toward another on the service day of a moment, or null if unknown or none. */
-export function serviceSpan(routeId: string, from: string, to: string, now: number): { first: number; last: number } | null {
+/** Midnight (Eastern) of the calendar day a moment falls on, and that day's kind. */
+function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number] } {
+	const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(at));
+	const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+	const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.find((p) => p.type === 'weekday')?.value ?? '');
+	const midnight = at - ((get('hour') * 60 + get('minute')) * 60 + get('second')) * 1000 - (at % 1000);
+	return { midnight, day: wd === 0 ? 'sunday' : wd === 6 ? 'saturday' : 'weekday' };
+}
+
+/**
+ * When a route leaves a station toward another, as spans of real time: each calendar day's first to last
+ * departure around a moment (a day's last may run past midnight; a day's first may be in its small hours).
+ */
+function spansAround(routeId: string, from: string, to: string, at: number): { first: number; last: number }[] {
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	const e = hit?.d.e[from];
-	if (!e) return null;
-	const { day, hour } = serviceClock(now);
-	const k = SCHEDULE_DAYS.indexOf(day) * 2;
-	if (e[k] < 0) return null;
-	const midnight = now - hour * 3600_000; // the service day's midnight, an hour off on the two clock-change nights
-	return { first: midnight + e[k] * 60_000, last: midnight + e[k + 1] * 60_000 };
+	if (!e) return [];
+	const out: { first: number; last: number }[] = [];
+	const { midnight } = calendarDay(at);
+	for (let k = -1; k <= 3; k++) {
+		const d = calendarDay(midnight + (24 * k + 12) * 3600_000);
+		const i = SCHEDULE_DAYS.indexOf(d.day) * 2;
+		if (e[i] < 0) continue;
+		out.push({ first: d.midnight + e[i] * 60_000, last: d.midnight + e[i + 1] * 60_000 });
+	}
+	return out.sort((a, b) => a.first - b.first);
+}
+
+/** First and last departures (ms) of the stretch of service around a moment: null if unknown or none near. */
+export function serviceSpan(routeId: string, from: string, to: string, now: number): { first: number; last: number } | null {
+	const r = running(routeId, from, to, now);
+	if (!r) return null;
+	if (!r.open) return null;
+	const spans = spansAround(routeId, from, to, now);
+	const first = Math.min(...spans.filter((s) => s.first <= now).map((s) => s.first));
+	return { first, last: r.last };
 }
 
 /** The service day a moment belongs to (before 4 am, the day before): its kind and its midnight. */
@@ -187,14 +213,17 @@ export function running(routeId: string, from: string, to: string, at: number): 
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	if (!hit?.d.e[from]) return null; // no first and last trains listed here
-	const today = serviceSpan(routeId, from, to, at);
-	if (today && at >= today.first - 30 * 60_000 && at <= today.last) return { open: true, last: today.last };
-	if (today && at < today.first) return { open: false, resumes: today.first };
-	// Past today's last (or nothing today): the first of the next service day that has any.
-	const { midnight } = serviceDay(at);
-	for (let k = 1; k <= 3; k++) {
-		const next = serviceSpan(routeId, from, to, midnight + (24 * k + 12) * 3600_000);
-		if (next && next.first > at) return { open: false, resumes: next.first };
+	const spans = spansAround(routeId, from, to, at);
+	if (!spans.length) return { open: false, resumes: at + 24 * 3600_000 }; // nothing for days: as good as closed
+	// Days whose service runs into the next (all night, or a gap of under an hour) count as one stretch.
+	const merged: { first: number; last: number }[] = [];
+	for (const s of spans) {
+		const prev = merged.at(-1);
+		if (prev && s.first <= prev.last + 60 * 60_000) prev.last = Math.max(prev.last, s.last);
+		else merged.push({ ...s });
 	}
-	return { open: false, resumes: at + 24 * 3600_000 }; // nothing for days: as good as closed
+	const now = merged.find((s) => at >= s.first - 30 * 60_000 && at <= s.last);
+	if (now) return { open: true, last: now.last };
+	const next = merged.find((s) => s.first > at);
+	return { open: false, resumes: next ? next.first : at + 24 * 3600_000 };
 }
