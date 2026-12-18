@@ -46,7 +46,7 @@
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
 	import { bookingJobs } from '#lib/game/contracts.ts';
 	import { bookingSlots } from '#lib/game/engine/bookings.ts';
-	import { plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { plan, riskWord, suggested, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
@@ -210,7 +210,7 @@
 		open = c.id;
 		opts = game.options(c);
 		why = opts.length ? null : game.noRoute(c);
-		choice = 0;
+		choice = opts.length ? suggested(opts, c.windowMin) : 0;
 	}
 	/** The office's own tabs swap with the same short fade as pages, keeping the section in view. */
 	function switchTab(t: Tab) {
@@ -471,7 +471,6 @@
 			<div><span class="big">{office ? city.ladder[tier].name : 'No office'}</span><span class="small muted">{others.length && view.id !== home.id ? `in ${city.name}` : 'charter'}</span></div>
 		</div>
 		{#each conds as c (c.id)}<p class="cond small">{c.label}</p>{/each}
-		{#if game.message}<p class="error" role="alert">{game.message}</p>{/if}
 		<div class="subtabs" role="tablist" aria-label="Express office">
 			{#each tabs as t (t.id)}
 				<button role="tab" aria-selected={tab === t.id} onclick={() => switchTab(t.id)}>
@@ -792,7 +791,7 @@
 												<span class="num">~{o.minutes} min</span>
 												<span class="num">${o.tariff}</span>
 												<span class="small meta"
-													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin)}.
+													><b>{o.label}{i === suggested(opts, c.windowMin) && opts.length > 1 ? ', suggested' : ''}.</b> {tradeoffWords(o, opts, c.windowMin)}.
 													<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
 													{#if o.lastCall}
 														<span class="lastcall"

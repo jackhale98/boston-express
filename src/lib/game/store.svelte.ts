@@ -59,6 +59,8 @@ class Game {
 	bookingOffers = $state<BookingOffer[]>([]);
 	day = $state('');
 	message = $state('');
+	/** Bumped on every refusal, so the same words twice still show again (see Refusal.svelte). */
+	refusedAt = $state(0);
 	/** Live predicted arrival (ms) of each riding lot's train at the end of its leg; telegraph level 1+. */
 	predicted = $state<Record<string, number>>({});
 	private graph: Graph | null = null;
@@ -170,6 +172,7 @@ class Game {
 		} catch (e) {
 			if (e instanceof GameError) {
 				this.message = e.message;
+				this.refusedAt = Date.now();
 				return false;
 			}
 			throw e;

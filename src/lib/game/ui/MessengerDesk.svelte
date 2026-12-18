@@ -60,8 +60,8 @@
 			error = 'No route your company can plan between those two right now.';
 			return;
 		}
+		// A refusal pops up above the tabs (Refusal.svelte).
 		if (game.accept(c, o)) ontaken();
-		else error = game.message;
 	}
 </script>
 

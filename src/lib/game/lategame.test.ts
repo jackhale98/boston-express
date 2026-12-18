@@ -22,7 +22,7 @@ import {
 } from './engine';
 import { fixtureNet } from './fixtures';
 import { tierIndex } from './meta';
-import { buildGraph, options, tradeoffWords, type RouteOption } from './routing';
+import { buildGraph, options, sameTrains, suggested, tradeoffWords, type RouteOption } from './routing';
 
 const net = fixtureNet();
 const graph = buildGraph(net);
@@ -98,6 +98,18 @@ describe('route options are real trade-offs', () => {
 		expect(tradeoffWords(cheap, o, fast.minutes + 2)).toMatch(/slower than the fastest/);
 		expect(tradeoffWords(cheap, o, fast.minutes + 2)).toMatch(/full pay/);
 		expect(tradeoffWords(fast, o, fast.minutes + 30)).toMatch(/more than the cheapest/);
+	});
+
+	it('says when two options ride the same trains, and starts on the cheapest with time to spare', () => {
+		const o = samples.find((x) => x.some((a) => x.some((b) => a !== b && sameTrains(a, b) && a.service !== b.service)));
+		expect(o).toBeTruthy();
+		const twin = o!.find((a) => a.service !== 'standard' && o!.some((b) => b !== a && sameTrains(a, b)))!;
+		expect(tradeoffWords(twin, o!, 999)).toMatch(/same trains/);
+		const slowest = Math.max(...o!.map((x) => x.minutes));
+		const roomy = suggested(o!, slowest + 60);
+		expect(o![roomy].tariff).toBe(Math.min(...o!.map((x) => x.tariff)));
+		const fastest = Math.min(...o!.map((x) => x.minutes));
+		expect(o![suggested(o!, fastest + 1)].minutes).toBe(fastest);
 	});
 });
 

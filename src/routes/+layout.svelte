@@ -1,5 +1,6 @@
 <script lang="ts">
 	import FoundCompany from '#lib/components/FoundCompany.svelte';
+	import Refusal from '#lib/game/ui/Refusal.svelte';
 	import Fanfare from '#lib/components/Fanfare.svelte';
 	import '../app.css';
 	import { onMount } from 'svelte';
@@ -158,6 +159,7 @@
 </div>
 
 {#if game.state && !game.founding}<Fanfare />{/if}
+<Refusal />
 
 <style>
 	/* The whole screen: masthead, the page in its own scrolling frame, the tabs. Nothing floats. */
