@@ -656,4 +656,4 @@ export function bookingOffers(net: Network, g: Graph, week: string): BookingOffe
 	return out;
 }
 
-export { bookingJobs, bookingLoad, LOADS_AT_ONCE } from './engine/bookings.ts';
+export { bookingJobs, bookingLoad, bookingUsed, LOADS_AT_ONCE } from './engine/bookings.ts';

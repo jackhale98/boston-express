@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Network } from '../network.svelte';
 import { NEW_YORK as NYC } from './city/nyc';
-import { bookingJobs, bookingOffers } from './contracts';
+import { bookingJobs, bookingOffers, bookingUsed } from './contracts';
 import { newGame, settle, type Ctx, type GameState, type Shipment } from './engine';
 import { loadDelivered, settleBookings } from './engine/bookings';
 import { buildGraph } from './routing';
@@ -59,6 +59,16 @@ describe('long contracts', () => {
 		expect(s.bookings).toHaveLength(0);
 		expect(s.cash - cash).toBe(o.bonus);
 		expect(s.log[0].code).toBe('booking-done');
+	});
+
+	it("can't be signed again once run, since the loads' job numbers are spent", () => {
+		const o = offers[0];
+		const s = settle(company(), { type: 'sign-booking', offer: o }, ctx());
+		s.taken.push(`${o.id}#load1`);
+		s.bookings = []; // finished (or lapsed) and settled
+		expect(bookingUsed(s, o.id)).toBe(true);
+		expect(bookingUsed(s, offers[1].id)).toBe(false);
+		expect(() => settle(s, { type: 'sign-booking', offer: o }, ctx())).toThrow(/already run that long contract/);
 	});
 
 	it('lapse after their last day once nothing is riding, with no bonus and a little less trust', () => {

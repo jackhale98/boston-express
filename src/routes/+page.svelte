@@ -45,7 +45,7 @@
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
-	import { bookingJobs } from '#lib/game/contracts.ts';
+	import { bookingJobs, bookingUsed } from '#lib/game/contracts.ts';
 	import { bookingSlots } from '#lib/game/engine/bookings.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import { legRouteIds, plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
@@ -432,7 +432,8 @@
 	// Long contracts: the ones held here, this week's on offer, and the loads ready to take.
 	const heldHere = $derived((s?.bookings ?? []).filter((b) => b.offer.city === city.id));
 	const bookingRoom = $derived(s ? (s.bookings?.length ?? 0) < bookingSlots(unlocked(home, homeTier, 'rules')) : false);
-	const bookingOffered = $derived(game.bookingOffers.filter((o) => !s?.bookings?.some((b) => b.offer.id === o.id)));
+	// Offers held now, or finished or lapsed this week, aren't offered again.
+	const bookingOffered = $derived(game.bookingOffers.filter((o) => !s || !bookingUsed(s, o.id)));
 	const clientName = (id: string | undefined) => (id ? clientById(city, id)?.name : undefined);
 	const upcoming = $derived(game.day ? nextSeason(city.id, game.day) : null);
 	const lifetime = $derived.by(() => {

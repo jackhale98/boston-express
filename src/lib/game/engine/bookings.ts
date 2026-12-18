@@ -48,11 +48,20 @@ export function loadFromState(s: GameState, id: string, day: string): Contract |
 	return bookingJobs(s, m[1].slice(0, m[1].indexOf(':')), day).find((c) => c.id === id);
 }
 
+/**
+ * Whether the company has already held this offer: finished or lapsed, it stays done for the week. Its loads'
+ * job numbers are spent, so signing it again would make a contract none of whose loads could be taken.
+ */
+export function bookingUsed(s: GameState, offerId: string): boolean {
+	return (s.bookings ?? []).some((b) => b.offer.id === offerId) || s.taken.some((id) => id.startsWith(`${offerId}#load`));
+}
+
 export function signBooking(s: GameState, ctx: Ctx, offer: BookingOffer, slots: number) {
 	const day = dayOf(ctx.now);
 	const held = s.bookings ?? [];
 	if (offer.city !== ctx.city.id) throw new GameError('That long contract is in another city.');
 	if (held.some((b) => b.offer.id === offer.id)) throw new GameError('You already hold that contract.');
+	if (bookingUsed(s, offer.id)) throw new GameError('You have already run that long contract this week.');
 	if (held.length >= slots) throw new GameError(slots > 1 ? 'You already hold two long contracts.' : 'Finish your long contract before signing another.');
 	s.bookings = [...held, { offer, signed: day, due: addDays(day, offer.days - 1), taken: 0, done: 0, onTime: 0 }];
 	const who = offer.client ? clientById(cityPack(offer.city), offer.client)?.name : undefined;

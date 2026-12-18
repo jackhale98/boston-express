@@ -1,7 +1,7 @@
 // Balance simulator. Replays synthetic days of trains (realistic headways, random delays, injected
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
-import { bookingJobs, bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
+import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
 import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
@@ -274,7 +274,7 @@ function play(st: Strategy, seed: number): Result {
 			if (process.env.BOOK !== '0') {
 				const held = s.bookings?.length ?? 0;
 				const offers = bookingOffers(net, graph, weekOf(day))
-					.filter((o) => kindTier(CITY, o.kind) <= s.tier && !s.bookings?.some((b) => b.offer.id === o.id))
+					.filter((o) => kindTier(CITY, o.kind) <= s.tier && !bookingUsed(s, o.id))
 					.sort((a, b) => b.bonus - a.bonus);
 				if (offers[0] && held < (unlocked(CITY, s.tier, 'rules') ? 2 : 1) && apply({ type: 'sign-booking', offer: offers[0] }, now)) res.bookings.signed++;
 			}
