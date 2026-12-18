@@ -15,6 +15,7 @@
 	import MessengerDesk from '#lib/game/ui/MessengerDesk.svelte';
 	import { cargoTitle } from '#lib/game/engine/messenger.ts';
 	import CargoIcon from '#lib/game/ui/CargoIcon.svelte';
+	import type { CargoKind } from '#lib/game/meta.ts';
 	import {
 		basePay,
 		CARGO,
@@ -1137,13 +1138,31 @@
 			{/if}
 
 			<h2>Clients</h2>
-			<ul class="clients">
-				{#each city.clients.filter((c) => s.clients[c.id]) as c (c.id)}
-					<li><b>{c.name}</b>, {c.trade}. {s.clients[c.id].delivered} deliveries. {trustWords(s.clients[c.id].trust)}.</li>
-				{:else}
-					<li class="muted">You’ll meet regular clients as you deliver. Each remembers whether you were on time.</li>
+			<!-- Each client's trust as a ten-step meter: the steps where it starts paying more are marked. -->
+			<ul class="client-list">
+				{#each [...city.clients].sort((a, b) => (s.clients[b.id]?.trust ?? -1) - (s.clients[a.id]?.trust ?? -1)) as c (c.id)}
+					{@const rec = s.clients[c.id]}
+					{@const t = rec?.trust ?? 0}
+					<li class:unmet={!rec}>
+						<CargoIcon kind={c.kinds[0] as CargoKind} size={24} />
+						<div class="c-who">
+							<b>{c.name}</b>
+							<span class="small muted">{c.trade}{rec ? `, ${rec.delivered} ${rec.delivered === 1 ? 'delivery' : 'deliveries'}` : ''}</span>
+						</div>
+						<div class="c-trust" aria-label={rec ? `Trust ${t} of 10: ${trustWords(t)}` : 'Not met yet'}>
+							{#if rec}
+								<span class="meter" aria-hidden="true">
+									{#each Array(10) as _, i (i)}<span class:on={i < t} class:step={i === 2 || i === 5}></span>{/each}
+								</span>
+								<span class="c-perk small" class:paid={t >= 3}>{t >= 6 ? '+20%' : t >= 3 ? '+10%' : '–'}</span>
+							{:else}
+								<span class="small muted">Not met</span>
+							{/if}
+						</div>
+					</li>
 				{/each}
 			</ul>
+			<p class="small muted c-key">On time builds trust, late costs it. From the third step a client pays 10% more, from the sixth 20% and gives more time.</p>
 		{:else}
 			<h2>Today’s objectives</h2>
 			<ul class="objectives">
@@ -1706,7 +1725,60 @@
 		gap: 8px;
 		padding: 6px 0;
 	}
-	.clients,
+	.client-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+	.client-list li {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
+		padding: 8px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.client-list li.unmet {
+		opacity: 0.45;
+	}
+	.c-who {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.c-trust {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.meter {
+		display: flex;
+		gap: 2px;
+	}
+	.meter span {
+		width: 7px;
+		height: 14px;
+		border: 1px solid var(--ink);
+	}
+	/* The steps where a client starts paying more stand a little taller. */
+	.meter span.step {
+		height: 18px;
+	}
+	.meter span.on {
+		background: var(--signal);
+	}
+	.c-perk {
+		min-width: 3.2em;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.c-perk.paid {
+		color: var(--signal);
+		font-weight: 700;
+	}
+	.c-key {
+		margin-top: 6px;
+	}
 	.done {
 		padding-left: 1.1em;
 	}
