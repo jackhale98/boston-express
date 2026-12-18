@@ -1,5 +1,5 @@
 // The live snapshot as sent to the app (/live?v=2): the same vehicles in a much smaller shape. Short keys,
-// positions to about a metre, times in seconds before the snapshot, and anything empty or repeated left out:
+// positions to about ten metres, times in seconds before the snapshot, and anything empty or repeated left out:
 // no null fields, a label only when it differs from the id, and only the cars that report how full they are.
 // Pure functions: the Worker packs, the app unpacks, and both bundle this file.
 import type { Carriage, LiveSnapshot, Vehicle } from './feed';
@@ -32,7 +32,8 @@ export interface PackedLive {
 	ferries?: LiveSnapshot['ferries'];
 }
 
-const round5 = (x: number) => Math.round(x * 1e5) / 1e5;
+// Four places: about 10 metres, finer than a train drawn on the map.
+const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
 /** A car's crowding worth sending: a percentage, or a word other than "no data". */
 export function carReports(c: Carriage): boolean {
@@ -49,8 +50,8 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 				i: v.id,
 				r: v.routeId,
 				d: v.direction,
-				a: round5(v.lat),
-				o: round5(v.lon),
+				a: round4(v.lat),
+				o: round4(v.lon),
 				s: Math.max(0, STATUS.indexOf(v.status)),
 				u: Math.round((snap.at - v.updatedAt) / 1000)
 			};
@@ -61,7 +62,8 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 			if (v.headsign) p.h = v.headsign;
 			if (v.tripId) p.j = v.tripId;
 			const cars = v.carriages.filter(carReports).map((c): [string, number | null] | [string, number | null, string] => {
-				const word = c.occupancy && c.occupancy !== 'NO_DATA_AVAILABLE' ? c.occupancy : null;
+				// The word adds nothing beside a percentage, except New York's mark that the figure is an estimate.
+				const word = c.occupancy && c.occupancy !== 'NO_DATA_AVAILABLE' && (c.pct === null || c.occupancy === 'ESTIMATE') ? c.occupancy : null;
 				return word ? [c.label, c.pct, word] : [c.label, c.pct];
 			});
 			if (cars.length) p.c = cars;

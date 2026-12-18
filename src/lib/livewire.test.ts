@@ -34,8 +34,8 @@ describe('the slim live shape', () => {
 		for (const [i, v] of back.vehicles.entries()) {
 			const was = snap.vehicles[i];
 			expect({ ...v, lat: 0, lon: 0, carriages: [] }).toEqual({ ...was, lat: 0, lon: 0, carriages: [] });
-			expect(Math.abs(v.lat - was.lat)).toBeLessThan(1e-5);
-			expect(v.carriages).toEqual(was.carriages.filter((c) => c.pct !== null || c.occupancy !== null));
+			expect(Math.abs(v.lat - was.lat)).toBeLessThan(1e-4);
+			expect(v.carriages.map((c) => [c.label, c.pct])).toEqual(was.carriages.filter((c) => c.pct !== null || c.occupancy !== null).map((c) => [c.label, c.pct]));
 		}
 	});
 
