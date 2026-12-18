@@ -1,6 +1,9 @@
 // Made by scripts/reliability.mjs from the Almanac's records. Don't edit by hand.
 // Boston subway: MBTA regularity, 2026-11.
 // Boston buses: MBTA bus reliability, 2026-09.
+// Boston Commuter Rail: MBTA reliability, 2026-10.
+// Boston ferries: MBTA on-time trips, 2025-08 to 2026-03.
+// New York railroads: MTA on-time trains, 2026-08 to 2026-10.
 // New York: MTA riders more than five minutes late, 2026-09 to 2026-11.
 export const RELIABILITY: Record<string, number> = {
 	"1": 0.74,
@@ -29,6 +32,28 @@ export const RELIABILITY: Record<string, number> = {
 	"77": 0.75,
 	"9": 0.78,
 	"Blue": 0.9,
+	"Boat-F1": 0.98,
+	"Boat-F2H": 0.98,
+	"Boat-F3": 0.99,
+	"Boat-F4": 0.99,
+	"Boat-F5": 0.99,
+	"Boat-F6": 0.98,
+	"Boat-F7": 0.95,
+	"Boat-F8": 0.94,
+	"Boat-F9": 0.98,
+	"CR-Fairmount": 0.95,
+	"CR-Fitchburg": 0.79,
+	"CR-Foxboro": 0.71,
+	"CR-Franklin": 0.77,
+	"CR-Greenbush": 0.94,
+	"CR-Haverhill": 0.9,
+	"CR-Kingston": 0.92,
+	"CR-Lowell": 0.92,
+	"CR-Needham": 0.88,
+	"CR-NewBedford": 0.91,
+	"CR-Newburyport": 0.79,
+	"CR-Providence": 0.89,
+	"CR-Worcester": 0.85,
 	"Green-B": 0.79,
 	"Green-C": 0.79,
 	"Green-D": 0.79,
@@ -48,6 +73,19 @@ export const RELIABILITY: Record<string, number> = {
 	"nyc:A": 0.83,
 	"nyc:B": 0.8,
 	"nyc:C": 0.85,
+	"nyc:CR-LI1": 0.94,
+	"nyc:CR-LI10": 0.92,
+	"nyc:CR-LI2": 0.97,
+	"nyc:CR-LI3": 0.94,
+	"nyc:CR-LI4": 0.94,
+	"nyc:CR-LI5": 0.92,
+	"nyc:CR-LI6": 0.95,
+	"nyc:CR-LI7": 0.97,
+	"nyc:CR-LI8": 0.98,
+	"nyc:CR-LI9": 0.96,
+	"nyc:CR-MN1": 0.98,
+	"nyc:CR-MN2": 0.97,
+	"nyc:CR-MN3": 0.98,
 	"nyc:D": 0.79,
 	"nyc:E": 0.86,
 	"nyc:F": 0.82,
