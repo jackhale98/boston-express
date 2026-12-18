@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 		<meta name="theme-color" content="#2f3b3f" />
 		<meta name="description" content="Live MBTA rail board, station statistics, a station passport and a slow-burn freight game played on the real trains. Unofficial." />
 		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
@@ -28,6 +28,11 @@
 			:root[data-theme='night'] #splash { background: #1b2427; color: #eee3c0; }
 		</style>
 		<title>Stand Clear</title>
+		<script>
+			// Like an app, the page itself doesn't zoom: iPhone ignores the viewport's no-zoom, so stop its
+			// pinch gesture here. The map still zooms with its own pinch and buttons.
+			document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+		</script>
 		<script>
 			// The chosen theme before anything paints, so the start screen is already the right shade.
 			try {

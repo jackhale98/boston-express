@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { scrollPageTo } from '#lib/scroller.ts';
+	import { scroller, scrollPageTo } from '#lib/scroller.ts';
 	import { clockWords } from '#lib/feed.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
@@ -363,6 +363,21 @@
 	const opened = $derived(active.find((x) => x.id === openId) ?? null);
 	// The legs of the lot still travelling (or the last one delivered), each a stretch of its real line.
 	const openedLot = $derived(opened ? (opened.lots.find((l) => l.state !== 'delivered') ?? opened.lots[0]) : null);
+	let ledgerEl = $state<HTMLElement>();
+	let pinned = $state(false);
+	$effect(() => {
+		if (!ledgerEl) return;
+		const io = new IntersectionObserver(([e]) => (pinned = !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)), { root: scroller() });
+		io.observe(ledgerEl);
+		return () => io.disconnect();
+	});
+	// With work on the move, the office opens on it; once, so a tab the player picks stays picked.
+	let landed = false;
+	$effect(() => {
+		if (landed || !s) return;
+		landed = true;
+		if (active.length && tab === 'contracts') tab = 'transit';
+	});
 	// Another page (a car's waybill) asked for one of these jobs: show it in transit.
 	$effect(() => {
 		const want = jump.job;
@@ -485,9 +500,16 @@
 {#if !s}
 	<section class="pad"><p class="muted">Opening the express office…</p></section>
 {:else}
+	<!-- Once the ledger scrolls away, cash and depot space ride along at the top of the page. -->
+	<div class="pin">
+		<div class="pinbar" class:show={pinned} aria-hidden={!pinned}>
+			<span><b class="num">${s.cash}</b> cash</span>
+			<span><b class="num">{boardJobs}/{slots(s.upgrades.depot) + (extra?.depot ?? 0)}</b> depot in use</span>
+		</div>
+	</div>
 	<section class="pad head">
 		<h1>The Express Office</h1>
-		<div class="ledger">
+		<div class="ledger" bind:this={ledgerEl}>
 			<div><span class="big num">${s.cash}</span><span class="small muted">cash</span></div>
 			<div><span class="big num">{boardJobs}/{slots(s.upgrades.depot) + (extra?.depot ?? 0)}</span><span class="small muted">depot in use</span></div>
 			<div><span class="big">{office ? city.ladder[tier].name : 'No office'}</span><span class="small muted">{others.length && view.id !== home.id ? `in ${city.name}` : 'charter'}</span></div>
@@ -510,8 +532,9 @@
 			focus={mapFocus}
 			selected={at}
 			onstation={(id) => {
-				at = at === id ? null : id;
-				if (at && tab !== 'company') tab = 'contracts';
+				// On the company tab a tap picks a station for a branch; anywhere else it opens the station.
+				if (tab === 'company') at = at === id ? null : id;
+				else location.hash = `#/station/${id}`;
 			}}
 			quiet
 			cooperative
@@ -1123,6 +1146,42 @@
 	}
 	.head {
 		padding-bottom: 8px;
+	}
+	/* A sticky line with no height of its own: the bar overlays the page, so showing it moves nothing. */
+	.pin {
+		position: sticky;
+		top: 0;
+		height: 0;
+		z-index: 5;
+	}
+	.pinbar {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 6px 16px;
+		background: var(--paper);
+		border-bottom: 2px solid var(--ink);
+		font-size: 0.95rem;
+		transform: translateY(-100%);
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			transform 0.15s ease-out,
+			opacity 0.15s ease-out;
+	}
+	.pinbar.show {
+		transform: none;
+		opacity: 1;
+	}
+	.pinbar b {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 1.1rem;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.pinbar {
+			transition: none;
+		}
 	}
 	.pad-x {
 		padding: 6px 16px 0;

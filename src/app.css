@@ -80,6 +80,8 @@ html,
 body {
 	height: 100%;
 	overflow: hidden;
+	/* No double-tap zoom: taps answer at once, as in an app. */
+	touch-action: manipulation;
 	background: var(--slate);
 }
 h1,
@@ -230,4 +232,11 @@ svg[role='img'] {
 	::view-transition-new(*) {
 		animation: none !important;
 	}
+}
+
+/* Below 16px, iPhone zooms the page into a field when it is focused. */
+input,
+select,
+textarea {
+	font-size: max(16px, 1em);
 }
