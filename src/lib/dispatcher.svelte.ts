@@ -3,6 +3,7 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { Book } from './book';
 import type { LiveSnapshot } from './feed';
+import { unpackLive, type PackedLive } from './livewire';
 
 export const SERVER_URL = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').replace(/\/$/, '');
 
@@ -32,9 +33,12 @@ class ServerState {
 export const server = new ServerState();
 
 export async function fetchLive(cityId = 'boston'): Promise<LiveSnapshot> {
-	const res = await fetch(`${SERVER_URL}/live${cityId === 'boston' ? '' : `?city=${encodeURIComponent(cityId)}`}`, { cache: 'no-cache' });
+	// v=2: the slim shape (livewire.ts), a fraction of the size of the full one.
+	const res = await fetch(`${SERVER_URL}/live?v=2${cityId === 'boston' ? '' : `&city=${encodeURIComponent(cityId)}`}`, { cache: 'no-cache' });
 	if (!res.ok) throw new Error(`Dispatcher ${res.status}`);
-	return res.json();
+	const body = (await res.json()) as PackedLive | LiveSnapshot;
+	// A server not yet updated answers in the full shape: take either.
+	return 'vs' in body ? unpackLive(body) : body;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {

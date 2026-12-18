@@ -218,7 +218,7 @@
 			<button role="radio" aria-checked={tune} onclick={() => setTune(true)}>Play the music</button>
 			<button role="radio" aria-checked={!tune} onclick={() => setTune(false)}>No music</button>
 		</div>
-		<p class="small muted">Music by Ives, performed with samples from VSCO 2 CE and VCSL by Versilian Studios (CC0); upright piano sampled by Simon Dalzell (Ivy Audio).</p>
+		<p class="small muted">Music performed with samples from VSCO 2 CE and VCSL by Versilian Studios (CC0); upright piano sampled by Simon Dalzell (Ivy Audio).</p>
 	</section>
 
 	{#if SERVER_URL}

@@ -2,6 +2,7 @@
 // Durable Object, so the live feed, player saves and the server-side game never race each other.
 import './shim';
 import type { Env } from './env';
+import { packLive } from '../../src/lib/livewire';
 
 export { Dispatcher } from './dispatcher';
 
@@ -110,9 +111,16 @@ export default {
 				case 'GET /live': {
 					const now = Date.now();
 					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
-					const hit = liveCache.get(city);
-					const body = hit && hit.until >= now ? hit.body : await dispatcher(env).live(city);
-					if (!hit || hit.until < now) liveCache.set(city, { body, until: now + LIVE_MAX_AGE_S * 1000 });
+					// v=2 asks for the slim shape (src/lib/livewire.ts); without it, the full one older apps read.
+					const slim = url.searchParams.get('v') === '2';
+					const key = slim ? `${city}:2` : city;
+					const hit = liveCache.get(key);
+					let body = hit && hit.until >= now ? hit.body : '';
+					if (!body) {
+						const full = await dispatcher(env).live(city);
+						body = slim ? JSON.stringify(packLive(JSON.parse(full))) : full;
+						liveCache.set(key, { body, until: now + LIVE_MAX_AGE_S * 1000 });
+					}
 					return json(body, 200, h, { 'cache-control': `public, max-age=${LIVE_MAX_AGE_S}` });
 				}
 				case 'GET /departures': {

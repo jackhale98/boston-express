@@ -52,11 +52,17 @@ class Music {
 		}
 		const a = document.createElement('audio');
 		this.ext = a.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'm4a';
-		const unlock = () => {
+		// Every tap is a chance to (re)start: iPhone suspends the audio when the app goes to the background or a
+		// call comes in, and only lets it resume from a tap. Cheap when already playing.
+		const tap = () => {
 			this.unlocked = true;
-			void this.sync();
+			if (!musicOn()) return;
+			const ctx = this.audio();
+			if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
+			if (!this.playing || this.playing.version !== this.want) void this.sync();
 		};
-		addEventListener('pointerdown', unlock, { once: true, capture: true });
+		addEventListener('pointerdown', tap, { capture: true });
+		addEventListener('keydown', tap, { capture: true });
 		document.addEventListener('visibilitychange', () => {
 			if (!this.ctx) return;
 			if (document.hidden) void this.ctx.suspend();

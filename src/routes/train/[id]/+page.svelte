@@ -13,6 +13,7 @@
 		(game.state?.shipments ?? []).flatMap((s) => s.lots.filter((l) => l.vehicleId === id && l.state === 'riding').map((l) => ({ s, l })))
 	);
 	const words: Record<string, string> = {
+		EMPTY: 'Empty',
 		MANY_SEATS_AVAILABLE: 'Plenty of room',
 		FEW_SEATS_AVAILABLE: 'Some crowding',
 		STANDING_ROOM_ONLY: 'Standing room only',
@@ -73,7 +74,7 @@
 									<span class="meter"><span style:width="{Math.min(100, c.pct)}%"></span></span>
 									<span class="num small">{c.pct}%</span>
 								{:else}
-									<span class="muted">{c.occupancy ? words[c.occupancy] ?? c.occupancy : 'Not reported'}</span>
+									<span class="muted">{c.occupancy ? (words[c.occupancy] ?? 'Reported') : ''}</span>
 								{/if}
 							</td>
 						</tr>

@@ -149,11 +149,14 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 			headsign: (tripId && trips.get(tripId)?.attributes.headsign) || p?.headsign || '',
 			tripId,
 			updatedAt: Date.parse(a.updated_at),
-			carriages: (a.carriages ?? []).map((c: any) => ({
-				label: c.label,
-				occupancy: c.occupancy_status,
-				pct: c.occupancy_percentage ?? null
-			})),
+			// Only the cars that say how full they are: the rest report "no data" and tell nobody anything.
+			carriages: (a.carriages ?? [])
+				.map((c: any) => ({
+					label: c.label,
+					occupancy: c.occupancy_status && c.occupancy_status !== 'NO_DATA_AVAILABLE' ? c.occupancy_status : null,
+					pct: c.occupancy_percentage ?? null
+				}))
+				.filter((c: Carriage) => c.pct !== null || c.occupancy !== null),
 			occupancy: a.occupancy_status
 		};
 	}
