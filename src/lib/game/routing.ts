@@ -506,36 +506,12 @@ export function tradeoffWords(o: RouteOption, all: RouteOption[], windowMin: num
 		if (o !== cheapest && o.tariff > cheapest.tariff) parts.push(`$${o.tariff - cheapest.tariff} more than the cheapest`);
 		if (o === cheapest && o !== fastest && fastest.tariff > o.tariff) parts.push(`saves $${fastest.tariff - o.tariff}`);
 	}
-	// The same trains at another service: say plainly that only the loading differs.
-	const twin = all.some((x) => x !== o && sameTrains(x, o));
-	if (twin && o.service === 'economy') parts.push('same trains, but it waits its turn to load: longer at every change and a little riskier');
-	if (twin && o.service === 'priority') parts.push('same trains, loaded first: one-minute changes and a place even on packed trains');
 	const spare = windowMin - o.minutes;
 	if (spare < 0) parts.push('too slow for full pay');
 	else if (spare < Math.max(3, windowMin * 0.12) || o.risk >= 0.3) parts.push('may miss full pay');
 	else parts.push(`about ${spare} min to spare`);
 	const s = parts.join(', ');
 	return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-/** Two options over the same trains (the same lines between the same stations), whatever their service. */
-export const sameTrains = (a: RouteOption, b: RouteOption) =>
-	a.legs.length === b.legs.length && a.legs.every((l, i) => l.routeId === b.legs[i].routeId && l.from === b.legs[i].from && l.to === b.legs[i].to);
-
-/**
- * The option to start on: the cheapest that still leaves comfortable time (a fifth of the window, at
- * least 5 minutes) at a fair risk, since paying for speed the job doesn't need is money thrown away.
- * With none comfortable, the fastest.
- */
-export function suggested(all: RouteOption[], windowMin: number): number {
-	let pick = -1;
-	all.forEach((o, i) => {
-		const spare = windowMin - o.minutes;
-		if (spare < Math.max(5, windowMin * 0.2) || o.risk >= 0.25) return;
-		if (pick < 0 || o.tariff < all[pick].tariff || (o.tariff === all[pick].tariff && o.minutes < all[pick].minutes)) pick = i;
-	});
-	if (pick >= 0) return pick;
-	return all.reduce((b, o, i) => (o.minutes < all[b].minutes ? i : b), 0);
 }
 
 /** Keep options that no other option beats on every count and that differ from each other in two ways. */
