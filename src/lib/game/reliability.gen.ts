@@ -1,7 +1,33 @@
 // Made by scripts/reliability.mjs from the Almanac's records. Don't edit by hand.
 // Boston subway: MBTA regularity, 2026-11.
+// Boston buses: MBTA bus reliability, 2026-09.
 // New York: MTA riders more than five minutes late, 2026-09 to 2026-11.
 export const RELIABILITY: Record<string, number> = {
+	"1": 0.74,
+	"104": 0.78,
+	"109": 0.75,
+	"110": 0.78,
+	"111": 0.82,
+	"116": 0.78,
+	"15": 0.75,
+	"22": 0.73,
+	"23": 0.76,
+	"28": 0.72,
+	"31": 0.7,
+	"32": 0.77,
+	"39": 0.73,
+	"57": 0.77,
+	"66": 0.72,
+	"71": 0.81,
+	"73": 0.81,
+	"741": 0.81,
+	"742": 0.83,
+	"743": 0.78,
+	"746": 0.62,
+	"749": 0.81,
+	"751": 0.78,
+	"77": 0.75,
+	"9": 0.78,
 	"Blue": 0.9,
 	"Green-B": 0.79,
 	"Green-C": 0.79,
