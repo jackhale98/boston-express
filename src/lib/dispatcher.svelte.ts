@@ -55,6 +55,13 @@ export async function fetchLive(cityId = 'boston'): Promise<LiveSnapshot> {
 	return unpackLive((await res.json()) as PackedLive);
 }
 
+/** How the trains really ran in a city, measured from the recorded trips (src/lib/game/delays.ts). */
+export async function fetchStats(cityId = 'boston'): Promise<unknown> {
+	const res = await fetch(`${SERVER_URL}/stats${cityId === 'boston' ? '' : `?city=${encodeURIComponent(cityId)}`}`);
+	if (!res.ok) throw new Error(`Dispatcher ${res.status}`);
+	return res.json();
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const headers = new Headers(init.headers);
 	if (server.player) headers.set('authorization', `Bearer ${server.player.id}.${server.player.secret}`);

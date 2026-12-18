@@ -8,6 +8,7 @@ import {
 	basePay,
 	capacity,
 	changeMinutes,
+	ECONOMY_WAIT,
 	newGame,
 	optionsForContract,
 	payAt,
@@ -102,6 +103,9 @@ function take(s: GameState, c: Contract, opts: { now?: number; alerts?: AlertVie
 	return settle(s, { type: 'accept', contract: c, option: o, alerts: opts.alerts ?? [] }, ctx(now));
 }
 const tick = (s: GameState, now: number, vehicles: VehicleView[], alerts: AlertView[] = []) => settle(s, { type: 'tick', vehicles, alerts }, ctx(now));
+
+/** A new company's porters take 5 minutes a change against the windows' 3: the one change on A then B is given back. */
+const SLOW_PORTERS = 2;
 
 describe('elevator outages', () => {
 	const out = [alert('ELEVATOR_CLOSURE', ['s1'])];
@@ -223,7 +227,8 @@ describe('packed trains and service levels', () => {
 		expect(of('economy').tariff).toBe(Math.round(std.tariff * 0.55));
 		expect(of('priority').tariff).toBe(Math.round(std.tariff * 1.6 + 3));
 		const s = take(company(), job('parcels'), { service: 'economy' });
-		expect(s.shipments[0].lots[0]).toMatchObject({ state: 'handling', readyAt: T0 + changeMinutes(company(), {}, 's1') * MIN });
+		// It waits its turn however quick the porters are.
+		expect(s.shipments[0].lots[0]).toMatchObject({ state: 'handling', readyAt: T0 + ECONOMY_WAIT * MIN });
 	});
 });
 
@@ -243,14 +248,14 @@ describe('weather and the hour', () => {
 		const snow = [alert('OTHER_EFFECT', [], [], 'Snow emergency in effect')];
 		const s = take(company(), job('parcels'), { alerts: snow });
 		expect(s.shipments[0].payMul).toBeCloseTo(1.2);
-		expect(s.shipments[0].window).toBe(Math.round(40 * 1.25));
+		expect(s.shipments[0].window).toBe(Math.round(40 * 1.25 + SLOW_PORTERS));
 	});
 
 	it('late at night pays 10% more; the extra time comes from the timetable, not a flat tenth', () => {
 		const late = Date.parse('2026-12-18T03:30:00Z'); // 10:30 pm Thursday
 		const s = take(company(), job('parcels'), { now: late });
 		expect(s.shipments[0].payMul).toBeCloseTo(1.1);
-		expect(s.shipments[0].window).toBe(40); // no timetable in this made-up city, so nothing added
+		expect(s.shipments[0].window).toBe(40 + SLOW_PORTERS); // no timetable in this made-up city, so nothing added
 	});
 });
 
@@ -270,7 +275,7 @@ describe('pay', () => {
 		const s = company();
 		s.clients = { ...s.clients, test: { trust: 6, delivered: 12 } };
 		const sh = take(s, job('parcels', { client: 'test' })).shipments[0];
-		expect(sh.window).toBe(Math.round(40 * 1.1));
+		expect(sh.window).toBe(Math.round(40 * 1.1 + SLOW_PORTERS));
 	});
 
 	it('a station in the ticket book adds 10% to a job starting or ending there', () => {
@@ -288,7 +293,7 @@ describe('pay', () => {
 
 	it('cold storage gives perishables a fifth longer per level', () => {
 		const sh = take(company({ cold: 2 }), job('perishables')).shipments[0];
-		expect(sh.window).toBe(Math.round(40 * 1.4));
+		expect(sh.window).toBe(Math.round(40 * 1.4 + SLOW_PORTERS));
 	});
 });
 

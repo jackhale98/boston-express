@@ -40,8 +40,12 @@
 		whereIs,
 		allowanceWhy,
 		porterShare,
+		windowFor,
+		handlingMinutes,
 		type Allowance
 	} from '#lib/game/engine.ts';
+	import { chanceWords, missChance } from '#lib/game/delays.ts';
+	import { serverNow } from '#lib/dispatcher.svelte.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
@@ -49,7 +53,7 @@
 	import { bookingJobs, bookingUsed } from '#lib/game/contracts.ts';
 	import { bookingSlots } from '#lib/game/engine/bookings.ts';
 	import { jump } from '#lib/jump.svelte.ts';
-	import { legRouteIds, plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { legRouteIds, plan, PRIORITY_HANDLING, tradeoffWords, WALK, type RouteOption as Way } from '#lib/game/routing.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
@@ -424,6 +428,39 @@
 		void live.alertsAt;
 		return game.conditions();
 	});
+	/** The window a job gets if taken now on this way (before allowances): the same sum the engine makes. */
+	function windowOn(c: Contract, o: Way | undefined): number {
+		if (!s || !o) return c.windowMin;
+		return windowFor(s, c, o, conds);
+	}
+	/** The chance in words, for a way on a job's card (worked out once per way and window). */
+	const misses = new Map<string, ReturnType<typeof chanceWords>>();
+	function missOf(o: Way, c: Contract) {
+		const spare = windowOn(c, o) + (allowed?.minutes ?? 0) - o.minutes;
+		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}`;
+		let w = misses.get(k);
+		if (!w) {
+			if (misses.size > 200) misses.clear();
+			misses.set(k, (w = chanceWords(chanceOf(o, spare))));
+		}
+		return w;
+	}
+	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run. */
+	function chanceOf(o: Way, spare: number): number {
+		const handling = handlingMinutes(s?.upgrades.porters ?? 0);
+		const snow = conds.some((x) => x.id === 'snow');
+		const delayed = new Set(live.alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes));
+		const p = missChance(o, spare, {
+			at: serverNow(),
+			handling: o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling,
+			economy: o.service === 'economy',
+			priority: o.service === 'priority',
+			snow,
+			delayed
+		});
+		// Past tonight's last connection it waits for the morning: that alone decides it.
+		return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
+	}
 	const objectives = $derived(s && office ? objectivesFor(city, game.day, tier).map((o) => ({ ...o, met: objectiveMet(s, o.id, game.day, city.id) })) : []);
 	const week = $derived.by(() => {
 		void s?.ledger.length;
@@ -809,7 +846,7 @@
 							</span>
 						</button>
 						{#if isOpen}
-							{@const win = Math.round(c.windowMin + (allowed?.minutes ?? 0) - (s && opts[choice] ? porterShare(s, opts[choice]) : 0))}
+							{@const win = Math.round(windowOn(c, opts[choice]) + (allowed?.minutes ?? 0))}
 							<div class="ticket">
 								<p>
 									<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
@@ -855,8 +892,8 @@
 												<span class="num">~{o.minutes} min</span>
 												<span class="num">${o.tariff}</span>
 												<span class="small meta"
-													><b>{o.label}.</b> {tradeoffWords(o, opts, c.windowMin + (allowed?.minutes ?? 0) - (s ? porterShare(s, o) : 0))}.
-													<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
+													><b>{o.label}.</b> {tradeoffWords(o, opts, windowOn(c, o) + (allowed?.minutes ?? 0))}.
+													<span class="risk r{missOf(o, c).level}">{missOf(o, c).text}</span>.
 													{#if o.lastCall}
 														<span class="lastcall"
 															>{o.lastCall.status === 'miss'

@@ -172,6 +172,30 @@ describe('a delivery on real-looking vehicles', () => {
 		expect(t2.shipments[0].lots[0].state).toBe('riding');
 	});
 
+	it('takes cargo off a train that turns back short, and never counts a stop a train ran through', () => {
+		let s = newGame(T0);
+		s.cash = 500;
+		s = settle(s, { type: 'accept', contract: contract(4), option: standard(options(net, graph, 's1', 's6')) }, ctx(T0));
+		const ready = s.shipments[0].lots[0].readyAt;
+		// Boards an A train at s1 (the first leg runs s1 to s3).
+		s = settle(s, { type: 'tick', vehicles: [veh('a1', 'A', 's1', { tripId: 't1' })], alerts: [] }, ctx(ready + 1000));
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+		// It turns back at s2 (now running the other way): the cargo comes off there and goes on by the next train.
+		const back = settle(structuredClone(s), { type: 'tick', vehicles: [veh('a1', 'A', 's2', { direction: 1, tripId: 't2' })], alerts: [] }, ctx(ready + 3 * 60_000));
+		const off = back.shipments[0].lots[0];
+		expect(off.state).toBe('handling');
+		expect(off.at).toBe('s2');
+		expect(off.legs[off.leg].from).toBe('s2');
+		expect(off.legs.at(-1)!.to).toBe('s6');
+		// An express seen heading for s2 then straight for s4: it ran through s3, the change.
+		let x = settle(structuredClone(s), { type: 'tick', vehicles: [veh('a1', 'A', 's2', { status: 'IN_TRANSIT_TO', tripId: 't1' })], alerts: [] }, ctx(ready + 2 * 60_000));
+		x = settle(x, { type: 'tick', vehicles: [veh('a1', 'A', 's4', { status: 'STOPPED_AT', prevStop: 's2', tripId: 't1' })], alerts: [] }, ctx(ready + 5 * 60_000));
+		const lot = x.shipments[0].lots[0];
+		expect(lot.at).toBe('s4');
+		expect(lot.state).toBe('handling');
+		expect(lot.legs[lot.leg].from).toBe('s4');
+	});
+
 	it('strands cargo on a suspended line and reroutes around it', () => {
 		let s = newGame(T0);
 		s.cash = 500;

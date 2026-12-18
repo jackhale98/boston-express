@@ -127,6 +127,11 @@ export default {
 					const stop = (url.searchParams.get('stop') ?? '').slice(0, 40);
 					return json(await dispatcher(env).departures(city, stop), 200, h, { 'cache-control': 'public, max-age=20' });
 				}
+				case 'GET /stats': {
+					// How the trains really ran (measured from recorded trips), refolded once a day.
+					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
+					return json(await dispatcher(env).statsOf(city), 200, h, { 'cache-control': 'public, max-age=3600' });
+				}
 				case 'GET /health':
 					return json(await dispatcher(env).status(), 200, h);
 				case 'GET /push/key':

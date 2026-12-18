@@ -24,8 +24,13 @@ export const MIDDAY = 2;
 export const SCHEDULE_DAYS = ['weekday', 'saturday', 'sunday'] as const;
 
 export interface RouteSchedule {
-	/** How long trips take in each band against a weekday midday (1.2 = a fifth slower). */
+	/** How long trips take in each band against a weekday midday (1.2 = a fifth slower), by the timetable. */
 	pace: number[];
+	/**
+	 * How much longer trips really take than the timetable says, per band (1.15 = 15% longer), measured from
+	 * the trips the Dispatcher recorded (scripts/cities/measured-pace.ts). Absent where too few were seen.
+	 */
+	m?: number[];
 	/** Per direction ("0", "1"). */
 	d: Record<
 		string,
@@ -153,6 +158,11 @@ export function runMinutes(routeId: string, from: string, to: string, band?: num
 	if (!hit) return null;
 	const pace = band === undefined ? 1 : r!.pace[band] || 1;
 	return ((hit.c.t[hit.j] - hit.c.t[hit.i]) / 60) * pace;
+}
+
+/** How much longer a route's trips really run than its timetable in a band (weekday midday if none): 1 where not measured. */
+export function measured(routeId: string, band = MIDDAY): number {
+	return table.get(routeId)?.m?.[band] || 1;
 }
 
 /** Minutes between a route's departures from a station toward another, in a band: 0 when none leave then, null if unknown. */

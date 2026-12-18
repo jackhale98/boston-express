@@ -7,7 +7,7 @@ import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
 import { cap, log, name, routeName } from './text.ts';
-import { etaSpread, handlingMinutes } from './tuning.ts';
+import { ECONOMY_WAIT, etaSpread, handlingMinutes } from './tuning.ts';
 import type { AlertView, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 
 // ---------- on track or not ----------
@@ -45,7 +45,7 @@ export function projection(
 	vehicles: Record<string, VehicleView> = {},
 	predicted: Record<string, number> = {}
 ): Projection {
-	const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
+	const handling = changeMinutes(s, sh) + (sh.service === 'economy' ? ECONOMY_WAIT : 0);
 	let eta = 0;
 	let live = false;
 	for (const lot of sh.lots) {

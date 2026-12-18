@@ -122,3 +122,5 @@ export const EARLY = { within: 0.75, bonus: 0.1 };
 export const LATE = { drop: 0.15 };
 /** The 3-minute change the windows are built on. */
 export const BASE_HANDLING = 3;
+/** Economy cargo waits its turn at the freight door this long before it first boards and at every change, however quick the porters. */
+export const ECONOMY_WAIT = 3;

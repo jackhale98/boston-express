@@ -4,8 +4,8 @@ import { haversineKm } from '../geo.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
-import { bandAt, headway, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
-import { EARLY } from './engine/tuning.ts';
+import { bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
+import { EARLY, ECONOMY_WAIT } from './engine/tuning.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -53,8 +53,8 @@ export const SERVICE: Record<Service, { name: string; tariffMul: number; extra: 
 	priority: { name: 'Priority loading', tariffMul: 1.6, extra: 3 }
 };
 export const PRIORITY_HANDLING = 1;
-/** Extra minutes economy cargo spends waiting its turn: once before boarding, and again at each change. */
-export const economyDelay = (legs: Leg[], handling: number) => handling * legs.length;
+/** Extra minutes economy cargo spends waiting its turn: once before boarding, and again at each change (porters can't hurry the queue). */
+export const economyDelay = (legs: Leg[], _handling?: number) => ECONOMY_WAIT * legs.length;
 
 export interface RouteOption {
 	service?: Service;
@@ -121,12 +121,12 @@ export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 't
  */
 export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
 	if (at !== undefined && l.routeId !== WALK) {
-		let best: { dep: number; arr: number } | null = null;
+		let best: { dep: number; arr: number; id: string } | null = null;
 		for (const id of legRouteIds(l)) {
 			const t = nextTrain(id, l.from, l.to, at);
-			if (t && (!best || t.dep < best.dep)) best = t;
+			if (t && (!best || t.dep < best.dep)) best = { ...t, id };
 		}
-		if (best) return { wait: (best.dep - at) / 60_000, ride: (best.arr - best.dep) / 60_000 };
+		if (best) return { wait: (best.dep - at) / 60_000, ride: ((best.arr - best.dep) / 60_000) * measured(best.id, bandAt(best.dep)) };
 		// After the last train of the night, it waits for the first of the morning.
 		const r = serviceNow(l, at);
 		if (r && !r.open) return { wait: (r.resumes - at) / 60_000 + waitFor(l, r.resumes), ride: rideFor(l, r.resumes) };
@@ -189,9 +189,11 @@ export function lastTrains(legs: Leg[], handling: number, at: number): { status:
 
 /** A leg's riding minutes at a moment: the timetable's run time slowed or quickened for that part of the week. */
 export function rideFor(l: Pick<Leg, 'routeId' | 'minutes'>, at?: number): number {
-	if (at === undefined) return l.minutes;
-	const pace = routeSchedule(l.routeId)?.pace[bandAt(at)];
-	return l.minutes * (pace || 1);
+	// As the trains really run: the timetable's time, and how much longer they've been taking at that part of the week.
+	if (at === undefined) return l.minutes * measured(l.routeId);
+	const band = bandAt(at);
+	const pace = routeSchedule(l.routeId)?.pace[band];
+	return l.minutes * (pace || 1) * measured(l.routeId, band);
 }
 /** How dependable a leg's service is: the routes that can carry it, taken together. */
 export function legReliability(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): number {
@@ -650,7 +652,8 @@ export function riskFor(legs: Leg[], alerts: RiskAlert[] = [], weather: Weather 
 		for (const a of alerts) {
 			// Trouble on one of several routes sharing the track hurts only its share of the trains.
 			const hit = ids.filter((id) => a.routes.includes(id)).length / ids.length;
-			if (a.lifecycle === 'UPCOMING' || !hit) continue;
+			// Planned closures about to start count here only when the caller passed them (the Telegraph's second level).
+			if (!hit) continue;
 			if (a.effect === 'DELAY') r -= 0.04 * Math.max(1, a.severity / 3) * hit;
 			if (a.effect === 'DETOUR') r -= (l.mode === 'bus' ? 0.1 : 0.03) * hit;
 			// A cancelled sailing means waiting for the next boat, an hour or more.

@@ -73,12 +73,23 @@ try {
 }
 try {
 	const f = read('static/data/history/ferries.json');
+	// The data names boats by the MBTA's old line numbers (F3, F5); the network by its own ids (Boat-EastBoston,
+	// Boat-Lynn): matched by the route's name, the id where they agree.
+	let bostonNet = null;
+	try {
+		bostonNet = read('static/data/cities/boston/network.json');
+	} catch {
+		/* the id alone, then */
+	}
+	const plain = (x) => String(x ?? '').toLowerCase().replace(/ferry/g, '').replace(/[^a-z]/g, '');
 	const used = new Set();
 	for (const [line, r] of Object.entries(f.lines ?? {})) {
 		const recent = r.months.slice(-3);
 		if (!recent.length) continue;
 		recent.forEach(([m]) => used.add(m));
-		out[`Boat-${line}`] = round(mean(recent.map(([, v]) => v)));
+		const v = round(mean(recent.map(([, x]) => x)));
+		const named = (bostonNet?.routes ?? []).filter((x) => x.id.startsWith('Boat-') && plain(x.name) === plain(r.name)).map((x) => x.id);
+		for (const id of new Set([`Boat-${line}`, ...named])) out[id] = v;
 	}
 	if (used.size) notes.push(`Boston ferries: MBTA on-time trips, ${[...used].sort()[0]} to ${[...used].sort().at(-1)}`);
 } catch (e) {
@@ -110,6 +121,19 @@ try {
 			const match = net.routes.filter((r) => r.id.startsWith(`nyc:CR-${key}`) && (r.desc ?? r.name).toLowerCase().replace(/[^a-z]/g, '').replace(/(branch|line)$/, '') === want);
 			for (const r of match) out[r.id] = round(mean(recent.map(([, v]) => v)));
 			if (match.length) recent.forEach(([m]) => used.add(m));
+		}
+		// Lines the MTA doesn't report on their own: the New Haven Line's branches (New Canaan, Danbury,
+		// Waterbury) run with it; other LIRR services (City Terminal Zone, Greenport) take the system's figure.
+		const total = (road, line) => {
+			const rec = (rr.lines ?? []).find((x) => x.road === road && x.line === line);
+			return rec?.months.length ? round(mean(rec.months.slice(-3).map(([, v]) => v))) : undefined;
+		};
+		const newHaven = total('Metro-North', 'New Haven');
+		const lirr = total('LIRR', 'System Total');
+		for (const r of net.routes) {
+			if (r.id in out) continue;
+			if (r.id.startsWith('nyc:CR-MN') && /canaan|danbury|waterbury/i.test(r.desc ?? r.name) && newHaven !== undefined) out[r.id] = newHaven;
+			else if (r.id.startsWith('nyc:CR-LI') && lirr !== undefined) out[r.id] = lirr;
 		}
 		if (used.size) notes.push(`New York railroads: MTA on-time trains, ${[...used].sort()[0]} to ${[...used].sort().at(-1)}`);
 	} catch (e) {

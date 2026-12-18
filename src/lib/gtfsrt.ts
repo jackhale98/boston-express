@@ -330,11 +330,14 @@ const P = (id: string) => `nyc:${id}`;
 
 /** Which way a New York train runs, as the network's direction ids: 0 toward the north end, 1 south. */
 function directionOf(t: RtTrip): number {
-	if (t.direction === 0 || t.direction === 1) return t.direction;
+	// The MTA's own marks first: its direction extension, then the N or S in the trip id. Some lines' feeds
+	// (the L) send direction_id 0 for every train, so that comes last.
 	if (t.nyctDirection === 1) return 0;
 	if (t.nyctDirection === 3) return 1;
 	const m = /\.\.?([NS])/.exec(t.tripId);
-	return m?.[1] === 'S' ? 1 : 0;
+	if (m) return m[1] === 'S' ? 1 : 0;
+	if (t.direction === 0 || t.direction === 1) return t.direction;
+	return 0;
 }
 
 /** "11:54 am" from a trip's "11:54:00" start, as a New York train is known on the board. */

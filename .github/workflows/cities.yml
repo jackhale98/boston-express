@@ -99,6 +99,10 @@ jobs:
           [ -f .gtfs/siferry/stop_times.txt ] && FEEDS="$FEEDS .gtfs/siferry:SF"
           node scripts/cities/schedule.ts nyc $FEEDS > static/data/cities/nyc/schedule.json.new && mv static/data/cities/nyc/schedule.json.new static/data/cities/nyc/schedule.json
           ls -la static/data/cities/nyc
+      - name: How the trains really run, from the Dispatcher's recorded trips
+        # Added to the timetable where enough trips were seen; if the Dispatcher can't be reached, the timetable stands.
+        continue-on-error: true
+        run: node scripts/cities/measured-pace.ts nyc static/data/cities/nyc/schedule.json
       - name: Commit if anything changed
         id: commit
         run: |
@@ -152,6 +156,9 @@ jobs:
           node scripts/cities/schedule.ts boston .gtfs/mbta:mbta > static/data/cities/boston/schedule.json.new
           mv static/data/cities/boston/schedule.json.new static/data/cities/boston/schedule.json
           ls -la static/data/cities/boston
+      - name: How the trains really run, from the Dispatcher's recorded trips
+        continue-on-error: true
+        run: node scripts/cities/measured-pace.ts boston static/data/cities/boston/schedule.json
       - name: Build the network
         # If the MBTA can't be reached, the last network stays.
         continue-on-error: true

@@ -34,6 +34,7 @@ import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { mbtaGet, setMbtaBase } from './network';
+import { emptyStats, foldDay, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
 import { DATA_EVERY, loadCity } from './citydata';
 import type { DataPrint } from '../../src/lib/feed';
 import { sendPush, type PushTarget } from './push';
@@ -95,6 +96,12 @@ export class Dispatcher extends DurableObject<Env> {
 	private print: DataPrint | null = null;
 	private dataCheckedAt = 0;
 	private dataError = '';
+	/** How the trains really ran, measured from the recorded trips, per city (see src/lib/game/delays.ts). */
+	private stats: Record<'boston' | 'nyc', DelayStats> = { boston: emptyStats(), nyc: emptyStats() };
+	/** Service days already folded into the stats. */
+	private statsDays: string[] = [];
+	private statsLookedAt = 0;
+	private statsError = '';
 	/** Today's ferry sailings, fetched once a service day; boats without live positions run from it. */
 	private timetable: Timetable | null = null;
 	private timetableTriedAt = 0;
@@ -143,6 +150,11 @@ export class Dispatcher extends DurableObject<Env> {
 			const print = get('data:boston');
 			if (print) this.print = JSON.parse(print) as DataPrint;
 			this.offers.load(get('offers:boston'), Date.now());
+			for (const c of ['boston', 'nyc'] as const) {
+				const st = get(`stats:${c}`);
+				if (st) this.stats[c] = JSON.parse(st) as DelayStats;
+			}
+			this.statsDays = JSON.parse(get('stats:days') ?? '[]') as string[];
 			const snap = get('snapshot');
 			if (snap) {
 				const s = JSON.parse(snap) as LiveSnapshot;
@@ -213,6 +225,7 @@ export class Dispatcher extends DurableObject<Env> {
 			await this.recordNycTrips(now);
 			await this.settlePlayers(now);
 			await this.sweep(now);
+			await this.foldStats(now);
 			this.lastError = '';
 		} catch (e) {
 			console.error('dispatcher tick failed', e);
@@ -338,6 +351,55 @@ export class Dispatcher extends DurableObject<Env> {
 		}
 	}
 
+	/**
+	 * Fold one finished service day of recorded trips into each city's measured delays, oldest first, one day
+	 * per alarm (a day is tens of thousands of trips). Looks for a day to fold every ten minutes.
+	 */
+	private async foldStats(now: number) {
+		if (now - this.statsLookedAt < 10 * 60_000) return;
+		this.statsLookedAt = now;
+		try {
+			const today = serviceDayOf(now);
+			const { results } = await this.env.DB.prepare('SELECT DISTINCT service_day AS d FROM trips WHERE service_day < ? ORDER BY service_day').bind(today).all<{ d: string }>();
+			const day = (results ?? []).map((r) => r.d).find((d) => !this.statsDays.includes(d) && d > (this.statsDays.at(-1) ?? ''));
+			if (!day || !this.net || !this.nyc.net) return;
+			const trips: RecordedTrip[] = [];
+			let after = '';
+			for (let page = 0; page < 40; page++) {
+				const { results: rows } = await this.env.DB.prepare('SELECT trip_id, route_id, direction, stops FROM trips WHERE service_day = ? AND trip_id > ? ORDER BY trip_id LIMIT 2500')
+					.bind(day, after)
+					.all<{ trip_id: string; route_id: string; direction: number; stops: string }>();
+				if (!rows?.length) break;
+				for (const r of rows) {
+					try {
+						trips.push({ route_id: r.route_id, direction: r.direction, stops: JSON.parse(r.stops) });
+					} catch {
+						/* a damaged row */
+					}
+				}
+				after = rows[rows.length - 1].trip_id;
+				if (rows.length < 2500) break;
+			}
+			this.stats.boston = foldDay(this.stats.boston, day, trips.filter((t) => !t.route_id.startsWith('nyc:')));
+			this.stats.nyc = foldDay(this.stats.nyc, day, trips.filter((t) => t.route_id.startsWith('nyc:')));
+			this.put('stats:boston', JSON.stringify(this.stats.boston));
+			this.put('stats:nyc', JSON.stringify(this.stats.nyc));
+			this.statsDays = [...this.statsDays, day].slice(-90);
+			this.put('stats:days', JSON.stringify(this.statsDays));
+			this.statsError = '';
+			// Another day may be waiting: look again at the next alarm.
+			this.statsLookedAt = 0;
+		} catch (e) {
+			this.statsError = String((e as Error)?.message ?? e).slice(0, 200);
+			console.warn('stats fold failed', e);
+		}
+	}
+
+	/** A city's measured delays, for the apps (GET /stats). */
+	statsOf(city: string): string {
+		return JSON.stringify(this.stats[city === 'nyc' ? 'nyc' : 'boston']);
+	}
+
 	private async writeTrips(trips: FinishedTrip[]) {
 		const stmt = this.env.DB.prepare(
 			'INSERT OR REPLACE INTO trips (service_day, trip_id, route_id, direction, vehicle, stops) VALUES (?, ?, ?, ?, ?, ?)'
@@ -387,6 +449,7 @@ export class Dispatcher extends DurableObject<Env> {
 			network: this.net ? this.net.fetchedAt : 0,
 			data: this.print,
 			dataError: this.dataError,
+			stats: { days: this.statsDays.slice(-5), error: this.statsError },
 			swept: this.swept,
 			nyc: { ...this.nyc.status(), openTrips: this.nycTrips.size }
 		};

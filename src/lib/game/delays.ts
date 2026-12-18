@@ -1,0 +1,231 @@
+// How the trains really run, measured: from every trip the Dispatcher recorded (both cities, stop by stop),
+// how long trips take against the timetable, and how far apart trains really come against its spacing.
+// The server folds each day's trips into histograms that remember about the last 90 days (older days count
+// for less); the app loads them and works out, for a route and a job's spare minutes, the chance of missing
+// full pay. Pure functions: the Dispatcher, the app and the tests all run this file.
+import { BANDS, bandAt, headway, measured, routeSchedule, runMinutes } from '../schedule.ts';
+import type { Leg, RouteOption } from './routing.ts';
+import { legRouteIds, legTiming, reliability, SNOW_SLOW, WALK } from './routing.ts';
+import { ECONOMY_WAIT } from './engine/tuning.ts';
+
+/** Run time against the timetable's (1 = on time): the upper edge of each bin; the last bin is anything over. */
+export const RUN_EDGES = [0.85, 0.95, 1.02, 1.08, 1.15, 1.25, 1.4, 1.6, 1.9, 2.4];
+/** Gap between trains against the timetable's spacing: bunched trains come close, then a long gap. */
+export const GAP_EDGES = [0.25, 0.5, 0.75, 0.9, 1.1, 1.3, 1.6, 2, 2.5, 3.2];
+/** A day's weight halves in about two months: the histograms remember roughly the last 90 days. */
+export const DAILY_DECAY = Math.exp(-1 / 45);
+/** Fewer trips than this in a line's part of the week: use the line's whole week, then the published records. */
+const MIN_SAMPLES = 40;
+
+export interface DelayStats {
+	v: 1;
+	/** Service days folded in so far, oldest first (the last few). */
+	days: string[];
+	/** Per "route|direction": per band (BANDS), counts per bin, run times and gaps. */
+	r: Record<string, { run?: number[][]; gap?: number[][] }>;
+}
+
+export const emptyStats = (): DelayStats => ({ v: 1, days: [], r: {} });
+
+const binOf = (edges: number[], x: number) => {
+	const i = edges.findIndex((e) => x <= e);
+	return i < 0 ? edges.length : i;
+};
+
+export interface RecordedTrip {
+	route_id: string;
+	direction: number;
+	stops: [string, number][]; // [station, arrival epoch seconds]
+}
+
+/**
+ * Fold one service day's recorded trips into the histograms (older counts fade first). Run times compare each
+ * trip's recorded stretch with the timetable's time for it at that part of the week; gaps compare the time
+ * between one train and the next at each station with the timetable's spacing there and then.
+ */
+export function foldDay(stats: DelayStats, day: string, trips: RecordedTrip[]): DelayStats {
+	if (stats.days.includes(day)) return stats;
+	for (const e of Object.values(stats.r)) for (const k of ['run', 'gap'] as const) for (const row of e[k] ?? []) for (let i = 0; i < row.length; i++) row[i] = Math.round(row[i] * DAILY_DECAY * 1000) / 1000;
+	const add = (key: string, kind: 'run' | 'gap', band: number, x: number) => {
+		const e = (stats.r[key] ??= {});
+		const rows = (e[kind] ??= BANDS.map(() => Array((kind === 'run' ? RUN_EDGES : GAP_EDGES).length + 1).fill(0)));
+		rows[band][binOf(kind === 'run' ? RUN_EDGES : GAP_EDGES, x)] += 1;
+	};
+	const arrivals = new Map<string, number[]>(); // "route|dir|station" -> arrival times (s)
+	// Tens of thousands of trips a day: look each band and each timetabled hop up once.
+	const bands = new Map<number, number>();
+	const bandOfSec = (sec: number) => {
+		const m = Math.floor(sec / 60);
+		let b = bands.get(m);
+		if (b === undefined) bands.set(m, (b = bandAt(m * 60_000)));
+		return b;
+	};
+	const hops = new Map<string, number | null>();
+	const hop = (route: string, a: string, b: string, band: number) => {
+		const k = `${route}|${a}|${b}`;
+		let m = hops.get(k);
+		if (m === undefined) hops.set(k, (m = runMinutes(route, a, b)));
+		return m === null ? null : m * (routeSchedule(route)?.pace[band] || 1);
+	};
+	for (const t of trips) {
+		const stops = t.stops;
+		if (!Array.isArray(stops) || stops.length < 2 || !routeSchedule(t.route_id)) continue;
+		const key = `${t.route_id}|${t.direction}`;
+		// Run time over the trip's recorded stretch, hop by hop where the timetable times the hop.
+		let obs = 0;
+		let sched = 0;
+		const band = bandOfSec(stops[0][1]);
+		// From the second stop on: at its first a train may have sat waiting to leave since long before.
+		for (let i = 2; i < stops.length; i++) {
+			const m = hop(t.route_id, stops[i - 1][0], stops[i][0], band);
+			if (m === null || m <= 0) continue;
+			obs += (stops[i][1] - stops[i - 1][1]) / 60;
+			sched += m;
+		}
+		if (sched >= 4 && obs > 0) add(key, 'run', band, obs / sched);
+		// Gaps where trains pass through: at its first stop a train may have sat waiting to leave since long before.
+		for (const [st, at] of stops.slice(1, -1)) (arrivals.get(`${key}|${st}`) ?? arrivals.set(`${key}|${st}`, []).get(`${key}|${st}`)!).push(at);
+	}
+	for (const [k, ats] of arrivals) {
+		const [route, dir, st] = k.split('|');
+		const h = routeSchedule(route)?.d[dir]?.h[st];
+		if (!h) continue;
+		ats.sort((a, b) => a - b);
+		for (let i = 1; i < ats.length; i++) {
+			const band = bandOfSec(ats[i]);
+			const want = h[band];
+			if (!want) continue;
+			// Two records of one train (a trip renumbered on the way) aren't a gap: no two trains of a line
+			// reach a station within 45 seconds of each other.
+			if (ats[i] - ats[i - 1] < 45) continue;
+			const g = (ats[i] - ats[i - 1]) / 60 / want;
+			// A gap of many times the spacing is the line's night off or a gap in the records, not a wait.
+			if (g > 0 && g <= 4) add(`${route}|${dir}`, 'gap', band, g);
+		}
+	}
+	stats.days = [...stats.days, day].slice(-10);
+	return stats;
+}
+
+// ---------- the app's side: the chance of missing full pay ----------
+
+let table: DelayStats | null = null;
+/** Measured histograms for the city on screen (from the Dispatcher's /stats). */
+export function useDelayStats(s: DelayStats | null | undefined) {
+	if (s?.v === 1) table = s;
+}
+
+/** A seeded random source, so the same job shows the same chance from one look to the next. */
+function rng(seed: number) {
+	let x = seed >>> 0 || 1;
+	return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+}
+
+function histFor(routeId: string, dir: number, kind: 'run' | 'gap', band: number): number[] | null {
+	const e = table?.r[`${routeId}|${dir}`]?.[kind];
+	if (!e) return null;
+	const row = e[band];
+	if (row && row.reduce((a, b) => a + b, 0) >= MIN_SAMPLES) return row;
+	// The line's whole week, if its part of the week is thin.
+	const all = e.reduce((acc, r) => acc.map((x, i) => x + (r[i] ?? 0)), Array(e[0].length).fill(0) as number[]);
+	return all.reduce((a, b) => a + b, 0) >= MIN_SAMPLES ? all : null;
+}
+
+/** A value from a histogram: a bin by its weight (times `bias`, for gaps a rider is likelier to land in), then a point in it. */
+function draw(row: number[], edges: number[], r: () => number, bias?: (mid: number) => number): number {
+	const lo = (i: number) => (i === 0 ? edges[0] * 0.6 : edges[i - 1]);
+	const hi = (i: number) => (i === edges.length ? edges[edges.length - 1] * 1.4 : edges[i]);
+	const w = row.map((n, i) => n * (bias ? bias((lo(i) + hi(i)) / 2) : 1));
+	let pick = r() * w.reduce((a, b) => a + b, 0);
+	let i = 0;
+	while (i < w.length - 1 && pick > w[i]) pick -= w[i++];
+	return lo(i) + r() * (hi(i) - lo(i));
+}
+
+/** Where nothing is measured yet: the published share of trips that run well, the rest running a quarter to a half over. */
+function fallbackRun(routeId: string, r: () => number): number {
+	return r() < reliability(routeId) ? 0.95 + r() * 0.12 : 1.15 + r() * 0.4;
+}
+
+/** Minutes between the trains that can carry a leg at a moment, all of them together; null if not in the timetable. */
+function legHeadway(l: Leg, band: number): number | null {
+	let per = 0;
+	let known = false;
+	for (const id of legRouteIds(l)) {
+		const h = headway(id, l.from, l.to, band);
+		if (h === null) continue;
+		known = true;
+		if (h > 0) per += 1 / h;
+	}
+	return known && per ? 1 / per : null;
+}
+
+export interface ChanceOptions {
+	at: number;
+	/** Minutes per change for this company and service. */
+	handling: number;
+	/** Economy waits its turn before boarding and at every change. */
+	economy?: boolean;
+	/** Priority loading gets aboard packed trains; other cargo can be left for the next at rush hour. */
+	priority?: boolean;
+	snow?: boolean;
+	/** Lines with delays reported now. */
+	delayed?: Set<string>;
+	samples?: number;
+}
+
+/**
+ * The chance a route runs more than `spare` minutes over its estimate (so misses full pay), by playing it
+ * out many times: each wait drawn from how far apart that line's trains really come then (a rider is likelier
+ * to arrive in a long gap than a short one), each ride from how long its trips really take; a railroad or
+ * boat waits for its actual next train, so a late connection costs the wait for the one after. Lines without
+ * enough measured trips yet use their published on-time records.
+ */
+export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: number, c: ChanceOptions): number {
+	const n = c.samples ?? 300;
+	const r = rng(o.legs.reduce((h, l) => h * 31 + l.from.length * 7 + l.to.length + l.routeId.length, 17) + Math.floor(spare));
+	let late = 0;
+	for (let k = 0; k < n; k++) {
+		let t = c.at;
+		for (let i = 0; i < o.legs.length; i++) {
+			const l = o.legs[i];
+			// Changes take the porters' time; economy also waits its turn, before boarding and at every change.
+			t += ((i > 0 ? c.handling : 0) + (c.economy ? ECONOMY_WAIT : 0)) * 60_000;
+			if (l.routeId === WALK) {
+				t += l.minutes * (c.snow ? 1 + SNOW_SLOW.walk : 1) * 60_000;
+				continue;
+			}
+			const band = bandAt(t);
+			const dir = l.accept[0]?.direction ?? 0;
+			const id = l.routeId;
+			const timing = legTiming(l, t);
+			const h = legHeadway(l, band);
+			let wait = timing.wait;
+			if (h !== null && h < 30) {
+				// Frequent service: the wait is the rest of whatever gap the cargo lands in.
+				const gaps = histFor(id, dir, 'gap', band);
+				const g = gaps ? draw(gaps, GAP_EDGES, r, (m) => m) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8;
+				wait = r() * g * h;
+				// At rush hour a packed train can leave cargo behind for the next one.
+				if (!c.priority && (BANDS[band].id === 'weekday morning rush' || BANDS[band].id === 'weekday evening rush') && r() < 0.12) wait += g * h;
+			}
+			const runs = histFor(id, dir, 'run', band);
+			// The estimate already runs at the line's usual measured pace: draw around that, not on top of it.
+			let ratio = runs ? draw(runs, RUN_EDGES, r) / measured(id, band) : fallbackRun(id, r);
+			if (c.delayed?.has(id)) ratio *= 1.25;
+			if (c.snow) ratio *= 1 + SNOW_SLOW[l.mode];
+			t += (wait + timing.ride * ratio) * 60_000;
+		}
+		if ((t - c.at) / 60_000 > o.minutes + spare) late++;
+	}
+	return late / n;
+}
+
+/** Words for a chance of missing full pay, and its level for colour (0 low, 1 some, 2 high). */
+export function chanceWords(p: number): { text: string; level: 0 | 1 | 2 } {
+	const pct = Math.round(p * 100);
+	const level = p < 0.15 ? 0 : p < 0.35 ? 1 : 2;
+	if (pct < 3) return { text: 'Almost sure of full pay', level };
+	if (pct > 97) return { text: 'Almost sure to miss full pay', level };
+	return { text: `${pct}% chance of missing full pay`, level };
+}

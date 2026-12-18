@@ -81,11 +81,16 @@ export function vehicleParams(net: FeedNet | null): Record<string, string> {
 	const { 'filter[route_type]': _, ...rest } = VEHICLE_PARAMS;
 	return { ...rest, 'filter[route]': net.routes.map((r) => r.id).join(',') };
 }
+/**
+ * Every alert, with when it's in force: what's on now, and what starts within the next few hours (planned
+ * closures, which a company with the Telegraph's second level plans around). Ones further off are dropped.
+ */
 export const ALERT_PARAMS: Record<string, string> = {
 	'filter[activity]': 'ALL',
-	'filter[datetime]': 'NOW',
-	'fields[alert]': 'header,short_header,effect,severity,cause,lifecycle,informed_entity,updated_at'
+	'fields[alert]': 'header,short_header,effect,severity,cause,lifecycle,informed_entity,updated_at,active_period'
 };
+/** How far ahead a planned closure counts. */
+export const UPCOMING_HOURS = 6;
 
 function rel(r: Res, name: string): string | null {
 	const d = r.relationships?.[name]?.data;
@@ -172,11 +177,20 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 	return next;
 }
 
-export function normalizeAlerts(doc: FeedDoc, net: FeedNet): Alert[] {
+export function normalizeAlerts(doc: FeedDoc, net: FeedNet, now = Date.now()): Alert[] {
 	const routeIds = new Set(net.routes.map((r) => r.id));
 	const out: Alert[] = [];
 	for (const al of doc.data) {
 		const a = al.attributes;
+		// In force now, about to be, or neither (then left out). Without periods, as the feed says.
+		let lifecycle: string = a.lifecycle;
+		const periods = (a.active_period ?? []) as { start?: string | null; end?: string | null }[];
+		if (periods.length) {
+			const span = periods.map((p) => ({ start: p.start ? Date.parse(p.start) : -Infinity, end: p.end ? Date.parse(p.end) : Infinity }));
+			if (span.some((p) => p.start <= now && now < p.end)) lifecycle = lifecycle === 'UPCOMING' ? 'NEW' : lifecycle;
+			else if (span.some((p) => p.start > now && p.start - now < UPCOMING_HOURS * 3600_000)) lifecycle = 'UPCOMING';
+			else continue;
+		}
 		const routes = new Set<string>();
 		const stops = new Set<string>();
 		let facility = false;
@@ -196,7 +210,7 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet): Alert[] {
 			effect: a.effect,
 			severity: a.severity ?? 0,
 			cause: a.cause,
-			lifecycle: a.lifecycle,
+			lifecycle,
 			routes: [...routes],
 			stops: [...stops],
 			facility,

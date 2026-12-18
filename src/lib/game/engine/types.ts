@@ -98,6 +98,11 @@ export interface Lot {
 	vehicleLabel?: string;
 	boardedAt?: number;
 	rideMinutes?: number; // set for carts and wagons, which run on the clock
+	/** The train boarded: which way it was running, and its trip, so a train that turns back short is noticed. */
+	boardedDir?: number;
+	boardedTrip?: string;
+	/** Stations this ride's train was seen at or heading for, so a stop it ran through isn't counted as reached. */
+	seen?: string[];
 	deliveredAt?: number;
 	estimated?: boolean;
 }
@@ -266,6 +271,8 @@ export interface VehicleView {
 	source?: 'timetable';
 	/** When it was first seen past prevStop (ms): it left there no later than this. */
 	leftAt?: number;
+	/** The trip it is running: a new one (turned back short, say) means it isn't the train the cargo boarded. */
+	tripId?: string | null;
 }
 export interface AlertView {
 	id: string;

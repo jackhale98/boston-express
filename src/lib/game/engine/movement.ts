@@ -10,7 +10,7 @@ import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
-import { BASE_HANDLING, CARGO, capacity, handlingMinutes, hoistMinutes, PORTER_SHARE, walkRadius } from './tuning.ts';
+import { BASE_HANDLING, CARGO, capacity, ECONOMY_WAIT, handlingMinutes, hoistMinutes, PORTER_SHARE, walkRadius } from './tuning.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -121,15 +121,25 @@ export function crowdFactor(v: VehicleView): number {
 	return p > 60 ? 0.5 : p > 35 ? 0.75 : 1;
 }
 
-/** Has vehicle `v` reached or passed station `to` on its pattern? */
-export function reached(v: VehicleView, leg: Leg, to: string): boolean {
+/**
+ * Has vehicle `v` reached station `to` on its pattern? 'skipped' when it has gone past without calling there:
+ * an express on the same line (the feeds list a trip's next stop, so one that calls at `to` is seen heading
+ * for it, or leaving it, on some update). `seen` holds the stops this ride's train was seen at or heading for.
+ */
+export function reached(v: VehicleView, leg: Leg, to: string, seen?: string[]): boolean | 'skipped' {
 	// Heading for the station isn't arriving: wait until it stops there or has gone past.
 	if (v.stop === to) return v.status === 'STOPPED_AT';
+	if (v.prevStop === to) return true;
 	const pat = vehicleServes(v, leg);
 	if (!pat || !v.stop) return false;
 	const iTo = pat.stops.indexOf(to);
 	const iNow = pat.stops.indexOf(v.stop);
-	return iTo >= 0 && iNow > iTo;
+	if (!(iTo >= 0 && iNow > iTo)) return false;
+	// Gone past. Rides from before trains were watched stop by stop can't tell: count it as reached.
+	if (!seen || seen.includes(to)) return true;
+	// It was seen heading for stops before `to` and now for one after it, never for `to`: it ran through.
+	const before = seen.some((x) => pat.stops.indexOf(x) >= 0 && pat.stops.indexOf(x) < iTo);
+	return before ? 'skipped' : true;
 }
 
 /**
@@ -165,7 +175,7 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	lot.leg++;
 	lot.state = 'handling';
 	let handling = changeMinutes(s, sh, lot.at);
-	if (sh.service === 'economy') handling *= 2; // waits its turn at the freight door
+	if (sh.service === 'economy') handling += ECONOMY_WAIT; // waits its turn at the freight door
 	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
 	lot.readyAt = when + handling * 60_000;
 	if (sh.contract.kind === 'fragile' && lot.legs[lot.leg].routeId !== WALK) {
@@ -175,6 +185,28 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	if (sh.contract.via && leg.to === sh.contract.via) log(s, ctx, 'first-drop', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
 }
 export let elevatorOutCache = new Set<string>();
+
+/**
+ * Cargo put off a train before its stop (it turned back short, or ran through): unloaded where the train is,
+ * and planned on from there to the end of that leg, then the rest as before. It waits on the platform for its
+ * porters like any change.
+ */
+function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, why: string) {
+	const leg = lot.legs[lot.leg];
+	lot.vehicleId = undefined;
+	lot.vehicleLabel = undefined;
+	lot.seen = undefined;
+	lot.boardedDir = undefined;
+	lot.boardedTrip = undefined;
+	if (at === leg.to) return finishLeg(s, ctx, sh, lot, ctx.now);
+	const onward = plan(ctx.net, graphFor(s, ctx), at, leg.to, { handlingMinutes: handlingMinutes(s.upgrades.porters), at: ctx.now }) ?? [];
+	lot.legs = [...lot.legs.slice(0, lot.leg), ...onward, ...lot.legs.slice(lot.leg + 1)];
+	lot.at = at;
+	lot.state = 'handling';
+	lot.readyAt = ctx.now + changeMinutes(s, sh, at) * 60_000;
+	if (!onward.length) sh.stranded = `No way on from ${name(ctx, at)}`;
+	log(s, ctx, 'held', `${cap(sh.contract.goods)}: ${why}. ${lot.crates} crates off at ${name(ctx, at)}, going on by the next train.`, sh.id);
+}
 
 export function payout(s: GameState, ctx: Ctx, sh: Shipment, when: number) {
 	return payAt(s, sh, activeMinutes(sh, when), ctx.stamps);
@@ -238,27 +270,39 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
  * freight door; heavy freight loaded by the hoist where the elevator is out takes the hoist's minutes.
  */
 function firstHandling(s: GameState, c: Contract, option: RouteOption, now: number, alerts: AlertView[]): { state: 'waiting' | 'handling'; readyAt: number } {
-	let minutes = option.service === 'economy' ? changeMinutes(s, {}, c.from) : 0;
+	let minutes = option.service === 'economy' ? ECONOMY_WAIT : 0;
 	if (c.kind === 'heavy' && s.upgrades.hoist > 0 && !hasBranch(s, c.from) && elevatorOut(c.from, alerts)) minutes += hoistMinutes(s.upgrades.hoist);
 	return minutes > 0 ? { state: 'handling', readyAt: now + minutes * 60_000 } : { state: 'waiting', readyAt: now };
 }
 
 /**
  * Windows are built on 3-minute changes. A company whose porters change quicker keeps half the time they
- * save as spare and gives the other half back: upgrades still buy time, without making every job easy.
+ * save as spare and gives the other half back: upgrades still buy time, without making every job easy. A
+ * new company's porters are slower: the window gives it all of that time back (a negative share), so a
+ * young company isn't late by design.
  */
 export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>): number {
-	const saved = Math.max(0, BASE_HANDLING - handlingMinutes(s.upgrades.porters));
-	const changes = option.legs.filter((l) => l.routeId !== WALK).length - 1;
-	return Math.max(0, changes) * saved * PORTER_SHARE.share;
+	const quicker = BASE_HANDLING - handlingMinutes(s.upgrades.porters);
+	const changes = Math.max(0, option.legs.filter((l) => l.routeId !== WALK).length - 1);
+	return changes * (quicker > 0 ? quicker * PORTER_SHARE.share : quicker);
 }
 
-export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
+/**
+ * The full-pay window a job gets if taken now on this way, before any allowance for trouble or the hour:
+ * the posted window, longer in snow, for cold storage on perishables and for a trusting client, less the
+ * porters' share. The job card shows this same number.
+ */
+export function windowFor(s: GameState, c: Contract, option: Pick<RouteOption, 'legs'>, conds: Condition[]): number {
 	const m = combine(conds);
 	let window = c.windowMin * m.windowMul;
 	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * s.upgrades.cold;
 	if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) window *= 1.1;
-	window -= porterShare(s, option);
+	return window - porterShare(s, option);
+}
+
+export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
+	const m = combine(conds);
+	const window = windowFor(s, c, option, conds);
 	const id = `S${++s.seq}`;
 	s.shipments.unshift({
 		id,
@@ -455,6 +499,9 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				lot.vehicleId = v.id;
 				lot.vehicleLabel = v.label;
 				lot.boardedAt = ctx.now;
+				lot.boardedDir = v.direction;
+				if (v.tripId) lot.boardedTrip = v.tripId;
+				lot.seen = [lot.at];
 				log(s, ctx, 'loaded', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
 			} else if (lot.state === 'riding') {
 				const leg = lot.legs[lot.leg];
@@ -464,12 +511,29 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				}
 				const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
 				const was = lot.vehicleId!;
-				if (v && reached(v, leg, leg.to)) {
-					unload(was, lot.crates);
-					finishLeg(s, ctx, sh, lot, ctx.now);
+				// The train turned back short of the stop (it now runs the other way, or another trip): off it goes.
+				const turned = !!v && ((lot.boardedDir !== undefined && v.direction !== lot.boardedDir) || (!!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip));
+				if (v && !turned) {
+					if (lot.seen) for (const x of [v.stop, v.prevStop]) if (x && !lot.seen.includes(x)) lot.seen.push(x);
+					const r = reached(v, leg, leg.to, lot.seen);
+					if (r === true) {
+						unload(was, lot.crates);
+						finishLeg(s, ctx, sh, lot, ctx.now);
+					} else if (r === 'skipped' && v.status === 'STOPPED_AT' && v.stop) {
+						unload(was, lot.crates);
+						offShort(s, ctx, sh, lot, v.stop, `${vehicleWords(ctx.net, v)} ran through ${name(ctx, leg.to)} without stopping`);
+					}
+				} else if (v && turned) {
+					// Where it is now (a terminal it turned at, usually), or the stop it just left.
+					const at = v.status === 'STOPPED_AT' && v.stop ? v.stop : v.prevStop;
+					if (at) {
+						unload(was, lot.crates);
+						offShort(s, ctx, sh, lot, at, `${vehicleWords(ctx.net, v)} turned back short of ${name(ctx, leg.to)}`);
+					}
 				} else if (!v && lot.boardedAt && ctx.now - lot.boardedAt > (leg.minutes + 3) * 60_000) {
+					// The train left the feed (its trip ended): counted as delivered now, never earlier than it was seen to be.
 					unload(was, lot.crates);
-					finishLeg(s, ctx, sh, lot, lot.boardedAt + leg.minutes * 60_000, true);
+					finishLeg(s, ctx, sh, lot, ctx.now, true);
 				}
 			}
 		}
@@ -527,7 +591,7 @@ export function catchUp(s: GameState, ctx: Ctx) {
 	spawnMail(s, ctx);
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.carry || sh.stranded || !inCity(s, sh, ctx)) continue;
-		const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
+		const handling = changeMinutes(s, sh) + (sh.service === 'economy' ? ECONOMY_WAIT : 0);
 		for (const lot of sh.lots) {
 			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
 			let guard = 0;

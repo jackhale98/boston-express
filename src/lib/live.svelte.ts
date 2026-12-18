@@ -3,7 +3,9 @@
 import type { Alert, DataPrint, FerryService, LiveSnapshot, Vehicle } from './feed';
 import { network } from './network.svelte';
 import { city } from './city.svelte';
-import { fetchLive, SERVER_URL } from './dispatcher.svelte';
+import { fetchLive, fetchStats, SERVER_URL } from './dispatcher.svelte';
+import { useDelayStats, type DelayStats } from './game/delays';
+import { get as idbGet, set as idbSet } from 'idb-keyval';
 
 export type { Alert, Carriage, FerryService, Vehicle } from './feed';
 
@@ -103,6 +105,26 @@ class Live {
 		if (this.running && !document.hidden) this.poll();
 	}
 
+	private statsFor = '';
+	private statsAt = 0;
+	/** The measured delays for the city on screen: the device's copy at once, the Dispatcher's every few hours. */
+	private async loadStats(id: string) {
+		if (this.statsFor === id && Date.now() - this.statsAt < 6 * 3600_000) return;
+		const first = this.statsFor !== id;
+		this.statsFor = id;
+		this.statsAt = Date.now();
+		const key = `bx.stats.${id}`;
+		if (first) useDelayStats((await idbGet(key).catch(() => null)) as DelayStats | null);
+		try {
+			const s = (await fetchStats(id)) as DelayStats;
+			if (id !== city.id) return;
+			useDelayStats(s);
+			await idbSet(key, s).catch(() => {});
+		} catch {
+			this.statsAt = Date.now() - 5.5 * 3600_000; // try again in half an hour
+		}
+	}
+
 	async refresh() {
 		const net = network.net;
 		const id = city.id;
@@ -122,6 +144,7 @@ class Live {
 		this.updatedAt = snap.at;
 		// The Dispatcher moved to newer network or timetable files: load the same ones.
 		if (snap.data) network.follow(snap.data);
+		this.loadStats(id);
 		for (const fn of this.listeners) fn();
 	}
 }
