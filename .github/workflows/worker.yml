@@ -13,6 +13,7 @@ on:
       - 'src/lib/netbuild.ts'
       - 'src/lib/geo.ts'
       - 'src/lib/network.svelte.ts'
+      - 'src/lib/schedule.ts'
       - '.github/workflows/worker.yml'
   workflow_dispatch:
 
