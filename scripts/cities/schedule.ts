@@ -217,7 +217,12 @@ function voteHolidays(on: Map<string, Set<string>>, trips: Map<string, number>) 
 		};
 		const own = naturalKind(date);
 		const best = DAYS.reduce((a, b) => (like(b) > like(a) ? b : a), own);
-		const kind = best !== own && like(best) >= 0.6 && like(own) < 0.4 ? best : own;
+		// Some agencies (the MBTA) give holidays services of their own: then the trips run tell, a weekday
+		// running well under its usual and close to a weekend day's count.
+		const count = (day: Day) => weight(usual[day]);
+		const nearest = DAYS.reduce((a, b) => (Math.abs(count(b) - total) < Math.abs(count(a) - total) ? b : a), own);
+		const byCount = own === 'weekday' && nearest !== own && total < count('weekday') * 0.7 && Math.abs(total - count(nearest)) < count(nearest) * 0.2;
+		const kind = best !== own && like(best) >= 0.6 && like(own) < 0.4 ? best : byCount ? nearest : own;
 		const v = votes.get(date) ?? votes.set(date, new Map()).get(date)!;
 		v.set(kind, (v.get(kind) ?? 0) + total);
 	}
