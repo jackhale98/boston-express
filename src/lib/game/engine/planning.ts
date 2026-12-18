@@ -2,7 +2,7 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
-import { type PlanOptions, type RouteOption, WAIT, type Weather, choose, estimateMinutes, makeOption, options, passageBetween } from '../routing.ts';
+import { type PlanOptions, type RouteOption, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -86,7 +86,7 @@ export function etaMinutes(s: GameState, sh: Shipment, now: number): number {
 		const remaining = lot.legs.slice(lot.leg);
 		let m = estimateMinutes(remaining, handling);
 		if (lot.state === 'riding' && lot.boardedAt)
-			m -= WAIT[remaining[0].mode] + Math.min(lot.rideMinutes ?? remaining[0].minutes, (now - lot.boardedAt) / 60_000);
+			m -= waitFor(remaining[0]) + Math.min(lot.rideMinutes ?? remaining[0].minutes, (now - lot.boardedAt) / 60_000);
 		if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 		worst = Math.max(worst, m);
 	}

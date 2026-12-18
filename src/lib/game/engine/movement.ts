@@ -2,7 +2,7 @@
 import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
 import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
-import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WAIT, WALK, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
+import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, waitFor, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
 import { hasBranch, payAt } from './pay.ts';
@@ -510,7 +510,7 @@ export function catchUp(s: GameState, ctx: Ctx) {
 				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
 				else {
 					// The next train comes after a typical wait, unless the last one has already gone.
-					const board = afterNight(afterNight(t, ctx.city) + WAIT[leg.mode] * 60_000, ctx.city);
+					const board = afterNight(afterNight(t, ctx.city) + waitFor(leg) * 60_000, ctx.city);
 					done = board + leg.minutes * 60_000;
 				}
 				if (done > ctx.now) break;

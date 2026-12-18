@@ -66,6 +66,31 @@ export interface RouteOption {
 /** Expected wait for the next train, boat or bus, minutes. Boats sail about hourly; frequent buses come often but bunch. */
 export const WAIT: Record<Mode, number> = { subway: 5, light: 7, commuter: 40, ferry: 30, bus: 8, walk: 0 };
 
+/**
+ * The routes whose trains can carry a leg. Where lines share track (the D and E between Lechmere and
+ * Government Center, the 4 and 5 down Lexington Avenue) any of them will do, so a leg is one service.
+ */
+export function legRouteIds(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): string[] {
+	if (l.routeId === WALK) return [WALK];
+	const ids = new Set([l.routeId]);
+	for (const a of l.accept ?? []) if (sameKind(a.routeId, l.mode)) ids.add(a.routeId);
+	return [...ids];
+}
+const sameKind = (routeId: string, mode: Mode) => {
+	const f = isBoatRoute(routeId) ? 'ferry' : isCommuterId(routeId) ? 'commuter' : isBusRoute(routeId) ? 'bus' : 'rapid';
+	return f === (mode === 'subway' || mode === 'light' ? 'rapid' : mode);
+};
+/** Expected wait for a leg's next train: shorter where several routes share the track, a little less than evenly spaced. */
+export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): number {
+	const k = legRouteIds(l).length;
+	return WAIT[l.mode] * (k > 1 ? 0.5 + 0.5 / k : 1);
+}
+/** How dependable a leg's service is: the routes that can carry it, taken together. */
+export function legReliability(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): number {
+	const ids = legRouteIds(l);
+	return ids.reduce((t, id) => t + reliability(id), 0) / ids.length;
+}
+
 /** Crates aboard compared with a train: a boat's hold takes plenty, a bus has room by the driver. */
 export const CAPACITY_MUL: Record<Mode, number> = { subway: 1, light: 1, commuter: 1, ferry: 2.5, bus: 0.4, walk: 1 };
 
@@ -370,7 +395,7 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 		let perKm = TARIFF.perKm[mode];
 		if (l.routeId === 'Mattapan') perKm *= 0.7;
 		// More dependable lines charge a little more for the same distance.
-		const dependable = l.mode === 'walk' ? 1 : 0.7 + 0.35 * reliability(l.routeId);
+		const dependable = l.mode === 'walk' ? 1 : 0.7 + 0.35 * legReliability(l);
 		let leg = TARIFF.boarding[l.mode] + perKm * legKm(net, l) * dependable;
 		if (o.charterLine && l.routeId === o.charterLine) leg *= 1 - 0.06 * (o.charterLevel ?? 0);
 		t += leg;
@@ -382,7 +407,7 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 export function estimateMinutes(legs: Leg[], handling: number): number {
 	let m = 0;
 	legs.forEach((l, i) => {
-		m += WAIT[l.mode] + l.minutes + (i > 0 ? handling : 0);
+		m += waitFor(l) + l.minutes + (i > 0 ? handling : 0);
 	});
 	return Math.round(m);
 }
@@ -398,15 +423,18 @@ export interface RiskAlert {
 export function riskFor(legs: Leg[], alerts: RiskAlert[] = [], weather: Weather = {}): number {
 	let ok = 1;
 	for (const l of legs) {
-		let r = reliability(l.routeId);
+		const ids = legRouteIds(l);
+		let r = legReliability(l);
 		if (weather.snow) r -= SNOW_HIT[l.mode];
 		for (const a of alerts) {
-			if (a.lifecycle === 'UPCOMING' || !a.routes.includes(l.routeId)) continue;
-			if (a.effect === 'DELAY') r -= 0.04 * Math.max(1, a.severity / 3);
-			if (a.effect === 'DETOUR') r -= l.mode === 'bus' ? 0.1 : 0.03;
+			// Trouble on one of several routes sharing the track hurts only its share of the trains.
+			const hit = ids.filter((id) => a.routes.includes(id)).length / ids.length;
+			if (a.lifecycle === 'UPCOMING' || !hit) continue;
+			if (a.effect === 'DELAY') r -= 0.04 * Math.max(1, a.severity / 3) * hit;
+			if (a.effect === 'DETOUR') r -= (l.mode === 'bus' ? 0.1 : 0.03) * hit;
 			// A cancelled sailing means waiting for the next boat, an hour or more.
-			if (a.effect === 'CANCELLATION') r -= l.mode === 'ferry' ? 0.2 : 0.05;
-			if (a.effect === 'SHUTTLE' || a.effect === 'SUSPENSION') r -= 0.25;
+			if (a.effect === 'CANCELLATION') r -= (l.mode === 'ferry' ? 0.2 : 0.05) * hit;
+			if (a.effect === 'SHUTTLE' || a.effect === 'SUSPENSION') r -= 0.25 * hit;
 		}
 		ok *= Math.max(0.2, r);
 	}
@@ -449,7 +477,8 @@ export function options(
 	const sigs = new Set<string>();
 	const add = (legs: Leg[] | null) => {
 		if (!legs) return;
-		const sig = legs.map((l) => `${l.routeId}:${l.from}:${l.to}`).join('/');
+		// D or E over the same stretch is the same trip: any train on the shared track carries it.
+		const sig = legs.map((l) => `${legRouteIds(l).sort().join('+')}:${l.from}:${l.to}`).join('/');
 		if (sigs.has(sig)) return;
 		sigs.add(sig);
 		for (const service of ['standard', 'economy', 'priority'] as Service[]) cands.push(makeOption(net, legs, { ...o, handlingMinutes: handling, service }));

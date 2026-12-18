@@ -46,7 +46,7 @@
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
 	import { bookingJobs } from '#lib/game/contracts.ts';
 	import { bookingSlots } from '#lib/game/engine/bookings.ts';
-	import { plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
+	import { legRouteIds, plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
 
@@ -134,6 +134,15 @@
 	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch);
 	// The lines each job would most likely ride, for the row's coloured dashes: planned once per job.
 	const linesMemo = new Map<string, string[]>();
+	/** A stretch several branches share reads as all of them, D/E, since any of their trains will do. */
+	function sharedChip(l: Leg): string | undefined {
+		const ids = legRouteIds(l);
+		if (ids.length < 2 || ids.length > 3 || !network.net) return undefined;
+		const rs = ids.map((id) => routeById(network.net!, id));
+		if (rs.some((r) => !r || r.color !== rs[0]!.color)) return undefined;
+		return rs.map((r) => r!.short).sort().join('/');
+	}
+
 	function linesOf(c: Contract): string[] {
 		const key = `${c.id}|${network.net?.fetchedAt ?? 0}`;
 		const hit = linesMemo.get(key);
@@ -786,7 +795,7 @@
 												<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
 												<span class="legs">
 													{#each o.legs as l, j (j)}
-														{#if l.routeId === WALK}<span class="cart small">cart</span>{:else}<Chip id={l.routeId} link={false} />{/if}
+														{#if l.routeId === WALK}<span class="cart small">cart</span>{:else}<Chip id={l.routeId} link={false} text={sharedChip(l)} />{/if}
 													{/each}
 												</span>
 												<span class="num">~{o.minutes} min</span>

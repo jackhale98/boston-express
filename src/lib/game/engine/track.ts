@@ -1,7 +1,7 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
-import { WAIT, WALK, estimateMinutes } from '../routing.ts';
+import { WALK, estimateMinutes, waitFor } from '../routing.ts';
 import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
@@ -69,9 +69,9 @@ export function projection(
 			}
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
-			m += WAIT[cur.mode] + cur.minutes;
+			m += waitFor(cur) + cur.minutes;
 		}
-		legs.slice(1).forEach((l) => (m += handling + WAIT[l.mode] + l.minutes));
+		legs.slice(1).forEach((l) => (m += handling + waitFor(l) + l.minutes));
 		eta = Math.max(eta, m);
 	}
 	const elapsed = activeMinutes(sh, now);
