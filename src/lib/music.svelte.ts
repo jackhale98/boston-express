@@ -1,0 +1,200 @@
+// The game's music: "The Express Office Two-Step", in three versions of the same 124.8-second loop (see
+// docs/music-source/README.md). Each screen has its version; changing screens starts the new one at the same
+// point in the loop and crossfades, so the tune carries on. Off in Settings, silent with the phone's ringer
+// switch (an "ambient" audio session), and stopped whenever the app is out of sight.
+//
+// The files are fetched only when first played and kept by the service worker; decoded, each takes about
+// 44 MB of memory, so versions not heard for a couple of minutes are let go.
+
+export const MUSIC_KEY = 'bx.music';
+type Version = 'office' | 'line' | 'ledger';
+const LOOP = 124.8;
+const FADE = 1.5;
+const LEVEL = 0.3;
+const FORGET_MS = 120_000;
+
+export function musicOn(): boolean {
+	try {
+		return localStorage.getItem(MUSIC_KEY) !== 'off';
+	} catch {
+		return false;
+	}
+}
+
+/** Which version goes with a page, by its route: the office's two-step, the open line, or the quiet ledger. */
+export function versionFor(route: string | null): Version {
+	if (!route) return 'office';
+	if (/^\/(almanac|timetable)/.test(route)) return 'ledger';
+	if (/^\/(board|line|train|station)/.test(route)) return 'line';
+	return 'office';
+}
+
+class Music {
+	private ctx: AudioContext | null = null;
+	private bus: GainNode | null = null;
+	private buffers = new Map<string, { buf: AudioBuffer; used: number }>();
+	private loading = new Map<string, Promise<AudioBuffer | null>>();
+	private playing: { version: Version; src: AudioBufferSourceNode; g: GainNode } | null = null;
+	private t0: number | null = null;
+	private want: Version = 'office';
+	private unlocked = false;
+	private ext = 'm4a';
+
+	/** Set up once: wait for the first tap (phones allow sound only after one), and go quiet when hidden. */
+	init() {
+		if (typeof window === 'undefined') return;
+		try {
+			// Plays alongside a podcast rather than stopping it, and honours the ringer switch on iPhone.
+			const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+			if (session) session.type = 'ambient';
+		} catch {
+			/* not offered here */
+		}
+		const a = document.createElement('audio');
+		this.ext = a.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'm4a';
+		const unlock = () => {
+			this.unlocked = true;
+			void this.sync();
+		};
+		addEventListener('pointerdown', unlock, { once: true, capture: true });
+		document.addEventListener('visibilitychange', () => {
+			if (!this.ctx) return;
+			if (document.hidden) void this.ctx.suspend();
+			else if (musicOn() && this.playing) void this.ctx.resume();
+		});
+		setInterval(() => this.forget(), 30_000);
+	}
+
+	/** The page changed (or the setting did): play the version that goes with it. */
+	show(version: Version) {
+		this.want = version;
+		void this.sync();
+	}
+
+	/** Turn the music on or off, remembered on this device. */
+	set(on: boolean) {
+		try {
+			localStorage.setItem(MUSIC_KEY, on ? 'on' : 'off');
+		} catch {
+			/* ignore */
+		}
+		if (on) this.unlocked = true;
+		void this.sync();
+	}
+
+	private async sync() {
+		if (!musicOn()) {
+			if (this.playing) this.fadeOut(this.playing);
+			this.playing = null;
+			return;
+		}
+		if (!this.unlocked || document.hidden) return;
+		if (this.playing?.version === this.want) return;
+		const version = this.want;
+		const ctx = this.audio();
+		if (!ctx) return;
+		if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+		const buf = await this.load(`stand-clear-${version}`);
+		// The page may have moved on, or the music been turned off, while this one was loading.
+		if (!buf || this.want !== version || !musicOn() || this.playing?.version === version) return;
+		const was = this.playing;
+		this.playing = this.start(buf, version);
+		if (was) this.fadeOut(was);
+		this.whistleOnceADay();
+	}
+
+	private audio(): AudioContext | null {
+		try {
+			if (!this.ctx) {
+				this.ctx = new AudioContext();
+				this.bus = this.ctx.createGain();
+				this.bus.gain.value = LEVEL;
+				this.bus.connect(this.ctx.destination);
+			}
+			return this.ctx;
+		} catch {
+			return null;
+		}
+	}
+
+	private load(name: string): Promise<AudioBuffer | null> {
+		const have = this.buffers.get(name);
+		if (have) {
+			have.used = Date.now();
+			return Promise.resolve(have.buf);
+		}
+		let p = this.loading.get(name);
+		if (!p) {
+			p = fetch(new URL(`music/${name}.${this.ext}`, document.baseURI))
+				.then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+				.then((data) => this.ctx!.decodeAudioData(data))
+				.then((buf) => {
+					this.buffers.set(name, { buf, used: Date.now() });
+					return buf;
+				})
+				.catch(() => null)
+				.finally(() => this.loading.delete(name));
+			this.loading.set(name, p);
+		}
+		return p;
+	}
+
+	/** One clock for every version: a new one starts where the loop has got to, fading in. */
+	private start(buf: AudioBuffer, version: Version) {
+		const ctx = this.ctx!;
+		const src = ctx.createBufferSource();
+		const g = ctx.createGain();
+		src.buffer = buf;
+		src.loop = true;
+		src.loopStart = 0;
+		src.loopEnd = LOOP; // skips the AAC padding at the end of the m4a files
+		this.t0 ??= ctx.currentTime;
+		const offset = (ctx.currentTime - this.t0) % LOOP;
+		g.gain.setValueAtTime(0, ctx.currentTime);
+		g.gain.linearRampToValueAtTime(1, ctx.currentTime + FADE);
+		src.connect(g).connect(this.bus!);
+		src.start(ctx.currentTime, offset);
+		return { version, src, g };
+	}
+
+	private fadeOut({ src, g }: { src: AudioBufferSourceNode; g: GainNode }) {
+		const ctx = this.ctx!;
+		g.gain.setValueAtTime(g.gain.value, ctx.currentTime);
+		g.gain.linearRampToValueAtTime(0, ctx.currentTime + FADE);
+		src.stop(ctx.currentTime + FADE + 0.05);
+	}
+
+	/** A distant whistle, at most once a service day, a little after the music first starts. */
+	private whistleOnceADay() {
+		const day = new Date(Date.now() - 3 * 3600_000).toDateString();
+		try {
+			if (localStorage.getItem('bx.whistle') === day) return;
+			localStorage.setItem('bx.whistle', day);
+		} catch {
+			return;
+		}
+		setTimeout(async () => {
+			if (!musicOn() || document.hidden || !this.ctx) return;
+			const buf = await this.load('distant-whistle');
+			if (!buf || !this.ctx) return;
+			const src = this.ctx.createBufferSource();
+			src.buffer = buf;
+			src.connect(this.bus!);
+			src.start();
+			src.onended = () => this.buffers.delete('distant-whistle');
+		}, 9_000);
+	}
+
+	/** Let go of versions not heard for a while: each holds tens of megabytes once decoded. */
+	private forget() {
+		const now = Date.now();
+		const keep = this.playing ? `stand-clear-${this.playing.version}` : null;
+		for (const [name, b] of this.buffers) if (name !== keep && now - b.used > FORGET_MS) this.buffers.delete(name);
+		if (keep) {
+			const b = this.buffers.get(keep);
+			if (b) b.used = now;
+		}
+	}
+}
+
+export const music = new Music();

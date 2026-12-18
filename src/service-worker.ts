@@ -11,11 +11,14 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 const SHELL = `shell-${version}`;
 const FONTS = 'fonts-v1';
 const OLDMAP = 'oldmap-v1';
+const MUSIC = 'music-v1';
 // The survey images (tens of MB at full zoom) are cached as they are viewed, never precached.
 const isOldTile = (p: string) => /\/data\/(?:cities\/[^/]+\/)?oldmap\/z/.test(p);
+// So is the music (about 1.5 MB a version): only what a player actually hears is downloaded, once.
+const isMusic = (p: string) => /\/music\/[^/]+\.(ogg|m4a)$/.test(p);
 // Manifest paths are relative to the base path; the worker's scope is that base.
 const abs = (p: string) => new URL(p.replace(/^\//, ''), sw.registration.scope).pathname;
-const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs).filter((p) => !isOldTile(p));
+const ASSETS = ['', ...immutable.map((x) => x.path), ...assets.map((x) => x.path)].map(abs).filter((p) => !isOldTile(p) && !isMusic(p));
 
 sw.addEventListener('install', (event) => {
 	// Add files one by one so a single missing file can't block an update.
@@ -31,7 +34,7 @@ sw.addEventListener('activate', (event) => {
 	event.waitUntil(
 		caches
 			.keys()
-			.then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS && k !== OLDMAP).map((k) => caches.delete(k))))
+			.then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS && k !== OLDMAP && k !== MUSIC).map((k) => caches.delete(k))))
 			.then(() => sw.clients.claim())
 	);
 });
@@ -54,9 +57,9 @@ sw.addEventListener('fetch', (event) => {
 		return;
 	}
 	if (url.origin !== sw.location.origin) return;
-	if (isOldTile(url.pathname)) {
+	if (isOldTile(url.pathname) || isMusic(url.pathname)) {
 		event.respondWith(
-			caches.open(OLDMAP).then(async (c) => {
+			caches.open(isMusic(url.pathname) ? MUSIC : OLDMAP).then(async (c) => {
 				const hit = await c.match(req);
 				if (hit) return hit;
 				const res = await fetch(req);

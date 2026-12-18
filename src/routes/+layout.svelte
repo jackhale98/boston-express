@@ -6,6 +6,7 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate, beforeNavigate, onNavigate } from '$app/navigation';
 	import { scrollPageTo } from '#lib/scroller.ts';
+	import { music, versionFor } from '#lib/music.svelte.ts';
 	import { page, updated } from '$app/state';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -36,6 +37,7 @@
 			}
 		});
 		const t = setInterval(() => (now = Date.now()), 5000);
+		music.init();
 		return () => {
 			clearInterval(t);
 			live.stop();
@@ -87,6 +89,8 @@
 		{ href: '#/timetable', match: (p: string) => p.startsWith('/timetable') || p.startsWith('/station'), label: 'Timetable' }
 	];
 	const path = $derived(page.url.hash.replace(/^#/, '') || '/');
+	// Each screen has its version of the tune (music.svelte.ts).
+	$effect(() => music.show(versionFor(page.route.id)));
 	const age = $derived(live.updatedAt ? Math.round((now - live.updatedAt) / 1000) : null);
 	const latest = $derived(game.state?.log[0]);
 	// Every city, the company's home first, then its offices, then the rest: anyone can look around.

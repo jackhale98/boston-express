@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { SOUND_KEY, soundOn } from '#lib/components/Fanfare.svelte';
+	import { music, musicOn } from '#lib/music.svelte.ts';
 	import { apiKey } from '#lib/api.svelte.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
@@ -172,6 +173,11 @@
 			/* ignore */
 		}
 	}
+	let tune = $state(musicOn());
+	function setTune(on: boolean) {
+		tune = on;
+		music.set(on);
+	}
 	let confirmReset = $state(false);
 	/** Where a new company is founded: the city on screen unless the player picks another. */
 	let newHome = $state(city.id);
@@ -207,6 +213,12 @@
 			<button role="radio" aria-checked={sound} onclick={() => setSound(true)}>Ring the bell</button>
 			<button role="radio" aria-checked={!sound} onclick={() => setSound(false)}>Quiet</button>
 		</div>
+		<p>Music plays softly while the app is open, a different version on each kind of page. It stays silent when your ringer is off, and each version downloads once, about 1.5 MB, the first time it plays.</p>
+		<div class="seg" role="radiogroup" aria-label="Music">
+			<button role="radio" aria-checked={tune} onclick={() => setTune(true)}>Play the music</button>
+			<button role="radio" aria-checked={!tune} onclick={() => setTune(false)}>No music</button>
+		</div>
+		<p class="small muted">Music by Ives, performed with samples from VSCO 2 CE and VCSL by Versilian Studios (CC0); upright piano sampled by Simon Dalzell (Ivy Audio).</p>
 	</section>
 
 	{#if SERVER_URL}
