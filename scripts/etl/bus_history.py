@@ -1,6 +1,8 @@
-"""Boston's buses in the Almanac: the MBTA's bus reliability, month by month.
+"""Boston's buses in the Almanac: the MBTA's bus reliability, month by month. The same reader takes the
+MBTA's Commuter Rail reliability, which comes in the same shape (--commuter: every line, into commuter.json).
 
     python scripts/etl/bus_history.py --out static/data/history [--csv path/to/Bus_Reliability.csv]
+    python scripts/etl/bus_history.py --commuter --out static/data/history
 
 Source: "MBTA Bus Reliability" on the MBTA's open data hub, one row per route, service day and peak or off-peak,
 with the count of observations that met the on-time thresholds (otp_numerator) over all observations
@@ -27,6 +29,7 @@ import polars as pl
 import requests
 
 URL = "https://www.arcgis.com/sharing/rest/content/items/9dfc9a9945d84b9c8aa7d7973bb08001/data"
+CR_URL = "https://www.arcgis.com/sharing/rest/content/items/ec18161c237d419698abc767f1be6a50/data"
 UA = {"User-Agent": "stand-clear-almanac (github.com/jackhale98/boston-express)"}
 ROUTE_MONTHS = 36
 # The descriptions the game keeps (src/lib/netbuild.ts keepBus), as the MBTA spells them in this file.
@@ -37,10 +40,10 @@ def log(msg: str) -> None:
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def fetch(retries: int = 3) -> bytes | None:
+def fetch(url: str = URL, retries: int = 3) -> bytes | None:
     for attempt in range(retries):
         try:
-            r = requests.get(URL, headers=UA, timeout=600)
+            r = requests.get(url, headers=UA, timeout=600)
             r.raise_for_status()
             return r.content
         except requests.RequestException as e:
@@ -72,7 +75,7 @@ def load(raw: bytes) -> pl.DataFrame:
     )
 
 
-def build(df: pl.DataFrame) -> dict:
+def build(df: pl.DataFrame, every_route: bool = False) -> dict:
     last_day = df["date"].max()
     # A month counts once the file has reached its last week: the file runs to the last completed month.
     system: dict[str, list] = {}
@@ -84,7 +87,7 @@ def build(df: pl.DataFrame) -> dict:
     recent = set(months[-ROUTE_MONTHS:])
     desc = pl.col("gtfs_route_desc").fill_null("")
     short = pl.col("gtfs_route_short_name").fill_null("")
-    kept = df.filter(pl.col("month").is_in(list(recent)) & (desc.str.contains("|".join(KEPT)) | short.str.starts_with("SL")))
+    kept = df.filter(pl.col("month").is_in(list(recent)) & (pl.lit(every_route) | desc.str.contains("|".join(KEPT)) | short.str.starts_with("SL")))
     routes: dict[str, dict] = {}
     for (route,), g in kept.group_by(["route"], maintain_order=True):
         first = g.row(0, named=True)
@@ -107,19 +110,20 @@ def build(df: pl.DataFrame) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="static/data/history")
-    ap.add_argument("--csv", help="a local copy of Bus_Reliability.csv instead of downloading it")
+    ap.add_argument("--csv", help="a local copy of the CSV instead of downloading it")
+    ap.add_argument("--commuter", action="store_true", help="the Commuter Rail's reliability instead, every line, into commuter.json")
     args = ap.parse_args()
-    raw = Path(args.csv).read_bytes() if args.csv else fetch()
+    raw = Path(args.csv).read_bytes() if args.csv else fetch(CR_URL if args.commuter else URL)
     if not raw:
-        log("Bus reliability unavailable; keeping the last edition")
+        log("Reliability file unavailable; keeping the last edition")
         sys.exit(0)
     log(f"Read {len(raw) / 1e6:.1f} MB of bus reliability")
     df = load(raw)
     if df.is_empty():
         log("No usable rows; keeping the last edition")
         sys.exit(0)
-    out = build(df)
-    path = Path(args.out) / "buses.json"
+    out = build(df, every_route=args.commuter)
+    path = Path(args.out) / ("commuter.json" if args.commuter else "buses.json")
     path.write_text(json.dumps(out, separators=(",", ":")))
     log(f"Wrote {path}: {len(out['routes'])} routes, {sum(len(v) for v in out['system'].values())} system months, to {out['last_month']}")
 

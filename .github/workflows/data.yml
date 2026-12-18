@@ -69,6 +69,12 @@ jobs:
         # A 90 MB file from the MBTA's open data hub; if it can't be had tonight, last night's edition stays.
         run: python scripts/etl/bus_history.py --out static/data/history || echo "::warning::Bus reliability was not refreshed"
 
+      - name: Boston's Commuter Rail (MBTA reliability)
+        run: python scripts/etl/bus_history.py --commuter --out static/data/history || echo "::warning::Commuter Rail reliability was not refreshed"
+
+      - name: Boston's ferries and New York's railroads (on-time records)
+        run: python scripts/etl/rail_ferry.py --boston static/data/history --nyc static/data/cities/nyc/history || echo "::warning::Ferry and railroad records were not refreshed"
+
       - name: Line reliability for the game's risk scores
         run: node scripts/reliability.mjs
 

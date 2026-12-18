@@ -55,6 +55,36 @@ try {
 	console.warn(`Boston's buses skipped: ${e.message}`);
 }
 
+// ---- Boston's Commuter Rail and ferries ----
+// Commuter Rail: the MBTA's share of trains reaching their end within five minutes, last complete month.
+// Ferries: the MBTA's monthly share of on-time trips, over the last three months it has published.
+try {
+	const cr = read('static/data/history/commuter.json');
+	let n = 0;
+	for (const [id, r] of Object.entries(cr.routes ?? {})) {
+		const row = r.months.find(([month]) => month === cr.last_month);
+		if (!row) continue;
+		out[id] = round(row[1]);
+		n++;
+	}
+	if (n) notes.push(`Boston Commuter Rail: MBTA reliability, ${cr.last_month}`);
+} catch (e) {
+	console.warn(`Boston's Commuter Rail skipped: ${e.message}`);
+}
+try {
+	const f = read('static/data/history/ferries.json');
+	const used = new Set();
+	for (const [line, r] of Object.entries(f.lines ?? {})) {
+		const recent = r.months.slice(-3);
+		if (!recent.length) continue;
+		recent.forEach(([m]) => used.add(m));
+		out[`Boat-${line}`] = round(mean(recent.map(([, v]) => v)));
+	}
+	if (used.size) notes.push(`Boston ferries: MBTA on-time trips, ${[...used].sort()[0]} to ${[...used].sort().at(-1)}`);
+} catch (e) {
+	console.warn(`Boston's ferries skipped: ${e.message}`);
+}
+
 // ---- New York ----
 try {
 	const lines = read('static/data/cities/nyc/history/lines.json');
@@ -66,6 +96,24 @@ try {
 		recent.forEach((x) => months.add(x.month));
 		const r = round(1 - mean(recent.map((x) => x.late5)));
 		for (const id of rec.routes) out[id] = r;
+	}
+	// The railroads: the MTA's share of trains reaching their end within six minutes, per LIRR branch and
+	// Metro-North line, over the last three months, matched to the game's lines by name.
+	try {
+		const rr = read('static/data/cities/nyc/history/railroads.json');
+		const used = new Set();
+		for (const rec of rr.lines ?? []) {
+			const recent = rec.months.slice(-3);
+			if (!recent.length) continue;
+			const key = rec.road === 'LIRR' ? 'LI' : 'MN';
+			const want = rec.line.toLowerCase().replace(/[^a-z]/g, '');
+			const match = net.routes.filter((r) => r.id.startsWith(`nyc:CR-${key}`) && (r.desc ?? r.name).toLowerCase().replace(/[^a-z]/g, '').replace(/(branch|line)$/, '') === want);
+			for (const r of match) out[r.id] = round(mean(recent.map(([, v]) => v)));
+			if (match.length) recent.forEach(([m]) => used.add(m));
+		}
+		if (used.size) notes.push(`New York railroads: MTA on-time trains, ${[...used].sort()[0]} to ${[...used].sort().at(-1)}`);
+	} catch (e) {
+		console.warn(`New York's railroads skipped: ${e.message}`);
 	}
 	// Express runs (the 6X, 7X, FX) keep their line's record.
 	for (const r of net.routes) if (!(r.id in out) && r.id.endsWith('X') && r.id.slice(0, -1) in out) out[r.id] = out[r.id.slice(0, -1)];
