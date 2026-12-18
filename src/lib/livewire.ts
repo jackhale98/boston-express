@@ -22,6 +22,7 @@ interface PackedVehicle {
 	u: number; // seconds between the vehicle's report and the snapshot
 	c?: ([string, number | null] | [string, number | null, string])[]; // cars that report crowding: label, percent full, the feed's word
 	x?: 'timetable';
+	g?: number; // seconds between leaving the previous stop and the snapshot
 }
 export interface PackedLive {
 	v: 2;
@@ -68,6 +69,7 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 			});
 			if (cars.length) p.c = cars;
 			if (v.source) p.x = v.source;
+			if (v.leftAt !== undefined) p.g = Math.round((snap.at - v.leftAt) / 1000);
 			return p;
 		}),
 		alerts: snap.alerts,
@@ -96,7 +98,8 @@ export function unpackLive(w: PackedLive): LiveSnapshot {
 				updatedAt: w.at - p.u * 1000,
 				carriages: (p.c ?? []).map(([label, pct, word]) => ({ label, occupancy: word ?? null, pct })),
 				occupancy: null,
-				...(p.x ? { source: p.x } : {})
+				...(p.x ? { source: p.x } : {}),
+				...(p.g !== undefined ? { leftAt: w.at - p.g * 1000 } : {})
 			})
 		),
 		alerts: w.alerts,

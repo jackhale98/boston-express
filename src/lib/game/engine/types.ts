@@ -264,6 +264,8 @@ export interface VehicleView {
 	carriages: { pct: number | null }[];
 	/** 'timetable' for a boat placed from the published sailings rather than a reported position. */
 	source?: 'timetable';
+	/** When it was first seen past prevStop (ms): it left there no later than this. */
+	leftAt?: number;
 }
 export interface AlertView {
 	id: string;

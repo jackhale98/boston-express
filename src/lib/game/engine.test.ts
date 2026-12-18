@@ -156,6 +156,22 @@ describe('a delivery on real-looking vehicles', () => {
 		expect(second.lots.every((l) => l.state !== 'riding')).toBe(true);
 	});
 
+	it('can miss a train that pulled out before the cargo was ready, but not one that left after', () => {
+		let s = newGame(T0);
+		s.cash = 500;
+		s = settle(s, { type: 'accept', contract: contract(4), option: standard(options(net, graph, 's1', 's6')) }, ctx(T0));
+		const lot = s.shipments[0].lots[0];
+		const ready = lot.readyAt;
+		// Just past s1 toward s2, having left s1 before the porters were done: gone.
+		const early = veh('a1', 'A', 's2', { status: 'IN_TRANSIT_TO', prevStop: 's1', leftAt: ready - 20_000 });
+		const t1 = settle(structuredClone(s), { type: 'tick', vehicles: [early], alerts: [] }, ctx(ready + 5_000));
+		expect(t1.shipments[0].lots[0].state).not.toBe('riding');
+		// The same train, gone a few seconds after the cargo was ready: caught.
+		const late = veh('a1', 'A', 's2', { status: 'IN_TRANSIT_TO', prevStop: 's1', leftAt: ready + 3_000 });
+		const t2 = settle(structuredClone(s), { type: 'tick', vehicles: [late], alerts: [] }, ctx(ready + 10_000));
+		expect(t2.shipments[0].lots[0].state).toBe('riding');
+	});
+
 	it('strands cargo on a suspended line and reroutes around it', () => {
 		let s = newGame(T0);
 		s.cash = 500;

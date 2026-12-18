@@ -1,7 +1,7 @@
 // GTFS-realtime, the binary feed New York (and most agencies) publish: a small protobuf reader for the
 // fields the game uses, and New York's trains and alerts turned into the same Vehicle and Alert shapes
 // the MBTA's feed becomes (feed.ts). Pure: the Dispatcher fetches, this decodes, the tests feed it bytes.
-import type { Alert, Vehicle } from './feed.ts';
+import { leftAtOf, type Alert, type Vehicle } from './feed.ts';
 import type { Network } from './netbuild.ts';
 
 // ---------- protobuf, just enough ----------
@@ -455,6 +455,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				status,
 				stop,
 				prevStop,
+				...(leftAtOf(p, stop, ts || nowMs) !== undefined ? { leftAt: leftAtOf(p, stop, ts || nowMs) } : {}),
 				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[direction] || '',
 				tripId: trip.tripId,
 				updatedAt: ts || nowMs,
@@ -504,6 +505,10 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				status,
 				stop,
 				prevStop,
+				// A railroad train placed from its trip update: it left the station before by that stop's departure.
+				...((k > 0 && tu.stops[k - 1].departure ? tu.stops[k - 1].departure! * 1000 : leftAtOf(p, stop, nowMs)) !== undefined
+					? { leftAt: k > 0 && tu.stops[k - 1].departure ? tu.stops[k - 1].departure! * 1000 : leftAtOf(p, stop, nowMs) }
+					: {}),
 				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[direction] || '',
 				tripId: tu.trip.tripId,
 				updatedAt: (tu.timestamp ?? 0) * 1000 || nowMs,

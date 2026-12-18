@@ -24,6 +24,8 @@ export interface Vehicle {
 	occupancy: string | null;
 	/** Set on boats placed from the published timetable because none report a live position. */
 	source?: 'timetable';
+	/** When it was first seen past prevStop (ms): it left there no later than this. */
+	leftAt?: number;
 }
 export interface Alert {
 	id: string;
@@ -110,6 +112,11 @@ function nearest(net: FeedNet, lat: number, lon: number, routeId: string): strin
 	return best;
 }
 
+/** When a vehicle seen at `stop` at `seenAt` left its last station: now if it has just moved on, else as before. */
+export function leftAtOf(p: Pick<Vehicle, 'stop' | 'leftAt'> | undefined, stop: string | null, seenAt: number): number | undefined {
+	return p && p.stop !== stop ? seenAt : p?.leftAt;
+}
+
 /** Vehicles keyed by id, with parent stations and `prevStop` carried over from the previous snapshot. */
 export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<string, Vehicle>): Record<string, Vehicle> {
 	const routeIds = new Set(net.routes.map((r) => r.id));
@@ -146,6 +153,7 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 			status,
 			stop,
 			prevStop: p ? (p.stop !== stop ? p.stop : p.prevStop) : null,
+			...(leftAtOf(p, stop, Date.parse(a.updated_at)) !== undefined ? { leftAt: leftAtOf(p, stop, Date.parse(a.updated_at)) } : {}),
 			headsign: (tripId && trips.get(tripId)?.attributes.headsign) || p?.headsign || '',
 			tripId,
 			updatedAt: Date.parse(a.updated_at),

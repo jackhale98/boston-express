@@ -20,6 +20,7 @@ function vehicle(k: number): Vehicle {
 		headsign: 'Braintree',
 		tripId: `8015${1900 + k}`,
 		updatedAt: at - (k % 40) * 1000,
+		...(k % 5 ? { leftAt: at - (k % 30) * 1000 } : {}),
 		carriages: Array.from({ length: 6 }, (_, c) => ({ label: String(1900 + c), occupancy: cars ? 'MANY_SEATS_AVAILABLE' : null, pct: cars ? c * 3 : null })),
 		occupancy: null
 	};

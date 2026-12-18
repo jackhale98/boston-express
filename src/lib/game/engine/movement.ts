@@ -132,13 +132,20 @@ export function reached(v: VehicleView, leg: Leg, to: string): boolean {
 	return iTo >= 0 && iNow > iTo;
 }
 
-export function boardable(v: VehicleView, leg: Leg, at: string): boolean {
+/**
+ * Can cargo ready at a station since `readyAt` board this vehicle? A train standing there, yes. One that
+ * has just pulled out (positions come every 15 seconds and a stop can be shorter) only if the cargo was
+ * ready before it left: a package can miss its train.
+ */
+export function boardable(v: VehicleView, leg: Leg, at: string, readyAt?: number): boolean {
 	if (!vehicleServes(v, leg)) return false;
 	if (v.stop === at && v.status === 'STOPPED_AT') return true;
 	if (v.prevStop === at && v.stop !== at) {
 		const pat = vehicleServes(v, leg)!;
 		const i = pat.stops.indexOf(at);
-		return i >= 0 && pat.stops[i + 1] === v.stop;
+		if (i < 0 || pat.stops[i + 1] !== v.stop) return false;
+		// Feeds from before departures were noted (and timetable boats) keep the old leniency.
+		return v.leftAt === undefined || readyAt === undefined || readyAt <= v.leftAt;
 	}
 	return false;
 }
@@ -423,7 +430,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				);
 				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdFactor(x))));
 				const v = vehicles.find((x) => {
-					if (!boardable(x, leg, lot.at)) return false;
+					if (!boardable(x, leg, lot.at, lot.readyAt)) return false;
 					if (!priority && rulesOn && s.rules.crowdLimit !== null) {
 						const p = crowdPct(x);
 						if (p !== null && p > s.rules.crowdLimit) return false;
