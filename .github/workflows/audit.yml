@@ -64,6 +64,7 @@ jobs:
         if: always()
         run: |
           cp scripts/audit/stamp.mjs /tmp/stamp.mjs
+          git fetch -q --depth=60 origin main
           git checkout 7f52cf5 -- src
           npm run build
           npx vite preview --port 4174 --bypass-lock &
