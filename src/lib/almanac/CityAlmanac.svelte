@@ -169,7 +169,11 @@
 		group: month.slice(0, 4),
 		groupLabel: month.slice(0, 4)
 	});
-	const systemByMonth = $derived(months.map((m) => point(m, systemShare(m))));
+	// Which stretch of the record the month-by-month charts show: all of it, one year, or the past twelve months.
+	let span = $state('all');
+	const spanYears = $derived([...new Set(months.map((m) => m.slice(0, 4)))]);
+	const inSpan = (month: string) => span === 'all' || (span === '12m' ? months.indexOf(month) >= months.length - 12 : month.startsWith(span));
+	const systemByMonth = $derived(months.filter(inSpan).map((m) => point(m, systemShare(m))));
 
 	const lineRows = $derived.by((): BarRow[] => {
 		if (!latest) return [];
@@ -199,10 +203,15 @@
 		const got = new Map((shownLine && lines ? lines[shownLine].months : []).map((m) => [m.month, m]));
 		return months.map((month) => got.get(month) ?? { month });
 	});
-	const lineShare = $derived(lineHistory.map((m) => point(m.month, m.onTime ?? null)));
+	const lineShare = $derived(lineHistory.filter((m) => inSpan(m.month)).map((m) => point(m.month, m.onTime ?? null)));
 	const lineWait = $derived.by(() => {
 		const first = lineHistory.findIndex((m) => m.platform !== undefined);
-		return first < 0 ? [] : lineHistory.slice(first).map((m) => point(m.month, m.platform !== undefined ? m.platform + (m.train ?? 0) : null));
+		return first < 0
+			? []
+			: lineHistory
+					.slice(first)
+					.filter((m) => inSpan(m.month))
+					.map((m) => point(m.month, m.platform !== undefined ? m.platform + (m.train ?? 0) : null));
 	});
 
 	// ------------------------------------------------------------- stations
@@ -316,6 +325,15 @@
 	};
 </script>
 
+{#snippet spanChips()}
+	<!-- A list, not a row of buttons: with a button for every year the row would wrap. -->
+	<select class="period" aria-label="Period" bind:value={span}>
+		<option value="all">All years</option>
+		{#each spanYears as y (y)}<option value={y}>{y}</option>{/each}
+		<option value="12m">Past 12 months</option>
+	</select>
+{/snippet}
+
 {#snippet lineChips(keys: string[], value: string, set: (k: string) => void, routesOf: (k: string) => string[], label: string)}
 	<div class="chips" role="radiogroup" aria-label={label}>
 		{#each [...keys].sort(lineOrder) as k (k)}
@@ -368,6 +386,7 @@
 								: ''}.
 						</p>
 					{/if}
+					{@render spanChips()}
 					<TimeSeries points={systemByMonth} label="Share of weekday subway trains reaching the last stop on time, month by month" format={pct} valueName="on time" />
 					<p class="small muted">
 						Every line together, weekdays. The {agency} counts a train on time when it reaches the end of its run no more than five minutes
@@ -539,6 +558,10 @@
 	}
 	.pick select {
 		height: 44px;
+		max-width: 100%;
+	}
+	.period {
+		margin: 4px 0 10px;
 		max-width: 100%;
 	}
 </style>

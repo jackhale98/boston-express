@@ -229,8 +229,10 @@
 		if (d === 0) return `${now} ran as close to schedule as ${then}, ${pct(cmp.now.share)} of departures on time.`;
 		return `${now} ran ${Math.abs(d)} point${Math.abs(d) === 1 ? '' : 's'} ${d > 0 ? 'more' : 'less'} on time than ${then}: ${pct(cmp.now.share)} of departures, against ${pct(cmp.then.share)}.`;
 	});
+	// The charts follow the period chosen above them (the same choice as the network's ledger).
+	const shownMonths = $derived(period === 'all' ? ms : period === '12m' ? ms.slice(-12) : ms.filter((m) => m.month.startsWith(period)));
 	const monthPts = (f: (m: (typeof ms)[number]) => number | null): SeriesPoint[] =>
-		ms.map((m) => ({ key: m.month, label: monthShort(m.month), group: m.month.slice(0, 4), groupLabel: `${monthShort(m.month)} ’${m.month.slice(2, 4)}`, long: monthName(m.month), value: f(m), partial: m.partial, note: m.partial ? `${m.days} days recorded` : undefined }));
+		shownMonths.map((m) => ({ key: m.month, label: monthShort(m.month), group: m.month.slice(0, 4), groupLabel: `${monthShort(m.month)} ’${m.month.slice(2, 4)}`, long: monthName(m.month), value: f(m), partial: m.partial, note: m.partial ? `${m.days} days recorded` : undefined }));
 	const shareByMonth = $derived(monthPts((m) => m.share));
 	const tripsByMonth = $derived(monthPts((m) => (m.days ? Math.round(m.trips / m.days) : null)));
 	let monthLine = $state('Red');
@@ -603,11 +605,11 @@
 		{#if ledgerRecord.length}
 			<div class="ledger-head">
 				<h3>{periodWords}</h3>
-				<div class="chips" role="radiogroup" aria-label="Period">
-					<button role="radio" aria-checked={period === 'all'} onclick={() => (period = 'all')}>All</button>
-					{#each recordYears as y (y)}<button role="radio" aria-checked={period === y} onclick={() => (period = y)}>{y}</button>{/each}
-					<button role="radio" aria-checked={period === '12m'} onclick={() => (period = '12m')}>Past 12 months</button>
-				</div>
+				<select class="period" aria-label="Period" bind:value={period}>
+					<option value="all">All years</option>
+					{#each recordYears as y (y)}<option value={y}>{y}</option>{/each}
+					<option value="12m">Past 12 months</option>
+				</select>
 			</div>
 			{@render ledgerList(ledgerRecord)}
 			{#if periodRecord && periodRecord.months < 12 && period !== '12m' && period !== 'all'}
@@ -627,7 +629,15 @@
 			{#if months.archive_start}Every month since {monthName(ms[0].month)}, when the MBTA’s archive begins.{:else}Back to {monthName(ms[0].month)} so far. Older months are added every night until the archive runs out.{/if}
 			Hollow dots and paler bars are months not fully recorded.
 		</p>
+		{#snippet periodChips()}
+			<select class="period" aria-label="Period" bind:value={period}>
+				<option value="all">All years</option>
+				{#each recordYears as y (y)}<option value={y}>{y}</option>{/each}
+				<option value="12m">Past 12 months</option>
+			</select>
+		{/snippet}
 		{#if ms.length >= 2}
+			{@render periodChips()}
 			<h3>Departures on schedule</h3>
 			<TimeSeries points={shareByMonth} label="Share of departures on schedule across the network, month by month" format={pct} valueName="on schedule" />
 			<h3>Trips a day</h3>
@@ -1028,5 +1038,9 @@
 	.sections button[aria-selected='true'] {
 		color: var(--ink);
 		border-bottom-color: var(--brass);
+	}
+	.period {
+		margin: 4px 0 10px;
+		max-width: 100%;
 	}
 </style>
