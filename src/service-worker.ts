@@ -74,6 +74,18 @@ sw.addEventListener('fetch', (event) => {
 		(async () => {
 			const cache = await caches.open(SHELL);
 			const path = url.pathname;
+			// Opening the app: the page from the network if it answers within two seconds, otherwise the copy kept
+			// here straight away (a slow or underground connection shouldn't hold the app on a blank screen). The
+			// network answer still lands in the browser's cache for next time.
+			if (req.mode === 'navigate') {
+				const kept = await cache.match(abs(''));
+				if (kept) {
+					const net = fetch(req).catch(() => null);
+					const quick = await Promise.race([net, new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+					if (quick && quick.ok) return quick;
+					return kept;
+				}
+			}
 			// The page itself is network-first so a new deploy shows up on the next open; so are the data
 			// files (networks, the almanac), which the nightly jobs change between app releases. Hashed
 			// build files and icons are cache-first.

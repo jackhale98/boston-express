@@ -38,6 +38,7 @@
 		});
 		const t = setInterval(() => (now = Date.now()), 5000);
 		music.init();
+		document.getElementById('splash')?.remove();
 		return () => {
 			clearInterval(t);
 			live.stop();
