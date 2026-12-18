@@ -42,6 +42,9 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 		await p.locator('.job').first().click().catch(() => {});
 		await p.waitForTimeout(800);
 		await check(p, `${city} ${theme} office, a job open`);
+		// The job sheet is a modal: close it before reaching for the tabs behind it.
+		await p.keyboard.press('Escape');
+		await p.waitForTimeout(300);
 		for (const t of ['In transit', 'Company', 'Ledger']) {
 			await p.getByRole('tab', { name: new RegExp(t) }).click();
 			await p.waitForTimeout(600);
