@@ -1,3 +1,8 @@
+<script module lang="ts">
+	// The two-finger note shows a few times a visit, across every map, then trusts the player has it.
+	let hintsLeft = 3;
+</script>
+
 <script lang="ts">
 	// The railway as a surveyor's plan, drawn by the app: no map tiles, no WebGL, works offline.
 	// Pan with a finger or mouse, pinch or scroll to zoom, tap a station to act on it.
@@ -338,16 +343,21 @@
 		return () => wrapEl.removeEventListener('touchmove', stop);
 	});
 	let hint = $state(false);
+	// Where one finger started: scrolling the page past the map is no reason for a note, a sideways drag is.
+	let start = { x: 0, y: 0 };
 	let hintTimer: ReturnType<typeof setTimeout> | undefined;
 	function showHint() {
+		if (hintsLeft <= 0 || hint) return;
+		hintsLeft--;
 		hint = true;
 		clearTimeout(hintTimer);
-		hintTimer = setTimeout(() => (hint = false), 1400);
+		hintTimer = setTimeout(() => (hint = false), 1800);
 	}
 	function down(e: PointerEvent) {
 		// One finger on a cooperative map belongs to the page's scroll; keep it only for taps.
 		if (!(cooperative && e.pointerType === 'touch')) svg.setPointerCapture(e.pointerId);
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (pointers.size === 1) start = { x: e.clientX, y: e.clientY };
 		moved = 0;
 		if (pointers.size === 2) {
 			twoFinger = true;
@@ -365,7 +375,9 @@
 				dy = e.clientY - prev.y;
 			moved += Math.abs(dx) + Math.abs(dy);
 			if (cooperative && e.pointerType === 'touch') {
-				if (moved > 14 && !twoFinger) showHint();
+				const sx = Math.abs(e.clientX - start.x),
+					sy = Math.abs(e.clientY - start.y);
+				if (!twoFinger && sx > 40 && sx > sy * 1.5) showHint();
 				return;
 			}
 			view = { ...view, x: view.x - dx * upp, y: view.y - dy * upp };
@@ -611,17 +623,29 @@
 	}
 	.hint {
 		position: absolute;
-		inset: 0;
+		left: 50%;
+		bottom: 10px;
 		z-index: 2;
-		display: grid;
-		place-items: center;
+		translate: -50% 0;
 		margin: 0;
-		background: color-mix(in srgb, var(--ink) 55%, transparent);
+		padding: 4px 12px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--ink) 78%, transparent);
 		color: var(--paper);
-		font-family: var(--display);
-		font-size: 1.3rem;
-		font-weight: 700;
+		font-size: 0.85rem;
+		white-space: nowrap;
 		pointer-events: none;
+		animation: hint-in 160ms ease-out;
+	}
+	@keyframes hint-in {
+		from {
+			opacity: 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.hint {
+			animation: none;
+		}
 	}
 	svg {
 		width: 100%;

@@ -12,9 +12,20 @@
 	import { bostonClock } from '#lib/game/meta.ts';
 	import { city } from '#lib/city.svelte.ts';
 	import { SERVER_URL } from '#lib/dispatcher.svelte.ts';
+	import { game } from '#lib/game/store.svelte.ts';
+	import { tierIn, unlocked } from '#lib/game/meta.ts';
+	import { jump } from '#lib/jump.svelte.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
+	// Whether the company could open a branch at this station: it holds a charter in this city that brings them.
+	const branchHere = $derived.by(() => {
+		const s = game.state;
+		if (!s) return null;
+		if (s.branches.some((b) => b.station === id)) return 'open';
+		const tier = tierIn(s, city.pack);
+		return tier >= 0 && unlocked(city.pack, tier, 'branches') ? 'can' : null;
+	});
 	const station = $derived(net.stations[id]);
 	$effect(() => followId(id, !!station));
 
@@ -229,6 +240,12 @@
 			<p class="stamped">Stamped, {stamp.visits} visit{stamp.visits === 1 ? '' : 's'}</p>
 		{:else}
 			<p class="small muted">Not in your passport yet. <a href="#/passport">Check in here</a> when you visit.</p>
+		{/if}
+
+		{#if branchHere === 'open'}
+			<p class="small">Your company has a branch office here.</p>
+		{:else if branchHere === 'can'}
+			<p class="small"><a href="#/" onclick={() => (jump.branch = id)}>Open a branch office here</a></p>
 		{/if}
 
 		{#if lineChoices.length > 1}

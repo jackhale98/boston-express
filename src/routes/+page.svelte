@@ -405,6 +405,16 @@
 		tab = 'transit';
 		openId = want;
 	});
+	// A station's page asked to open a branch there: the company tab, with that station picked.
+	$effect(() => {
+		const want = jump.branch;
+		if (!want || !s) return;
+		jump.branch = null;
+		switchTab('company');
+		at = want;
+		// The button to open it sits with the branch offices, below the map.
+		setTimeout(() => document.getElementById('branches')?.scrollIntoView({ block: 'start' }), 250);
+	});
 	$effect(() => {
 		if (!sheet) return;
 		if (opened && !sheet.open) sheet.showModal();
@@ -1021,7 +1031,7 @@
 				</select>
 			{/if}
 
-			<h2>Branch offices</h2>
+			<h2 id="branches">Branch offices</h2>
 			{#if !unlocked(city, tier, 'branches')}
 				<p class="muted small">Come with the {city.ladder[branchTier(city)].name} charter. A branch posts its own jobs every day, pays {Math.round(BRANCH_PAY * 100)}% more on work that starts or ends there, and its clerks change trains in a minute, broken elevator or not.</p>
 			{:else}
