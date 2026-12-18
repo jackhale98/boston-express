@@ -159,6 +159,19 @@
 		linesMemo.set(key, ids);
 		return ids;
 	}
+	// What each job clears a minute: its pay less the tariff, over its quickest trip as the lines stand.
+	// Planned again when the alerts change, since a suspension can double a trip.
+	const tripMemo = new Map<string, { minutes: number; tariff: number } | null>();
+	function rateOf(c: Contract): number | null {
+		const key = `${c.id}|${network.net?.fetchedAt ?? 0}|${live.alerts.map((a) => a.id).join(',')}|${s?.upgrades.porters}|${s?.tier}`;
+		let trip = tripMemo.get(key);
+		if (trip === undefined) {
+			if (tripMemo.size > 400) tripMemo.clear();
+			trip = game.quickTrip(c);
+			tripMemo.set(key, trip);
+		}
+		return trip ? (payOf(c) - trip.tariff) / Math.max(5, trip.minutes) : null;
+	}
 	/** When a job stops being on offer today, for "closing soonest". */
 	function closesAt(c: Contract): number {
 		if (c.open) return c.open[1];
@@ -186,7 +199,7 @@
 		const st = sortBy === 'near' && nearTo ? network.net?.stations[nearTo] : undefined;
 		const km = (id: string) => (st && network.net?.stations[id] ? haversineKm(st.lat, st.lon, network.net.stations[id].lat, network.net.stations[id].lon) : 0);
 		const key = (c: Contract): number =>
-			sortBy === 'rate' ? -payOf(c) / Math.max(10, c.bestMin) : sortBy === 'soon' ? closesAt(c) : sortBy === 'near' && st ? km(c.from) : -payOf(c);
+			sortBy === 'rate' ? -(rateOf(c) ?? -1e9) : sortBy === 'soon' ? closesAt(c) : sortBy === 'near' && st ? km(c.from) : -payOf(c);
 		return [...list].sort((a, b) => key(a) - key(b));
 	});
 	const jobStations = $derived([...new Set(openable.flatMap((c) => [c.from, c.to]))].sort((a, b) => name(a).localeCompare(name(b))));
@@ -349,7 +362,8 @@
 		if (!p) return '';
 		if (p.status === 'night') return 'Moves in the morning';
 		if (p.status === 'stranded') return 'Held up';
-		return p.lowMin === p.highMin || p.highMin - p.lowMin <= 2 ? `About ${p.etaMin} min to go` : `${p.lowMin} to ${p.highMin} min to go`;
+		if (p.highMin <= 1) return 'Arriving';
+		return p.lowMin === p.highMin || p.highMin - p.lowMin <= 2 ? `${Math.max(1, p.etaMin)} min to go` : `${p.lowMin} to ${p.highMin} min to go`;
 	}
 	function spareWords(sh: (typeof active)[number]) {
 		const p = projections.get(sh.id);
@@ -787,7 +801,8 @@
 									{@const b = s.bookings?.find((x) => x.offer.id === c.booking)}
 									{#if b}<span class="small muted">+${b.offer.bonus} at the end</span>{/if}
 								{:else}
-									<span class="small muted num">${(pay / Math.max(10, c.bestMin)).toFixed(2)} a min</span>
+									{@const rate = rateOf(c)}
+									{#if rate !== null}<span class="small muted num">{rate < 0 ? '−' : ''}${Math.abs(rate).toFixed(2)} a min</span>{/if}
 								{/if}
 							</span>
 						</button>
@@ -1453,7 +1468,8 @@
 		border-width: 3px;
 	}
 	.job.rush .stamp {
-		color: var(--caution);
+		/* Deepened toward the ink so the small stamp reads on the tinted ticket, in either theme. */
+		color: color-mix(in srgb, var(--caution) 70%, var(--ink));
 	}
 	.job.booking {
 		border-color: var(--signal);
@@ -1467,7 +1483,7 @@
 		background: color-mix(in srgb, var(--lamp) 22%, var(--paper));
 	}
 	.job.season .stamp {
-		color: var(--below);
+		color: color-mix(in srgb, var(--below) 70%, var(--ink));
 	}
 	.job.live {
 		border-color: var(--harbor);
@@ -1743,7 +1759,7 @@
 	}
 	.transit-row {
 		display: grid;
-		grid-template-columns: 10px auto minmax(0, 1fr) minmax(96px, 34%);
+		grid-template-columns: 10px auto minmax(0, 1fr) minmax(104px, auto);
 		align-items: center;
 		gap: 10px;
 		width: 100%;
@@ -1787,6 +1803,9 @@
 		display: grid;
 		gap: 2px;
 		justify-items: end;
+	}
+	.transit-row .side > span:not(.spark) {
+		white-space: nowrap;
 	}
 	.transit-row .spark {
 		width: 100%;

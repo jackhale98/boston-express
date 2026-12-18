@@ -194,7 +194,7 @@
 			{passageBetween(w.from, w.to, net) ? `Hand truck through ${passageBetween(w.from, w.to, net)}` : 'Porter’s cart'} from {name(w.from)}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(0)}<span class="tag">{blocked?.tag}</span>{/if}
 		</p>
 	{/if}
-	<div class="ladder" class:single={!layout.cells.some((c) => c.col === 1)} style:grid-template-rows="repeat({layout.rows}, auto)" role="list" aria-label="Route, stop by stop">
+	<div class="ladder" class:single={!layout.cells.some((c) => c.col === 1)} style:grid-template-rows="repeat({layout.rows}, auto)" role="group" aria-label="Route, stop by stop">
 		{#each layout.heads as h (h.leg)}
 			{@const r = routeById(net, h.routeId)}
 			<a class="head" class:blocked={legBlocked(h.leg)} href="#/line/{h.routeId}" style:grid-row={h.row + 1} style:grid-column="{gc(h.col)} / span 2" title="See the whole line">
@@ -224,7 +224,7 @@
 				{/if}
 			</div>
 			{#if !(c.col === 0 && layout.changes.some((x) => x.row === c.row))}
-				<div class="label {c.kind}" class:blocked={stationBlocked(c.id)} style:grid-row={c.row + 1} style:grid-column={gc(c.col) + 1} role="listitem">
+				<div class="label {c.kind}" class:blocked={stationBlocked(c.id)} style:grid-row={c.row + 1} style:grid-column={gc(c.col) + 1}>
 					{#if c.kind === 'fold'}
 						<button class="fold-btn" onclick={() => (unfolded = { ...unfolded, [c.leg]: true })}>{c.count} more stops</button>
 					{:else}
@@ -238,7 +238,7 @@
 		{/each}
 		{#each layout.changes as x (x.row)}
 			<!-- Above and below the wire hold the same two texts, one hidden in each, so the wire sits exactly halfway, level with the dots. -->
-			<div class="change" class:blocked={x.blocked} style:grid-row={x.row + 1} style:grid-column="2" role="listitem">
+			<div class="change" class:blocked={x.blocked} style:grid-row={x.row + 1} style:grid-column="2">
 				<div class="half above">
 					<span class="left">{#if x.leftName}<a href="#/station/{x.leftId}">{x.leftName}</a>{/if}</span>
 					<span class="caption" aria-hidden="true">{x.caption}</span>

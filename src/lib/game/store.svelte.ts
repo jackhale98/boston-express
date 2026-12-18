@@ -17,6 +17,7 @@ import {
 	newGame,
 	optionsForContract,
 	disruptionAllowance,
+	quickTrip,
 	noRoute,
 	type NoRoute,
 	projection,
@@ -217,6 +218,13 @@ class Game {
 		const c = this.ctx();
 		if (!c || !this.state) return [];
 		return optionsForContract(this.state, c, contract, live.alerts);
+	}
+
+	/** A job's quickest standard trip today: minutes door to door and the tariff. */
+	quickTrip(contract: Contract): { minutes: number; tariff: number } | null {
+		const c = this.ctx();
+		if (!c || !this.state) return null;
+		return quickTrip(this.state, c, contract, live.alerts);
 	}
 
 	/** Extra minutes the job would get for trouble already on the lines, if taken now. */

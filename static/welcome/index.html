@@ -13,7 +13,7 @@
 <link rel="icon" href="../icon.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 <style>
 	:root {
 		--paper: #dfe6d3;
@@ -120,7 +120,7 @@
 	.card .muted { color: var(--ink-2); }
 	.card .small { font-size: 0.82rem; }
 	.card .trip { margin-bottom: 6px; }
-	.card .track { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 8px; color: var(--caution); }
+	.card .track { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 8px; color: color-mix(in srgb, var(--caution) 70%, var(--ink)); }
 	.card .track b { font-weight: 600; }
 	.card .track .small { color: var(--ink-2); }
 	.card .flag { width: 10px; height: 10px; border-radius: 1px; background: var(--caution); flex: none; align-self: center; }
@@ -182,7 +182,7 @@
 	.page .ghost { color: var(--ink-2); opacity: 0.4; }
 	.back { background: var(--paper); border: 2px solid var(--ink); padding: 18px; transform: rotate(2deg); box-shadow: 5px 5px 0 color-mix(in srgb, var(--ink) 20%, transparent); }
 	.back h3 { font-size: 1.6rem; }
-	.back .opened { font: 700 1rem/1.2 var(--display); color: var(--brass); margin: 4px 0 10px; }
+	.back .opened { font: 700 1rem/1.2 var(--display); color: color-mix(in srgb, var(--brass) 60%, var(--ink)); margin: 4px 0 10px; }
 	.back p { font-size: 0.95rem; }
 	.back .muted { color: var(--ink-2); font-style: italic; margin-top: 10px; }
 	.deps { width: 100%; padding: 14px 18px; display: grid; gap: 8px; }
@@ -449,6 +449,15 @@
 </footer>
 
 <script>
+		// A line's colour, darkened only as far as white lettering needs to stay readable (4.5 to 1), as in the app.
+		var readable = (hex) => {
+			let c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+			const lum = (v) => v.map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((t, x, i) => t + x * [0.2126, 0.7152, 0.0722][i], 0);
+			for (let i = 0; i < 20 && 1.05 / (lum(c) + 0.05) < 4.5; i++) c = c.map((v) => Math.round(v * 0.94));
+			return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+		};
+</script>
+<script>
 	// The cities, from cities.json (written at build time from the city packs and their data).
 	(async () => {
 		const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -460,7 +469,7 @@
 			document.getElementById('cities-now').textContent = `Running now in ${list(cities.map((c) => c.name))}.`;
 			document.getElementById('boards').innerHTML = cities
 				.map((c) => {
-					const marks = c.marks.map((m) => `<span class="mark" style="background:${esc(m.color)};color:${esc(m.text)}">${esc(m.short)}</span>`).join('');
+					const marks = c.marks.map((m) => `<span class="mark" style="background:${esc(/^#?f{6}$/i.test(m.text) && /^#[0-9a-f]{6}$/i.test(m.color) ? readable(m.color) : m.color)};color:${esc(m.text)}">${esc(m.short)}</span>`).join('');
 					const hours = c.allNight ? 'Around the clock. No night off and no last call, so neither do you.' : 'The trains stop for a few hours each night. A late job is a gamble on the last train.';
 					const book = `${c.stations.toLocaleString('en-US')} stations${c.byArea ? ', by borough and neighbourhood' : ''}, each with its own stamp.`;
 					return `<article class="terminus" aria-label="${esc(c.name)}"><h3>${esc(c.name)}</h3><div class="marks" aria-hidden="true">${marks}</div><dl>`
@@ -500,6 +509,8 @@
 			['6 barrels of flour', 'Faneuil Provisions']
 		];
 		const $ = (id) => document.getElementById(id);
+		const fixChips = () => document.querySelectorAll('.chip[style*="#"]').forEach((el) => { const m = el.getAttribute('style').match(/#[0-9a-f]{6}/i); if (m) el.style.background = readable(m[0]); });
+		fixChips();
 		let names = {};
 		let current = null;
 		let job = JOBS[Math.floor(Math.random() * JOBS.length)];
@@ -516,7 +527,7 @@
 			const r = ROUTES[v.routeId];
 			const car = String(v.label || v.id).split('-')[0];
 			$('b-no').textContent = `No. ${car}`;
-			$('b-train').innerHTML = `<span class="chip" style="background:${r[2]}">${r[0]}</span>${esc(r[1])}, car ${esc(car)}`;
+			$('b-train').innerHTML = `<span class="chip" style="background:${readable(r[2])}">${r[0]}</span>${esc(r[1])}, car ${esc(car)}`;
 			$('b-dest').textContent = v.headsign || 'the end of the line';
 			$('b-now').innerHTML = `<span class="lamp tick"></span>${esc(where(v))}`;
 			$('b-goods').textContent = job[0];

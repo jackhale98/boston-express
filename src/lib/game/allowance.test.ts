@@ -35,3 +35,14 @@ describe('extra time for trouble already on the lines', () => {
 		expect(s.shipments[0].window).toBe(w);
 	});
 });
+
+import { quickTrip } from './engine';
+describe('what a job clears a minute', () => {
+	it('times the trip the way it would really go, longer when a closure forces a detour', () => {
+		const plain = quickTrip(rich(), ctx(T0), job)!;
+		const today = quickTrip(rich(), ctx(T0), job, [alert])!;
+		expect(plain.minutes).toBeGreaterThan(0);
+		expect(plain.tariff).toBeGreaterThan(0);
+		expect(today.minutes).toBeGreaterThan(plain.minutes);
+	});
+});

@@ -104,7 +104,7 @@
 
 <div class="shell">
 <header class="mast">
-	<a class="brand" class:with-city={cities.length > 1} href="#/">
+	<a class="brand" class:with-city={cities.length > 1} href="#/" aria-label="Stand Clear, the express office">
 		<Logo size={40} />
 		<span class="name">Stand Clear</span>
 	</a>
@@ -132,7 +132,7 @@
 </header>
 
 {#if latest && Date.now() - latest.t < 10 * 60_000 && !path.startsWith('/express')}
-	<a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a>
+	<aside aria-label="Latest from the office"><a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
 {/if}
 
 <div class="scroll">

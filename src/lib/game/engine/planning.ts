@@ -2,7 +2,7 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
-import { type PlanOptions, type RouteOption, legRouteIds, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween } from '../routing.ts';
+import { type PlanOptions, type RouteOption, legRouteIds, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -19,27 +19,7 @@ export function routeOptionsFor(
 	kind?: CargoKind,
 	via?: string
 ): RouteOption[] {
-	const avoidRoutes = new Set<string>();
-	const avoidStops = new Map<string, Set<string>>();
-	for (const a of alerts) {
-		if (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2) continue;
-		if (!['SUSPENSION', 'SHUTTLE', 'DETOUR'].includes(a.effect)) continue;
-		if (a.effect === 'SHUTTLE' && (s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus'))) continue; // wagons or shuttle buses bridge the gap
-		if (a.effect === 'DETOUR') {
-			// Detoured buses skip some stops; other lines run as usual.
-			for (const r of a.routes) if (ctx.net.routes.find((x) => x.id === r)?.mode === 'bus') a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
-			continue;
-		}
-		if (!a.stops.length) a.routes.forEach((r) => avoidRoutes.add(r));
-		else for (const r of a.routes) a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
-	}
-	const noHandling = new Set<string>();
-	for (const a of alerts) {
-		if (a.lifecycle === 'UPCOMING') continue;
-		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
-		if (kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
-	}
-	for (const b of s.branches ?? []) noHandling.delete(b.station); // your own clerks carry it up the stairs
+	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, kind);
 	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
 	// with no hoist) has no route: offering one would only strand it at the door.
 	if (noHandling.has(from)) return [];
@@ -61,6 +41,49 @@ export function routeOptionsFor(
 	const second = options(ctx.net, g, via, to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
 	return withLastCall(choose(combos), ctx.now, ctx.city);
+}
+
+/** What today's trouble rules out: lines or stretches not running, and stations where cargo can't be handled. */
+function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKind) {
+	const avoidRoutes = new Set<string>();
+	const avoidStops = new Map<string, Set<string>>();
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2) continue;
+		if (!['SUSPENSION', 'SHUTTLE', 'DETOUR'].includes(a.effect)) continue;
+		if (a.effect === 'SHUTTLE' && (s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus'))) continue; // wagons or shuttle buses bridge the gap
+		if (a.effect === 'DETOUR') {
+			// Detoured buses skip some stops; other lines run as usual.
+			for (const r of a.routes) if (ctx.net.routes.find((x) => x.id === r)?.mode === 'bus') a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
+			continue;
+		}
+		if (!a.stops.length) a.routes.forEach((r) => avoidRoutes.add(r));
+		else for (const r of a.routes) a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
+	}
+	const noHandling = new Set<string>();
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
+		if (kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
+	}
+	for (const b of s.branches ?? []) noHandling.delete(b.station); // your own clerks carry it up the stairs
+	return { avoidRoutes, avoidStops, noHandling };
+}
+
+/**
+ * A job's quickest standard trip as things stand for this company: door-to-door minutes and the tariff.
+ * One search, cheap enough to run for every job on the board, so jobs can be compared by what they
+ * clear a minute.
+ */
+export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): { minutes: number; tariff: number } | null {
+	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, c.kind);
+	if (noHandling.has(c.from)) return null;
+	const g = graphFor(s, ctx);
+	const o = { avoidRoutes, avoidStops, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) };
+	const a = plan(ctx.net, g, c.from, c.via ?? c.to, o);
+	const b = c.via ? plan(ctx.net, g, c.via, c.to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== c.via)) }) : [];
+	if (!a || !b) return null;
+	const opt = makeOption(ctx.net, [...a, ...b], { ...o, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
+	return { minutes: opt.minutes, tariff: opt.tariff };
 }
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []) {
