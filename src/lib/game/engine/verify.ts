@@ -5,7 +5,7 @@ import { CITIES } from '../meta.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
 import { GameError } from './errors.ts';
-import { optionsForContract } from './planning.ts';
+import { optionsForContract, replanOption } from './planning.ts';
 import { loadFromState } from './bookings.ts';
 import { isMessengerId, messengerJob } from './messenger.ts';
 import { dayOf } from './clock.ts';
@@ -74,9 +74,13 @@ export function authorizeAccept(
 	// The shortlist first; failing that, every way the server's own search finds. The app planned a moment
 	// earlier, and a train due or gone in between can reshuffle which ways make the shortlist without the
 	// chosen way being any less real.
+	// Last, the way itself laid on the server's own map: the app and the server can each find a different
+	// one of two equal ways (or work from network copies fetched at different times), and a real way the
+	// company can run shouldn't be turned down for that. Times and prices are always the server's.
 	const option =
 		optionsForContract(s, ctx, contract, a.alerts).find((o) => optionKey(o) === want) ??
-		optionsForContract(s, ctx, contract, a.alerts, true).find((o) => optionKey(o) === want);
+		optionsForContract(s, ctx, contract, a.alerts, true).find((o) => optionKey(o) === want) ??
+		replanOption(s, ctx, contract, ev.option, a.alerts);
 	if (!option) throw new GameError('That route has changed since you planned it. Plan the job again.');
 	return { contract, option, alerts: a.alerts };
 }

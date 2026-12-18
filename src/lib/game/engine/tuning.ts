@@ -96,7 +96,7 @@ export const MAIL_SIGNING_FEE = 120;
  * Rush jobs: a short parcel job posted every 45 minutes from 6 am, open for an hour, so there is
  * something to take whenever the office is opened. Tighter than a board job, and better paid.
  */
-export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.5, window: 0.95, km: [2, 7] as [number, number] };
+export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.5, window: 1, km: [2, 7] as [number, number] };
 /** A rush job taken in its last moments still counts if the tap reaches the server this late. */
 export const RUSH_GRACE_MS = 5 * 60_000;
 
@@ -113,7 +113,7 @@ export const etaSpread = (telegraph: number) => [0.35, 0.2, 0.15, 0.12, 0.1, 0.0
  * standard route without a thought lands on time about four times in five, and choosing well (a sure line,
  * priority at a tight change) nearly always. Mutable only so the simulator can try settings.
  */
-export const WINDOW = { mul: 0.9, add: 0 };
+export const WINDOW = { mul: 1, add: 3 };
 /** Changes the company's own porters make quicker than the 3 minutes windows assume: this share of the time saved is taken off the window, the rest kept as spare time. */
 export const PORTER_SHARE = { share: 0.5 };
 /** Delivered with at least this share of the window unused: a bonus on top of on-time pay. */

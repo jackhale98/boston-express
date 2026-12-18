@@ -147,6 +147,29 @@ describe('the server checks what the app sends', () => {
 		throw new Error('no job with a way off the shortlist');
 	});
 
+	it('takes a real way its own search didn’t list, at its own price, and nothing that can’t run', () => {
+		// The app and the server can each find a different one of two equal ways (or plan on network copies
+		// fetched at different times): a way the company can really run is laid on the server's map again.
+		const s0: GameState = { ...newGame(T0), tier: 9, cash: 500 };
+		const { c, o } = firstJob(s0);
+		const listed = new Set(optionsForContract(s0, plain, c, [], true).map(optionKey));
+		// The same way with its last leg ending one stop short, then the rest of the way on the same line,
+		// isn't a key the server lists: it is still the same real trip.
+		const last = o.legs[o.legs.length - 1];
+		expect(last.stops.length).toBeGreaterThanOrEqual(3);
+		{
+			const mid = last.stops[last.stops.length - 2];
+			const split = { ...o, tariff: 0, legs: [...o.legs.slice(0, -1), { ...last, to: mid }, { ...last, from: mid }] };
+			expect(listed.has(optionKey(split))).toBe(false);
+			const s = settle(s0, { type: 'accept', contract: c, option: split }, strict(s0));
+			expect(s.shipments).toHaveLength(1);
+			expect(s.cash).toBeLessThan(s0.cash);
+		}
+		// A line that doesn't run between those stations is refused.
+		const bogus = { ...o, legs: o.legs.map((l, i) => (i === 0 ? { ...l, routeId: 'Imaginary' } : l)) };
+		expect(() => settle(s0, { type: 'accept', contract: c, option: bogus }, strict(s0))).toThrow(/route has changed/);
+	});
+
 	it('trusts the device when it plays alone', () => {
 		const s0 = newGame(T0);
 		const { c, o } = firstJob(s0);

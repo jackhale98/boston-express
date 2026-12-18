@@ -297,7 +297,7 @@ export function rushJob(net: Network, g: Graph, day: string, k: number): Contrac
 		if (!c) continue;
 		const { legs: _, ...job } = c;
 		// Full pay only for a quick run: little slack beyond the best time.
-		return { ...job, windowMin: Math.round(job.bestMin * RUSH.window + 3) };
+		return { ...job, windowMin: Math.round(job.bestMin * RUSH.window + 4) };
 	}
 	return null;
 }

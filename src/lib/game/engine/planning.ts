@@ -3,7 +3,7 @@ import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
 import { bandAt, BANDS, routeSchedule } from '../../schedule.ts';
-import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan } from '../routing.ts';
+import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -100,6 +100,33 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 	if (!a || !b) return null;
 	const opt = makeOption(ctx.net, [...a, ...b], { ...o, at: o2.midday ? undefined : ctx.now, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
 	return { minutes: opt.minutes, tariff: opt.tariff };
+}
+
+/**
+ * A way the player chose, rebuilt here as if planned here: the same lines between the same stations, at
+ * this end's times, tariff and risk. Null when it can't be run today (a line out, a closed station, a
+ * mode the company hasn't got, or not the job's own stations).
+ */
+export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<RouteOption, 'legs' | 'service'>, alerts: AlertView[] = []): RouteOption | null {
+	const service = sent.service ?? 'standard';
+	if (!['standard', 'economy', 'priority'].includes(service) || !Array.isArray(sent.legs)) return null;
+	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, c.kind);
+	if (c.via) noHandling.delete(c.via);
+	const legs = relayLegs(ctx.net, graphFor(s, ctx), sent.legs, { avoidRoutes, avoidStops, noHandling });
+	if (!legs || legs[0].from !== c.from || legs[legs.length - 1].to !== c.to) return null;
+	if (c.via && !legs.slice(1).some((l) => l.from === c.via)) return null;
+	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
+	const handling = handlingMinutes(s.upgrades.porters);
+	const opt = makeOption(ctx.net, legs, {
+		handlingMinutes: handling,
+		at: ctx.now,
+		charterLine: s.charterLine,
+		charterLevel: s.upgrades.charters,
+		alerts: riskAlerts,
+		weather: weatherOf(ctx.now, alerts),
+		service
+	});
+	return withLastCall([opt], ctx.now, ctx.city, handling)[0];
 }
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {

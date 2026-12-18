@@ -465,6 +465,51 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	return legs;
 }
 
+/**
+ * The legs a player chose, laid again on this graph: each on its own line, from where the last one left
+ * off, by stops that line really runs between, within the day's limits (lines out, stops closed, stations
+ * where cargo can't be handled). Null when any part isn't possible here. The server uses it to take a way
+ * its own search didn't happen to list, at its own times and prices.
+ */
+export function relayLegs(net: Network, g: Graph, sent: Pick<Leg, 'routeId' | 'from' | 'to'>[], o: PlanOptions = {}): Leg[] | null {
+	if (!Array.isArray(sent) || !sent.length || sent.length > 8) return null;
+	const legs: Leg[] = [];
+	for (const [i, x] of sent.entries()) {
+		if (typeof x?.routeId !== 'string' || typeof x.from !== 'string' || typeof x.to !== 'string' || x.from === x.to) return null;
+		if (i > 0 && x.from !== sent[i - 1].to) return null;
+		if (o.avoidRoutes?.has(x.routeId)) return null;
+		if (o.noHandling?.has(x.from) && (i === 0 || sent[i - 1].routeId !== x.routeId)) return null;
+		// The stops along this line from one end of the leg to the other.
+		const cut = o.avoidStops?.get(x.routeId);
+		const back = new Map<string, string>([[x.from, '']]);
+		const queue = [x.from];
+		let mode: Mode | null = null;
+		const mins = new Map<string, number>([[x.from, 0]]);
+		while (queue.length && !back.has(x.to)) {
+			const at = queue.shift()!;
+			for (const e of g[at] ?? []) {
+				if (e.routeId !== x.routeId || back.has(e.to)) continue;
+				if (cut && (cut.has(at) || cut.has(e.to))) continue;
+				mode = e.mode;
+				back.set(e.to, at);
+				mins.set(e.to, mins.get(at)! + e.minutes);
+				queue.push(e.to);
+			}
+		}
+		if (!back.has(x.to) || !mode) return null;
+		const stops = [x.to];
+		while (stops[0] !== x.from) stops.unshift(back.get(stops[0])!);
+		const leg: Leg = { routeId: x.routeId, mode, from: x.from, to: x.to, stops, minutes: Math.round(mins.get(x.to)!), accept: [], reject: [] };
+		if (leg.routeId !== WALK) {
+			leg.accept = acceptsFor(net, leg.from, leg.to, leg.mode);
+			leg.reject = rejectsFor(net, leg.accept);
+		}
+		legs.push(leg);
+	}
+	if (o.noHandling?.has(legs[legs.length - 1].to)) return null;
+	return legs;
+}
+
 // ---------- prices and risk ----------
 
 export interface TariffOptions {
