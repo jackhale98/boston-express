@@ -10,7 +10,7 @@ import { loadFromState } from './bookings.ts';
 import { isMessengerId, messengerJob } from './messenger.ts';
 import { dayOf } from './clock.ts';
 import type { AlertView, BookingOffer, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
-import type { RouteOption } from '../routing.ts';
+import { legRouteIds, type RouteOption } from '../routing.ts';
 
 /**
  * The events a player sends: the app passes these to the server, and the server takes only these from it
@@ -44,9 +44,13 @@ export interface Authority {
 	alerts: AlertView[];
 }
 
-/** Same route, same stops, same service: how a planned option is recognised again. */
+/**
+ * Same route, same stops, same service: how a planned option is recognised again. A leg on shared track
+ * counts by every line that can carry it, so a Green Line leg the app planned on the E and the server on
+ * the D (whichever its search met first) is the same leg.
+ */
 export const optionKey = (o: Pick<RouteOption, 'legs' | 'service'>) =>
-	`${o.service ?? 'standard'}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}`;
+	`${o.service ?? 'standard'}|${o.legs.map((l) => `${Array.isArray(l.accept) ? legRouteIds(l).sort().join('+') : l.routeId}:${l.from}>${l.to}`).join('|')}`;
 
 export function authorizeAccept(
 	s: GameState,
@@ -67,7 +71,12 @@ export function authorizeAccept(
 	if (!contract) throw new GameError('That job is no longer on the board.');
 	if (!Array.isArray(ev.option?.legs)) throw new GameError('Plan the job again.');
 	const want = optionKey(ev.option);
-	const option = optionsForContract(s, ctx, contract, a.alerts).find((o) => optionKey(o) === want);
+	// The shortlist first; failing that, every way the server's own search finds. The app planned a moment
+	// earlier, and a train due or gone in between can reshuffle which ways make the shortlist without the
+	// chosen way being any less real.
+	const option =
+		optionsForContract(s, ctx, contract, a.alerts).find((o) => optionKey(o) === want) ??
+		optionsForContract(s, ctx, contract, a.alerts, true).find((o) => optionKey(o) === want);
 	if (!option) throw new GameError('That route has changed since you planned it. Plan the job again.');
 	return { contract, option, alerts: a.alerts };
 }

@@ -130,6 +130,23 @@ describe('the server checks what the app sends', () => {
 		expect(optionKey({ ...o, legs })).not.toBe(optionKey(o));
 	});
 
+	it('takes a real way that has just dropped off the shortlist', () => {
+		// The app plans a moment before the server checks: a train due or gone in between can reshuffle the
+		// shortlist. A way the server's own search still finds is taken, at the server's own price.
+		const s0: GameState = { ...newGame(T0), tier: 9, cash: 500 };
+		for (const c of dailyBoard(net, graph, day)) {
+			if (kindTier(BOSTON, c.kind) > s0.tier || c.hours || c.needs || c.branch) continue;
+			const short = new Set(optionsForContract(s0, plain, c).map(optionKey));
+			const off = optionsForContract(s0, plain, c, [], true).find((o) => !short.has(optionKey(o)) && o.tariff <= s0.cash);
+			if (!off) continue;
+			const s = settle(s0, { type: 'accept', contract: c, option: { ...off, tariff: 0 } }, strict(s0));
+			expect(s.shipments).toHaveLength(1);
+			expect(s.cash).toBe(s0.cash - off.tariff);
+			return;
+		}
+		throw new Error('no job with a way off the shortlist');
+	});
+
 	it('trusts the device when it plays alone', () => {
 		const s0 = newGame(T0);
 		const { c, o } = firstJob(s0);

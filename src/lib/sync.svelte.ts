@@ -49,6 +49,12 @@ async function flush() {
 		const r = await postEvents<GameState, GameEvent>(events, stamps(), book());
 		adopt(r.rev, r.state, r.book);
 		sync.error = r.errors?.length ? r.errors.join(' ') : '';
+		// The server turned something down (a job it couldn't plan the same way): it has already gone from
+		// the office, so say why where the player is looking, as for any other refusal.
+		if (r.errors?.length) {
+			game.message = r.errors.join(' ');
+			game.refusedAt = Date.now();
+		}
 	} catch (e) {
 		queue.unshift(...events);
 		sync.error = (e as Error).message;

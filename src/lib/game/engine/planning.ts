@@ -18,14 +18,15 @@ export function routeOptionsFor(
 	to: string,
 	alerts: AlertView[] = [],
 	kind?: CargoKind,
-	via?: string
+	via?: string,
+	all = false
 ): RouteOption[] {
 	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, kind);
 	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
 	// with no hoist) has no route: offering one would only strand it at the door.
 	if (noHandling.has(from)) return [];
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
-	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather } = {
+	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean } = {
 		avoidRoutes,
 		avoidStops,
 		noHandling,
@@ -35,8 +36,10 @@ export function routeOptionsFor(
 		charterLine: s.charterLine,
 		charterLevel: s.upgrades.charters,
 		alerts: riskAlerts,
-		weather: weatherOf(ctx.now, alerts)
+		weather: weatherOf(ctx.now, alerts),
+		all
 	};
+	const shortlist = (x: RouteOption[]) => (all ? x : choose(x));
 	const g = graphFor(s, ctx);
 	if (!via) {
 		let opts = options(ctx.net, g, from, to, o);
@@ -45,15 +48,15 @@ export function routeOptionsFor(
 		const closed = closedOnTheWay(opts, o.handlingMinutes ?? 3, ctx.now);
 		if (closed.size) {
 			const around = options(ctx.net, g, from, to, { ...o, avoidRoutes: new Set([...avoidRoutes, ...closed]) });
-			if (around.length) opts = choose([...opts, ...around]);
+			if (around.length) opts = shortlist([...opts, ...around]);
 		}
 		return withLastCall(opts, ctx.now, ctx.city, o.handlingMinutes);
 	}
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
-	const first = options(ctx.net, g, from, via, o);
-	const second = options(ctx.net, g, via, to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
+	const first = options(ctx.net, g, from, via, { ...o, all: false });
+	const second = options(ctx.net, g, via, to, { ...o, all: false, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
-	return withLastCall(choose(combos), ctx.now, ctx.city, o.handlingMinutes);
+	return withLastCall(shortlist(combos), ctx.now, ctx.city, o.handlingMinutes);
 }
 
 /** What today's trouble rules out: lines or stretches not running, and stations where cargo can't be handled. */
@@ -99,8 +102,8 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 	return { minutes: opt.minutes, tariff: opt.tariff };
 }
 
-export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []) {
-	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via);
+export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
+	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all);
 }
 
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */

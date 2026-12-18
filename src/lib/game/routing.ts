@@ -564,7 +564,7 @@ export function options(
 	g: Graph,
 	from: string,
 	to: string,
-	o: PlanOptions & TariffOptions & { alerts?: RiskAlert[]; weather?: Weather } = {}
+	o: PlanOptions & TariffOptions & { alerts?: RiskAlert[]; weather?: Weather; all?: boolean } = {}
 ): RouteOption[] {
 	const handling = o.handlingMinutes ?? 4;
 	// Searches with different tastes: fastest, fewest changes, the cheap streetcar, the quick heavy
@@ -602,7 +602,8 @@ export function options(
 		add(legs);
 	}
 
-	return choose(cands);
+	// all: every way found, before the shortlist (the server's check on a way the app chose).
+	return o.all ? cands : choose(cands);
 }
 
 export function makeOption(
