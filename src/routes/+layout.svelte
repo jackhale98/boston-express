@@ -94,6 +94,23 @@
 	$effect(() => music.show(versionFor(page.route.id)));
 	const age = $derived(live.updatedAt ? Math.round((now - live.updatedAt) / 1000) : null);
 	const latest = $derived(game.state?.log[0]);
+	// A new message from the office shows across the top for a few seconds, then goes: the office keeps the full log.
+	const SHOW_FOR = 6000;
+	let shownId = $state<number | null>(null);
+	let seenId: number | null = null;
+	let hideTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		const entry = latest;
+		if (!entry || entry.id === seenId) return;
+		// The first entry seen on opening is old news; and nothing from more than a minute ago.
+		const first = seenId === null;
+		seenId = entry.id;
+		if (first || Date.now() - entry.t > 60_000) return;
+		shownId = entry.id;
+		clearTimeout(hideTimer);
+		hideTimer = setTimeout(() => (shownId = null), SHOW_FOR);
+	});
+	$effect(() => () => clearTimeout(hideTimer));
 	// Every city, the company's home first, then its offices, then the rest: anyone can look around.
 	const cities = $derived.by(() => {
 		const mine = game.state ? [game.state.city, ...Object.keys(game.state.offices)] : [];
@@ -131,7 +148,7 @@
 	</a>
 </header>
 
-{#if latest && Date.now() - latest.t < 10 * 60_000 && !path.startsWith('/express')}
+{#if latest && latest.id === shownId && !path.startsWith('/express')}
 	<aside aria-label="Latest from the office"><a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
 {/if}
 
