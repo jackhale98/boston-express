@@ -35,7 +35,7 @@ export interface RouteSchedule {
 			 * also list each train's departure from the first stop (x: weekday, saturday, sunday; minutes after
 			 * the service day's midnight), since they run to the clock, not every few minutes.
 			 */
-			c: { s: string[]; t: number[]; x?: number[][] }[];
+			c: { s: string[]; t: number[]; w?: number; x?: number[][] }[];
 			/** Minutes between departures from each station, per band; 0 when nothing leaves then. */
 			h: Record<string, number[]>;
 			/** First and last departures from each station, minutes after the service day's midnight (may pass 1440): weekday, saturday, sunday; -1 when none. */
@@ -110,8 +110,21 @@ export function headway(routeId: string, from: string, to: string, band: number)
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	if (!hit) return null;
-	const h = hit.d.h[from];
-	return h ? (h[band] ?? null) : null;
+	const h = hit.d.h[from]?.[band];
+	if (h === undefined || h === null) return null;
+	if (!h) return 0;
+	// Of the trains leaving this station this way, the share that goes on to the other: on a branching line,
+	// only the branch's own trains count. (Stopping orders the timetable left out count as going everywhere.)
+	let all = 0;
+	let going = 0;
+	for (const c of hit.d.c) {
+		const i = c.s.indexOf(from);
+		if (i < 0 || i === c.s.length - 1) continue;
+		const w = c.w ?? 1;
+		all += w;
+		if (c.s.indexOf(to, i + 1) > i) going += w;
+	}
+	return all && going ? h * (all / going) : h;
 }
 
 /** First and last departures (ms) of a route from a station toward another on the service day of a moment, or null if unknown or none. */

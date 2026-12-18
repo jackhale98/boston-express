@@ -151,7 +151,7 @@ function system(name: string): System {
 	};
 }
 
-type RouteOut = { pace: number[]; d: Record<string, { c: { s: string[]; t: number[]; x?: number[][] }[]; h: Record<string, number[]>; e: Record<string, number[]> }> };
+type RouteOut = { pace: number[]; d: Record<string, { c: { s: string[]; t: number[]; w: number; x?: number[][] }[]; h: Record<string, number[]>; e: Record<string, number[]> }> };
 
 async function read(dir: string, sysName: string, out: Record<string, RouteOut>, used: Record<string, Record<Day, string>>) {
 	const sys = system(sysName);
@@ -225,7 +225,7 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 			}
 			const sorted = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
 			const total = dts.length;
-			const c: { s: string[]; t: number[] }[] = [];
+			const c: { s: string[]; t: number[]; w: number; x?: number[][] }[] = [];
 			const clock = timed.has(route);
 			sorted.forEach(([k, g], i) => {
 				// The usual stopping orders; a railroad's every one, since each train is kept to its time.
@@ -234,7 +234,8 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 				const mid = g.filter((t) => t.days.includes('weekday') && bandOf('weekday', t.dep[0]) === MIDDAY);
 				const use = mid.length >= 2 ? mid : g;
 				const stations = g[0].stations;
-				const chain: { s: string[]; t: number[]; x?: number[][] } = { s: stations.map(sys.stop), t: stations.map((_, j) => median(use.map((t) => t.arr[j] - t.dep[0]))) };
+				// w: how many of the line's trains run this way, so a branch's wait counts only its own trains.
+				const chain: { s: string[]; t: number[]; w: number; x?: number[][] } = { s: stations.map(sys.stop), t: stations.map((_, j) => median(use.map((t) => t.arr[j] - t.dep[0]))), w: g.length };
 				// Each train's departure from the first stop, minutes after the service day's midnight, per day.
 				if (clock) chain.x = DAYS.map((day) => g.filter((t) => t.days.includes(day)).map((t) => Math.round(t.dep[0] / 60)).sort((a, b) => a - b));
 				c.push(chain);

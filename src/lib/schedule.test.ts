@@ -16,7 +16,7 @@ describe('the real timetable', () => {
 	it('is read from the feed: run times, how often each line comes, first and last trains', () => {
 		expect(Object.keys(built.r).sort()).toEqual(['77', 'CR-Test', 'Red']); // the local bus is left out
 		const red = built.r.Red.d['0'];
-		expect(red.c[0]).toEqual({ s: ['place-a', 'place-b', 'place-c'], t: [0, 180, 420] });
+		expect(red.c[0]).toMatchObject({ s: ['place-a', 'place-b', 'place-c'], t: [0, 180, 420] });
 		expect(red.h['place-a']).toEqual([6, 6, 6, 6, 6, 12, 10, 15, 0, 0]);
 		expect(built.r.Red.pace[1]).toBe(1.1); // the morning rush runs slower
 		expect(red.e['place-a'].slice(0, 2)).toEqual([300, 1464]); // 5:00 am to 12:24 am
@@ -59,5 +59,29 @@ describe('the real timetable', () => {
 		// The 11:50 pm still counts from 11:40.
 		expect(new Date(nextTrain('CR-Test', 'place-x', 'place-y', at('2026-12-16T23:40:00-05:00'))!.dep).toISOString()).toBe('2026-12-17T04:50:00.000Z');
 		expect(nextTrain('Red', 'place-a', 'place-b', at('2026-12-16T07:00:00-05:00'))).toBeNull(); // the subway comes every few minutes
+	});
+
+	it("counts only a branch's own trains in the wait for it", () => {
+		useSchedule({
+			...built,
+			r: {
+				Fork: {
+					pace: [],
+					d: {
+						'0': {
+							c: [
+								{ s: ['t', 'j', 'ash'], t: [0, 60, 120], w: 30 },
+								{ s: ['t', 'j', 'brn'], t: [0, 60, 180], w: 10 }
+							],
+							h: { t: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3] },
+							e: {}
+						}
+					}
+				}
+			}
+		});
+		expect(headway('Fork', 't', 'j', MIDDAY)).toBe(3); // every train
+		expect(headway('Fork', 't', 'ash', MIDDAY)).toBe(4); // three in four
+		expect(headway('Fork', 't', 'brn', MIDDAY)).toBe(12); // one in four
 	});
 });
