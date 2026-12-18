@@ -45,6 +45,7 @@
 		type Allowance
 	} from '#lib/game/engine.ts';
 	import { chanceWords, missChance } from '#lib/game/delays.ts';
+	import { nextTrains } from '#lib/nextTrains.svelte.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
@@ -447,16 +448,18 @@
 	const misses = new Map<string, ReturnType<typeof chanceWords>>();
 	function missOf(o: Way, c: Contract) {
 		const spare = windowOn(c, o) + (allowed?.minutes ?? 0) - o.minutes;
-		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}`;
+		// The live next trains, as they come in: a new set of predictions works the chance out again.
+		const first = nextTrains(o.legs[0]);
+		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}|${first?.at ?? 0}`;
 		let w = misses.get(k);
 		if (!w) {
 			if (misses.size > 200) misses.clear();
-			misses.set(k, (w = chanceWords(chanceOf(o, spare))));
+			misses.set(k, (w = chanceWords(chanceOf(o, spare, first?.times))));
 		}
 		return w;
 	}
 	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run. */
-	function chanceOf(o: Way, spare: number): number {
+	function chanceOf(o: Way, spare: number, first?: number[]): number {
 		const handling = handlingMinutes(s?.upgrades.porters ?? 0);
 		const snow = conds.some((x) => x.id === 'snow');
 		const delayed = new Set(live.alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes));
@@ -466,7 +469,8 @@
 			economy: o.service === 'economy',
 			priority: o.service === 'priority',
 			snow,
-			delayed
+			delayed,
+			first
 		});
 		// Past tonight's last connection it waits for the morning: that alone decides it.
 		return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;

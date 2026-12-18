@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearSchedules, type Schedule, useSchedule } from '../schedule';
-import { emptyStats, foldDay, missChance, chanceWords, useDelayStats, RUN_EDGES, GAP_EDGES } from './delays';
+import { emptyStats, foldDay, missChance, chanceWords, runningNow, useDelayStats, useRunning, RUN_EDGES, GAP_EDGES } from './delays';
 import type { Leg } from './routing';
 
 // The made-up feed: the Red Line A-B-C every 6 minutes on weekdays, 7 minutes end to end at midday.
@@ -13,6 +13,7 @@ const at = (iso: string) => Date.parse(iso);
 afterEach(() => {
 	clearSchedules();
 	useDelayStats(emptyStats());
+	useRunning(null);
 });
 
 const leg: Leg = {
@@ -78,5 +79,38 @@ describe('measured delays', () => {
 		expect(missChance(o, 30, { at: now, handling: 3 })).toBeLessThan(rough);
 		expect(chanceWords(0.01).text).toBe('Almost sure of full pay');
 		expect(chanceWords(0.4)).toEqual({ text: '40% chance of missing full pay', level: 2 });
+	});
+
+	it('takes the first train from the live predictions when it has them', () => {
+		useSchedule(built);
+		const now = at('2026-12-16T12:00:00-05:00');
+		const o = { legs: [leg], minutes: 11 };
+		useDelayStats(foldDay(emptyStats(), '2026-12-16', day(6, 1)));
+		// A train predicted a minute away makes a tight run likely; the next one nine minutes off makes it a long shot.
+		const soon = missChance(o, 1, { at: now, handling: 3, first: [now + 60_000, now + 7 * 60_000] });
+		const late = missChance(o, 1, { at: now, handling: 3, first: [now + 9 * 60_000, now + 15 * 60_000] });
+		expect(soon).toBeLessThan(0.3);
+		expect(late).toBeGreaterThan(0.7);
+	});
+
+	it("leans on how a line has run in the last hour, and on a posted delay only where the hour hasn't been seen", () => {
+		useSchedule(built);
+		const now = at('2026-12-16T12:00:00-05:00');
+		const o = { legs: [leg], minutes: 11 };
+		useDelayStats(foldDay(emptyStats(), '2026-12-16', day(6, 1)));
+		const usual = missChance(o, 4, { at: now, handling: 3 });
+		// The last hour's trips ran half as long again as the timetable.
+		const hour = day(6, 1.5).map((t) => ({ ...t, stops: t.stops.map(([st, x]) => [st, x + 3600] as [string, number]) }));
+		const lines = runningNow(hour, at('2026-12-16T12:30:00-05:00'));
+		expect(lines['Red|0'].r).toBeGreaterThan(1.3);
+		useRunning(lines);
+		const slow = missChance(o, 4, { at: now, handling: 3 });
+		expect(slow).toBeGreaterThan(usual + 0.2);
+		// Running normally in the last hour: a posted delay changes nothing.
+		useRunning(runningNow(day(6, 1).map((t) => ({ ...t, stops: t.stops.map(([st, x]) => [st, x + 3600] as [string, number]) })), at('2026-12-16T12:30:00-05:00')));
+		expect(missChance(o, 4, { at: now, handling: 3, delayed: new Set(['Red']) })).toBeCloseTo(usual, 1);
+		// Nothing seen in the last hour: the posted delay counts.
+		useRunning(null);
+		expect(missChance(o, 4, { at: now, handling: 3, delayed: new Set(['Red']) })).toBeGreaterThan(usual);
 	});
 });

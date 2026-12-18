@@ -62,6 +62,13 @@ export async function fetchStats(cityId = 'boston'): Promise<unknown> {
 	return res.json();
 }
 
+/** How each line has run in the last hour (the Dispatcher works it out once a minute). */
+export async function fetchRunning(cityId = 'boston'): Promise<{ at: number; lines: Record<string, { r: number; n: number }> }> {
+	const res = await fetch(`${SERVER_URL}/running?city=${encodeURIComponent(cityId)}`);
+	if (!res.ok) throw new Error(`Dispatcher ${res.status}`);
+	return res.json();
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const headers = new Headers(init.headers);
 	if (server.player) headers.set('authorization', `Bearer ${server.player.id}.${server.player.secret}`);

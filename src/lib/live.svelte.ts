@@ -3,8 +3,8 @@
 import type { Alert, DataPrint, FerryService, LiveSnapshot, Vehicle } from './feed';
 import { network } from './network.svelte';
 import { city } from './city.svelte';
-import { fetchLive, fetchStats, SERVER_URL } from './dispatcher.svelte';
-import { useDelayStats, type DelayStats } from './game/delays';
+import { fetchLive, fetchRunning, fetchStats, SERVER_URL } from './dispatcher.svelte';
+import { useDelayStats, useRunning, type DelayStats } from './game/delays';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 
 export type { Alert, Carriage, FerryService, Vehicle } from './feed';
@@ -125,6 +125,24 @@ class Live {
 		}
 	}
 
+	private runningFor = '';
+	private runningAt = 0;
+	/** Each line's last hour, once a minute: what the job cards' chances lean on for how lines run now. */
+	private async loadRunning(id: string) {
+		if (this.runningFor === id && Date.now() - this.runningAt < 60_000) return;
+		if (this.runningFor !== id) useRunning(null);
+		this.runningFor = id;
+		this.runningAt = Date.now();
+		try {
+			const r = await fetchRunning(id);
+			if (id !== city.id) return;
+			// Older than a few minutes (the Dispatcher stalled) is no longer how lines run now.
+			useRunning(Date.now() - r.at < 5 * 60_000 ? r.lines : null);
+		} catch {
+			useRunning(null);
+		}
+	}
+
 	async refresh() {
 		const net = network.net;
 		const id = city.id;
@@ -145,6 +163,7 @@ class Live {
 		// The Dispatcher moved to newer network or timetable files: load the same ones.
 		if (snap.data) network.follow(snap.data);
 		this.loadStats(id);
+		this.loadRunning(id);
 		for (const fn of this.listeners) fn();
 	}
 }
