@@ -37,6 +37,8 @@ export interface Contract {
 	open?: [number, number];
 	/** One load of a long contract: the booking's id. */
 	booking?: string;
+	/** A messenger job: the player carries it on their own trip, checking in at both ends (messenger.ts). */
+	carry?: true;
 }
 
 /**
@@ -116,6 +118,8 @@ export interface Shipment {
 	service?: Service;
 	track?: Track; // last on-track status, so a slip to late is announced once
 	cracks?: number; // fragile goods: transfers survived
+	/** A messenger job: waiting for the player at the first station, or riding with them. */
+	carry?: { stage: 'pickup' | 'riding'; startedAt?: number; deadline: number };
 	/** Minutes to spare over the trip, one point a minute: [minutes since it was taken, minutes to spare]. */
 	margin?: [number, number][];
 	payout?: number;
@@ -302,6 +306,8 @@ export type GameEvent = (
 	| { type: 'drop-mail'; id: string }
 	/** Sign one of this week's long contracts in the city being played. */
 	| { type: 'sign-booking'; offer: BookingOffer }
+	/** The player checked in at a station for a messenger job: picking it up, or handing it over. */
+	| { type: 'check-in'; shipmentId: string; station: string }
 	| { type: 'open-branch'; station: string }
 	| { type: 'close-branch'; station: string }
 	/** Open an office in another city, where the company starts on that city's first charter. */

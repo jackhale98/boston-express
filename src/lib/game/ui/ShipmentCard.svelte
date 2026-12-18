@@ -3,6 +3,8 @@
 	// One waybill: where every crate is right now, whether it will make its window, and what to do.
 	import { live } from '../../live.svelte';
 	import { network } from '../../network.svelte';
+	import { passport } from '../../passport.svelte';
+	import { cargoTitle } from '../engine/messenger';
 	import { game } from '../store.svelte';
 	import { activeMinutes, CARGO, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
@@ -37,6 +39,35 @@
 		const now = after?.shipments.find((x) => x.id === sh.id);
 		return now ? Math.max(0, now.tariff - sh.tariff) : null;
 	});
+	// A messenger job: the player's own check-ins move it (engine/messenger.ts).
+	const carryAt = $derived(sh.carry ? (sh.carry.stage === 'pickup' ? sh.contract.from : sh.contract.to) : null);
+	const carryLeft = $derived.by(() => {
+		void now;
+		if (!sh.carry) return 0;
+		return sh.carry.stage === 'pickup'
+			? Math.max(0, Math.round((sh.carry.deadline - now) / 60_000))
+			: Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
+	});
+	let checking = $state(false);
+	let checkNote = $state('');
+	async function checkInHere() {
+		if (!carryAt) return;
+		checking = true;
+		checkNote = '';
+		try {
+			const r = await passport.reach(net, carryAt);
+			if (!r.ok) {
+				checkNote = `Your phone puts you about ${r.distanceKm < 1 ? `${Math.round(r.distanceKm * 100) * 10} m` : `${r.distanceKm.toFixed(1)} km`} from ${name(carryAt)}. Check in on the platform or at the entrance.`;
+				return;
+			}
+			if (game.dispatch({ type: 'check-in', shipmentId: sh.id, station: carryAt })) passport.stamp(carryAt);
+			else checkNote = game.message;
+		} catch (e) {
+			checkNote = (e as GeolocationPositionError).code === 1 ? 'Location permission was declined.' : 'Your location is unavailable right now. Try again in a moment.';
+		} finally {
+			checking = false;
+		}
+	}
 	function tryReroute() {
 		rerouteNote = game.dispatch({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes })
 			? ''
@@ -47,13 +78,28 @@
 <article class="waybill {statusClass}">
 	<header>
 		<CargoIcon kind={sh.contract.kind} size={30} />
-		<h3>{sh.contract.crates} {sh.contract.goods}</h3>
+		<h3>{cargoTitle(sh.contract)}</h3>
 		<span class="small muted">{CARGO[sh.contract.kind].label}{sh.service && sh.service !== 'standard' ? `, ${SERVICE[sh.service].name.toLowerCase()}` : ''}</span>
 	</header>
 	<p class="trip">
 		<a class="stn" href="#/station/{sh.contract.from}">{name(sh.contract.from)}</a> to <b><a class="stn" href="#/station/{sh.contract.to}">{name(sh.contract.to)}</a></b>{#if sh.contract.via}, dropping first at <a class="stn" href="#/station/{sh.contract.via}">{name(sh.contract.via)}</a>{/if}.
 		{#if client}<span class="muted">For {client.name}.</span>{/if}
 	</p>
+
+	{#if sh.carry && carryAt}
+		<div class="carry-box">
+			{#if sh.carry.stage === 'pickup'}
+				<p><b>Waiting for you at {name(carryAt)}.</b> <span class="small">Pick it up within {carryLeft} min; the {sh.window} min start when you check in.</span></p>
+			{:else}
+				<p>
+					<b>With you, bound for {name(carryAt)}.</b>
+					<span class="small">{carryLeft >= 0 ? `${carryLeft} of ${sh.window} min left.` : `${-carryLeft} min over; it still pays, a little less each minute.`}</span>
+				</p>
+			{/if}
+			<button class="btn primary" onclick={checkInHere} disabled={checking}>{checking ? 'Finding you…' : `Check in at ${name(carryAt)}`}</button>
+			{#if checkNote}<p class="small note" role="status">{checkNote}</p>{/if}
+		</div>
+	{/if}
 
 	{#if p}
 		<p class="track {p.status}" role="status">
@@ -73,7 +119,7 @@
 	<MarginChart points={sh.margin ?? []} size="card" />
 
 	<!-- The route as a row of stations, with each lot marked where it is. -->
-	{#if route.length > 1}
+	{#if route.length > 1 && !sh.carry}
 		<div class="strip" role="img" aria-label="Route progress: {lots.map((x) => x.w.text).join('. ')}">
 			<div class="rail"></div>
 			{#each route as st, i (st + i)}
@@ -86,7 +132,7 @@
 		<div class="ends small muted"><a class="stn" href="#/station/{route[0]}">{name(route[0])}</a><a class="stn" href="#/station/{route[route.length - 1]}">{name(route[route.length - 1])}</a></div>
 	{/if}
 
-	<ul class="lots">
+	<ul class="lots" hidden={!!sh.carry}>
 		{#each lots as { lot, w } (lot.id)}
 			<li>
 				<span>{lots.length > 1 ? `${lot.crates} crates: ` : ''}{w.text}.{#if w.next && lot.state === 'riding'}{' '}Next stop {w.next}{w.stopsLeft > 1 ? `, ${w.stopsLeft} stops to go` : ''}.{/if}</span>
@@ -107,6 +153,16 @@
 </article>
 
 <style>
+	.carry-box {
+		margin: 8px 0;
+	}
+	.carry-box p {
+		margin: 0 0 8px;
+	}
+	.note {
+		color: var(--oxblood);
+		font-weight: 600;
+	}
 	.reroute-note {
 		margin: 8px 0 0;
 		color: var(--oxblood);

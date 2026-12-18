@@ -14,6 +14,7 @@ import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
 import { authorizeAccept, authorizeBooking, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
 import { newGame } from './save.ts';
+import { START_WITHIN_MIN, carrying, checkIn, dropStaleCarries } from './messenger.ts';
 
 export { GameError };
 
@@ -29,7 +30,19 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const city = ctx.city;
 			const tier = tierIn(s, city);
 			if (tier < 0) throw new GameError(`Open an office in ${city.name} to take work there.`);
-			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
+			// The player's own messenger job doesn't take a place in the depot: they carry it.
+			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail' && !x.carry).length;
+			if (c.carry) {
+				if (carrying(s)) throw new GameError('You’re already carrying something. Deliver it first.');
+				if (c.day !== dayOf(ctx.now)) throw new GameError('That job was for another day.');
+				startShipment(s, ctx, c, option, 0, conditions(ctx.now, alerts), alerts);
+				const sh = s.shipments[0];
+				sh.carry = { stage: 'pickup', deadline: ctx.now + START_WITHIN_MIN * 60_000 };
+				for (const lot of sh.lots) lot.state = 'waiting';
+				s.taken.push(c.id);
+				log(s, ctx, 'took', `Took ${c.goods} to carry yourself: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Check in at ${name(ctx, c.from)} to pick it up.`, sh.id);
+				break;
+			}
 			const needs = kindTier(city, c.kind);
 			if (needs < 0) throw new GameError(`No one ships ${CARGO[c.kind].label.toLowerCase()} in ${city.name}.`);
 			if (needs > tier) throw new GameError(`${CARGO[c.kind].label} needs the ${city.ladder[needs].name} charter.`);
@@ -120,6 +133,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'drop-mail':
 			s.mail = s.mail.filter((m) => m.id !== ev.id);
 			break;
+		case 'check-in':
+			checkIn(s, ctx, ev.shipmentId, ev.station);
+			break;
 		case 'open-branch': {
 			const st = ctx.net.stations[ev.station];
 			if (!st) throw new GameError('No such station.');
@@ -165,6 +181,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		}
 		case 'tick':
 			tick(s, ev.vehicles, ev.alerts, ctx);
+			dropStaleCarries(s, ctx);
 			break;
 	}
 	// Medals, milestones and the best week only move when the ledger or the company does.

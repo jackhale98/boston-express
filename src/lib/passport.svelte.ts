@@ -8,6 +8,11 @@ import { mergeBooks, type Book, type Stamp } from './book';
 export type { Stamp };
 
 const KEY = 'bx.passport';
+
+/** The lines whose stations take a stamp: every railway and every ferry. Bus stops have none. */
+export function stampRoutes(net: Network): Set<string> {
+	return new Set(net.routes.filter((r) => isRail(r.mode) || r.mode === 'ferry').map((r) => r.id));
+}
 export const CHECKIN_RADIUS_KM = 0.15;
 
 class Passport {
@@ -60,13 +65,22 @@ class Passport {
 		});
 	}
 
+	/** How far the device is from one station (a messenger job's pickup, say), and whether that is close enough to check in. */
+	async reach(net: Network, station: string): Promise<{ ok: boolean; distanceKm: number; accuracyKm: number }> {
+		const pos = await this.fix();
+		const s = net.stations[station];
+		const d = s ? haversineKm(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon) : Infinity;
+		const accuracyKm = pos.coords.accuracy / 1000;
+		return { ok: d <= CHECKIN_RADIUS_KM + Math.min(accuracyKm, 0.5), distanceKm: d, accuracyKm };
+	}
+
 	/** Find the station within reach of the device's current position. */
 	async locate(net: Network): Promise<{ station: string | null; nearest: string | null; distanceKm: number; accuracyKm: number }> {
 		const pos = await this.fix();
 		let best: string | null = null;
 		let bestD = Infinity;
-		// Stamps are for rail stations: ferry landings and bus terminals have none.
-		const rail = new Set(net.routes.filter((r) => isRail(r.mode)).map((r) => r.id));
+		// Stamps are for stations and ferry landings: bus stops have none.
+		const rail = stampRoutes(net);
 		for (const s of Object.values(net.stations)) {
 			if (!s.routes.some((r) => rail.has(r))) continue;
 			const d = haversineKm(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon);

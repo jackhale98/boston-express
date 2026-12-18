@@ -7,6 +7,7 @@ import { UPGRADES } from './tuning.ts';
 import { GameError } from './errors.ts';
 import { optionsForContract } from './planning.ts';
 import { loadFromState } from './bookings.ts';
+import { isMessengerId, messengerJob } from './messenger.ts';
 import { dayOf } from './clock.ts';
 import type { AlertView, BookingOffer, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
 import type { RouteOption } from '../routing.ts';
@@ -25,6 +26,7 @@ export const PLAYER_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['
 	'sign-mail',
 	'drop-mail',
 	'sign-booking',
+	'check-in',
 	'open-branch',
 	'close-branch',
 	'open-office',
@@ -52,7 +54,14 @@ export function authorizeAccept(
 	const a = ctx.authority;
 	if (!a) return { contract: ev.contract, option: ev.option, alerts: ev.alerts ?? [] };
 	// A long contract's next load is the company's own to take: the server rebuilds it from the save.
-	const contract = typeof ev.contract?.id === 'string' ? (a.contract(ev.contract.id) ?? loadFromState(s, ev.contract.id, dayOf(ctx.now))) : undefined;
+	// So is a messenger job: it is worked out from the day and the trip, which the server can do too.
+	const id = ev.contract?.id;
+	const contract =
+		typeof id !== 'string'
+			? undefined
+			: isMessengerId(id)
+				? messengerJob(ctx.net, ctx.graph, id)
+				: (a.contract(id) ?? loadFromState(s, id, dayOf(ctx.now)));
 	if (!contract) throw new GameError('That job is no longer on the board.');
 	if (!Array.isArray(ev.option?.legs)) throw new GameError('Plan the job again.');
 	const want = optionKey(ev.option);

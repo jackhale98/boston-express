@@ -12,6 +12,8 @@
 	import MarginChart from '#lib/game/ui/MarginChart.svelte';
 	import RouteLadder from '#lib/components/RouteLadder.svelte';
 	import StationPicker from '#lib/components/StationPicker.svelte';
+	import MessengerDesk from '#lib/game/ui/MessengerDesk.svelte';
+	import { cargoTitle } from '#lib/game/engine/messenger.ts';
 	import CargoIcon from '#lib/game/ui/CargoIcon.svelte';
 	import {
 		basePay,
@@ -315,6 +317,7 @@
 	/** Where the goods are now, in a few words, for the in-transit list. */
 	function whereWords(sh: (typeof active)[number]) {
 		void now;
+		if (sh.carry) return sh.carry.stage === 'pickup' ? `Pick it up at ${name(sh.contract.from)}` : 'With you';
 		const lot = sh.lots.find((l) => l.state !== 'delivered');
 		if (!lot) return `Delivered to ${name(sh.contract.to)}`;
 		if (lot.state === 'waiting' || lot.state === 'handling') return `Waiting at ${name(lot.at)}`;
@@ -323,6 +326,11 @@
 	}
 	/** How long until it is delivered, in a few words. */
 	function toGoWords(sh: (typeof active)[number]) {
+		if (sh.carry) {
+			if (sh.carry.stage === 'pickup') return `${Math.max(0, Math.round((sh.carry.deadline - now) / 60_000))} min to pick up`;
+			const left = Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
+			return left >= 0 ? `${left} min left` : `${-left} min over`;
+		}
 		const p = projections.get(sh.id);
 		if (!p) return '';
 		if (p.status === 'night') return 'Moves in the morning';
@@ -534,7 +542,7 @@
 								<span class="flag" aria-hidden="true"></span>
 								<CargoIcon kind={sh.contract.kind} size={26} />
 								<span class="what">
-									<b>{sh.contract.crates} {sh.contract.goods}</b>
+									<b>{cargoTitle(sh.contract)}</b>
 									<span class="small">To {name(sh.contract.to)}</span>
 									<span class="small muted">{whereWords(sh)}</span>
 								</span>
@@ -548,7 +556,7 @@
 					{/each}
 				</ul>
 			{/if}
-			<dialog bind:this={sheet} class="sheet" onclose={() => (openId = null)} aria-label={opened ? `${opened.contract.crates} ${opened.contract.goods}` : 'Shipment'}>
+			<dialog bind:this={sheet} class="sheet" onclose={() => (openId = null)} aria-label={opened ? cargoTitle(opened.contract) : 'Shipment'}>
 				{#if opened}
 					<div class="sheet-bar">
 						<button class="btn small" onclick={() => (openId = null)}>Close</button>
@@ -591,6 +599,13 @@
 						<p class="small muted">Offices in other cities come with the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter in {home.name}.</p>
 					{/if}
 				</div>
+			{/if}
+			{#if office}
+				<MessengerDesk {name} lines={pickerLines} {payOf} ontaken={() => {
+					tookNote = { id: '', text: 'Taken. Check in at the first station to pick it up.' };
+					clearTimeout(tookTimer);
+					tookTimer = setTimeout(() => (tookNote = null), 6000);
+				}} />
 			{/if}
 			{#each seasons as se (se.id)}
 				<div class="season">

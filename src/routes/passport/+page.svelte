@@ -3,7 +3,7 @@
 	import StationStamp from '#lib/components/StationStamp.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { isCityRail, isRail, network, stripFor } from '#lib/network.svelte.ts';
-	import { passport } from '#lib/passport.svelte.ts';
+	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
 	import { loadNycArt, nycArtLoaded, stationInfo } from '#lib/stationArt.ts';
 
 	const net = $derived(network.net!);
@@ -46,28 +46,41 @@
 	}
 
 	// The book: one page per line, stations in line order.
-	const books = $derived(
-		net.routes
+	// Ferry landings share one page, west to east: the boats are few and their landings fewer.
+	const FERRIES = { id: 'ferries', name: 'Ferry landings', color: '#1d5f7a' };
+	const books = $derived.by(() => {
+		const lines = net.routes
 			.filter((r) => r.id !== 'CR-Foxboro' && isRail(r.mode))
 			.map((r) => {
 				const s = stripFor(net, r.id);
 				const ids = [...s.main, ...s.branches.flatMap((b) => b.stops)];
-				return { r, ids, have: ids.filter((id) => passport.stamps[id]).length };
-			})
-	);
+				return { r: r as { id: string; name: string; color: string }, ids, have: ids.filter((id) => passport.stamps[id]).length };
+			});
+		const boats = new Set(net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id));
+		const landings = Object.values(net.stations)
+			.filter((x) => x.routes.some((r) => boats.has(r)))
+			.sort((a, b) => a.lon - b.lon)
+			.map((x) => x.id);
+		if (landings.length) lines.push({ r: FERRIES, ids: landings, have: landings.filter((id) => passport.stamps[id]).length });
+		return lines;
+	});
 	let page = $state('Red');
 
 	// New York's book goes by borough and neighbourhood: a station is "86 St" on four lines, but only one of
 	// them is on the Upper East Side. Used wherever the network knows its stations' areas.
-	const BOROUGHS = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island', 'Long Island', 'Metro-North'];
+	const BOROUGHS = ['Manhattan', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island', 'Long Island', 'Metro-North', 'Ferry landings'];
 	// Railroad stations beyond the five boroughs go by railroad, and within it by line.
 	const placeOf = (s: (typeof net.stations)[string]) => {
 		if (s.borough) return { borough: s.borough, area: s.area ?? s.borough };
+		// A landing with no railway beside it: the ferries' own page, by route.
+		const boat = net.routes.find((r) => s.routes.includes(r.id) && r.mode === 'ferry');
+		if (boat && !s.routes.some((r) => net.routes.find((x) => x.id === r && isRail(x.mode)))) return { borough: 'Ferry landings', area: boat.name };
 		const line = net.routes.find((r) => s.routes.includes(r.id) && r.mode === 'commuter');
 		if (!line) return null;
 		return { borough: s.id.startsWith('nyc:LI') ? 'Long Island' : 'Metro-North', area: line.name.replace(/^(LIRR|Metro-North) /, '') };
 	};
-	const railIds = $derived(new Set(net.routes.filter((r) => isRail(r.mode)).map((r) => r.id)));
+	const railIds = $derived(stampRoutes(net));
+	const ferryIds = $derived(new Set(net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id)));
 	const byArea = $derived(Object.values(net.stations).some((s) => s.borough));
 	const boroughs = $derived.by(() => {
 		if (!byArea) return [];
@@ -116,7 +129,8 @@
 		const rs = net.routes.filter((x) => net.stations[id]?.routes.includes(x.id));
 		return (rs.find((x) => isCityRail(x.mode)) ?? rs.find((x) => isRail(x.mode)) ?? rs[0])?.color ?? '#7d2121';
 	};
-	const lineName = (id: string) => net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? '';
+	const lineName = (id: string) =>
+		net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? (net.stations[id]?.routes.some((r) => ferryIds.has(r)) ? 'Ferry' : '');
 </script>
 
 <section class="pad">
@@ -222,7 +236,7 @@
 	<div class="tabs" role="tablist" aria-label="Choose a line">
 		{#each books as b (b.r.id)}
 			<button role="tab" aria-selected={page === b.r.id} onclick={() => (page = b.r.id)} title={b.r.name}>
-				<Chip id={b.r.id} link={false} />
+				{#if b.r.id === FERRIES.id}<b class="boats">Boats</b>{:else}<Chip id={b.r.id} link={false} />{/if}
 				<span class="num small">{b.have}/{b.ids.length}</span>
 			</button>
 		{/each}
@@ -252,6 +266,9 @@
 <style>
 	.pad {
 		padding: 16px;
+	}
+	.boats {
+		font-family: var(--display);
 	}
 	.checkin {
 		padding: 12px 0;

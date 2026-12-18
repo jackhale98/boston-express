@@ -35,6 +35,8 @@ export const LOG_CODES = {
 	'booking-signed': 'info',
 	'booking-done': 'good',
 	'booking-lapsed': 'bad',
+	'carry-started': 'info',
+	'carry-dropped': 'bad',
 	medal: 'good',
 	history: 'good',
 	'delivered-late': 'warn',

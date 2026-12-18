@@ -349,7 +349,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 
 	for (const sh of s.shipments) {
 		// Each city's trains move only that city's cargo.
-		if (sh.status !== 'active' || !inCity(s, sh, ctx)) continue;
+		// A messenger job moves with the player, not the trains (messenger.ts).
+		if (sh.status !== 'active' || sh.carry || !inCity(s, sh, ctx)) continue;
 		let strandedBy: string | undefined;
 		const heavy = sh.contract.kind === 'heavy';
 		for (const lot of [...sh.lots]) {
@@ -498,7 +499,7 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 export function catchUp(s: GameState, ctx: Ctx) {
 	spawnMail(s, ctx);
 	for (const sh of s.shipments) {
-		if (sh.status !== 'active' || sh.stranded || !inCity(s, sh, ctx)) continue;
+		if (sh.status !== 'active' || sh.carry || sh.stranded || !inCity(s, sh, ctx)) continue;
 		const handling = changeMinutes(s, sh) * (sh.service === 'economy' ? 2 : 1);
 		for (const lot of sh.lots) {
 			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);

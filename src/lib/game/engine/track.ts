@@ -164,7 +164,7 @@ export function recordMargin(sh: Shipment, now: number, p: Pick<Projection, 'sta
 }
 
 export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<string, VehicleView>, alerts: AlertView[]) {
-	if (sh.status !== 'active') return;
+	if (sh.status !== 'active' || sh.carry) return;
 	const p = projection(s, sh, ctx.now, vehicles);
 	const was = sh.track;
 	sh.track = p.status;
