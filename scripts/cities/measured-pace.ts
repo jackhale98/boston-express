@@ -7,7 +7,7 @@
 //   node scripts/cities/measured-pace.ts <city> <schedule.json> [dispatcher url]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BANDS } from '../../src/lib/schedule.ts';
-import { RUN_EDGES, type DelayStats } from '../../src/lib/game/delays.ts';
+import { RUN_EDGES, STATS_VERSION, type DelayStats } from '../../src/lib/game/delays.ts';
 
 const [CITY, FILE, URL_ = 'https://boston-express.fonur.workers.dev'] = process.argv.slice(2);
 if (!CITY || !FILE) throw new Error('usage: measured-pace.ts <city> <schedule.json> [dispatcher url]');
@@ -16,6 +16,11 @@ const MIN = 60;
 const res = await fetch(`${URL_}/stats?city=${CITY}`, { signal: AbortSignal.timeout(30_000) });
 if (!res.ok) throw new Error(`stats answered ${res.status}`);
 const stats = (await res.json()) as DelayStats;
+// A table folded an older way (the Dispatcher not yet updated) leaves the timetable's pace as it is.
+if (stats.v !== STATS_VERSION) {
+	console.log(`${CITY}: the Dispatcher's table is version ${stats.v}, not ${STATS_VERSION}; pace unchanged`);
+	process.exit(0);
+}
 const sched = JSON.parse(readFileSync(FILE, 'utf8')) as { r: Record<string, { pace: number[]; m?: number[] }> };
 
 /** The median of a histogram of ratios: the middle of the bin where half the trips are counted. */
