@@ -137,7 +137,7 @@ At this size that is roughly 800,000 writes a month, under 2% of the included 50
 
 ### Accounts across devices
 
-A company is still created anonymously on its first device. Passkeys and link codes only let more devices join it (`worker/src/accounts.ts`, tested against a software authenticator). Each joined device gets its own secret in the `sessions` table, so signing in elsewhere never logs another device out. Passkeys live in the `passkeys` table (credential id, COSE public key, counter, whether the passkey is synced by a password manager). Challenges and link codes are kept for minutes in the Durable Object's own storage and can be used once. The relying party is the page's host, so passkeys are tied to `jackhale98.github.io`; moving to another domain would need everyone to add a passkey again.
+A company is still created anonymously on its first device. Passkeys and link codes only let more devices join it (`worker/src/accounts.ts`, tested against a software authenticator). Each joined device gets its own secret in the `sessions` table, so signing in elsewhere never logs another device out. Passkeys live in the `passkeys` table (credential id, COSE public key, counter, whether the passkey is synced by a password manager). Challenges and link codes are kept for minutes in the Durable Object's own storage and can be used once. The relying party is the page's host, so passkeys are tied to `standclear.org`; moving to another domain would need everyone to add a passkey again.
 
 ### Sync protocol
 

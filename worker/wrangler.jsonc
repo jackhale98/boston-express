@@ -22,7 +22,7 @@
 	// Watchdog only: the Dispatcher's own alarm does the real work every TICK_SECONDS.
 	"triggers": { "crons": ["*/5 * * * *"] },
 	"vars": {
-		"ALLOWED_ORIGINS": "https://jackhale98.github.io,https://standclear.org,https://www.standclear.org,https://stand-clear.fonur.workers.dev,http://localhost:5173,http://localhost:4173",
+		"ALLOWED_ORIGINS": "https://standclear.org,https://www.standclear.org,https://stand-clear.fonur.workers.dev,http://localhost:5173,http://localhost:4173",
 		"TICK_SECONDS": "15",
 		"VAPID_SUBJECT": "https://github.com/jackhale98/boston-express"
 	}

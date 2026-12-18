@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Deploy
 
 on:
   push:
@@ -15,25 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The old address (jackhale98.github.io/boston-express) is retired: it serves only a page that sends
+  # visitors on to standclear.org and a service worker that uninstalls the old app (retired/).
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-        env:
-          BASE_PATH: /${{ github.event.repository.name }}
-          # Optional. Without it the app polls within the MBTA's keyless limit.
-          # The Dispatcher Worker's URL (repository variable). Empty keeps the app calling the MBTA directly.
-          VITE_SERVER_URL: ${{ vars.SERVER_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: build
+          path: retired
 
   deploy:
     needs: build

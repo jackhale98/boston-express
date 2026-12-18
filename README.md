@@ -2,7 +2,7 @@
 
 A slow freight game played on Boston's real trains, with a live board, a station ticket book and an almanac of the MBTA. An installable web app on GitHub Pages, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
 
-**Play:** https://standclear.org/ (first-time visitors see the front page at `/welcome/`). The old address, https://jackhale98.github.io/boston-express/, is being retired.
+**Play:** https://standclear.org/ (first-time visitors see the front page at `/welcome/`). The old address, https://jackhale98.github.io/boston-express/, is retired: it sends visitors to standclear.org and uninstalls the old app.
 
 ## What's in it
 
