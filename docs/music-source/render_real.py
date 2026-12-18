@@ -107,7 +107,9 @@ def perc(d, pattern):
 
 INST = {
     'piano':  Inst(piano_regions(), 'damped', release=0.35, gain=1.0),
-    'violin': Inst(by_name('VSCO-2-CE/Strings/Solo Violin/Arco Vib', r'_([pf])\.wav', 0), 'sustain', 0.35, gain=1.0, lead=0.15),
+    # The violin's layers are named p and f; layers are picked in sorted order, soft first, so p must sort before f.
+    # (Sorted as letters, f came first: soft answers played the loud samples and the loud lead the soft ones.)
+    'violin': Inst({{'p': '1', 'f': '2'}[k]: v for k, v in by_name('VSCO-2-CE/Strings/Solo Violin/Arco Vib', r'_([pf])\.wav', 0).items()}, 'sustain', 0.35, gain=1.0, lead=0.15),
     'clar':   Inst(by_name('VSCO-2-CE/Woodwinds/Clarinet/susLong', r'_v(\d)_', 12), 'sustain', 0.25, lead=0.15),
     'flute':  Inst(by_name('VSCO-2-CE/Woodwinds/Flute/susvib', r'_v(\d)_', 12), 'sustain', 0.3, lead=0.15),
     # One loudness layer only: the louder layer covers just the lowest notes, so higher ones were stretched far from

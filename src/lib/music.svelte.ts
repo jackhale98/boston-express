@@ -7,7 +7,7 @@
 // 44 MB of memory, so versions not heard for a couple of minutes are let go.
 
 /** Raised whenever the music files are re-recorded (here and in the service worker's cache name). */
-const MUSIC_EDITION = 2;
+const MUSIC_EDITION = 3;
 export const MUSIC_KEY = 'bx.music';
 type Version = 'office' | 'line' | 'ledger';
 const LOOP = 124.8;
