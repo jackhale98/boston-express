@@ -84,4 +84,13 @@ describe('the real timetable', () => {
 		expect(headway('Fork', 't', 'ash', MIDDAY)).toBe(4); // three in four
 		expect(headway('Fork', 't', 'brn', MIDDAY)).toBe(12); // one in four
 	});
+
+	it('names bus stops by the station the network snaps them to', () => {
+		const stop = '9001';
+		const bus = { ...built, r: { Bus: { pace: [], d: { '0': { c: [{ s: [stop, 'p2', 'place-b'], t: [0, 60, 300] }], h: { [stop]: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10] }, e: { [stop]: [300, 1400, -1, -1, -1, -1] } } } } } } as Schedule;
+		useSchedule(bus, { [stop]: 'place-a', 'place-b': 'place-b' });
+		expect(runMinutes('Bus', 'place-a', 'place-b')).toBe(5);
+		expect(headway('Bus', 'place-a', 'place-b', MIDDAY)).toBe(10);
+		expect(runMinutes('Bus', stop, 'place-b')).toBeNull(); // by its own id it is no longer a station
+	});
 });

@@ -52,10 +52,36 @@ export interface Schedule {
 }
 
 const table = new Map<string, RouteSchedule>();
+const mapped = new WeakMap<Schedule, Schedule>();
+/**
+ * The schedule with each stop named as the network names it: the timetable lists every bus stop by its own
+ * id, while the network snaps a bus stop to the station it serves (Boston's 66 stops at "1357", which the
+ * network calls Roxbury Crossing). Where two stops land on one station, the first one counts.
+ */
+export function atStations(s: Schedule, toStation?: Record<string, string>): Schedule {
+	if (!toStation) return s;
+	const hit = mapped.get(s);
+	if (hit) return hit;
+	const at = (id: string) => toStation[id] ?? id;
+	const keyed = <T,>(o: Record<string, T>) => {
+		const out: Record<string, T> = {};
+		for (const [k, v] of Object.entries(o)) if (!(at(k) in out)) out[at(k)] = v;
+		return out;
+	};
+	const r: Record<string, RouteSchedule> = {};
+	for (const [id, rs] of Object.entries(s.r)) {
+		const d: RouteSchedule['d'] = {};
+		for (const [dir, x] of Object.entries(rs.d)) d[dir] = { c: x.c.map((c) => ({ ...c, s: c.s.map(at) })), h: keyed(x.h), e: keyed(x.e) };
+		r[id] = { ...rs, d };
+	}
+	const out = { ...s, r };
+	mapped.set(s, out);
+	return out;
+}
 /** Make a city's schedule the one its routes are timed by (called wherever its network's graph is built). */
-export function useSchedule(s: Schedule | undefined | null) {
+export function useSchedule(s: Schedule | undefined | null, toStation?: Record<string, string>) {
 	if (!s?.r) return;
-	for (const [id, r] of Object.entries(s.r)) table.set(id, r);
+	for (const [id, r] of Object.entries(atStations(s, toStation).r)) table.set(id, r);
 }
 /** For tests: forget every schedule. */
 export function clearSchedules() {

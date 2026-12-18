@@ -134,6 +134,12 @@ function diag(s: GameState) {
 			if (l.onTime) g.ok++;
 		}
 	}
+	const worst = s.ledger
+		.filter((l) => predicted.has(l.contractId))
+		.map((l) => ({ l, over: l.minutes - predicted.get(l.contractId)!.minutes }))
+		.sort((a, b) => b.over - a.over)
+		.slice(0, 8);
+	for (const { l, over } of worst) console.log(`  worst +${Math.round(over)} min: ${l.routes.join('>')} ${l.from}->${l.to}`);
 	for (const [k, g] of [...spareBy].sort()) console.log(`  spare ${k}: ${g.n} jobs, ${Math.round((100 * g.ok) / g.n)}% on time`);
 	for (const [k, g] of by) {
 		const o = [...g.over].sort((a, b) => a - b);

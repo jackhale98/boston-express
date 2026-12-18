@@ -1,7 +1,7 @@
 // Synthetic trains for the simulator: departures at realistic headways, some slow, a few held.
 import type { VehicleView } from '../../src/lib/game/engine.ts';
 import { legMinutes, reliability } from '../../src/lib/game/routing.ts';
-import { bandAt, SCHEDULE_DAYS } from '../../src/lib/schedule.ts';
+import { atStations, bandAt, SCHEDULE_DAYS } from '../../src/lib/schedule.ts';
 import { haversineKm } from '../../src/lib/geo.ts';
 import type { Network } from '../../src/lib/netbuild.ts';
 import { cityNet } from './city.ts';
@@ -30,7 +30,7 @@ export interface Run {
  * little either side of its times, and now and then a trip doesn't run at all.
  */
 function timetableDay(dayStart: number, r: () => number): Run[] {
-	const sched = net.schedule!;
+	const sched = atStations(net.schedule!, net.childToParent);
 	const runs: Run[] = [];
 	const midnight = dayStart - 5 * 3600_000; // dayStart is 5 am
 	const wd = new Date(dayStart + 7 * 3600_000).getUTCDay();

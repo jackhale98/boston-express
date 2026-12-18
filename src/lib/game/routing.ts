@@ -249,7 +249,7 @@ export interface GraphOptions {
 
 export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 	// The city's real timetable times every route from here on (waits and run times alike).
-	useSchedule(net.schedule);
+	useSchedule(net.schedule, net.childToParent);
 	const g: Graph = {};
 	const modeOf = new Map(net.routes.map((r) => [r.id, r.mode]));
 	const modes = new Set(o.modes ?? RAIL_MODES);
