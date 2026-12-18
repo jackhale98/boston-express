@@ -46,6 +46,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Fingerprint each city's network and timetable
+        # data.json names the versions of the files the site serves. The Dispatcher reloads a city's files
+        # when it changes, and the app reloads its copy when the Dispatcher's differs, so both plan on the same ones.
+        run: |
+          for d in static/data/cities/*/; do
+            fp() { [ -f "$1" ] && sha256sum "$1" | cut -c1-12 || true; }
+            printf '{"network":"%s","schedule":"%s"}' "$(fp "$d/network.json")" "$(fp "$d/schedule.json")" > "$d/data.json"
+            echo "$d: $(cat "$d/data.json")"
+          done
       - run: npm run build
         env:
           BASE_PATH: ''

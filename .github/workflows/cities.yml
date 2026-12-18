@@ -1,13 +1,16 @@
 name: City networks
 
-# Builds the networks of the cities other than Boston (whose network the Dispatcher builds live from the
-# MBTA's API) from their agencies' static GTFS, into static/data/cities/<city>/network.json, and commits
-# them. Runs weekly, when a builder changes, or by hand. Like data.yml, it starts the Pages deploy itself,
-# because a push made with GITHUB_TOKEN does not trigger other workflows.
+# Builds every city's network and real timetable into static/data/cities/<city>/ (network.json and
+# schedule.json) and commits them: New York's from the agencies' static GTFS, Boston's network from the
+# MBTA's V3 API and its timetable from the MBTA's GTFS. The app and the Dispatcher both load these same
+# files, so they plan on the same map. Runs daily, when a builder changes, or by hand. Like data.yml, it
+# starts the site deploy itself, because a push made with GITHUB_TOKEN does not trigger other workflows.
 
 on:
   schedule:
-    - cron: '17 9 * * 1' # Mondays, 4:17 am Boston
+    # Daily, and apart from the Almanac data run (data.yml, 9:17 UTC): both share the 'data' group, which
+    # holds only one waiting run, so runs that start together cancel each other.
+    - cron: '43 7 * * *' # 2:43 or 3:43 am in Boston
   push:
     branches: [main]
     paths:
@@ -111,10 +114,13 @@ jobs:
             echo "No network changes."
           else
             git commit -m "New York network from the MTA's GTFS"
+            pushed=0
             for i in 1 2 3; do
-              git pull --rebase --autostash origin main && git push && break
+              git pull --rebase --autostash origin main && git push && { pushed=1; break; }
               sleep 5
             done
+            # Every try failed: fail the job rather than deploy without the data.
+            [ "$pushed" = 1 ] || exit 1
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Deploy the site with the new network
@@ -124,7 +130,7 @@ jobs:
         run: gh workflow run deploy.yml --ref main
 
   boston:
-    # Boston's network is built live from the MBTA's API; only its timetable is built here, from the MBTA's GTFS.
+    # Boston's network from the MBTA's API, and its timetable from the MBTA's GTFS.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: nyc
@@ -146,29 +152,34 @@ jobs:
           node scripts/cities/schedule.ts boston .gtfs/mbta:mbta > static/data/cities/boston/schedule.json.new
           mv static/data/cities/boston/schedule.json.new static/data/cities/boston/schedule.json
           ls -la static/data/cities/boston
-      - name: Boston's network for the balance simulator
+      - name: Build the network
+        # If the MBTA can't be reached, the last network stays.
         continue-on-error: true
         env:
           MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
         run: |
-          mkdir -p scripts/sim/data
-          node scripts/cities/boston-network.ts > scripts/sim/data/boston-network.json.new && mv scripts/sim/data/boston-network.json.new scripts/sim/data/boston-network.json
-          ls -la scripts/sim/data
+          node scripts/cities/boston-network.ts > static/data/cities/boston/network.json.new
+          mv static/data/cities/boston/network.json.new static/data/cities/boston/network.json
+          ls -la static/data/cities/boston
       - name: Commit if anything changed
         id: commit
         run: |
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
+          rm -f static/data/cities/boston/network.json.new
           git add static/data/cities/boston/schedule.json
-          [ -f scripts/sim/data/boston-network.json ] && git add scripts/sim/data/boston-network.json || true
+          [ -f static/data/cities/boston/network.json ] && git add static/data/cities/boston/network.json || true
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
-            git commit -m "Boston timetable from the MBTA's GTFS"
+            git commit -m "Boston network and timetable"
+            pushed=0
             for i in 1 2 3; do
-              git pull --rebase --autostash origin main && git push && break
+              git pull --rebase --autostash origin main && git push && { pushed=1; break; }
               sleep 5
             done
+            # Every try failed: fail the job rather than deploy without the data.
+            [ "$pushed" = 1 ] || exit 1
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Deploy the site with the new timetable

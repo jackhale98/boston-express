@@ -27,3 +27,4 @@ vite.config.ts.timestamp-*
 # Written before each build from the city packs (scripts/welcome/cities.ts)
 static/welcome/cities.json
 audit-shots
+static/data/cities/*/data.json

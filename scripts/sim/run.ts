@@ -60,7 +60,7 @@ const AWAY = (process.env.AWAY ?? '').split('-').map(Number);
 const away = (day: number) => AWAY.length === 2 && day >= AWAY[0] && day <= AWAY[1];
 /**
  * The real network and its real timetable where we have them (New York's network is in the repo; Boston's
- * is snapshotted weekly in CI into scripts/sim/data), so trains run as the timetable has them and run late
+ * is built daily in CI into static/data/cities/boston, the same file the app and the Dispatcher load), so trains run as the timetable has them and run late
  * as often as each line's record says. SYNTH=1 (or a missing file) plays the synthetic city instead.
  */
 const readJson = (p: string) => {
@@ -71,7 +71,7 @@ const readJson = (p: string) => {
 	}
 };
 const realNet: Network | null =
-	process.env.SYNTH === '1' ? null : SIM === 'nyc' ? readJson('static/data/cities/nyc/network.json') : readJson('scripts/sim/data/boston-network.json');
+	process.env.SYNTH === '1' ? null : SIM === 'nyc' ? readJson('static/data/cities/nyc/network.json') : readJson('static/data/cities/boston/network.json');
 const realSchedule = realNet ? readJson(`static/data/cities/${SIM}/schedule.json`) : null;
 const net: Network = realNet ? { ...realNet, ...(realSchedule ? { schedule: realSchedule } : {}) } : cityNet();
 const REAL = !!realNet;
