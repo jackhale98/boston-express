@@ -1,5 +1,5 @@
 // Made by scripts/reliability.mjs from the Almanac's records. Don't edit by hand.
-// Boston: MBTA regularity, 2026-11.
+// Boston subway: MBTA regularity, 2026-11.
 // New York: MTA riders more than five minutes late, 2026-09 to 2026-11.
 export const RELIABILITY: Record<string, number> = {
 	"Blue": 0.9,

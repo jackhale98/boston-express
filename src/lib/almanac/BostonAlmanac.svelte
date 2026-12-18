@@ -37,6 +37,7 @@
 		type MonthsFile,
 		type Segments,
 		type Waits,
+		type BusesFile,
 		compareMonths,
 		monthName,
 		recordTotals,
@@ -239,6 +240,38 @@
 	const e2eByMonth = $derived(monthPts((m) => (m.lines[monthLine]?.e2e ? m.lines[monthLine].e2e! / 60 : null)));
 	const monthTrunks = $derived(TRUNKS.filter((t) => ms.some((m) => m.lines[t]?.e2e) && routesOf(net, t).length));
 	const hasFleet = $derived(fleetRows.length > 0);
+	// ---------- buses ----------
+	let buses = $state<BusesFile | null | undefined>(undefined);
+	// The MBTA counts the Silver Line apart from the other buses, and its counts mustn't be added to theirs.
+	const busModes = $derived(Object.keys(buses?.system ?? {}).sort((a, b) => (a === 'Bus' ? -1 : b === 'Bus' ? 1 : a.localeCompare(b))));
+	let busMode = $state('Bus');
+	const busModeName = (m: string) => (m === 'Bus' ? 'Buses' : /rapid/i.test(m) ? 'Silver Line' : m);
+	const busYears = $derived([...new Set((buses?.system[busMode] ?? []).map(([m]) => m.slice(0, 4)))]);
+	let busPeriod = $state('all');
+	const busPoints = $derived.by((): SeriesPoint[] => {
+		const rows = buses?.system[busMode] ?? [];
+		const shown = busPeriod === 'all' ? rows : busPeriod === '12m' ? rows.slice(-12) : rows.filter(([m]) => m.startsWith(busPeriod));
+		return shown.map(([m, v]) => ({ key: m, label: monthShort(m), group: m.slice(0, 4), groupLabel: `${monthShort(m)} ’${m.slice(2, 4)}`, long: monthName(m), value: v }));
+	});
+	const busLast = (mode: string) => buses?.system[mode]?.at(-1);
+	/** The game's buses, best kept to time first, last month against the same month a year before. */
+	const busRows = $derived.by((): BarRow[] => {
+		const last = buses?.last_month;
+		if (!buses || !last) return [];
+		const yearAgo = `${Number(last.slice(0, 4)) - 1}${last.slice(4)}`;
+		return net.routes
+			.filter((r) => r.mode === 'bus' && buses!.routes[r.id])
+			.map((r) => {
+				const ms = buses!.routes[r.id].months;
+				const now = ms.find(([m]) => m === last)?.[1];
+				const then = ms.find(([m]) => m === yearAgo)?.[1];
+				if (now === undefined) return null;
+				const change = then === undefined ? '' : `${now >= then ? '+' : '−'}${Math.round(Math.abs(now - then) * 100)} points on a year before`;
+				return { key: r.id, label: r.desc ? `${r.name}, ${r.desc}` : r.name, href: `#/line/${r.id}`, marks: [r.color], value: now, text: pct(now), sub: change || undefined, cells: [change || 'No record'] };
+			})
+			.filter((x): x is NonNullable<typeof x> => !!x)
+			.sort((a, b) => b.value - a.value);
+	});
 	// ---------- files ----------
 	let manifest = $state<Manifest | null | undefined>(undefined);
 	let lines = $state<Lines | null>(null);
@@ -249,6 +282,7 @@
 		loadHistory<Lines>('lines.json').then((l) => (lines = l));
 		loadHistory<Elevators>('elevators.json').then((e) => (elevators = e));
 		loadHistory<MonthsFile>('months.json').then((m) => (months = m));
+		loadHistory<BusesFile>('buses.json').then((b) => (buses = b));
 	});
 	const ready = $derived(manifest !== undefined && manifest !== null);
 	const fmtDate = (d: string | null | undefined) =>
@@ -534,6 +568,7 @@
 		['network', 'The network'],
 		['stations', 'Stations'],
 		['lines', 'Lines'],
+		['buses', 'Buses'],
 		['plan', 'Plan a trip']
 	] as const;
 	type Part = (typeof SECTIONS)[number][0];
@@ -779,6 +814,47 @@
 			<HBars rows={fleetRows} label="Cars seen on each line" columns={['Line', 'Seen', 'Trains', 'Busiest car']} />
 		{/if}
 		{/if}
+	{:else if part === 'buses'}
+	<h2>Buses</h2>
+	{#if buses === undefined}
+		<p class="muted">Opening the records…</p>
+	{:else if !buses || !busModes.length}
+		<p class="muted">The bus record appears after tonight’s data run.</p>
+	{:else}
+		{@const bus = busLast('Bus')}
+		{@const sl = busModes.find((m) => m !== 'Bus')}
+		{@const slLast = sl ? busLast(sl) : undefined}
+		<p class="lead">
+			{#if bus}In {monthName(bus[0])}, {pct(bus[1])} of bus trips kept to their schedule{#if slLast}, and {pct(slLast[1])} on the Silver Line{/if}.{/if}
+		</p>
+		<p class="small muted">From the MBTA’s bus reliability records. A frequent bus counts as on time when it keeps its planned gap; others when they keep to the timetable.</p>
+
+		<h3>Month by month</h3>
+		<div class="controls">
+			{#if busModes.length > 1}
+				<select class="period" aria-label="Which buses" bind:value={busMode}>
+					{#each busModes as m (m)}<option value={m}>{busModeName(m)}</option>{/each}
+				</select>
+			{/if}
+			<select class="period" aria-label="Period" bind:value={busPeriod}>
+				<option value="all">All years</option>
+				{#each busYears as y (y)}<option value={y}>{y}</option>{/each}
+				<option value="12m">Past 12 months</option>
+			</select>
+		</div>
+		{#if busPoints.length >= 2}
+			<TimeSeries points={busPoints} label="{busModeName(busMode)}: share of trips on time, month by month" format={pct} valueName="on time" />
+		{:else}
+			<p class="muted">Not enough months on record for that period.</p>
+		{/if}
+		<p class="small muted">The MBTA changed how it measures this in August 2025, so months either side don’t compare exactly.</p>
+
+		{#if busRows.length}
+			<h3>The game’s buses, side by side</h3>
+			<p class="small muted">{monthName(buses.last_month ?? '')}. These figures set the risk on jobs that ride them.</p>
+			<HBars rows={busRows} label="Buses by share of trips on time" max={1} columns={['Route', 'On time', 'A year before']} />
+		{/if}
+	{/if}
 	{:else}
 	<h2 class="plan">Plan a trip</h2>
 	<p>The same records, line by line: how long a ride takes at each hour, and how long you’ll stand on the platform.</p>

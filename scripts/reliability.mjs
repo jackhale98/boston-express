@@ -2,7 +2,7 @@
 // for the game's risk scores. Writes src/lib/game/reliability.gen.ts, which the app and the Dispatcher
 // both build from, so they always agree.
 //
-// Boston: the MBTA's regularity, the share of departures whose gap is no more than one and a half times
+// Boston's subway: the MBTA's regularity, the share of departures whose gap is no more than one and a half times
 // the scheduled one, averaged over the last complete month on record. The Green Line is measured as one
 // line, so its branches share a figure.
 // New York: one minus the MTA's share of riders more than five minutes late, over the last three months.
@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const read = (p) => JSON.parse(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
-const round = (x) => Math.round(Math.min(0.99, Math.max(0.6, x)) * 100) / 100;
+const round = (x) => Math.round(Math.min(0.99, Math.max(0.5, x)) * 100) / 100;
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const out = {};
 const notes = [];
@@ -32,9 +32,27 @@ try {
 		if (days.length < 10) continue;
 		for (const id of BRANCHES[trunk] ?? [trunk]) out[id] = round(mean(days));
 	}
-	notes.push(`Boston: MBTA regularity, ${m}`);
+	notes.push(`Boston subway: MBTA regularity, ${m}`);
 } catch (e) {
 	console.warn(`Boston skipped: ${e.message}`);
+}
+
+// ---- Boston's buses ----
+// The MBTA's bus reliability: the share of observed trips that kept to their schedule or their gap, for the
+// last complete month on file, route by route (the Silver Line too).
+try {
+	const buses = read('static/data/history/buses.json');
+	const m = buses.last_month;
+	let n = 0;
+	for (const [id, r] of Object.entries(buses.routes ?? {})) {
+		const row = r.months.find(([month]) => month === m);
+		if (!row) continue;
+		out[id] = round(row[1]);
+		n++;
+	}
+	if (n) notes.push(`Boston buses: MBTA bus reliability, ${m}`);
+} catch (e) {
+	console.warn(`Boston's buses skipped: ${e.message}`);
 }
 
 // ---- New York ----

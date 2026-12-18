@@ -65,6 +65,10 @@ jobs:
         # The portal is sometimes slow or down: keep last night's files rather than fail Boston's refresh.
         run: python scripts/etl/nyc_history.py --out static/data/cities/nyc/history || echo "::warning::New York's almanac was not refreshed"
 
+      - name: Boston's buses (MBTA bus reliability)
+        # A 90 MB file from the MBTA's open data hub; if it can't be had tonight, last night's edition stays.
+        run: python scripts/etl/bus_history.py --out static/data/history || echo "::warning::Bus reliability was not refreshed"
+
       - name: Line reliability for the game's risk scores
         run: node scripts/reliability.mjs
 

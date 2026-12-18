@@ -298,3 +298,13 @@ export function extremes(week: NetworkSummary['week']) {
 
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
 export const thousands = (n: number) => n.toLocaleString('en-US');
+
+/** buses.json: the MBTA's bus reliability, month by month (scripts/etl/bus_history.py). */
+export interface BusesFile {
+	generated_at: string;
+	last_day: string;
+	last_month: string | null;
+	/** Per mode_type ("Bus", the Silver Line's own): [month, share on time, observations]. */
+	system: Record<string, [string, number, number][]>;
+	routes: Record<string, { name: string; desc: string; mode: string; months: [string, number][] }>;
+}
