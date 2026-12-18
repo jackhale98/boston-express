@@ -3,6 +3,7 @@
 	import { network } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { cityPack } from '#lib/game/meta.ts';
+	import { pageTopOf, scrollPageTo } from '#lib/scroller.ts';
 
 	const net = $derived(network.net!);
 	let q = $state('');
@@ -30,6 +31,8 @@
 			.sort((a, b) => a.name.localeCompare(b.name))
 	);
 	/** Rail first, then boats, then buses: a busy terminal's chips lead with its trains. */
+	const picked = $derived(net.routes.find((r) => r.id === mode));
+	let linesHead = $state<HTMLElement>();
 	const chipsFor = (routes: string[]) => [...routes].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999)).slice(0, 5);
 </script>
 
@@ -64,7 +67,14 @@
 			{/if}
 		</select>
 	</div>
-	<p class="small muted">{list.length} stations</p>
+	<p class="small muted count">
+		<span>{list.length} stations</span>
+		{#if picked}
+			<a href="#/line/{picked.id}">The {picked.name} page</a>
+		{:else}
+			<button class="linkish" onclick={() => linesHead && scrollPageTo(pageTopOf(linesHead))}>Every line</button>
+		{/if}
+	</p>
 	<ul>
 		{#each list as s (s.id)}
 			<li>
@@ -75,7 +85,7 @@
 		{/each}
 	</ul>
 
-	<h2>Lines</h2>
+	<h2 bind:this={linesHead}>Lines</h2>
 	<ul>
 		{#each net.routes as r (r.id)}
 			<li><a href="#/line/{r.id}">{r.desc ? `${r.name}, ${r.desc}` : r.name}</a> <span class="chips"><Chip id={r.id} link={false} /></span></li>
@@ -130,6 +140,21 @@
 		color: var(--oxblood);
 		border: 1.5px solid var(--oxblood);
 		padding: 0 4px;
+	}
+	.count {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.linkish {
+		background: none;
+		border: 0;
+		padding: 0;
+		font: inherit;
+		color: inherit;
+		text-decoration: underline;
+		text-decoration-color: var(--brass);
+		cursor: pointer;
 	}
 	.area {
 		margin-left: 8px;

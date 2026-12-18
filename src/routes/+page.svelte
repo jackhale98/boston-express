@@ -47,6 +47,7 @@
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
 	import { bookingJobs } from '#lib/game/contracts.ts';
 	import { bookingSlots } from '#lib/game/engine/bookings.ts';
+	import { jump } from '#lib/jump.svelte.ts';
 	import { legRouteIds, plan, riskWord, tradeoffWords, WALK } from '#lib/game/routing.ts';
 	import { haversineKm } from '#lib/geo.ts';
 	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
@@ -362,6 +363,14 @@
 	const opened = $derived(active.find((x) => x.id === openId) ?? null);
 	// The legs of the lot still travelling (or the last one delivered), each a stretch of its real line.
 	const openedLot = $derived(opened ? (opened.lots.find((l) => l.state !== 'delivered') ?? opened.lots[0]) : null);
+	// Another page (a car's waybill) asked for one of these jobs: show it in transit.
+	$effect(() => {
+		const want = jump.job;
+		if (!want || !active.some((x) => x.id === want)) return;
+		jump.job = null;
+		tab = 'transit';
+		openId = want;
+	});
 	$effect(() => {
 		if (!sheet) return;
 		if (opened && !sheet.open) sheet.showModal();

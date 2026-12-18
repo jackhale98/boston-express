@@ -4,13 +4,18 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
+	import { jump } from '#lib/jump.svelte.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
 	const v = $derived(live.vehicles[id]);
 	const route = $derived(v ? routeById(net, v.routeId) : undefined);
+	// One line per job aboard, however many lots of it caught this train.
 	const cargo = $derived(
-		(game.state?.shipments ?? []).flatMap((s) => s.lots.filter((l) => l.vehicleId === id && l.state === 'riding').map((l) => ({ s, l })))
+		(game.state?.shipments ?? [])
+			.filter((s) => s.status === 'active')
+			.map((s) => ({ s, crates: s.lots.filter((l) => l.vehicleId === id && l.state === 'riding').reduce((n, l) => n + l.crates, 0) }))
+			.filter((c) => c.crates > 0)
 	);
 	const words: Record<string, string> = {
 		EMPTY: 'Empty',
@@ -28,7 +33,7 @@
 		<h1>Not reporting</h1>
 		<p>This train, boat or bus has finished its trip or stopped sending its position. <a href="#/board">Back to the board</a></p>
 	{:else}
-		<p><Chip id={route.id} /></p>
+		<p class="line"><Chip id={route.id} /> <a href="#/line/{route.id}">{route.name}</a></p>
 		{#if v.source === 'timetable'}
 			<h1>The <span class="num">{v.label}</span> boat</h1>
 		{:else}
@@ -47,8 +52,11 @@
 
 		{#if cargo.length}
 			<div class="waybill">
-				{#each cargo as c (c.l.id)}
-					<p>Carrying your {c.l.crates} crates of {c.s.contract.goods}, bound for {net.stations[c.s.contract.to]?.name}.</p>
+				{#each cargo as c (c.s.id)}
+					<p>
+						Carrying your {c.crates} crates of {c.s.contract.goods}, bound for {net.stations[c.s.contract.to]?.name}.
+						<a href="#/" onclick={() => (jump.job = c.s.id)}>See the job</a>
+					</p>
 				{/each}
 			</div>
 		{/if}
@@ -88,6 +96,11 @@
 <style>
 	.pad {
 		padding: 16px;
+	}
+	.line {
+		display: flex;
+		align-items: center;
+		gap: 8px;
 	}
 	.waybill {
 		border: 2px dashed var(--brass);
