@@ -232,8 +232,11 @@ describe('weather and the hour', () => {
 		const rush = Date.parse('2026-12-17T13:00:00Z'); // 8 am Thursday
 		let s = take(company(), job('parcels', { crates: capacity(0) }), { now: rush });
 		expect(s.shipments[0].payMul).toBeCloseTo(1.15);
-		s = tick(s, rush + MIN, [veh('a1', 'A', 's1')]);
-		expect(s.shipments[0].lots[0].crates).toBe(Math.floor(capacity(0) * 0.75));
+		const quiet = tick(structuredClone(s), rush + MIN, [veh('a1', 'A', 's1')]);
+		expect(quiet.shipments[0].lots[0].crates).toBe(Math.floor(capacity(0) * 0.75));
+		// A train whose cars say how full they are goes by that instead: a near-empty one has room for all.
+		const told = tick(structuredClone(s), rush + MIN, [veh('a1', 'A', 's1', { carriages: [{ pct: 20 }, { pct: 25 }] })]);
+		expect(told.shipments[0].lots[0].crates).toBe(capacity(0));
 	});
 
 	it('snow pays 20% more and gives a quarter longer', () => {

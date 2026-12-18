@@ -420,15 +420,10 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				}
 				// Priority loading gets the porters' first call: crowds and rush hour don't shrink its space.
 				const priority = sh.service === 'priority';
-				const cap = Math.max(
-					1,
-					Math.floor(
-						(capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) *
-							CAPACITY_MUL[leg.mode] *
-							(priority ? 1 : conds.capacityMul)
-					)
-				);
-				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdFactor(x))));
+				const cap = Math.max(1, Math.floor((capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[leg.mode]));
+				// How full this train is, from its own cars where they report (or, in New York, the MTA's measured
+				// ridership for the hour); only a train that says nothing gets the rush-hour rule of thumb.
+				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul)));
 				const v = vehicles.find((x) => {
 					if (!boardable(x, leg, lot.at, lot.readyAt)) return false;
 					if (!priority && rulesOn && s.rules.crowdLimit !== null) {
