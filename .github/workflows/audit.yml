@@ -44,7 +44,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium webkit
       - run: npm run build
       - name: Check every line page
         run: |
@@ -53,6 +53,12 @@ jobs:
           status=0
           for c in boston nyc; do CITY=$c node scripts/audit/pages.mjs || status=1; done
           exit $status
+      - name: Stamp the ticket book in Chrome and WebKit
+        if: always()
+        run: |
+          npx vite preview --port 4173 &
+          sleep 4
+          node scripts/audit/stamp.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
