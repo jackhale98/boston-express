@@ -4,7 +4,7 @@ import type { Network } from '../network.svelte';
 import { NEW_YORK as NYC } from './city/nyc';
 import { bookingJobs, bookingOffers, bookingUsed } from './contracts';
 import { newGame, settle, type Ctx, type GameState, type Shipment } from './engine';
-import { loadDelivered, settleBookings } from './engine/bookings';
+import { loadDelivered, loadFromState, settleBookings } from './engine/bookings';
 import { buildGraph } from './routing';
 
 const net = JSON.parse(readFileSync(new URL('../../../static/data/cities/nyc/network.json', import.meta.url), 'utf8')) as Network;
@@ -26,7 +26,7 @@ describe('long contracts', () => {
 		expect(bookingOffers(net, graph, '2026-12-14')).toEqual(offers);
 		expect(bookingOffers(net, graph, '2026-12-21')).not.toEqual(offers);
 		for (const o of offers) {
-			expect(o.id).toMatch(/^nyc:2026-12-14#book[12]$/);
+			expect(o.id).toMatch(/^nyc:2026-12-14#book[12]\.[0-9a-z]+$/);
 			expect(o.loads).toBeGreaterThanOrEqual(5);
 			expect(o.loads).toBeLessThanOrEqual(8);
 			expect(o.bonus).toBeGreaterThan(0);
@@ -45,7 +45,7 @@ describe('long contracts', () => {
 		const one = settle(small, { type: 'sign-booking', offer: offers[0] }, ctx());
 		expect(() => settle(one, { type: 'sign-booking', offer: offers[1] }, ctx())).toThrow(/Finish your long contract/);
 		const jobs = bookingJobs(s, 'nyc', '2026-12-17');
-		expect(jobs.map((c) => c.id)).toEqual([`${o.id}#load1`]);
+		expect(jobs.map((c) => c.id)).toEqual([`${o.id}#${s.bookings![0].signed}#load1`]);
 		// While a load rides, the next isn't posted.
 		s.bookings![0].taken = 1;
 		expect(bookingJobs(s, 'nyc', '2026-12-17')).toEqual([]);
@@ -64,7 +64,7 @@ describe('long contracts', () => {
 	it("can't be signed again once run, since the loads' job numbers are spent", () => {
 		const o = offers[0];
 		const s = settle(company(), { type: 'sign-booking', offer: o }, ctx());
-		s.taken.push(`${o.id}#load1`);
+		s.taken.push(`${o.id}#${s.bookings![0].signed}#load1`);
 		s.bookings = []; // finished (or lapsed) and settled
 		expect(bookingUsed(s, o.id)).toBe(true);
 		expect(bookingUsed(s, offers[1].id)).toBe(false);
@@ -88,7 +88,23 @@ describe('long contracts', () => {
 	it('only let a company take the next load of a contract it holds', () => {
 		const o = offers[0];
 		const s = settle(company(), { type: 'sign-booking', offer: o }, ctx());
-		expect(bookingJobs(s, 'nyc', '2026-12-17')[0].id).toBe(`${o.id}#load1`);
+		expect(bookingJobs(s, 'nyc', '2026-12-17')[0].id).toBe(`${o.id}#${s.bookings![0].signed}#load1`);
 		expect(bookingJobs(company(), 'nyc', '2026-12-17')).toEqual([]);
+	});
+
+	it("posts the loads of a contract whose name an older run used: each signing's loads are its own", () => {
+		const o = offers[0];
+		const s = settle(company(), { type: 'sign-booking', offer: o }, ctx());
+		// An earlier run of a contract by the same name, from before loads were numbered by signing.
+		s.taken.push(...Array.from({ length: 10 }, (_, i) => `${o.id}#load${i + 1}`));
+		const jobs = bookingJobs(s, 'nyc', '2026-12-17').filter((c) => !s.taken.includes(c.id));
+		expect(jobs).toHaveLength(1);
+		// And the server's copy finds the load it lists.
+		expect(loadFromState(s, jobs[0].id, '2026-12-17')?.id).toBe(jobs[0].id);
+	});
+
+	it('names each long contract by what it is, so a week made again on a new map gives a different one a different name', () => {
+		expect(new Set(offers.map((o) => o.id)).size).toBe(offers.length);
+		for (const o of offers) expect(o.id).toMatch(/#book\d+\.[0-9a-z]+$/);
 	});
 });

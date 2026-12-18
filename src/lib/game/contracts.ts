@@ -632,7 +632,9 @@ export function bookingOffers(net: Network, g: Graph, week: string): BookingOffe
 			const spec = CARGO[kind];
 			const each = (c.rate * c.crates * Math.max(10, c.bestMin)) / 9;
 			out.push({
-				id: `${cityId}:${week}#book${k}`,
+				// Named by what it is, not only its place in the week's list: a list made again on a new map can't
+				// hand an old contract's name (and its loads' job numbers) to a different one.
+				id: `${cityId}:${week}#book${k}.${(hash(`${client.id}|${kind}|${a}|${b}|${loads}`) >>> 0).toString(36).slice(0, 6)}`,
 				city: cityId,
 				week,
 				client: client.id,

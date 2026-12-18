@@ -47,7 +47,7 @@ export interface Contract {
  * every company in a city.
  */
 export interface BookingOffer {
-	id: string; // "<city>:<week>#book<k>"
+	id: string; // "<city>:<week>#book<k>.<what it is>" (older ones without the last part)
 	city: string;
 	week: string;
 	client?: string;

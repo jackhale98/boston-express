@@ -12,10 +12,13 @@ export const bookingSlots = (rules: boolean) => (rules ? 2 : 1);
 
 const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 
-/** Load n (from 1) of a long contract, as a job to take on the given service day. */
-export function bookingLoad(o: BookingOffer, n: number, day: string): Contract {
+/**
+ * Load n (from 1) of a long contract signed on `signed`, as a job to take on the given service day. Each
+ * signing's loads have job numbers of their own, so no load of one can be mistaken for another's.
+ */
+export function bookingLoad(o: BookingOffer, n: number, day: string, signed: string): Contract {
 	return {
-		id: `${o.id}#load${n}`,
+		id: `${o.id}#${signed}#load${n}`,
 		day,
 		kind: o.kind,
 		goods: o.goods,
@@ -36,14 +39,14 @@ export function bookingJobs(s: GameState, cityId: string, day: string): Contract
 	const out: Contract[] = [];
 	for (const b of s.bookings ?? []) {
 		if (b.offer.city !== cityId || b.taken >= b.offer.loads || day > b.due) continue;
-		if (b.taken - b.done < LOADS_AT_ONCE) out.push(bookingLoad(b.offer, b.taken + 1, day));
+		if (b.taken - b.done < LOADS_AT_ONCE) out.push(bookingLoad(b.offer, b.taken + 1, day, b.signed));
 	}
 	return out;
 }
 
 /** The server's copy of a load the app asks to take: only the next load of a contract the company holds. */
 export function loadFromState(s: GameState, id: string, day: string): Contract | undefined {
-	const m = /^(.+#book\d+)#load(\d+)$/.exec(id);
+	const m = /^(.+#book[\w.]+)#\d{4}-\d{2}-\d{2}#load(\d+)$/.exec(id);
 	if (!m) return undefined;
 	return bookingJobs(s, m[1].slice(0, m[1].indexOf(':')), day).find((c) => c.id === id);
 }
@@ -53,7 +56,7 @@ export function loadFromState(s: GameState, id: string, day: string): Contract |
  * job numbers are spent, so signing it again would make a contract none of whose loads could be taken.
  */
 export function bookingUsed(s: GameState, offerId: string): boolean {
-	return (s.bookings ?? []).some((b) => b.offer.id === offerId) || s.taken.some((id) => id.startsWith(`${offerId}#load`));
+	return (s.bookings ?? []).some((b) => b.offer.id === offerId) || s.taken.some((id) => id.startsWith(`${offerId}#`) && id.includes('#load'));
 }
 
 export function signBooking(s: GameState, ctx: Ctx, offer: BookingOffer, slots: number) {
