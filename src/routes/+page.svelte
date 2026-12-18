@@ -1480,7 +1480,7 @@
 	}
 	.job.season {
 		border-color: var(--brass);
-		background: color-mix(in srgb, var(--lamp) 22%, var(--paper));
+		background: color-mix(in srgb, var(--lamp) 12%, var(--paper));
 	}
 	.job.season .stamp {
 		color: color-mix(in srgb, var(--below) 70%, var(--ink));

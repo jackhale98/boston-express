@@ -66,6 +66,7 @@ jobs:
       - name: Accessibility (axe), both cities and themes
         if: always()
         run: |
+          pkill -f "vite preview" || true
           npx vite preview --port 4173 &
           sleep 4
           node scripts/audit/a11y.mjs

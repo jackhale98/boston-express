@@ -12,7 +12,7 @@
 	--brass: #a8822f;
 	--oxblood: #7d2121;
 	--signal: #2e6b3f;
-	--caution: #a5661a;
+	--caution: #855010;
 	/* Diverging pair for charts (above / below an average), validated for colour-blind separation. */
 	--above: #1f6fa3;
 	--below: #a26a1f;
@@ -33,7 +33,7 @@
 		--slate: #121a1c;
 		--slate-2: #1e292c;
 		--brass: #d5ab52;
-		--oxblood: #e0766a;
+		--oxblood: #ec8a7f;
 		--signal: #7cc28e;
 		--caution: #e3a54e;
 		--above: #5f9fd3;
@@ -51,7 +51,7 @@
 	--slate: #121a1c;
 	--slate-2: #1e292c;
 	--brass: #d5ab52;
-	--oxblood: #e0766a;
+	--oxblood: #ec8a7f;
 	--signal: #7cc28e;
 	--caution: #e3a54e;
 	--above: #5f9fd3;
@@ -118,6 +118,10 @@ input,
 select {
 	font: inherit;
 	color: inherit;
+}
+/* Left to the browser, a dark-theme menu comes out mid-grey, too light for its lettering. */
+select {
+	background-color: var(--paper);
 }
 :focus-visible {
 	outline: 3px solid var(--brass);

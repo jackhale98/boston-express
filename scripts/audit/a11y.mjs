@@ -31,7 +31,7 @@ const check = async (p, label) => {
 	if (!found.length) console.log(`ok ${label}`);
 };
 for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !process.env.CITY || c === process.env.CITY)) {
-	for (const theme of ['light', 'dark']) {
+	for (const theme of ['day', 'night']) {
 		const p = await b.newPage({ viewport: { width: 390, height: 800 } });
 		await p.goto(`${BASE}/`);
 		await p.evaluate(([c, t]) => (localStorage.setItem('bx.city', c), localStorage.setItem('bx.theme', t)), [city, theme]);

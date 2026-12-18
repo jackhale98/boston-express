@@ -415,7 +415,7 @@
 	.opened {
 		font-family: var(--display);
 		font-weight: 600;
-		color: var(--brass);
+		color: color-mix(in srgb, var(--brass) 60%, var(--ink));
 	}
 	.why {
 		font-size: 0.88rem;
