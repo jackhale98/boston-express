@@ -139,8 +139,9 @@ export function bandAt(now: number): number {
 }
 
 /** The direction and stopping order in which a route runs from one station to another, if it does. */
-function chainFor(r: RouteSchedule, from: string, to: string) {
+function chainFor(r: RouteSchedule, from: string, to: string, only?: string) {
 	for (const [dir, d] of Object.entries(r.d)) {
+		if (only !== undefined && dir !== only) continue;
 		for (const c of d.c) {
 			const i = c.s.indexOf(from);
 			if (i < 0) continue;
@@ -151,10 +152,11 @@ function chainFor(r: RouteSchedule, from: string, to: string) {
 	return null;
 }
 
-/** Minutes a route takes from one station to another by the timetable, in a band (weekday midday if none); null if it doesn't list that run. */
-export function runMinutes(routeId: string, from: string, to: string, band?: number): number | null {
+/** Minutes a route takes from one station to another by the timetable, in a band (weekday midday if none); null if it doesn't list
+ * that run (in the given direction, if one is given). */
+export function runMinutes(routeId: string, from: string, to: string, band?: number, dir?: number | string): number | null {
 	const r = table.get(routeId);
-	const hit = r && chainFor(r, from, to);
+	const hit = r && chainFor(r, from, to, dir === undefined ? undefined : String(dir));
 	if (!hit) return null;
 	const pace = band === undefined ? 1 : r!.pace[band] || 1;
 	return ((hit.c.t[hit.j] - hit.c.t[hit.i]) / 60) * pace;

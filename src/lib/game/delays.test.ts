@@ -12,7 +12,7 @@ const built = JSON.parse(
 const at = (iso: string) => Date.parse(iso);
 afterEach(() => {
 	clearSchedules();
-	useDelayStats({ v: 1, days: [], r: {} });
+	useDelayStats(emptyStats());
 });
 
 const leg: Leg = {
@@ -49,6 +49,21 @@ describe('measured delays', () => {
 		expect(gaps[GAP_EDGES.indexOf(2)]).toBeGreaterThan(20);
 		// The same day again changes nothing; older days fade.
 		expect(foldDay(s, '2026-12-16', day(12, 1.3))).toBe(s);
+	});
+
+	it('measures only the stretch of a record that keeps to its direction, after any wait at its first stop', () => {
+		useSchedule(built);
+		const start = at('2026-12-16T11:00:00-05:00') / 1000;
+		const trips = Array.from({ length: 10 }, (_, i) => {
+			const t0 = start + i * 600;
+			// Stamped at B while still waiting at A; then a fair run to C, and the train's trip back joined on.
+			return { route_id: 'Red', direction: 0, stops: [['place-a', t0], ['place-b', t0 + 20], ['place-c', t0 + 900], ['place-b', t0 + 1500]] as [string, number][] };
+		});
+		// The same stations listed backwards for this direction: no measure at all.
+		const backwards = trips.map((t) => ({ ...t, stops: [...t.stops].reverse().map(([st], k) => [st, start + k * 240] as [string, number]) }));
+		const s = foldDay(emptyStats(), '2026-12-16', [...trips, ...backwards]);
+		// Nothing left that's long enough to time: no run, and certainly no turn at the end counted as one.
+		expect(s.r['Red|0']?.run?.flat().reduce((a, b) => a + b, 0) ?? 0).toBe(0);
 	});
 
 	it('gives a slow, gappy line a higher chance of missing full pay, and more time in hand a lower one', () => {

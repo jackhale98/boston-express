@@ -34,7 +34,7 @@ import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { mbtaGet, setMbtaBase } from './network';
-import { emptyStats, foldDay, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
+import { emptyStats, foldDay, STATS_VERSION, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
 import { DATA_EVERY, loadCity } from './citydata';
 import type { DataPrint } from '../../src/lib/feed';
 import { sendPush, type PushTarget } from './push';
@@ -150,11 +150,13 @@ export class Dispatcher extends DurableObject<Env> {
 			const print = get('data:boston');
 			if (print) this.print = JSON.parse(print) as DataPrint;
 			this.offers.load(get('offers:boston'), Date.now());
-			for (const c of ['boston', 'nyc'] as const) {
-				const st = get(`stats:${c}`);
-				if (st) this.stats[c] = JSON.parse(st) as DelayStats;
+			// Tables folded an older way start again: the trips are still in the records to fold anew.
+			const tables = (['boston', 'nyc'] as const).map((c) => [c, get(`stats:${c}`)] as const);
+			const current = tables.every(([, st]) => !st || (JSON.parse(st) as DelayStats).v === STATS_VERSION);
+			if (current) {
+				for (const [c, st] of tables) if (st) this.stats[c] = JSON.parse(st) as DelayStats;
+				this.statsDays = JSON.parse(get('stats:days') ?? '[]') as string[];
 			}
-			this.statsDays = JSON.parse(get('stats:days') ?? '[]') as string[];
 			const snap = get('snapshot');
 			if (snap) {
 				const s = JSON.parse(snap) as LiveSnapshot;

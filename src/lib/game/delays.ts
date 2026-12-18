@@ -18,14 +18,16 @@ export const DAILY_DECAY = Math.exp(-1 / 45);
 const MIN_SAMPLES = 40;
 
 export interface DelayStats {
-	v: 1;
+	/** Bumped whenever the way trips are folded changes: older tables are folded again from the records. */
+	v: typeof STATS_VERSION;
 	/** Service days folded in so far, oldest first (the last few). */
 	days: string[];
 	/** Per "route|direction": per band (BANDS), counts per bin, run times and gaps. */
 	r: Record<string, { run?: number[][]; gap?: number[][] }>;
 }
 
-export const emptyStats = (): DelayStats => ({ v: 1, days: [], r: {} });
+export const STATS_VERSION = 2;
+export const emptyStats = (): DelayStats => ({ v: STATS_VERSION, days: [], r: {} });
 
 const binOf = (edges: number[], x: number) => {
 	const i = edges.findIndex((e) => x <= e);
@@ -61,15 +63,27 @@ export function foldDay(stats: DelayStats, day: string, trips: RecordedTrip[]): 
 		return b;
 	};
 	const hops = new Map<string, number | null>();
-	const hop = (route: string, a: string, b: string, band: number) => {
-		const k = `${route}|${a}|${b}`;
+	// Only hops the timetable runs in the trip's own direction: a record that runs back on itself (a train's
+	// turn at the end of the line joined to its trip back) or lists a station out of order is no measure.
+	const hop = (route: string, dir: number, a: string, b: string, band: number) => {
+		const k = `${route}|${dir}|${a}|${b}`;
 		let m = hops.get(k);
-		if (m === undefined) hops.set(k, (m = runMinutes(route, a, b)));
+		if (m === undefined) hops.set(k, (m = runMinutes(route, a, b, undefined, dir)));
 		return m === null ? null : m * (routeSchedule(route)?.pace[band] || 1);
 	};
 	for (const t of trips) {
-		const stops = t.stops;
-		if (!Array.isArray(stops) || stops.length < 2 || !routeSchedule(t.route_id)) continue;
+		if (!Array.isArray(t.stops) || t.stops.length < 2 || !routeSchedule(t.route_id)) continue;
+		// The trip as far as it keeps to its direction's order; the rest of the record can't be trusted.
+		const keeps = (i: number) => t.stops[i][1] >= t.stops[i - 1][1] && hop(t.route_id, t.direction, t.stops[i - 1][0], t.stops[i][0], 0) !== null;
+		// A first stop off the line (a bus's garage, say) is dropped; then as far as the order holds.
+		const from = keeps(1) ? 0 : 1;
+		let n = from + 1;
+		while (n < t.stops.length && keeps(n)) n++;
+		const stops = t.stops.slice(from, n);
+		// A train waiting at its first stop can be stamped at the next one before it leaves: stops stamped within
+		// a minute of the one after them at the start of the record are that, not a run.
+		while (stops.length > 2 && stops[1][1] - stops[0][1] < 60) stops.shift();
+		if (stops.length < 3) continue;
 		const key = `${t.route_id}|${t.direction}`;
 		// Run time over the trip's recorded stretch, hop by hop where the timetable times the hop.
 		let obs = 0;
@@ -77,7 +91,7 @@ export function foldDay(stats: DelayStats, day: string, trips: RecordedTrip[]): 
 		const band = bandOfSec(stops[0][1]);
 		// From the second stop on: at its first a train may have sat waiting to leave since long before.
 		for (let i = 2; i < stops.length; i++) {
-			const m = hop(t.route_id, stops[i - 1][0], stops[i][0], band);
+			const m = hop(t.route_id, t.direction, stops[i - 1][0], stops[i][0], band);
 			if (m === null || m <= 0) continue;
 			obs += (stops[i][1] - stops[i - 1][1]) / 60;
 			sched += m;
@@ -112,7 +126,7 @@ export function foldDay(stats: DelayStats, day: string, trips: RecordedTrip[]): 
 let table: DelayStats | null = null;
 /** Measured histograms for the city on screen (from the Dispatcher's /stats). */
 export function useDelayStats(s: DelayStats | null | undefined) {
-	if (s?.v === 1) table = s;
+	if (s?.v === STATS_VERSION) table = s;
 }
 
 /** A seeded random source, so the same job shows the same chance from one look to the next. */
