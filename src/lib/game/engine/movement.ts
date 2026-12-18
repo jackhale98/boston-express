@@ -342,7 +342,14 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	spawnMail(s, ctx, alerts);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
 	const byIdRecord = Object.fromEntries(byId);
+	// Crates already aboard each train, from earlier ticks too: the porters' space is per train, not per stop.
 	const loaded = new Map<string, number>();
+	for (const sh of s.shipments) {
+		if (sh.status !== 'active' || sh.carry || !inCity(s, sh, ctx)) continue;
+		for (const lot of sh.lots)
+			if (lot.state === 'riding' && lot.vehicleId && lot.vehicleId !== 'cart') loaded.set(lot.vehicleId, (loaded.get(lot.vehicleId) ?? 0) + lot.crates);
+	}
+	const unload = (id: string, crates: number) => loaded.set(id, Math.max(0, (loaded.get(id) ?? 0) - crates));
 	const conds = combine(conditions(ctx.now, alerts));
 	const rulesOn = unlocked(ctx.city, tierIn(s, ctx.city), 'rules');
 	const shuttles = s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
@@ -442,8 +449,12 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					continue;
 				}
 				const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
-				if (v && reached(v, leg, leg.to)) finishLeg(s, ctx, sh, lot, ctx.now);
-				else if (!v && lot.boardedAt && ctx.now - lot.boardedAt > (leg.minutes + 3) * 60_000) {
+				const was = lot.vehicleId!;
+				if (v && reached(v, leg, leg.to)) {
+					unload(was, lot.crates);
+					finishLeg(s, ctx, sh, lot, ctx.now);
+				} else if (!v && lot.boardedAt && ctx.now - lot.boardedAt > (leg.minutes + 3) * 60_000) {
+					unload(was, lot.crates);
 					finishLeg(s, ctx, sh, lot, lot.boardedAt + leg.minutes * 60_000, true);
 				}
 			}

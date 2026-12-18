@@ -143,6 +143,19 @@ describe('a delivery on real-looking vehicles', () => {
 		expect(lots[1].state).toBe('waiting');
 	});
 
+	it('counts crates already aboard when another job boards the same train later', () => {
+		let s = newGame(T0);
+		s.cash = 500;
+		const opt = standard(options(net, graph, 's1', 's6'));
+		s = settle(s, { type: 'accept', contract: contract(capacity(0)), option: opt }, ctx(T0));
+		s = settle(s, { type: 'tick', vehicles: [veh('a1', 'A', 's1')], alerts: [] }, ctx(T0 + 60_000));
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+		s = settle(s, { type: 'accept', contract: { ...contract(4), id: 'd#2' }, option: opt }, ctx(T0 + 90_000));
+		s = settle(s, { type: 'tick', vehicles: [veh('a1', 'A', 's1')], alerts: [] }, ctx(T0 + 6 * 60_000));
+		const second = s.shipments.find((x) => x.contract.id === 'd#2')!;
+		expect(second.lots.every((l) => l.state !== 'riding')).toBe(true);
+	});
+
 	it('strands cargo on a suspended line and reroutes around it', () => {
 		let s = newGame(T0);
 		s.cash = 500;
