@@ -65,6 +65,9 @@ jobs:
         # The portal is sometimes slow or down: keep last night's files rather than fail Boston's refresh.
         run: python scripts/etl/nyc_history.py --out static/data/cities/nyc/history || echo "::warning::New York's almanac was not refreshed"
 
+      - name: Line reliability for the game's risk scores
+        run: node scripts/reliability.mjs
+
       - name: Drop cached days older than the window
         run: |
           find .etl-cache/subway -name '*.parquet' -mtime +100 -delete || true
@@ -75,7 +78,9 @@ jobs:
         run: |
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
-          git add static/data data/almanac-state
+          git add static/data data/almanac-state src/lib/game/reliability.gen.ts
+          # The Dispatcher builds the reliability figures in, so a change to them redeploys it too.
+          if git diff --cached --quiet -- src/lib/game/reliability.gen.ts; then echo "reliability=false" >> "$GITHUB_OUTPUT"; else echo "reliability=true" >> "$GITHUB_OUTPUT"; fi
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No data changes."
@@ -96,3 +101,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run deploy.yml --ref main
+
+      - name: Deploy the Dispatcher with the new reliability figures
+        if: steps.commit.outputs.reliability == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run worker.yml --ref main

@@ -3,6 +3,7 @@
 import { haversineKm } from '../geo.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
+import { RELIABILITY } from './reliability.gen.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -97,8 +98,8 @@ export const CAPACITY_MUL: Record<Mode, number> = { subway: 1, light: 1, commute
 // ---------- reliability ----------
 
 /**
- * Share of trips on each line that run close to their typical time. Defaults are a starting guess;
- * the Almanac's history replaces them through `setReliability()`.
+ * Share of trips on each line that run close to their typical time. The Almanac's records set the
+ * subway's (reliability.gen.ts, rebuilt with the data); these defaults cover what they don't.
  */
 const DEFAULT_RELIABILITY: Record<string, number> = {
 	Red: 0.9,
@@ -111,9 +112,9 @@ const DEFAULT_RELIABILITY: Record<string, number> = {
 	'Green-E': 0.83,
 	[WALK]: 0.98
 };
-let reliabilityTable: Record<string, number> = { ...DEFAULT_RELIABILITY };
+let reliabilityTable: Record<string, number> = { ...DEFAULT_RELIABILITY, ...RELIABILITY };
 export function setReliability(table: Record<string, number>) {
-	reliabilityTable = { ...DEFAULT_RELIABILITY, ...table };
+	reliabilityTable = { ...DEFAULT_RELIABILITY, ...RELIABILITY, ...table };
 }
 export function reliability(routeId: string): number {
 	return reliabilityTable[routeId] ?? defaultReliability(routeId);
