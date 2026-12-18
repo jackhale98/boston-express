@@ -117,6 +117,14 @@
 		<a class="stn" href="#/station/{sh.contract.from}">{name(sh.contract.from)}</a> to <b><a class="stn" href="#/station/{sh.contract.to}">{name(sh.contract.to)}</a></b>{#if sh.contract.via}, dropping first at <a class="stn" href="#/station/{sh.contract.via}">{name(sh.contract.via)}</a>{/if}.
 		{#if client}<span class="muted">For {client.name}.</span>{/if}
 	</p>
+	{#if p}
+		<p class="pays">
+			{#if p.pay >= p.fullPay}Pays <b class="num">${p.pay}</b> on time.{:else}Pays about <b class="num">${p.pay}</b> the way it’s going, <span class="num">${p.fullPay}</span> on time.{/if}
+			<span class="small muted"><span class="num">${sh.tariff}</span> tariff already paid.</span>
+		</p>
+	{:else}
+		<p class="pays small muted"><span class="num">${sh.tariff}</span> tariff already paid.</p>
+	{/if}
 
 	{#if sh.carry && carryAt}
 		<div class="carry-box">
@@ -283,6 +291,9 @@
 	}
 	.trip {
 		margin-bottom: 6px;
+	}
+	.pays {
+		margin: 0 0 8px;
 	}
 	.track {
 		display: flex;

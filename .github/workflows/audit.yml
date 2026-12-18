@@ -11,6 +11,10 @@ on:
       - 'src/lib/components/RailMap.svelte'
       - 'src/lib/components/Strip.svelte'
       - 'src/routes/line/**'
+      - 'src/routes/**'
+      - 'src/lib/components/**'
+      - 'src/lib/game/ui/**'
+      - 'src/app.css'
       - 'src/lib/netbuild.ts'
       - 'static/data/cities/*/network.json'
       - '.github/workflows/audit.yml'
@@ -59,6 +63,12 @@ jobs:
           npx vite preview --port 4173 &
           sleep 4
           node scripts/audit/stamp.mjs
+      - name: Accessibility (axe), both cities and themes
+        if: always()
+        run: |
+          npx vite preview --port 4173 &
+          sleep 4
+          node scripts/audit/a11y.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
