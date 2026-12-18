@@ -7,6 +7,7 @@ import { city } from './city.svelte';
 import { cityPack } from './game/meta';
 import { haversineKm } from './geo';
 import { buildNetwork, isRail, NETWORK_VERSION, patternParams, ROUTE_PARAMS, routesFrom, type Network } from './netbuild';
+import type { Schedule } from './schedule';
 
 export type { Mode, Route, Station, Pattern, Network } from './netbuild';
 export { legMinutes, modeOf, isRail, isCityRail, NETWORK_VERSION } from './netbuild';
@@ -44,6 +45,19 @@ async function fetchStaticNetwork(path: string): Promise<Network> {
 	return { ...net, fetchedAt: Date.now() };
 }
 
+/** The city's real timetable, built weekly in CI; undefined when it can't be had (trips are then timed by rule of thumb). */
+async function fetchSchedule(cityId: string): Promise<Schedule | undefined> {
+	try {
+		const baseURI = (globalThis as unknown as { document: { baseURI: string } }).document.baseURI;
+		const res = await fetch(new URL(`data/cities/${cityId}/schedule.json`, baseURI), { cache: 'no-cache' });
+		if (!res.ok) return undefined;
+		const s = (await res.json()) as Schedule;
+		return s?.r ? s : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 class NetworkStore {
 	net = $state<Network | null>(null);
 	error = $state('');
@@ -68,10 +82,23 @@ class NetworkStore {
 			const feeds = cityPack(id).feeds;
 			if (cached && cached.version === VERSION) {
 				this.net = cached;
-				if (!force && Date.now() - cached.fetchedAt < (feeds.kind === 'mbta' ? MAX_AGE : STATIC_MAX_AGE)) return;
+				if (!force && Date.now() - cached.fetchedAt < (feeds.kind === 'mbta' ? MAX_AGE : STATIC_MAX_AGE)) {
+					// A network kept from before timetables came along: fetch its timetable now.
+					if (!cached.schedule) {
+						const schedule = await fetchSchedule(id);
+						if (schedule && this.for === id) {
+							this.net = { ...cached, schedule };
+							await idbSet(cacheKey(id), $state.snapshot(this.net)).catch(() => {});
+						}
+					}
+					return;
+				}
 			}
-			const fresh = feeds.kind === 'mbta' ? await fetchMbtaNetwork() : await fetchStaticNetwork(feeds.network);
+			const [built, schedule] = await Promise.all([feeds.kind === 'mbta' ? fetchMbtaNetwork() : fetchStaticNetwork(feeds.network), fetchSchedule(id)]);
 			if (this.for !== id) return;
+			// The real timetable rides with the network; the last one stays if this fetch failed.
+			const keep = schedule ?? cached?.schedule;
+			const fresh = keep ? { ...built, schedule: keep } : built;
 			this.net = fresh;
 			await idbSet(cacheKey(id), $state.snapshot(fresh)).catch(() => {});
 			this.error = '';

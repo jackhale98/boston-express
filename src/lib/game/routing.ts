@@ -4,6 +4,7 @@ import { haversineKm } from '../geo.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
+import { bandAt, headway, MIDDAY, nextTrain, routeSchedule, runMinutes, useSchedule } from '../schedule.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -81,10 +82,56 @@ const sameKind = (routeId: string, mode: Mode) => {
 	const f = isBoatRoute(routeId) ? 'ferry' : isCommuterId(routeId) ? 'commuter' : isBusRoute(routeId) ? 'bus' : 'rapid';
 	return f === (mode === 'subway' || mode === 'light' ? 'rapid' : mode);
 };
-/** Expected wait for a leg's next train: shorter where several routes share the track, a little less than evenly spaced. */
-export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): number {
-	const k = legRouteIds(l).length;
+/** How far into an evenly spaced gap a rider arriving at random waits, with a little for trains that bunch. */
+const WAIT_SHARE = 0.6;
+/** No train in this part of the week: the wait the planner charges, so it looks for another way. */
+export const NO_SERVICE_WAIT = 60;
+
+/**
+ * Expected wait for a leg's next train at a moment (weekday midday if none given): from the real timetable,
+ * how often the routes that can carry it leave its first station toward its last, taken together. Where
+ * the timetable says nothing, a typical wait for the kind of service.
+ */
+export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 'to'>, at?: number): number {
+	const ids = legRouteIds(l);
+	if (l.routeId !== WALK && l.from && l.to) {
+		const band = at === undefined ? MIDDAY : bandAt(at);
+		let known = false;
+		let perMinute = 0;
+		for (const id of ids) {
+			const h = headway(id, l.from, l.to, band);
+			if (h === null) continue;
+			known = true;
+			if (h > 0) perMinute += 1 / h;
+		}
+		if (known) return perMinute ? WAIT_SHARE / perMinute : NO_SERVICE_WAIT;
+	}
+	const k = ids.length;
 	return WAIT[l.mode] * (k > 1 ? 0.5 + 0.5 / k : 1);
+}
+
+/**
+ * A leg's wait and ride from a moment. Railroads and boats run to the clock: the wait is until the next
+ * scheduled train that can carry it and the ride is that train's own time. Everything else comes every few
+ * minutes: the wait is from how often it comes then, and the ride the run time for that part of the week.
+ */
+export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
+	if (at !== undefined && l.routeId !== WALK) {
+		let best: { dep: number; arr: number } | null = null;
+		for (const id of legRouteIds(l)) {
+			const t = nextTrain(id, l.from, l.to, at);
+			if (t && (!best || t.dep < best.dep)) best = t;
+		}
+		if (best) return { wait: (best.dep - at) / 60_000, ride: (best.arr - best.dep) / 60_000 };
+	}
+	return { wait: waitFor(l, at), ride: rideFor(l, at) };
+}
+
+/** A leg's riding minutes at a moment: the timetable's run time slowed or quickened for that part of the week. */
+export function rideFor(l: Pick<Leg, 'routeId' | 'minutes'>, at?: number): number {
+	if (at === undefined) return l.minutes;
+	const pace = routeSchedule(l.routeId)?.pace[bandAt(at)];
+	return l.minutes * (pace || 1);
 }
 /** How dependable a leg's service is: the routes that can carry it, taken together. */
 export function legReliability(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): number {
@@ -149,6 +196,8 @@ export interface GraphOptions {
 }
 
 export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
+	// The city's real timetable times every route from here on (waits and run times alike).
+	useSchedule(net.schedule);
 	const g: Graph = {};
 	const modeOf = new Map(net.routes.map((r) => [r.id, r.mode]));
 	const modes = new Set(o.modes ?? RAIL_MODES);
@@ -168,7 +217,8 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 			if (!sa || !sb) continue;
 			// Buses carry the along-the-street distance of the kerbside stops folded into each hop.
 			const km = p.hopKm?.[i] ?? haversineKm(sa.lat, sa.lon, sb.lat, sb.lon);
-			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: legMinutes(km, mode) });
+			// The timetable's run time where it lists one; otherwise a typical time for the distance.
+			(g[a] ??= []).push({ to: b, routeId: p.routeId, mode, minutes: runMinutes(p.routeId, a, b) ?? legMinutes(km, mode) });
 		}
 	}
 	addPassages(net, g);
@@ -253,6 +303,8 @@ export interface PlanOptions {
 	penalty?: Map<string, number>; // per-route cost multiplier, used to find alternatives
 	transferPenalty?: number; // extra minutes charged per change of train in the search only
 	modeWeight?: Partial<Record<Mode, number>>; // multiply riding cost by mode in the search only
+	/** When the trip starts, for timing it by the timetable of that part of the week; weekday midday if not given. */
+	at?: number;
 }
 
 /** What the weather is doing to the network: snow slows buses most and makes every leg less sure. */
@@ -405,10 +457,14 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 	return Math.max(1, Math.round(t));
 }
 
-export function estimateMinutes(legs: Leg[], handling: number): number {
+/** Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none). */
+export function estimateMinutes(legs: Leg[], handling: number, at?: number): number {
+	const when = (m: number) => (at === undefined ? undefined : at + m * 60_000);
 	let m = 0;
 	legs.forEach((l, i) => {
-		m += waitFor(l) + l.minutes + (i > 0 ? handling : 0);
+		if (i > 0) m += handling;
+		const t = legTiming(l, when(m));
+		m += t.wait + t.ride;
 	});
 	return Math.round(m);
 }
@@ -500,12 +556,12 @@ export function options(
 export function makeOption(
 	net: Network,
 	legs: Leg[],
-	o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[]; service?: Service; weather?: Weather } = {}
+	o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[]; service?: Service; weather?: Weather; at?: number } = {}
 ): RouteOption {
 	const service = o.service ?? 'standard';
 	const handling = service === 'priority' ? Math.min(PRIORITY_HANDLING, o.handlingMinutes ?? 4) : (o.handlingMinutes ?? 4);
 	const rail = legs.filter((l) => l.routeId !== WALK);
-	let minutes = estimateMinutes(legs, handling);
+	let minutes = estimateMinutes(legs, handling, o.at);
 	if (service === 'economy') minutes += economyDelay(legs, handling);
 	if (o.weather?.snow) minutes += Math.round(legs.reduce((m, l) => m + l.minutes * SNOW_SLOW[l.mode], 0));
 	let risk = riskFor(legs, o.alerts, o.weather);

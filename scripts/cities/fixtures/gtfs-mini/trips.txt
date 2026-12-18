@@ -352,3 +352,9 @@ Red,SA,r296,0
 77,WK,b351,1
 77,WK,b352,1
 99,WK,x353,0
+CR-Test,WK,cr0,0
+CR-Test,WK,cr1,0
+CR-Test,WK,cr2,0
+CR-Test,WK,cr3,0
+CR-Test,WK,cr4,0
+CR-Test,SA,cr5,0

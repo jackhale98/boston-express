@@ -7,3 +7,7 @@ b1,B platform,0,place-b
 c1,C platform,0,place-c
 s1,Bus stop 1,0,
 s2,Bus stop 2,0,
+place-x,X,1,
+place-y,Y,1,
+x1,X track,0,place-x
+y1,Y track,0,place-y

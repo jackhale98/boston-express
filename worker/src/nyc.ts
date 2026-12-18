@@ -23,6 +23,7 @@ import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { bostonClock } from '../../src/lib/game/meta';
+import { fetchSchedule } from './network';
 
 /** Where the site serves the network CI builds (scripts/cities/nyc-network.ts). */
 const NETWORK_URL = 'https://standclear.org/data/cities/nyc/network.json';
@@ -77,10 +78,13 @@ export class NewYork implements CityLive {
 	/** What each railroad feed gave last time, for /health. */
 	railFeeds: Record<string, { entities: number; trains: number; error?: string; vehicles?: number; skips?: Record<string, number>; sample?: string[] }> = {};
 	private netCheckedAt = 0;
+	private schedText = '';
 
 	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
 		const saved = store.get('network:nyc');
-		if (saved) this.setNetwork(JSON.parse(saved));
+		const savedSched = store.get('schedule:nyc');
+		if (saved) this.setNetwork({ ...JSON.parse(saved), ...(savedSched ? { schedule: JSON.parse(savedSched) } : {}) });
+		if (savedSched) this.schedText = savedSched;
 		const snap = store.get('snapshot:nyc');
 		if (snap) {
 			const s = JSON.parse(snap) as LiveSnapshot;
@@ -259,8 +263,16 @@ export class NewYork implements CityLive {
 			const net = JSON.parse(text) as Network;
 			if (net.version !== NETWORK_VERSION || net.city !== 'nyc') throw new Error('New York network has the wrong version');
 			// Any change counts: a rebuild can add lines (the railroads) without a new timetable date.
-			if (!this.net || text !== this.store.get('network:nyc')) {
-				this.setNetwork(net);
+			// The real timetable, kept apart from the network; the last one stays if this fetch fails.
+			const sched = await fetchSchedule('nyc');
+			const newSchedule = !!sched && sched.text !== this.schedText;
+			if (newSchedule) {
+				this.store.put('schedule:nyc', sched!.text);
+				this.schedText = sched!.text;
+			}
+			if (!this.net || text !== this.store.get('network:nyc') || newSchedule) {
+				const schedule = newSchedule ? sched!.schedule : this.net?.schedule;
+				this.setNetwork(schedule ? { ...net, schedule } : net);
 				this.store.put('network:nyc', text);
 			}
 			try {

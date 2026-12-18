@@ -1,7 +1,7 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
-import { WALK, estimateMinutes, waitFor } from '../routing.ts';
+import { WALK, estimateMinutes, legTiming } from '../routing.ts';
 import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
@@ -69,9 +69,15 @@ export function projection(
 			}
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
-			m += waitFor(cur) + cur.minutes;
+			const t = legTiming(cur, now + m * 60_000);
+			m += t.wait + t.ride;
 		}
-		legs.slice(1).forEach((l) => (m += handling + waitFor(l) + l.minutes));
+		// The rest by the timetable of the hour each leg starts (a railroad's by its next train).
+		for (const l of legs.slice(1)) {
+			m += handling;
+			const t = legTiming(l, now + m * 60_000);
+			m += t.wait + t.ride;
+		}
 		eta = Math.max(eta, m);
 	}
 	const elapsed = activeMinutes(sh, now);

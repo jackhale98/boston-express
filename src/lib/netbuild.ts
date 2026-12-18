@@ -2,6 +2,7 @@
 // Cloudflare Dispatcher (worker/src/network.ts) fetch the same documents and build the same network
 // here, and the tests feed it fixtures.
 import { decodePolyline, haversineKm, thin, type LngLat } from './geo.ts';
+import type { Schedule } from './schedule.ts';
 
 export type Mode = 'subway' | 'light' | 'commuter' | 'ferry' | 'bus';
 export const RAIL_MODES: Mode[] = ['subway', 'light', 'commuter'];
@@ -58,6 +59,8 @@ export interface Network {
 	stations: Record<string, Station>;
 	patterns: Pattern[];
 	childToParent: Record<string, string>;
+	/** The real timetable (static/data/cities/<city>/schedule.json), attached once loaded; absent, trips are timed by rule of thumb. */
+	schedule?: Schedule;
 	shapes: Record<string, LngLat[][]>;
 	/**
 	 * Kerbside bus stops the network skips, keyed "<route>|<stop>", mapped to the next kept station on

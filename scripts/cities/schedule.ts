@@ -151,12 +151,14 @@ function system(name: string): System {
 	};
 }
 
-type RouteOut = { pace: number[]; d: Record<string, { c: { s: string[]; t: number[] }[]; h: Record<string, number[]>; e: Record<string, number[]> }> };
+type RouteOut = { pace: number[]; d: Record<string, { c: { s: string[]; t: number[]; x?: number[][] }[]; h: Record<string, number[]>; e: Record<string, number[]> }> };
 
 async function read(dir: string, sysName: string, out: Record<string, RouteOut>, used: Record<string, Record<Day, string>>) {
 	const sys = system(sysName);
 	const routes = csv(dir, 'routes.txt').filter(sys.keepRoute);
 	const keptRoutes = new Set(routes.map((r) => r.route_id));
+	// Railroads and boats run to the clock, train by train: they keep every train's departure, not just how often.
+	const timed = new Set(routes.filter((r) => r.route_type === '2' || r.route_type === '4' || r.route_type.startsWith('12') || sysName === 'LI' || sysName === 'MN').map((r) => r.route_id));
 	const cal = csv(dir, 'calendar.txt');
 	const calDates = csv(dir, 'calendar_dates.txt');
 	const trips = csv(dir, 'trips.txt').filter((t) => keptRoutes.has(t.route_id));
@@ -224,13 +226,18 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 			const sorted = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
 			const total = dts.length;
 			const c: { s: string[]; t: number[] }[] = [];
+			const clock = timed.has(route);
 			sorted.forEach(([k, g], i) => {
-				if (i > 0 && (g.length < total * 0.04 || i >= 6)) return;
+				// The usual stopping orders; a railroad's every one, since each train is kept to its time.
+				if (!clock && i > 0 && (g.length < total * 0.04 || i >= 6)) return;
 				if (g.length > mainCount) (mainCount = g.length), (mainKey = `${dir}|${k}`);
 				const mid = g.filter((t) => t.days.includes('weekday') && bandOf('weekday', t.dep[0]) === MIDDAY);
 				const use = mid.length >= 2 ? mid : g;
 				const stations = g[0].stations;
-				c.push({ s: stations.map(sys.stop), t: stations.map((_, j) => median(use.map((t) => t.arr[j] - t.dep[0]))) });
+				const chain: { s: string[]; t: number[]; x?: number[][] } = { s: stations.map(sys.stop), t: stations.map((_, j) => median(use.map((t) => t.arr[j] - t.dep[0]))) };
+				// Each train's departure from the first stop, minutes after the service day's midnight, per day.
+				if (clock) chain.x = DAYS.map((day) => g.filter((t) => t.days.includes(day)).map((t) => Math.round(t.dep[0] / 60)).sort((a, b) => a - b));
+				c.push(chain);
 			});
 			// ---- how often it comes, and its first and last departures, at each station ----
 			const h: Record<string, number[]> = {};

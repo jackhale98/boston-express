@@ -2,3 +2,4 @@ route_id,route_short_name,route_long_name,route_desc,route_type
 Red,,Red Line,Rapid Transit,1
 77,77,Arlington Heights,Key Bus,3
 99,99,Local,Local Bus,3
+CR-Test,,Test Line,Commuter Rail,2

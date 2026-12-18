@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bandAt, BANDS, clearSchedules, headway, MIDDAY, runMinutes, type Schedule, serviceSpan, useSchedule } from './schedule';
+import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, type Schedule, serviceSpan, useSchedule } from './schedule';
 
 // A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
 // (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
@@ -14,7 +14,7 @@ afterEach(() => clearSchedules());
 
 describe('the real timetable', () => {
 	it('is read from the feed: run times, how often each line comes, first and last trains', () => {
-		expect(Object.keys(built.r).sort()).toEqual(['77', 'Red']); // the local bus is left out
+		expect(Object.keys(built.r).sort()).toEqual(['77', 'CR-Test', 'Red']); // the local bus is left out
 		const red = built.r.Red.d['0'];
 		expect(red.c[0]).toEqual({ s: ['place-a', 'place-b', 'place-c'], t: [0, 180, 420] });
 		expect(red.h['place-a']).toEqual([6, 6, 6, 6, 6, 12, 10, 15, 0, 0]);
@@ -46,5 +46,18 @@ describe('the real timetable', () => {
 		const span = serviceSpan('Red', 'place-a', 'place-b', at('2026-12-16T23:00:00-05:00'))!;
 		expect(new Date(span.last).toISOString()).toBe('2026-12-17T05:24:00.000Z'); // 12:24 am Eastern
 		expect(serviceSpan('Red', 'place-a', 'place-b', at('2026-12-20T12:00:00-05:00'))).toBeNull(); // Sunday: none
+	});
+
+	it('keeps a railroad train by train: the wait is until the next one, the ride its own time', () => {
+		useSchedule(built);
+		const t = nextTrain('CR-Test', 'place-x', 'place-y', at('2026-12-16T07:00:00-05:00'))!;
+		expect(new Date(t.dep).toISOString()).toBe('2026-12-16T12:15:00.000Z'); // the 7:15
+		expect((t.arr - t.dep) / 60_000).toBe(25);
+		// After the last train, the first of the next service day: Saturday's 10:00.
+		const late = nextTrain('CR-Test', 'place-x', 'place-y', at('2026-12-19T00:30:00-05:00'))!; // Friday night
+		expect(new Date(late.dep).toISOString()).toBe('2026-12-19T15:00:00.000Z');
+		// The 11:50 pm still counts from 11:40.
+		expect(new Date(nextTrain('CR-Test', 'place-x', 'place-y', at('2026-12-16T23:40:00-05:00'))!.dep).toISOString()).toBe('2026-12-17T04:50:00.000Z');
+		expect(nextTrain('Red', 'place-a', 'place-b', at('2026-12-16T07:00:00-05:00'))).toBeNull(); // the subway comes every few minutes
 	});
 });

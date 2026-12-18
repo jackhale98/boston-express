@@ -33,7 +33,7 @@ import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
-import { fetchNetwork, mbtaGet, NETWORK_VERSION, setMbtaBase } from './network';
+import { fetchNetwork, mbtaGet, NETWORK_VERSION, setMbtaBase, fetchSchedule } from './network';
 import { sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, tripsCutoff, type FinishedTrip, type OpenTrip } from './trips';
 
@@ -129,7 +129,8 @@ export class Dispatcher extends DurableObject<Env> {
 			this.accounts = new Accounts(env.DB, pending, env.ALLOWED_ORIGINS.split(',').map((x) => x.trim()));
 			const get = (k: string) => this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]?.v;
 			const net = get('network');
-			if (net) this.setNetwork(JSON.parse(net));
+			const sched = get('schedule:boston');
+			if (net) this.setNetwork({ ...JSON.parse(net), ...(sched ? { schedule: JSON.parse(sched) } : {}) });
 			const snap = get('snapshot');
 			if (snap) {
 				const s = JSON.parse(snap) as LiveSnapshot;
@@ -214,8 +215,12 @@ export class Dispatcher extends DurableObject<Env> {
 		const key = this.env.MBTA_API_KEY ?? '';
 		if (!this.net || this.net.version !== NETWORK_VERSION || now - this.net.fetchedAt > NETWORK_MAX_AGE) {
 			const net = await fetchNetwork(key);
-			this.setNetwork(net);
 			this.put('network', JSON.stringify(net));
+			// The real timetable times every trip; kept apart from the network, and the last one kept if this fails.
+			const sched = await fetchSchedule('boston');
+			if (sched) this.put('schedule:boston', sched.text);
+			const schedule = sched?.schedule ?? this.net?.schedule;
+			this.setNetwork(schedule ? { ...net, schedule } : net);
 		}
 		const net = this.net!;
 		const vdoc = await mbtaGet('/vehicles', vehicleParams(net), key);

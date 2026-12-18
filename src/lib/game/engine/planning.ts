@@ -29,6 +29,8 @@ export function routeOptionsFor(
 		avoidStops,
 		noHandling,
 		handlingMinutes: handlingMinutes(s.upgrades.porters),
+		// Timed by the timetable of the hour it leaves: an evening trip waits longer than a rush-hour one.
+		at: ctx.now,
 		charterLine: s.charterLine,
 		charterLevel: s.upgrades.charters,
 		alerts: riskAlerts,
@@ -82,7 +84,7 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 	const a = plan(ctx.net, g, c.from, c.via ?? c.to, o);
 	const b = c.via ? plan(ctx.net, g, c.via, c.to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== c.via)) }) : [];
 	if (!a || !b) return null;
-	const opt = makeOption(ctx.net, [...a, ...b], { ...o, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
+	const opt = makeOption(ctx.net, [...a, ...b], { ...o, at: ctx.now, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
 	return { minutes: opt.minutes, tariff: opt.tariff };
 }
 
@@ -138,9 +140,9 @@ export function etaMinutes(s: GameState, sh: Shipment, now: number): number {
 	for (const lot of sh.lots) {
 		if (lot.state === 'delivered') continue;
 		const remaining = lot.legs.slice(lot.leg);
-		let m = estimateMinutes(remaining, handling);
+		let m = estimateMinutes(remaining, handling, now);
 		if (lot.state === 'riding' && lot.boardedAt)
-			m -= waitFor(remaining[0]) + Math.min(lot.rideMinutes ?? remaining[0].minutes, (now - lot.boardedAt) / 60_000);
+			m -= waitFor(remaining[0], now) + Math.min(lot.rideMinutes ?? remaining[0].minutes, (now - lot.boardedAt) / 60_000);
 		if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 		worst = Math.max(worst, m);
 	}

@@ -30,8 +30,12 @@ export interface RouteSchedule {
 	d: Record<
 		string,
 		{
-			/** Stopping orders, with seconds from the first stop to each, at weekday midday. */
-			c: { s: string[]; t: number[] }[];
+			/**
+			 * Stopping orders, with seconds from the first stop to each, at weekday midday. Railroads and boats
+			 * also list each train's departure from the first stop (x: weekday, saturday, sunday; minutes after
+			 * the service day's midnight), since they run to the clock, not every few minutes.
+			 */
+			c: { s: string[]; t: number[]; x?: number[][] }[];
 			/** Minutes between departures from each station, per band; 0 when nothing leaves then. */
 			h: Record<string, number[]>;
 			/** First and last departures from each station, minutes after the service day's midnight (may pass 1440): weekday, saturday, sunday; -1 when none. */
@@ -121,4 +125,43 @@ export function serviceSpan(routeId: string, from: string, to: string, now: numb
 	if (e[k] < 0) return null;
 	const midnight = now - hour * 3600_000; // the service day's midnight, an hour off on the two clock-change nights
 	return { first: midnight + e[k] * 60_000, last: midnight + e[k + 1] * 60_000 };
+}
+
+/** The service day a moment belongs to (before 4 am, the day before): its kind and its midnight. */
+function serviceDay(now: number): { day: (typeof SCHEDULE_DAYS)[number]; midnight: number } {
+	const { day, hour } = serviceClock(now);
+	return { day, midnight: now - hour * 3600_000 };
+}
+
+/**
+ * The next scheduled train of a route that runs to the clock (Commuter Rail, boats) from a station toward
+ * another, leaving at or after a moment: when it leaves and when it gets in. Looks into the next service
+ * day when today's last has gone. Null where the route isn't kept train by train, or runs no such train.
+ */
+export function nextTrain(routeId: string, from: string, to: string, at: number): { dep: number; arr: number } | null {
+	const r = table.get(routeId);
+	if (!r) return null;
+	const today = serviceDay(at);
+	const days = [today, serviceDay(today.midnight + 36 * 3600_000)];
+	let best: { dep: number; arr: number } | null = null;
+	for (const d of Object.values(r.d)) {
+		for (const c of d.c) {
+			if (!c.x) continue;
+			const i = c.s.indexOf(from);
+			if (i < 0) continue;
+			const j = c.s.indexOf(to, i + 1);
+			if (j < 0) continue;
+			for (const sd of days) {
+				const starts = c.x[SCHEDULE_DAYS.indexOf(sd.day)] ?? [];
+				for (const start of starts) {
+					const dep = sd.midnight + start * 60_000 + c.t[i] * 1000;
+					if (dep < at) continue;
+					if (!best || dep < best.dep) best = { dep, arr: sd.midnight + start * 60_000 + c.t[j] * 1000 };
+					break; // starts are in order: the first that hasn't gone is this pattern's next
+				}
+				if (best && best.dep < sd.midnight + 30 * 3600_000) break;
+			}
+		}
+	}
+	return best;
 }
