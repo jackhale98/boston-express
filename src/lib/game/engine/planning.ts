@@ -2,7 +2,8 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
-import { type PlanOptions, type RouteOption, legRouteIds, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan } from '../routing.ts';
+import { bandAt, BANDS, routeSchedule } from '../../schedule.ts';
+import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legRouteIds, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
@@ -37,12 +38,12 @@ export function routeOptionsFor(
 		weather: weatherOf(ctx.now, alerts)
 	};
 	const g = graphFor(s, ctx);
-	if (!via) return withLastCall(options(ctx.net, g, from, to, o), ctx.now, ctx.city);
+	if (!via) return withLastCall(options(ctx.net, g, from, to, o), ctx.now, ctx.city, o.handlingMinutes);
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
 	const first = options(ctx.net, g, from, via, o);
 	const second = options(ctx.net, g, via, to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
-	return withLastCall(choose(combos), ctx.now, ctx.city);
+	return withLastCall(choose(combos), ctx.now, ctx.city, o.handlingMinutes);
 }
 
 /** What today's trouble rules out: lines or stretches not running, and stations where cargo can't be handled. */
@@ -76,7 +77,7 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
  * One search, cheap enough to run for every job on the board, so jobs can be compared by what they
  * clear a minute.
  */
-export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): { minutes: number; tariff: number } | null {
+export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], o2: { midday?: boolean } = {}): { minutes: number; tariff: number } | null {
 	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, c.kind);
 	if (noHandling.has(c.from)) return null;
 	const g = graphFor(s, ctx);
@@ -84,7 +85,7 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 	const a = plan(ctx.net, g, c.from, c.via ?? c.to, o);
 	const b = c.via ? plan(ctx.net, g, c.via, c.to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== c.via)) }) : [];
 	if (!a || !b) return null;
-	const opt = makeOption(ctx.net, [...a, ...b], { ...o, at: ctx.now, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
+	const opt = makeOption(ctx.net, [...a, ...b], { ...o, at: o2.midday ? undefined : ctx.now, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
 	return { minutes: opt.minutes, tariff: opt.tariff };
 }
 
@@ -95,38 +96,82 @@ export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: 
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */
 const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE']);
 
-/**
- * Extra minutes for trouble already on the lines when a job is taken: how much longer its quickest way
- * is today than it would be without it, never more than the window itself. Trouble that starts after
- * the job is taken earns nothing: that is the risk the company runs. Rescue jobs are priced around the
- * trouble already.
- */
-export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): { minutes: number; lines: string[] } | null {
-	if (c.rescue || c.carry) return null;
-	const blocking = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && BLOCKING.has(a.effect));
-	if (!blocking.length) return null;
-	const today = optionsForContract(s, ctx, c, blocking);
-	const usual = optionsForContract(s, ctx, c, []);
-	if (!today.length || !usual.length) return null;
-	const quickest = (o: RouteOption[]) => o.reduce((a, b) => (b.minutes < a.minutes ? b : a));
-	const was = quickest(usual);
-	const minutes = Math.min(c.windowMin, Math.round(quickest(today).minutes - was.minutes));
-	if (minutes < 3) return null;
-	const used = new Set(was.legs.flatMap((l) => legRouteIds(l)));
-	const lines = [...new Set(blocking.flatMap((a) => a.routes).filter((r) => used.has(r)))];
-	return { minutes, lines };
+/** Extra minutes a job is given when taken, and why. */
+export interface Allowance {
+	minutes: number;
+	/** Lines whose trouble added time. */
+	lines: string[];
+	/** Minutes for trouble already in force (suspensions, shuttles, closures). */
+	trouble: number;
+	/** Minutes for the hour's timetable: evenings, nights and weekends run less often than a weekday midday. */
+	hour: number;
 }
 
-/** What the extra minutes are for: the lines in trouble, or the closures when no one line is to blame. */
-export function allowanceWhy(ctx: Pick<Ctx, 'net'>, lines: string[]): string {
-	const names = lines.slice(0, 2).map((r) => ctx.net.routes.find((x) => x.id === r)?.name ?? r);
-	return names.length ? `trouble on the ${names.join(' and ')}` : 'today’s closures';
+/**
+ * Extra minutes for what the company can't help when it takes a job: trouble already on the lines (how
+ * much longer the quickest way is today than without it), and the timetable of the hour (how much longer
+ * it is now than at a weekday midday, which posted windows assume). Never more than the window itself.
+ * Trouble that starts after the job is taken earns nothing: that is the risk the company runs. Rescue
+ * and ride-along jobs are priced around their conditions already.
+ */
+export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): Allowance | null {
+	if (c.rescue || c.carry) return null;
+	// The hour: the quickest trip now against the same at a weekday midday, both without trouble.
+	const now = quickTrip(s, ctx, c, []);
+	const midday = quickTrip(s, ctx, c, [], { midday: true });
+	const hour = now && midday ? Math.max(0, Math.round(now.minutes - midday.minutes)) : 0;
+	let trouble = 0;
+	let lines: string[] = [];
+	const blocking = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && BLOCKING.has(a.effect));
+	if (blocking.length) {
+		const today = optionsForContract(s, ctx, c, blocking);
+		const usual = optionsForContract(s, ctx, c, []);
+		if (today.length && usual.length) {
+			const quickest = (o: RouteOption[]) => o.reduce((a, b) => (b.minutes < a.minutes ? b : a));
+			const was = quickest(usual);
+			trouble = Math.max(0, Math.round(quickest(today).minutes - was.minutes));
+			const used = new Set(was.legs.flatMap((l) => legRouteIds(l)));
+			lines = [...new Set(blocking.flatMap((a) => a.routes).filter((r) => used.has(r)))];
+		}
+	}
+	if (trouble < 3) (trouble = 0), (lines = []);
+	const h = hour < 3 ? 0 : hour;
+	const minutes = Math.min(c.windowMin, trouble + h);
+	return minutes ? { minutes, lines, trouble, hour: h } : null;
+}
+
+const HOUR_WORDS: Record<string, string> = {
+	'weekday early': 'early-morning',
+	'weekday morning rush': 'morning',
+	'weekday midday': 'midday',
+	'weekday evening rush': 'evening rush',
+	'weekday evening': 'evening',
+	'weekday night': 'late-night',
+	saturday: 'Saturday',
+	'saturday night': 'late-night',
+	sunday: 'Sunday',
+	'sunday night': 'late-night'
+};
+
+/** What the extra minutes are for: the lines in trouble (or the closures), and the hour's timetable. */
+export function allowanceWhy(ctx: Pick<Ctx, 'net'>, a: Pick<Allowance, 'lines' | 'trouble' | 'hour'>, now: number): string {
+	const why: string[] = [];
+	if (a.trouble) {
+		const names = a.lines.slice(0, 2).map((r) => ctx.net.routes.find((x) => x.id === r)?.name ?? r);
+		why.push(names.length ? `trouble on the ${names.join(' and ')}` : 'today’s closures');
+	}
+	if (a.hour) why.push(`the ${HOUR_WORDS[BANDS[bandAt(now)].id] ?? 'hour’s'} timetable`);
+	return why.join(' and ');
 }
 
 /** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
-export function withLastCall(opts: RouteOption[], now: number, city?: { allNight?: boolean }): RouteOption[] {
+export function withLastCall(opts: RouteOption[], now: number, city?: { allNight?: boolean }, handling = 3): RouteOption[] {
 	for (const o of opts) {
-		const call = lastCall(now, o.minutes, city);
+		// Each line's real last train where the timetable is in; otherwise the city's usual end of service.
+		const timed = o.legs.some((l) => routeSchedule(l.routeId));
+		const old = timed ? null : lastCall(now, o.minutes, city);
+		// Either way, minutesLeft is the time in hand at the tightest connection.
+		const call = timed ? lastTrains(o.legs, o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling, now) : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
 		if (!call) continue;
 		o.lastCall = call;
 		o.risk = call.status === 'miss' ? Math.max(o.risk, 0.9) : Math.min(0.95, o.risk + 0.25);

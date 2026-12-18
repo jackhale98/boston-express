@@ -147,7 +147,8 @@ export function conditions(now: number, alerts: { short?: string; header?: strin
 	if (alerts.some((a) => /snow|winter storm|blizzard/i.test(`${a.short ?? ''} ${a.header ?? ''}`)))
 		out.push({ id: 'snow', label: 'Snow on the line: windows are a quarter longer and pay is 20% higher.', payMul: 1.2, windowMul: 1.25, capacityMul: 1 });
 	if (t >= 22 || t < 1)
-		out.push({ id: 'late', label: 'Late service: trains are fewer and night work pays 10% more.', payMul: 1.1, windowMul: 1.1, capacityMul: 1 });
+		// Fewer trains at night: the timetable's own longer waits give the extra time now (disruptionAllowance).
+		out.push({ id: 'late', label: 'Late service: trains are fewer and night work pays 10% more.', payMul: 1.1, windowMul: 1, capacityMul: 1 });
 	return out;
 }
 

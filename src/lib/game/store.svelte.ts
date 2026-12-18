@@ -17,6 +17,7 @@ import {
 	newGame,
 	optionsForContract,
 	disruptionAllowance,
+	type Allowance,
 	quickTrip,
 	noRoute,
 	type NoRoute,
@@ -228,7 +229,7 @@ class Game {
 	}
 
 	/** Extra minutes the job would get for trouble already on the lines, if taken now. */
-	allowance(contract: Contract): { minutes: number; lines: string[] } | null {
+	allowance(contract: Contract): Allowance | null {
 		const c = this.ctx();
 		if (!c || !this.state) return null;
 		return disruptionAllowance(this.state, c, contract, live.alerts);

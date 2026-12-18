@@ -4,7 +4,7 @@ import { haversineKm } from '../geo.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
-import { bandAt, headway, MIDDAY, nextTrain, routeSchedule, runMinutes, useSchedule } from '../schedule.ts';
+import { bandAt, headway, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -62,6 +62,7 @@ export interface RouteOption {
 	risk: number; // 0..1 chance the trip runs well over its estimate
 	label: string;
 	/** Late at night: the route finishes close to, or after, the last trains. */
+	/** Near the last trains: 'miss' waits for the morning; 'close' has only minutesLeft in hand at the tightest connection. */
 	lastCall?: { status: 'close' | 'miss'; minutesLeft: number };
 }
 
@@ -123,8 +124,58 @@ export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
 			if (t && (!best || t.dep < best.dep)) best = t;
 		}
 		if (best) return { wait: (best.dep - at) / 60_000, ride: (best.arr - best.dep) / 60_000 };
+		// After the last train of the night, it waits for the first of the morning.
+		const r = serviceNow(l, at);
+		if (r && !r.open) return { wait: (r.resumes - at) / 60_000 + waitFor(l, r.resumes), ride: rideFor(l, r.resumes) };
 	}
 	return { wait: waitFor(l, at), ride: rideFor(l, at) };
+}
+
+/**
+ * Whether any route that can carry a leg is running at a moment, by the timetable: the latest last train
+ * among them if so, the soonest first train if not. Null when the timetable doesn't know these routes.
+ */
+export function serviceNow(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 'to'>, at: number): { open: true; last: number } | { open: false; resumes: number } | null {
+	if (l.routeId === WALK) return null;
+	let last = -Infinity;
+	let resumes = Infinity;
+	let known = false;
+	for (const id of legRouteIds(l)) {
+		const r = running(id, l.from, l.to, at);
+		if (!r) continue;
+		known = true;
+		if (r.open) last = Math.max(last, r.last);
+		else resumes = Math.min(resumes, r.resumes);
+	}
+	if (!known) return null;
+	return Number.isFinite(last) ? { open: true, last } : { open: false, resumes };
+}
+
+/**
+ * Last trains, by the timetable: walking a route leg by leg from a moment, does any leg reach its station
+ * after its line's last train (it then waits for the morning), and how close does the tightest come?
+ * Null when every connection has more than three hours in hand, or the timetable doesn't know the lines.
+ */
+export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number } | null {
+	let m = 0;
+	let left = Infinity;
+	let known = false;
+	for (let i = 0; i < legs.length; i++) {
+		const l = legs[i];
+		if (i > 0) m += handling;
+		const t = at + m * 60_000;
+		const r = serviceNow(l, t);
+		if (r) {
+			known = true;
+			if (!r.open) return { status: 'miss', minutesLeft: Math.round(Math.min(left, 0)) };
+			left = Math.min(left, (r.last - t) / 60_000 - waitFor(l, t));
+		}
+		const lt = legTiming(l, t);
+		m += lt.wait + lt.ride;
+	}
+	if (!known) return null;
+	// minutesLeft: minutes in hand at the tightest connection.
+	return left < 10 ? { status: 'close', minutesLeft: Math.round(left) } : null;
 }
 
 /** A leg's riding minutes at a moment: the timetable's run time slowed or quickened for that part of the week. */

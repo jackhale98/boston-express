@@ -18,7 +18,6 @@
 	import {
 		basePay,
 		CARGO,
-		endOfServiceWords,
 		linesFor,
 		milestoneStats,
 		mailSlots,
@@ -39,7 +38,8 @@
 		type Rules,
 		type UpgradeKey,
 		whereIs,
-		allowanceWhy
+		allowanceWhy,
+		type Allowance
 	} from '#lib/game/engine.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
@@ -224,7 +224,7 @@
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
 	let why = $state<NoRoute | null>(null);
-	let allowed = $state<{ minutes: number; lines: string[] } | null>(null);
+	let allowed = $state<Allowance | null>(null);
 	let choice = $state(0);
 	const openContract = $derived(available.find((c) => c.id === open));
 	function planFor(c: Contract) {
@@ -815,7 +815,7 @@
 										<a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
 									<span class="muted">{CARGO[c.kind].label}, full pay within {win} min.</span>
 								</p>
-								{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed.lines)}.</p>{/if}
+								{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed, Date.now())}.</p>{/if}
 								{#if opts[choice]}
 									{@const spare = win - opts[choice].minutes}
 									<div class="spare-bar" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
@@ -858,9 +858,9 @@
 													<span class="risk r{o.risk < 0.15 ? 0 : o.risk < 0.3 ? 1 : 2}">{riskWord(o.risk)}, {Math.round(o.risk * 100)}%</span>.
 													{#if o.lastCall}
 														<span class="lastcall"
-															>Last trains: service ends around {endOfServiceWords(Date.now())}; this route needs about {o.minutes} min{o.lastCall.status === 'miss'
-																? ', so it won’t make it tonight and will wait for the morning trains'
-																: ', so it’s a close call'}.</span
+															>{o.lastCall.status === 'miss'
+																? 'Last trains: it misses tonight’s last connection and waits for the morning trains.'
+																: `Last trains: it makes tonight’s last connection with about ${Math.max(0, o.lastCall.minutesLeft)} min to spare.`}</span
 														>
 													{/if}</span
 												>

@@ -1,7 +1,7 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
-import { WALK, estimateMinutes, legTiming } from '../routing.ts';
+import { WALK, estimateMinutes, lastTrains, legTiming, serviceNow } from '../routing.ts';
 import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
@@ -97,18 +97,36 @@ export function projection(
 		anyVehicles &&
 		waitingOn.size > 0 &&
 		[...waitingOn].every((r) => r !== WALK && !Object.values(vehicles).some((v) => v.routeId === r));
-	const night = waiting.length > 0 && (serviceOver(now, city) || lastGone);
+	// By the timetable where it's in: each waiting lot's next line, running or not, and its real last trains.
+	const nexts = waiting.map((l) => serviceNow(l.legs[l.leg], now));
+	const timed = nexts.some((x) => x !== null);
+	const stopped = nexts.filter((x): x is { open: false; resumes: number } => !!x && !x.open);
+	const night = waiting.length > 0 && (timed ? stopped.length > 0 : serviceOver(now, city) || lastGone);
 	let resumesAt: number | undefined;
 	let endSpareMin: number | undefined;
 	if (night) {
-		// It moves again with the first trains; the clock keeps running until then.
-		resumesAt = now + Math.max(0, NIGHT_END - m) * 60_000;
-		const total = activeMinutes(sh, resumesAt) + eta;
-		spare = sh.window - total;
-		pay = payAt(s, sh, total).pay;
+		if (timed) {
+			// The ETA already waits for the morning's first train (legTiming); say when that is.
+			resumesAt = Math.max(...stopped.map((x) => x.resumes));
+		} else {
+			// It moves again with the first trains; the clock keeps running until then.
+			resumesAt = now + Math.max(0, NIGHT_END - m) * 60_000;
+			const total = activeMinutes(sh, resumesAt) + eta;
+			spare = sh.window - total;
+			pay = payAt(s, sh, total).pay;
+		}
 	} else if (!sh.stranded && waiting.length) {
-		const call = lastCall(now, eta, city);
-		if (call) endSpareMin = Math.round(call.minutesLeft - eta);
+		if (timed) {
+			let worst: number | undefined;
+			for (const l of waiting) {
+				const call = lastTrains(l.legs.slice(l.leg), handling, l.state === 'handling' ? Math.max(now, l.readyAt) : now);
+				if (call) worst = Math.min(worst ?? Infinity, call.minutesLeft);
+			}
+			if (worst !== undefined) endSpareMin = Math.round(worst);
+		} else {
+			const call = lastCall(now, eta, city);
+			if (call) endSpareMin = Math.round(call.minutesLeft - eta);
+		}
 	}
 	const status: Track = sh.stranded
 		? 'stranded'

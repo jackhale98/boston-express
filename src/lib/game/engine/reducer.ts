@@ -80,7 +80,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				s,
 				ctx,
 				'took',
-				`Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.${extra ? ` ${extra.minutes} extra minutes allowed for ${allowanceWhy(ctx, extra.lines)}.` : ''}`,
+				`Took ${c.crates} ${c.goods}: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Tariff $${tariff}.${extra ? ` ${extra.minutes} extra minutes allowed for ${allowanceWhy(ctx, extra, ctx.now)}.` : ''}`,
 				`S${s.seq}`
 			);
 			break;

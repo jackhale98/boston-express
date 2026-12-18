@@ -178,3 +178,23 @@ export function nextTrain(routeId: string, from: string, to: string, at: number)
 	}
 	return best;
 }
+
+/**
+ * Whether a route is running from a station toward another at a moment, by the timetable: if it is, when
+ * its last departure tonight leaves; if not, when its first one leaves again. Null when unknown.
+ */
+export function running(routeId: string, from: string, to: string, at: number): { open: true; last: number } | { open: false; resumes: number } | null {
+	const r = table.get(routeId);
+	const hit = r && chainFor(r, from, to);
+	if (!hit?.d.e[from]) return null; // no first and last trains listed here
+	const today = serviceSpan(routeId, from, to, at);
+	if (today && at >= today.first - 30 * 60_000 && at <= today.last) return { open: true, last: today.last };
+	if (today && at < today.first) return { open: false, resumes: today.first };
+	// Past today's last (or nothing today): the first of the next service day that has any.
+	const { midnight } = serviceDay(at);
+	for (let k = 1; k <= 3; k++) {
+		const next = serviceSpan(routeId, from, to, midnight + (24 * k + 12) * 3600_000);
+		if (next && next.first > at) return { open: false, resumes: next.first };
+	}
+	return { open: false, resumes: at + 24 * 3600_000 }; // nothing for days: as good as closed
+}

@@ -243,11 +243,11 @@ describe('weather and the hour', () => {
 		expect(s.shipments[0].window).toBe(Math.round(40 * 1.25));
 	});
 
-	it('late at night pays 10% more and gives a tenth longer', () => {
+	it('late at night pays 10% more; the extra time comes from the timetable, not a flat tenth', () => {
 		const late = Date.parse('2026-12-18T03:30:00Z'); // 10:30 pm Thursday
 		const s = take(company(), job('parcels'), { now: late });
 		expect(s.shipments[0].payMul).toBeCloseTo(1.1);
-		expect(s.shipments[0].window).toBe(Math.round(40 * 1.1));
+		expect(s.shipments[0].window).toBe(40); // no timetable in this made-up city, so nothing added
 	});
 });
 

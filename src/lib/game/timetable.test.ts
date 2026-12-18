@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearSchedules, type Schedule, useSchedule } from '../schedule';
 import { fixtureNet } from './fixtures';
-import { buildGraph, estimateMinutes, legTiming, plan, waitFor, WAIT } from './routing';
+import { BOSTON } from './city/boston';
+import { type Contract, newGame, routeOptionsFor, settle } from './engine';
+import { buildGraph, estimateMinutes, lastTrains, legTiming, plan, waitFor, WAIT } from './routing';
 
 // The made-up network with a timetable: line A every 4 minutes at weekday midday and every 15 on Sunday,
 // A1 to A5 in 8 minutes; the Commuter Rail A5 to F2 at 7:50 and 8:50 on weekdays, 20 minutes to A1.
@@ -18,7 +20,8 @@ const schedule: Schedule = {
 				'0': {
 					c: [{ s: ['a1', 'a2', 'a3', 'a4', 'a5'], t: [0, 120, 240, 360, 480] }],
 					h: Object.fromEntries(['a1', 'a2', 'a3', 'a4'].map((s) => [s, [6, 3, 4, 3, 6, 10, 8, 12, 15, 20]])),
-					e: {}
+					// First and last trains: weekdays 5:00 am to 12:30 am, Saturdays 6:00 to 1:00, Sundays 7:00 to 11:30 pm.
+					e: Object.fromEntries(['a1', 'a2', 'a3', 'a4'].map((s) => [s, [300, 1470, 360, 1500, 420, 1410]]))
 				}
 			}
 		},
@@ -62,5 +65,31 @@ describe('trips timed by the real timetable', () => {
 	it('falls back to typical times where there is no timetable', () => {
 		const legs = plan(fixtureNet(), buildGraph(fixtureNet()), 'a1', 'a5')!;
 		expect(waitFor(legs[0])).toBe(WAIT.subway);
+	});
+
+	it('knows each line’s real last train: a close call before it, a wait for the morning after it', () => {
+		const net = { ...fixtureNet(), schedule };
+		const legs = plan(net, buildGraph(net), 'a1', 'a5')!;
+		expect(lastTrains(legs, 3, wednesday('21:00'))).toBeNull(); // hours in hand
+		expect(lastTrains(legs, 3, Date.parse('2026-12-17T00:25:00-05:00'))).toMatchObject({ status: 'close' });
+		expect(lastTrains(legs, 3, Date.parse('2026-12-17T00:45:00-05:00'))).toMatchObject({ status: 'miss' });
+		// After the last train the wait runs to the first one at 5:00 am.
+		const t = legTiming(legs[0], Date.parse('2026-12-17T00:45:00-05:00'));
+		expect(Math.round(t.wait)).toBe(255 + Math.round(0.6 * 6));
+	});
+
+	it('gives a job taken on a Sunday the extra time its sparser timetable needs, and says so', () => {
+		const net = { ...fixtureNet(), schedule };
+		const graph = buildGraph(net);
+		const sunday = Date.parse('2026-12-20T12:00:00-05:00');
+		const ctx = { city: BOSTON, net, graph, now: sunday };
+		const job: Contract = { id: 'd#1', day: '2026-12-20', kind: 'parcels', goods: 'parcels', crates: 4, from: 'a1', to: 'a5', km: 3, bestMin: 20, windowMin: 30, rate: 1.6 };
+		const g0 = { ...newGame(sunday), cash: 500 };
+		const opt = routeOptionsFor(g0, ctx, 'a1', 'a5').find((o) => o.service === 'standard')!;
+		const s = settle(g0, { type: 'accept', contract: job, option: opt }, ctx);
+		// Midday every 4 minutes, Sunday every 15: about 6.6 minutes more waiting.
+		expect(s.shipments[0].allowance).toBe(7);
+		expect(s.shipments[0].window).toBe(37);
+		expect(s.log[0].text).toMatch(/7 extra minutes allowed for the Sunday timetable/);
 	});
 });
