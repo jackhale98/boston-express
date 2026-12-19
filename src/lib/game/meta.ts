@@ -1,6 +1,6 @@
 // Progression, clients, objectives, ranks and the day's conditions. Pure data and functions; the
 // city-specific parts (the charter ladder, clients, objectives) come from the city pack.
-import { BANDS, bandAt } from '../schedule.ts';
+import { BANDS, bandAt, DEFAULT_ZONE, setCityZone } from '../schedule.ts';
 import { BOSTON } from './city/boston.ts';
 import { NEW_YORK } from './city/nyc.ts';
 import type { CityPack, Client, Feature, ObjectiveTemplate, PackMode, Progress, Tier, TierId } from './city/pack.ts';
@@ -28,6 +28,8 @@ export type { CityPack, Client, Feature, ObjectiveTemplate, PackMode, Progress, 
 
 /** Every city the game knows, by id. */
 export const CITIES: Record<string, CityPack> = { [BOSTON.id]: BOSTON, [NEW_YORK.id]: NEW_YORK };
+// Each city's timetable is read on its own clock.
+for (const c of Object.values(CITIES)) setCityZone(c.id, c.timezone);
 /** Where a company starts when nothing says otherwise. */
 export const DEFAULT_CITY = BOSTON.id;
 export function cityPack(id: string | undefined): CityPack {
@@ -124,26 +126,27 @@ export interface Condition {
 	capacityMul: number;
 }
 
-export function bostonClock(now: number): { hour: number; minute: number; weekday: number } {
-	const parts = new Intl.DateTimeFormat('en-US', {
-		timeZone: 'America/New_York',
-		hour: 'numeric',
-		minute: 'numeric',
-		weekday: 'short',
-		hour12: false
-	}).formatToParts(new Date(now));
+const clocks = new Map<string, Intl.DateTimeFormat>();
+/**
+ * The local time of a moment in a city's time zone (its pack's `timezone`; Boston's, Eastern, when none is given).
+ * The name is from when Boston was the only city.
+ */
+export function bostonClock(now: number, zone: string = DEFAULT_ZONE): { hour: number; minute: number; weekday: number } {
+	let f = clocks.get(zone);
+	if (!f) clocks.set(zone, (f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: 'numeric', weekday: 'short', hour12: false })));
+	const parts = f.formatToParts(new Date(now));
 	const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
 	const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 	return { hour: Number(get('hour')) % 24, minute: Number(get('minute')), weekday: days.indexOf(get('weekday')) };
 }
 
-/** The real city sets the mood: rush hours crowd trains, snow slows everything, late nights pay extra. */
-export function conditions(now: number, alerts: { short?: string; header?: string }[] = []): Condition[] {
-	const { hour, minute } = bostonClock(now);
+/** The real city sets the mood: rush hours crowd trains, snow slows everything, late nights pay extra. By the city's own clock (`zone`). */
+export function conditions(now: number, alerts: { short?: string; header?: string }[] = [], zone: string = DEFAULT_ZONE): Condition[] {
+	const { hour, minute } = bostonClock(now, zone);
 	const t = hour + minute / 60;
 	const out: Condition[] = [];
 	// The timetable's own rush hours (holidays run as the kind of day they are), not a clock of our own.
-	const band = BANDS[bandAt(now)]?.id;
+	const band = BANDS[bandAt(now, zone)]?.id;
 	const weekdayRush = band === 'weekday morning rush' || band === 'weekday evening rush';
 	if (weekdayRush)
 		out.push({ id: 'rush', label: 'Rush hour: trains are packed, so less fits aboard, but city deliveries pay 15% more.', payMul: 1.15, windowMul: 1, capacityMul: 0.75 });

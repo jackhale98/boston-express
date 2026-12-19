@@ -5,7 +5,7 @@ import type { ShuttleRun } from '../feed.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
-import { bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
+import { bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule, zoneOf, zoneOfCity } from '../schedule.ts';
 import { EARLY, ECONOMY_WAIT, PRIORITY_MIN, PRIORITY_SHARE, TARIFF_CRATES } from './engine/tuning.ts';
 export { legMinutes };
 
@@ -108,7 +108,7 @@ export const NO_SERVICE_WAIT = 60;
 export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 'to'>, at?: number): number {
 	const ids = legRouteIds(l);
 	if (l.routeId !== WALK && l.from && l.to) {
-		const band = at === undefined ? MIDDAY : bandAt(at);
+		const band = at === undefined ? MIDDAY : bandAt(at, zoneOf(l.routeId));
 		let known = false;
 		let perMinute = 0;
 		for (const id of ids) {
@@ -135,7 +135,7 @@ export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
 			const t = nextTrain(id, l.from, l.to, at);
 			if (t && (!best || t.dep < best.dep)) best = { ...t, id };
 		}
-		if (best) return { wait: (best.dep - at) / 60_000, ride: ((best.arr - best.dep) / 60_000) * measured(best.id, bandAt(best.dep)) };
+		if (best) return { wait: (best.dep - at) / 60_000, ride: ((best.arr - best.dep) / 60_000) * measured(best.id, bandAt(best.dep, zoneOf(best.id))) };
 		// After the last train of the night, it waits for the first of the morning.
 		const r = serviceNow(l, at);
 		if (r && !r.open) return { wait: (r.resumes - at) / 60_000 + waitFor(l, r.resumes), ride: rideFor(l, r.resumes) };
@@ -200,7 +200,7 @@ export function lastTrains(legs: Leg[], handling: number, at: number): { status:
 export function rideFor(l: Pick<Leg, 'routeId' | 'minutes'>, at?: number): number {
 	// As the trains really run: the timetable's time, and how much longer they've been taking at that part of the week.
 	if (at === undefined) return l.minutes * measured(l.routeId);
-	const band = bandAt(at);
+	const band = bandAt(at, zoneOf(l.routeId));
 	const pace = routeSchedule(l.routeId)?.pace[band];
 	return l.minutes * (pace || 1) * measured(l.routeId, band);
 }
@@ -458,7 +458,7 @@ interface Node {
 export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOptions = {}): Leg[] | null {
 	if (from === to) return null;
 	const handling = o.handlingMinutes ?? 4;
-	const band = o.at === undefined ? MIDDAY : bandAt(o.at);
+	const band = o.at === undefined ? MIDDAY : bandAt(o.at, zoneOfCity(net.city));
 	const waits = new Map<string, number>();
 	const boardWait = (e: Edge, at: string): number => {
 		if (e.routeId === WALK) return 0;
@@ -860,22 +860,33 @@ export function choose(cands: RouteOption[]): RouteOption[] {
 		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(a.risk - b.risk) >= 0.03) >= 2;
 	const out: RouteOption[] = [];
 	for (const c of front) if (out.every((x) => distinct(x, c)) && out.length < 4) out.push(c);
+	return labelOptions(out);
+}
 
-	if (out.length) {
-		const fastest = Math.min(...out.map((r) => r.minutes));
-		const cheapest = Math.min(...out.map((r) => r.tariff));
-		const safest = Math.min(...out.map((r) => r.risk));
-		const fewest = Math.min(...out.map((r) => r.transfers));
-		for (const r of out) {
-			const tags: string[] = [];
-			if (r.minutes === fastest) tags.push('Fastest');
-			if (r.tariff === cheapest) tags.push('Cheapest');
-			if (r.risk === safest) tags.push('Safest');
-			if (r.transfers === fewest && out.length > 1 && new Set(out.map((x) => x.transfers)).size > 1) tags.push('fewest changes');
-			const svc = SERVICE[r.service ?? 'standard'].name;
-			const t = tags.join(', ').toLowerCase();
-			r.label = t ? `${svc}: ${t}` : svc;
-		}
-	}
+/**
+ * Name what each option on a shortlist wins on: fastest, cheapest, safest, fewest changes. Run once the
+ * minutes are final (loads that take more than one train, the last trains), so a tag never lands on a slower
+ * way. Safest goes by `miss` where given (the job card's chance of missing full pay, one per option, the same
+ * figure its gauge shows), else by `risk`; it is only named where the options differ on it.
+ */
+export function labelOptions(out: RouteOption[], miss?: number[]): RouteOption[] {
+	if (!out.length) return out;
+	// As the gauge shows it: whole percents.
+	const safety = out.map((r, i) => (miss ? Math.round(miss[i] * 100) : r.risk));
+	const fastest = Math.min(...out.map((r) => r.minutes));
+	const cheapest = Math.min(...out.map((r) => r.tariff));
+	const safest = Math.min(...safety);
+	const spread = Math.max(...safety) > safest || !miss;
+	const fewest = Math.min(...out.map((r) => r.transfers));
+	out.forEach((r, i) => {
+		const tags: string[] = [];
+		if (r.minutes === fastest) tags.push('Fastest');
+		if (r.tariff === cheapest) tags.push('Cheapest');
+		if (spread && safety[i] === safest) tags.push('Safest');
+		if (r.transfers === fewest && out.length > 1 && new Set(out.map((x) => x.transfers)).size > 1) tags.push('fewest changes');
+		const svc = SERVICE[r.service ?? 'standard'].name;
+		const t = tags.join(', ').toLowerCase();
+		r.label = t ? `${svc}: ${t}` : svc;
+	});
 	return out;
 }

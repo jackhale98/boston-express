@@ -95,6 +95,122 @@ describe('New York from GTFS-realtime', () => {
 		expect(a[0].routes).toEqual(['nyc:A']);
 		expect(a[2].stops).toEqual(['nyc:127']);
 	});
+
+	describe('classifying the MTA’s alerts', () => {
+		// As the subway's alerts come: no GTFS effect, the MTA's own type in its Mercury extension (1001, field 3),
+		// informed entities with a direction on some stops, and one or more active periods.
+		const text = (t: string) => sfield(1, [...sfield(1, t), ...sfield(2, 'en')]);
+		const ent = (route: string, stop?: string, dir?: number) => sfield(5, [...sfield(2, route), ...(stop ? sfield(5, stop) : []), ...(dir !== undefined ? vfield(6, dir) : [])]);
+		const period = (start: number, end?: number) => sfield(1, [...vfield(1, start), ...(end ? vfield(2, end) : [])]);
+		const mta = (id: string, type: string | null, header: string, ents: number[][], periods: number[][] = [period(NOW - 600)]) => [
+			...sfield(1, id),
+			...sfield(5, [...periods.flat(), ...ents.flat(), ...sfield(10, text(header)), ...(type ? sfield(1001, [...vfield(1, NOW - 600), ...vfield(2, NOW - 60), ...sfield(3, type)]) : [])])
+		];
+		const read = (...es: number[][]) => nycAlerts(decodeFeed(feed(...es)), net, NOW * 1000);
+
+		it('reads the Mercury type, the directions and every active period', () => {
+			const d = decodeFeed(feed(mta('m1', 'Delays', 'Uptown [2] trains are running with delays', [ent('2', '120', 0)], [period(NOW - 7200, NOW - 3600), period(NOW - 60)])));
+			expect(d.entities[0].alert).toMatchObject({ type: 'Delays', informed: [{ route: '2', stop: '120', direction: 0 }], periods: [{ start: NOW - 7200, end: NOW - 3600 }, { start: NOW - 60 }] });
+		});
+
+		it('tells delays by how bad they are', () => {
+			const a = read(
+				mta('d1', 'Delays', 'Uptown [2] trains are running with delays while we address a signal problem at Church Av.', [ent('2')]),
+				mta('d2', 'Severe Delays', '[A] trains are severely delayed', [ent('A')]),
+				mta('d3', 'Expect Delays', 'Uptown [A][C][D] trains will run at slower speeds along Central Park West', [ent('A'), ent('C'), ent('D')]),
+				mta('d4', 'Planned - Express to Local', 'In Manhattan, uptown [D] runs local from 59 St-Columbus Circle to 125 St', [ent('D', 'A24', 0), ent('D', 'A15', 0)])
+			);
+			expect(a.map((x) => [x.effect, x.severity])).toEqual([
+				['DELAY', 5],
+				['DELAY', 7],
+				['DELAY', 3],
+				['DELAY', 3]
+			]);
+			expect(a[2].routes).toEqual(['nyc:A', 'nyc:C', 'nyc:D']);
+		});
+
+		it('reads a part suspension as the stopped stretch, its ends still reached from outside', () => {
+			// The MTA marks the ends with the one direction trains still come in from.
+			const [c] = read(mta('s1', 'Planned - Part Suspended', 'In Upper Manhattan, no [C] between 145 St and 168 St', [ent('C', 'A09', 1), ent('C', 'A10'), ent('C', 'A11'), ent('C', 'A12', 0)]));
+			expect(c).toMatchObject({ effect: 'SUSPENSION', severity: 7, routes: ['nyc:C'], cause: 'MAINTENANCE', lifecycle: 'NEW' });
+			expect(c.stops).toEqual(['nyc:A09', 'nyc:A10', 'nyc:A11', 'nyc:A12']);
+			expect(c.ends).toEqual(['nyc:A09', 'nyc:A12']);
+			// Unmarked, the header's "between" names them.
+			const [b] = read(mta('s2', 'Planned - Part Suspended', 'No [C] between 145 St and 168 St', [ent('C', 'A09'), ent('C', 'A10'), ent('C', 'A11'), ent('C', 'A12')]));
+			expect(b.ends?.sort()).toEqual(['nyc:A09', 'nyc:A12']);
+			// Only the line named: the stretch is found on the line's own stopping pattern.
+			const [l] = read(mta('s3', 'Planned - Part Suspended', 'No [C] between 168 St and 145 St', [ent('C')]));
+			expect(l.effect).toBe('SUSPENSION');
+			expect(l.stops.sort()).toEqual(['nyc:A09', 'nyc:A10', 'nyc:A11', 'nyc:A12']);
+			expect(l.ends?.sort()).toEqual(['nyc:A09', 'nyc:A12']);
+			// A whole line out of service stops it everywhere.
+			const [w] = read(mta('s4', 'No Scheduled Service', '[W] service is not operating because subways are running on a Sunday schedule', [ent('W')]));
+			expect(w).toMatchObject({ effect: 'SUSPENSION', stops: [] });
+			// Part of a line that can't be found: trouble on the line, not the whole line stopped.
+			const [u] = read(mta('s5', 'Planned - Part Suspended', 'In Brooklyn, no [R] between Nowhere Av and Somewhere St', [ent('R')]));
+			expect(u).toMatchObject({ effect: 'DELAY', severity: 6 });
+		});
+
+		it('takes "No [W] between ... take the [N]" as a suspension, whatever its type, and a reroute as a detour', () => {
+			const a = read(
+				mta('r1', 'Planned - Reroute', 'No [W] between 57 St-7 Av, Manhattan and Astoria-Ditmars Blvd, Queens - take the [N] instead', ['R01', 'R03', 'R04', 'R05', 'R06', 'R08', 'R09', 'R11', 'R13', 'R14'].map((x) => ent('W', x))),
+				mta('r2', 'Planned - Reroute', 'In Lower Manhattan and Brooklyn, [N] runs via the [R] in both directions between Canal St and DeKalb Av', [ent('N', 'R23'), ent('N', 'R30')])
+			);
+			expect(a.map((x) => x.effect)).toEqual(['SUSPENSION', 'DETOUR']);
+			expect(a[0].ends?.sort()).toEqual(['nyc:R01', 'nyc:R14']);
+		});
+
+		it('closes skipped stops to the line both ways, but only slows it where they are skipped one way', () => {
+			// The MTA also names the stations either side of a skip, where trains still call.
+			const both = ['F03', 'F04', 'F05', 'F06'];
+			const [x] = read(mta('k1', 'Planned - Stops Skipped', 'In Queens, [F] skips Sutphin Blvd and Briarwood', both.map((s) => ent('F', s))));
+			expect(x).toMatchObject({ effect: 'STOP_CLOSURE', routes: ['nyc:F'], stops: ['nyc:F04', 'nyc:F05'] });
+			const [y] = read(mta('k2', 'Planned - Stops Skipped', 'In Queens, Jamaica-bound [F] skips Sutphin Blvd and Briarwood', both.map((s) => ent('F', s, 0))));
+			expect(y).toMatchObject({ effect: 'DETOUR', stops: ['nyc:F04', 'nyc:F05'] });
+			// Named only as a stretch run express: the stations inside it.
+			const [z] = read(mta('k3', 'Planned - Stops Skipped', '[F] trains run express from Parsons Blvd to Kew Gardens-Union Tpke', both.map((s) => ent('F', s))));
+			expect(z).toMatchObject({ effect: 'STOP_CLOSURE', stops: ['nyc:F04', 'nyc:F05'] });
+		});
+
+		it('keeps notices as service changes, and falls back on the header without a type', () => {
+			const a = read(
+				mta('n1', 'Boarding Change', 'All [SIR] trains from Grant City to Great Kills board from the St. George-bound platform', [ent('SI', 'S23')]),
+				mta('n2', 'Station Notice', '[SIR] New Dorp Station - east end entrance is closed until further notice', [ent('SI', 'S22')]),
+				mta('n3', 'Reduced Service', '[2] runs every 12 minutes', [ent('2')]),
+				mta('h1', null, 'Northbound [2] trains are running with delays', [ent('2')]),
+				mta('h2', null, 'No [A] trains between 59 St-Columbus Circle and 125 St', [ent('A')]),
+				mta('h3', null, 'Downtown [1] skips 125 St', [ent('1', '115', 1), ent('1', '116', 1), ent('1', '117', 1)])
+			);
+			expect(a.map((x) => [x.effect, x.severity])).toEqual([
+				['SERVICE_CHANGE', 1],
+				['SERVICE_CHANGE', 1],
+				['SERVICE_CHANGE', 3],
+				['DELAY', 5],
+				['SUSPENSION', 7],
+				['DETOUR', 5]
+			]);
+			// Found on every stopping pattern of the line, local ones included; trains still reach both ends.
+			expect(a[4].stops).toEqual(expect.arrayContaining(['nyc:A15', 'nyc:A16', 'nyc:A22', 'nyc:A24']));
+			expect(a[4].ends?.sort()).toEqual(['nyc:A15', 'nyc:A24']);
+			expect(a[5].stops).toEqual(['nyc:116']); // 125 St on the [1]
+		});
+
+		it('counts planned work from every active period', () => {
+			const a = read(
+				// Last night's period is over, tonight's is on: in force.
+				mta('p1', 'Planned - Suspended', 'In the Bronx, no overnight [5] between Dyre Av and E 180 St', [ent('5')], [period(NOW - 90_000, NOW - 70_000), period(NOW - 600, NOW + 3600)]),
+				// Starts in three hours: upcoming.
+				mta('p2', 'Planned - Part Suspended', 'No [C] between 145 St and 168 St', [ent('C')], [period(NOW + 3 * 3600, NOW + 9 * 3600)]),
+				// Starts tomorrow, or ended: left out.
+				mta('p3', 'Planned - Part Suspended', 'No [C] between 145 St and 168 St', [ent('C')], [period(NOW + 20 * 3600)]),
+				mta('p4', 'Delays', '[C] trains are delayed', [ent('C')], [period(NOW - 7200, NOW - 3600)])
+			);
+			expect(a.map((x) => [x.id, x.lifecycle])).toEqual([
+				['nyc:p1', 'NEW'],
+				['nyc:p2', 'UPCOMING']
+			]);
+		});
+	});
 });
 
 describe('the railroads from GTFS-realtime', () => {

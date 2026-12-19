@@ -2,6 +2,7 @@
 // Jobs are generated from seeds, so the server can rebuild the day's board, the branch jobs and the mail
 // offers on demand. Live and rescue jobs follow the trains, so the server notes them as they appear and
 // keeps them a while: a job seen on the board a few minutes ago can still be taken.
+import { zoneOfCity } from '../schedule.ts';
 import type { FerryService } from '../feed.ts';
 import type { Network } from '../network.svelte';
 import { bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJob, serviceDay, starterContract } from './contracts.ts';
@@ -37,7 +38,7 @@ export class OfferBook {
 	observe(net: Network, g: Graph, now: number, alerts: AlertView[], vehicles: VehicleView[], force = false): boolean {
 		if (!force && now - this.seenAt < 60_000) return false;
 		this.seenAt = now;
-		const day = serviceDay(now);
+		const day = serviceDay(now, zoneOfCity(net.city));
 		const until = now + KEEP_MIN * 60_000;
 		const rescues = rescueContracts(net, g, day, alerts, 3);
 		const live = liveContracts(net, g, day, alerts, vehicles, now);
@@ -69,7 +70,7 @@ export class OfferBook {
 
 	/** The server's say for one company at one moment. */
 	authority(net: Network, g: Graph, now: number, state: GameState, alerts: AlertView[], ferries?: FerryService | null): Authority {
-		const day = serviceDay(now);
+		const day = serviceDay(now, zoneOfCity(net.city));
 		const idle = idleFerries(net, ferries, day);
 		const key = `${day}|${idle?.join(',') ?? '-'}|${net.fetchedAt}`;
 		if (key !== this.board.key) {

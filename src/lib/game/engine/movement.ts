@@ -3,7 +3,7 @@ import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
 import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
 import { routeSchedule } from '../../schedule.ts';
-import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, hopCut, legTiming, shuttleMinutes, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
+import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, hopCut, legTiming, shuttleMinutes, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, rideFor, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf, hash } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
 import { hasBranch, payAt } from './pay.ts';
@@ -170,11 +170,91 @@ export function boardable(v: VehicleView, leg: Leg, at: string, readyAt?: number
 	return false;
 }
 
+/** A train missing from the feed this long, after it was watched going, has really gone (not a dropped update or two). */
+export const GONE_GRACE_MS = 3 * 60_000;
+/** Seen within this of going missing, the train was watched leaving the feed; longer, and it went while no one looked. */
+export const WATCH_GAP_MS = 3 * 60_000;
+/** How often a riding lot notes its train is still in the feed: enough to tell watched from not, without a write every tick. */
+const SEEN_REFRESH_MS = 60_000;
+
+/** The stop a train's last known position puts it at: the furthest of the leg's stations it was seen at or heading for. */
+export function lastKnownStop(lot: Lot, leg: Leg): string {
+	let best = 0;
+	for (const x of lot.seen ?? []) {
+		const i = leg.stops.indexOf(x);
+		if (i > best) best = i;
+	}
+	return leg.stops[best] ?? lot.at;
+}
+
+/** Does every train that can carry this leg end its trip where the leg ends? Then it leaving the feed there is expected. */
+const tripsEndAt = (leg: Leg) => {
+	const acc = legAccepts(leg);
+	return acc.length > 0 && acc.every((a) => a.stops[a.stops.length - 1] === leg.to);
+};
+
+/** Is this the train the cargo boarded, still on the same run? Not once it runs the other way or on another trip. */
+const turnedBack = (lot: Lot, v: VehicleView) =>
+	(lot.boardedDir !== undefined && v.direction !== lot.boardedDir) || (!!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip);
+
+/** Has a train gone past the end of the cargo's leg on its run (seen from where it is now, not stop by stop)? */
+function passedEnd(v: VehicleView, leg: Leg): boolean {
+	if (v.prevStop === leg.to) return true;
+	const pat = vehicleServes(v, leg);
+	if (!pat || !v.stop) return false;
+	const iTo = pat.stops.indexOf(leg.to);
+	return iTo >= 0 && pat.stops.indexOf(v.stop) > iTo;
+}
+
+export type LostTrain = { kind: 'wait' } | { kind: 'arrived'; at: number } | { kind: 'strand'; at: string; why: string };
+
+/**
+ * A riding lot whose train is not in the feed: has it arrived, should it wait a little, or is the cargo put off
+ * where the train was last known to be? Only evidence delivers it:
+ * - Watched going (seen within WATCH_GAP_MS of going missing): after GONE_GRACE_MS missing, it arrived if it was
+ *   last seen at or heading for the leg's end, or at the stop before on a trip that ends there (and the line is
+ *   running). If other trains of the line are still in the feed it was taken out of service: the cargo comes
+ *   off at its last known stop. If none are, the line's feed may be down: wait.
+ * - Gone while no one watched (the app closed, a gap in the feed, a save from before this rule): by the
+ *   planner's own ride time it arrived, unless the line is suspended now, when the cargo is put off at its last
+ *   known stop rather than handed a delivery nobody saw.
+ * Never earlier than it was seen.
+ */
+export function lostTrain(s: GameState, ctx: Ctx, lot: Lot, vehicles: VehicleView[], alerts: AlertView[], watching = true): LostTrain {
+	const leg = lot.legs[lot.leg];
+	const boarded = lot.boardedAt ?? s.lastTick;
+	// Not yet missed at any tick (catching up): it was there at the last one.
+	const seenAt = lot.goneAt === undefined ? Math.max(lot.seenAt ?? boarded, s.lastTick) : (lot.seenAt ?? boarded);
+	const goneAt = lot.goneAt ?? ctx.now;
+	const ride = rideFor(leg, boarded);
+	const due = boarded + ride * 60_000;
+	const where = lastKnownStop(lot, leg);
+	const block = legBlocked(leg, alerts);
+	const line = routeName(ctx.net, leg.routeId);
+	if (watching && goneAt - seenAt <= WATCH_GAP_MS) {
+		if (ctx.now - goneAt < GONE_GRACE_MS) return { kind: 'wait' };
+		const hops = Math.max(1, leg.stops.length - 1);
+		const i = Math.max(0, leg.stops.indexOf(where));
+		const atEnd = (lot.seen ?? []).includes(leg.to);
+		const lastHop = !block && tripsEndAt(leg) && i >= hops - 1 && ctx.now >= seenAt + (ride / hops) * 60_000;
+		if (atEnd || lastHop) return { kind: 'arrived', at: Math.max(seenAt, Math.min(due, goneAt)) };
+		// No train of the line in the feed and no word of trouble: the line's feed may be down, not the train.
+		const ids = new Set(legAccepts(leg).map((a) => a.routeId));
+		if (!block && !vehicles.some((v) => ids.has(v.routeId))) return { kind: 'wait' };
+		return { kind: 'strand', at: where, why: `its train on the ${line} left service short of ${name(ctx, leg.to)}` };
+	}
+	if (block) return { kind: 'strand', at: where, why: `its train on the ${line} wasn’t seen again (${block.short}), so the dispatcher puts it at its last known stop` };
+	if (ctx.now >= due) return { kind: 'arrived', at: Math.max(seenAt, due) };
+	return { kind: 'wait' };
+}
+
 export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: number, estimated = false) {
 	const leg = lot.legs[lot.leg];
 	lot.vehicleId = undefined;
 	lot.vehicleLabel = undefined;
 	lot.rideMinutes = undefined;
+	lot.seenAt = undefined;
+	lot.goneAt = undefined;
 	lot.at = leg.to;
 	if (estimated) lot.estimated = true;
 	if (lot.leg === lot.legs.length - 1) {
@@ -215,6 +295,8 @@ function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, wh
 	lot.seen = undefined;
 	lot.boardedDir = undefined;
 	lot.boardedTrip = undefined;
+	lot.seenAt = undefined;
+	lot.goneAt = undefined;
 	if (at === leg.to) return finishLeg(s, ctx, sh, lot, ctx.now);
 	const onward = plan(ctx.net, graphFor(s, ctx), at, leg.to, { handlingMinutes: handlingMinutes(s.upgrades.porters), at: ctx.now }) ?? [];
 	lot.legs = [...lot.legs.slice(0, lot.leg), ...onward, ...lot.legs.slice(lot.leg + 1)];
@@ -475,7 +557,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
 	// Before catching up, so changes made while away use this city's elevators, not the last city ticked.
 	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
-	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx);
+	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx, { vehicles, alerts });
 	spawnMail(s, ctx, alerts);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
 	const byIdRecord = Object.fromEntries(byId);
@@ -487,7 +569,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 			if (lot.state === 'riding' && lot.vehicleId && lot.vehicleId !== 'cart') loaded.set(lot.vehicleId, (loaded.get(lot.vehicleId) ?? 0) + lot.crates);
 	}
 	const unload = (id: string, crates: number) => loaded.set(id, Math.max(0, (loaded.get(id) ?? 0) - crates));
-	const conds = combine(conditions(ctx.now, alerts));
+	const conds = combine(conditions(ctx.now, alerts, ctx.city.timezone));
 	const rulesOn = unlocked(ctx.city, tierIn(s, ctx.city), 'rules');
 	const shuttles = mayShuttle(s, ctx);
 
@@ -597,7 +679,12 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
 				const was = lot.vehicleId!;
 				// The train turned back short of the stop (it now runs the other way, or another trip): off it goes.
-				const turned = !!v && ((lot.boardedDir !== undefined && v.direction !== lot.boardedDir) || (!!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip));
+				const turned = !!v && turnedBack(lot, v);
+				if (v) {
+					// Still in the feed: noted now and then (not every tick, which would rewrite the save each time).
+					if (lot.goneAt !== undefined || ctx.now - (lot.seenAt ?? lot.boardedAt ?? 0) >= SEEN_REFRESH_MS) lot.seenAt = ctx.now;
+					lot.goneAt = undefined;
+				}
 				if (v && !turned) {
 					if (lot.seen) for (const x of [v.stop, v.prevStop]) if (x && !lot.seen.includes(x)) lot.seen.push(x);
 					const r = reached(v, leg, leg.to, lot.seen);
@@ -615,10 +702,17 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						unload(was, lot.crates);
 						offShort(s, ctx, sh, lot, at, `${vehicleWords(ctx.net, v)} turned back short of ${name(ctx, leg.to)}`);
 					}
-				} else if (!v && lot.boardedAt && ctx.now - lot.boardedAt > (leg.minutes + 3) * 60_000) {
-					// The train left the feed (its trip ended): counted as delivered now, never earlier than it was seen to be.
-					unload(was, lot.crates);
-					finishLeg(s, ctx, sh, lot, ctx.now, true);
+				} else if (!v) {
+					// The train left the feed: its trip ended there, it was taken out of service, or the feed dropped it.
+					lot.goneAt ??= ctx.now;
+					const lost = lostTrain(s, ctx, lot, vehicles, alerts);
+					if (lost.kind === 'arrived') {
+						unload(was, lot.crates);
+						finishLeg(s, ctx, sh, lot, lost.at, true);
+					} else if (lost.kind === 'strand') {
+						unload(was, lot.crates);
+						offShort(s, ctx, sh, lot, lost.at, lost.why);
+					}
 				}
 			}
 		}
@@ -645,14 +739,14 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 			if (!legs) continue;
 			// No mail while its first line is shut for the night, by the timetable (New York's subway never is).
 			const open = serviceNow(legs[0], at);
-			if (open ? !open.open : !ctx.city.allNight && bostonClock(at).hour >= 1 && bostonClock(at).hour < 6) continue;
+			if (open ? !open.open : !ctx.city.allNight && bostonClock(at, ctx.city.timezone).hour >= 1 && bostonClock(at, ctx.city.timezone).hour < 6) continue;
 			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts, at });
 			// The run's window from the timetable of its hour, on the changes the windows assume, like every job's.
 			const best = estimateMinutes(legs, BASE_HANDLING, at);
 			const run = ++m.runs;
 			const c: Contract = {
 				id: `mail:${m.id}:${run}`,
-				day: dayOf(at),
+				day: dayOf(at, ctx.city.timezone),
 				kind: 'mail',
 				goods: 'mail sacks',
 				crates: m.crates,
@@ -671,20 +765,59 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 	}
 }
 
-/** After time away, advance anything we could not watch using typical waits and run times. */
-export function catchUp(s: GameState, ctx: Ctx) {
+/** Would live play hold this lot where it is: its line down, or heavy freight at a broken elevator with no hoist? */
+function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): boolean {
+	const leg = lot.legs[lot.leg];
+	if (leg.routeId === WALK) return false;
+	if (legBlocked(leg, alerts)) return true;
+	return sh.contract.kind === 'heavy' && !s.upgrades.hoist && !hasBranch(s, lot.at) && elevatorOut(lot.at, alerts);
+}
+
+/**
+ * After time away, advance what no one watched, by the planner's own waits and ride times (rideFor: the hour's
+ * pace and the lines' measured pace). Deterministic: the same save, feed and time give the same result on the
+ * phone, the server and the simulator.
+ *
+ * With the feed at hand (always on a tick; on a 'catchup' event when the app sends what it has):
+ * - A train still in the feed is followed by the tick from here, not skipped past; unless it has plainly gone
+ *   past the cargo's stop, or run its trip and come back, while no one looked, when the cargo got off there.
+ * - A train no longer in the feed: as lostTrain() reads a train that went while no one watched.
+ * - Today's trouble holds cargo as live play would: a lot waiting for a line suspended now, or heavy freight at
+ *   a broken elevator, doesn't ride; the tick holds it and says why. Nothing says when an alert began, so one in
+ *   force now counts for the whole time away: the cautious reading.
+ * Without the feed (an older app's catch-up) it is all estimated, as before. Every move made here is logged as
+ * the dispatcher's estimate.
+ */
+export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]; alerts: AlertView[] }) {
+	const alerts = feed?.alerts ?? [];
+	if (feed) elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
 	spawnMail(s, ctx);
+	const byId = new Map((feed?.vehicles ?? []).map((v) => [v.id, v]));
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.carry || sh.stranded || !inCity(s, sh, ctx)) continue;
-		const handling = changeMinutes(s, sh) + (sh.service === 'economy' ? ECONOMY_WAIT : 0);
 		for (const lot of sh.lots) {
 			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
 			let guard = 0;
 			while (lot.state !== 'delivered' && guard++ < 20) {
 				const leg = lot.legs[lot.leg];
 				let done: number;
-				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
-				else {
+				if (lot.state === 'riding' && lot.vehicleId === 'cart') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
+				else if (lot.state === 'riding') {
+					const boarded = lot.boardedAt ?? t;
+					const due = boarded + rideFor(leg, boarded) * 60_000;
+					const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
+					if (v) {
+						const turned = turnedBack(lot, v);
+						if (!(turned ? ctx.now >= due : passedEnd(v, leg))) break;
+						done = Math.min(ctx.now, Math.max(s.lastTick, due));
+					} else if (feed) {
+						const lost = lostTrain(s, ctx, lot, feed.vehicles, alerts, false);
+						if (lost.kind === 'strand') offShort(s, ctx, sh, lot, lost.at, `${lost.why} (dispatcher’s estimate)`);
+						if (lost.kind !== 'arrived') break;
+						done = lost.at;
+					} else done = due;
+				} else {
+					if (feed && heldHere(s, sh, lot, alerts)) break;
 					// The next train comes after a typical wait, unless the last one has already gone.
 					// By the timetable where it's in (overnight waits included); otherwise the usual night off.
 					const timed = !!routeSchedule(leg.routeId);
@@ -695,8 +828,10 @@ export function catchUp(s: GameState, ctx: Ctx) {
 				}
 				if (done > ctx.now) break;
 				finishLeg(s, ctx, sh, lot, done, true);
-				t = done + (lot.state === 'handling' ? handling * 60_000 : 0);
-				if (lot.state === 'handling') lot.state = 'waiting';
+				if (lot.state !== 'handling') break;
+				// Its change takes the porters' own time there (a branch, the hoist); still with them, the tick moves it on.
+				t = lot.readyAt;
+				if (t <= ctx.now) lot.state = 'waiting';
 			}
 		}
 		maybeComplete(s, ctx, sh);

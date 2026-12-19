@@ -1,13 +1,13 @@
 // A new company, and bringing an older save up to the current engine.
 import { BOSTON } from '../city/boston.ts';
-import { DEFAULT_CITY, tierIndex, tierReached } from '../meta.ts';
+import { CITIES, DEFAULT_CITY, tierIndex, tierReached } from '../meta.ts';
 import { careerProfit, careerRank } from './career.ts';
 import { progressOf } from './progress.ts';
 import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 10;
+export const ENGINE_VERSION = 11;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -142,6 +142,16 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// without a fanfare for each one it passed; the totals start counting profit from here.
 	9: (s) => {
 		s.rank = careerRank(careerProfit(s)).index;
+		return s;
+	},
+	// Version 11: each city prices its own branches, so a branch names its city when it isn't the home city's.
+	// Until now the station said: other cities' ids carry a prefix (`nyc:`), Boston's MBTA ids none.
+	10: (s) => {
+		for (const b of s.branches ?? []) {
+			const p = /^([a-z]+):/.exec(b.station)?.[1];
+			const city = p && Object.hasOwn(CITIES, p) ? p : DEFAULT_CITY;
+			if (city !== s.city) b.city = city;
+		}
 		return s;
 	}
 };

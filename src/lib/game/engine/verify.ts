@@ -67,7 +67,7 @@ export function authorizeAccept(
 			? undefined
 			: isMessengerId(id)
 				? messengerJob(ctx.net, ctx.graph, id)
-				: (a.contract(id) ?? loadFromState(s, id, dayOf(ctx.now)));
+				: (a.contract(id) ?? loadFromState(s, id, dayOf(ctx.now, ctx.city.timezone)));
 	if (!contract) throw new GameError('That job is no longer on the board.');
 	if (!Array.isArray(ev.option?.legs)) throw new GameError('Plan the job again.');
 	// The way the player chose, laid on the server's own map and priced there: each line really runs between

@@ -5,7 +5,7 @@
 export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, BookingOffer, Booking, GameState, VehicleView, AlertView, Ctx, GameEvent } from './engine/types.ts';
 export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread, WINDOW, PORTER_SHARE, EARLY, LATE, BASE_HANDLING, ECONOMY_WAIT } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
-export { timeFactor, basePay, repBonus, payAt, medalBonus, hasBranch } from './engine/pay.ts';
+export { timeFactor, basePay, repBonus, payAt, medalBonus, hasBranch, branchesIn, branchCity } from './engine/pay.ts';
 export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
 export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';
@@ -14,7 +14,7 @@ export { progressOf, foldLedger, totalsOf, LEDGER_KEEP_DAYS, linesFor, milestone
 export { GameError, settle } from './engine/reducer.ts';
 export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';
 export type { Authority } from './engine/verify.ts';
-export { routeOptionsFor, optionsForContract, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
+export { routeOptionsFor, optionsForContract, missChanceOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';
 export type { Track, Projection, LotWhere } from './engine/track.ts';
 export type { CargoKind, UpgradeKey } from './meta.ts';

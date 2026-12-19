@@ -110,7 +110,16 @@ class Game {
 		live.onUpdate(() => this.tick());
 		document.addEventListener('visibilitychange', () => document.hidden && this.save(true));
 		this.refreshBoard();
-		if (!this.serverDriven) this.dispatch({ type: 'catchup' });
+		this.catchUp();
+	}
+
+	/**
+	 * Settle the time away, with the trains and alerts on hand so a train still running is followed and today's
+	 * trouble holds cargo. With none yet (just opened, or a city just switched to), the first tick does it.
+	 */
+	private catchUp() {
+		if (this.serverDriven || !live.updatedAt) return;
+		this.dispatch({ type: 'catchup', vehicles: Object.values(live.vehicles), alerts: live.alerts });
 	}
 
 	/** The city on screen changed: every job list is that city's now. */
@@ -123,7 +132,7 @@ class Game {
 		this.bookingOffers = [];
 		this.predicted = {};
 		this.refreshBoard();
-		if (!this.serverDriven) this.dispatch({ type: 'catchup' });
+		this.catchUp();
 	}
 
 	/** Is the city on screen the company's home? Mail routes and the first job belong there. */
@@ -134,7 +143,7 @@ class Game {
 	refreshBoard() {
 		const c = this.ctx();
 		if (!c) return;
-		const day = serviceDay(c.now);
+		const day = serviceDay(c.now, c.city.timezone);
 		// Harbor work follows the day's timetable: seasonal boats post jobs only on days they sail.
 		const idle = idleFerries(c.net, live.ferries, day);
 		const boardKey = `${c.city.id}|${day}|${idle?.join(',') ?? '-'}`;
@@ -292,7 +301,7 @@ class Game {
 	}
 
 	conditions() {
-		return conditions(Date.now(), live.alerts);
+		return conditions(Date.now(), live.alerts, city.pack.timezone);
 	}
 
 	weekProfit() {
