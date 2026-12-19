@@ -100,7 +100,8 @@ describe('the second balance (BALANCE.rules 2)', () => {
 	});
 
 	for (const stage of ['mid', 'late'] as const) {
-		it(`${stage} game: thinking it over pays, the plain way usually makes it, and priority isn't a default`, () => {
+		// A few seconds each on a laptop; room for a busy CI machine.
+		it(`${stage} game: thinking it over pays, the plain way usually makes it, and priority isn't a default`, { timeout: 60_000 }, () => {
 			const jobs = harness(stage);
 			expect(jobs.length).toBeGreaterThan(20);
 			const mean = (st: Strategy, f: (w: Way) => number) => jobs.reduce((a, j) => a + f(pick(j.ways, st, j.rush)), 0) / jobs.length;
@@ -116,7 +117,7 @@ describe('the second balance (BALANCE.rules 2)', () => {
 		});
 	}
 
-	it('never asks more than 45% of the value for a VIP or street job by standard', () => {
+	it('never asks more than 45% of the value for a VIP or street job by standard', { timeout: 60_000 }, () => {
 		for (const { c, ways } of harness('late'))
 			for (const w of ways)
 				if (w.o.service === 'standard' && (c.kind === 'vip' || c.kind === 'street')) expect(w.tariff, c.id).toBeLessThanOrEqual(CLASS_RATE.maxShare * jobValue(c) + 0.5);
