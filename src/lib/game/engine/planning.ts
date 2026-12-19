@@ -332,6 +332,7 @@ function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number)
 	return opts;
 }
 
+/** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
 export function withLastCall(opts: RouteOption[], now: number, city?: { allNight?: boolean }, handling = 3): RouteOption[] {
 	for (const o of opts) {
 		// Each line's real last train where the timetable is in; otherwise the city's usual end of service.
