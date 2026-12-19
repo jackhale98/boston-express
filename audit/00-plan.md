@@ -10,6 +10,52 @@ Limits on the evidence:
 
 ---
 
+## 0. Status (kept up to date)
+
+Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has reached standclear.org or the live Dispatcher. Last updated 19 Dec 2026.
+
+**Legend:** ✅ done on the branch · 🔄 in progress · ⏳ waiting on something · ⬜ not started
+
+### Done
+| Item | Plan ref | Commit(s) | Notes |
+|---|---|---|---|
+| ✅ Five audits and the combined plan | — | `audit/01`–`05`, this file | Read-only |
+| ✅ The owner's ledger analysed | 1a | — | 93% on time; estimates about 4 min pessimistic; tariffs 9–10% of pay; Priority never used |
+| ✅ Staging Dispatcher | 0.1 | `dd7b22d` | `boston-express-staging.fonur.workers.dev`: its own Durable Object and D1 (`boston-express-staging`, created via the Cloudflare connector). Ticks every 60 s, no cron. Deployed from any branch but `main` by `worker-staging.yml` |
+| ✅ CI audit and local builds off production | 0.1 | `dd7b22d` | `audit.yml` builds against staging. Production CORS drops localhost; this takes effect on production only when merged to `main` |
+| ✅ Tick stages isolated, per-company failures isolated, stale feeds not settled | 0.2 | `8e27134` | A city is skipped if its trains are older than 2 min |
+| ✅ Timeouts | 0.2 | `ded6cef` | MBTA 10 s (was 25 s), pass-through 10 s, push 5 s |
+| ✅ Pass-through hardened | 0.3 | `0c0e4fe` | `worker/src/proxy.ts`: allowlisted parameters, canonical cache key, 120 requests a minute per IP (ratelimit namespaces 4170 production, 4171 staging). **If the app's MBTA calls change, update `PARAMS` in `proxy.ts`** |
+| ✅ Ticket book and stamps checked and capped | 0.4 | `be0b523`, `ec9b06e` | Only new stamps from a device are checked; stamps a company already holds are never dropped |
+| ✅ Docs match the code | 0.6 | `abe1faa`, `ec9b06e` | README, DATA.md, GAME.md, schema comments |
+| ✅ Server tests 16 → 42 | — | — | A real Dispatcher harness in `worker/test/support/`. Verified on staging: no tick errors; a junk parameter gets 400 |
+
+### In progress
+| Item | Plan ref | Owner |
+|---|---|---|
+| 🔄 Engine fixes: F1 vanished trains, F2 catch-up, route tags after load time, city scoping (milestone, reputation, branch price), New York office price $50k/$80k (provisional), clock time zone per city, New York alert classes | 1.1–1.6, 4.6 | Engine workstream (worktree) |
+| 🔄 UI fixes: "No live data" state, station pages (line alerts, time plus status, service by hour, honest offline text), Long Wharf search, pinch zoom, music off by default | 0.5, 1.5, 1.7 | UI workstream (worktree) |
+| 🔄 Estimates, tariffs, windows and service levels: analysis and proposed model | 3.4 | Analysis agent → `audit/07-estimates-tariffs.md` |
+| ⏳ Daytime check (Commuter Rail, ferries, buses, daytime data use) | — | Scheduled 12:30 pm Boston, 19 Dec, on a cheaper model → `audit/06-daytime.md` |
+
+### Next, in order
+1. ⬜ Merge the engine and UI workstreams, run every suite, check them on staging.
+2. ⏳ Review `07-estimates-tariffs.md` with the owner, then build the model: one `quote()`, "clears about $X", rush-hour estimate (F3), tariffs and windows, service levels, upgrade prices. Tune in the simulator against the owner's ledger.
+3. ⬜ Phase 0 leftovers: push suppression while the app is open; the cheap scale fixes (batched saves, idle eviction, `/live` at 15 s with an ETag and alerts split out, pull back-off).
+4. ⬜ Phase 3.1: the server fetches `TripUpdates.pb`.
+5. ⬜ Phases 2, 4 and 5 as planned.
+
+### Needs the owner
+- Merge the branch to `main` (this deploys the site and the Dispatcher).
+- Delete the test companies on the live server: about 103 from CI, plus one from the UI audit created at 06:32 UTC, 19 Dec. The owner's own company is the one created 17 Dec (rev ~2,800).
+- Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
+- Open questions in section 3.
+
+### Known limits to remember
+- A company with offices in two cities shares one `lastTick`. If one city's feed is stale while the other settles, the stale city's gap isn't replayed.
+- The staging Dispatcher shares the production MBTA key (light use: one tick a minute).
+- Token budget: use cheaper models for test runs, measurements and mechanical edits. Keep the strongest model for engine logic, design and code review.
+
 ## 1. The big picture
 
 The foundations are good. The audits agree on these strengths:
