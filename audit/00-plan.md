@@ -83,6 +83,14 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - then `docs/NEW-CITY.md` as the checklist;
    - then refactors, so that a new metro is mostly a city pack, a live-feed adapter and a data build, with currency and time zone per pack.
 
+4. ⬜ **The company's building** (`audit/09-headquarters.md`, draft):
+   - a cross-section of a downtown building, drawn in code, at the player's chosen station;
+   - floors show existing upgrades;
+   - four working floors: cellar warehouse (store and forward), wagon yard (relief wagons), map room (jobs between cities), boardroom (house accounts);
+   - roof and items are cosmetic.
+
+   Art comes from public-domain references (HABS drawings, Sanborn maps, Boston Elevated material from before 1931) and the owner's AI-generated style rounds, recorded in `docs/ART-SOURCES.md`. Prototype the drawing before any mechanics.
+
 ### Needs the owner
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
