@@ -3,11 +3,11 @@ import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, combine, conditions, modesFor, tierIn } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule, zoneOf, zoneOfCity } from '../../schedule.ts';
-import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
+import { PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { missChance } from '../delays.ts';
 import { lastCall } from './clock.ts';
-import { changeMinutes, forCompany, graphFor, weatherOf, windowFor } from './movement.ts';
-import { capacity, handlingMinutes, NO_UPGRADES, PRIORITY_LOAD } from './tuning.ts';
+import { changeMinutes, forCompany, graphFor, trainSpace, weatherOf, windowFor } from './movement.ts';
+import { handlingMinutes, NO_UPGRADES } from './tuning.ts';
 import { basePay } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
@@ -159,18 +159,20 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 }
 
 /**
- * A job's ways, as its card offers them. "Safest" names the way least likely to miss full pay by the card's own
- * gauge (missChanceOf, with the window and allowance the job gets), so the tag and the gauge agree.
+ * A job's ways, as its card offers them. Every way is found and timed in full first (loads that take more than
+ * one train, the last trains); then the shortlist and its "Safest" tag go by the card's own gauge (missChanceOf,
+ * with the window and allowance the job gets), so what is offered, its tags and its gauge agree. A way all but
+ * sure to miss full pay is offered only when there is nothing better.
  */
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
-	const opts = waysFor(s, ctx, c, alerts, all);
-	if (all || opts.length < 2) return opts;
+	const ways = waysFor(s, ctx, c, alerts, true);
+	if (all || !ways.length) return ways;
 	const conds = conditions(ctx.now, alerts, ctx.city.timezone);
 	const job = forCompany(s, ctx, c);
 	const extra = disruptionAllowance(s, ctx, c, alerts)?.minutes ?? 0;
-	return labelOptions(
-		opts,
-		opts.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
+	return choose(
+		ways,
+		ways.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
 	);
 }
 /** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */
@@ -200,7 +202,6 @@ export function missChanceOf(
 		at: now,
 		handling: o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling,
 		economy: o.service === 'economy',
-		priority: o.service === 'priority',
 		snow: conds.some((x) => x.id === 'snow'),
 		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
 		...(crates ? { crates, space: (l: Leg) => trainSpace(co, l, o.service, capacityMul) } : {})
@@ -208,7 +209,11 @@ export function missChanceOf(
 	return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
 }
 
-/** A job's full pay before the company's own bonuses: what priority loading is priced by. */
+/**
+ * A job's full pay before the company's own bonuses: what priority loading is priced by. Kept on this bare figure on
+ * purpose, though the board shows what is really paid (quotedPay, about a quarter more for a late company): pricing
+ * priority on that would make it dearer, a change of balance, not of honesty.
+ */
 export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(forCompany(s, ctx, c), ctx.city, Math.max(0, tierIn(s, ctx.city)));
 
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */
@@ -299,27 +304,21 @@ function closedOnTheWay(opts: RouteOption[], handling: number, now: number): Set
 	return out;
 }
 
-/** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
-/** Crates that go aboard one train of a leg for this company and service (priority loading brings extra hands). */
-/** `capacityMul`: the hour's crowding (rush hour), which priority loading is spared. */
-export function trainSpace(s: Pick<GameState, 'upgrades' | 'charterLine'>, l: Pick<Leg, 'routeId' | 'mode'>, service?: Service, capacityMul = 1): number {
-	const cap = (capacity(s.upgrades.porters) + (s.charterLine === l.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[l.mode];
-	return Math.max(1, Math.floor(cap * (service === 'priority' ? PRIORITY_LOAD : capacityMul)));
-}
-
 /**
  * A load bigger than one train takes: the job is done when the last of it arrives, a train behind for each
  * trainload after the first on the leg where the load is split most. Counted into each way's minutes, so
- * the estimate (and the time to spare) is for the whole load.
+ * the estimate (and the time to spare) is for the whole load. What goes aboard a train is the engine's own
+ * rule (trainSpace), with the hour's crowding: at rush hour less fits.
  */
 function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number): RouteOption[] {
 	if (!crates) return opts;
+	const crowd = combine(conditions(ctx.now, [], ctx.city.timezone)).capacityMul;
 	for (const o of opts) {
 		let extra = 0;
 		let most = 1;
 		for (const l of o.legs) {
 			if (l.routeId === WALK) continue;
-			const loads = Math.ceil(crates / trainSpace(s, l, o.service));
+			const loads = Math.ceil(crates / trainSpace(s, l, o.service, crowd));
 			if (loads <= 1) continue;
 			most = Math.max(most, loads);
 			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now, zoneOf(l.routeId)), ctx.now) || WAIT[l.mode] * 2;
@@ -333,13 +332,14 @@ function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number)
 	return opts;
 }
 
+/** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
 export function withLastCall(opts: RouteOption[], now: number, city?: { allNight?: boolean }, handling = 3): RouteOption[] {
 	for (const o of opts) {
 		// Each line's real last train where the timetable is in; otherwise the city's usual end of service.
 		const timed = o.legs.some((l) => routeSchedule(l.routeId));
 		const old = timed ? null : lastCall(now, o.minutes, city);
 		// Either way, minutesLeft is the time in hand at the tightest connection.
-		const call = timed ? lastTrains(o.legs, o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling, now) : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
+		const call = timed ? lastTrains(o.legs, o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling, now, o.service === 'economy') : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
 		if (!call) continue;
 		o.lastCall = call;
 		o.risk = call.status === 'miss' ? Math.max(o.risk, 0.9) : Math.min(0.95, o.risk + 0.25);

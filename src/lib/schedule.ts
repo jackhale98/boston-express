@@ -208,22 +208,35 @@ function realHeadway(routeId: string, from: string, to: string, at: number): num
 	return Math.max(1, (next - m) / 0.6);
 }
 
-const hours = new Map<string, Intl.DateTimeFormat>();
-const dates = new Map<string, Intl.DateTimeFormat>();
-const fmt = (m: Map<string, Intl.DateTimeFormat>, zone: string, make: (zone: string) => Intl.DateTimeFormat) => m.get(zone) ?? m.set(zone, make(zone)).get(zone)!;
+const parts = new Map<string, Intl.DateTimeFormat>();
+const offsets = new Map<string, number>();
+/**
+ * How far a zone's clock is ahead of UTC at a moment, ms. Asking Intl is slow and the gauge asks thousands of
+ * times a card, so it is asked once per zone and quarter hour: every zone changes its clocks on a quarter hour.
+ */
+export function zoneOffset(at: number, zone: string): number {
+	const k = `${zone}|${Math.floor(at / 900_000)}`;
+	let off = offsets.get(k);
+	if (off === undefined) {
+		const f = parts.get(zone) ?? parts.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' })).get(zone)!;
+		const p = f.formatToParts(new Date(at));
+		const get = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
+		const sec = Math.floor(at / 1000) * 1000;
+		off = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - sec;
+		if (offsets.size > 4000) offsets.clear();
+		offsets.set(k, off);
+	}
+	return off;
+}
 /** The local hour of a moment in a zone, with minutes and seconds as a fraction. */
 function localHour(at: number, zone: string): number {
-	const f = fmt(hours, zone, (timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }));
-	const parts = f.formatToParts(new Date(at));
-	const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
-	return get('hour') + get('minute') / 60 + get('second') / 3600;
+	const d = new Date(at + zoneOffset(at, zone));
+	return d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
 }
 /** The local calendar date (YYYY-MM-DD) of a moment in a zone, and its day of the week (0 = Sunday). */
 function localDate(at: number, zone: string): { date: string; wd: number } {
-	const f = fmt(dates, zone, (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }));
-	const parts = f.formatToParts(new Date(at));
-	const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-	return { date: `${get('year')}-${get('month')}-${get('day')}`, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')) };
+	const d = new Date(at + zoneOffset(at, zone));
+	return { date: d.toISOString().slice(0, 10), wd: d.getUTCDay() };
 }
 
 /** Which band a moment falls in, by a zone's local time (Boston's when none is named). */

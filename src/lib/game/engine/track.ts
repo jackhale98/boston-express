@@ -68,15 +68,23 @@ export function projection(
 				const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
 				const i = v?.stop ? cur.stops.indexOf(v.stop) : -1;
 				const hops = cur.stops.length - 1;
-				// The leg's run time at this hour's pace (rush-hour traffic, night running), as the timetable has it.
+				// The leg's run time at this hour's pace (rush-hour traffic, night running), as the timetable has it,
+				// counted down minute by minute from boarding. Where the train says where it is, the count is kept within
+				// a stop of that: a train held between stations shows as late, without the estimate jumping at each stop.
 				const ride = rideFor(cur, lot.boardedAt ?? now);
-				if (i >= 0 && hops > 0) m += (ride * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5))) / hops;
-				else m += Math.max(0, ride - (now - (lot.boardedAt ?? now)) / 60_000);
+				const left = Math.max(0, ride - (now - (lot.boardedAt ?? now)) / 60_000);
+				if (i >= 0 && hops > 0) {
+					const hop = ride / hops;
+					const byPlace = hop * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5));
+					m += Math.min(byPlace + hop, Math.max(byPlace - hop, left));
+				} else m += left;
 			}
 			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling) * 60_000, lot: lot.id, from: lot.leg + 1 });
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
-			const t = legTiming(cur, now + m * 60_000);
+			// On the platform since it was ready: the rest of the wait for its train, not a fresh one every tick.
+			const waited = lot.state === 'waiting' ? Math.max(0, (now - lot.readyAt) / 60_000) : 0;
+			const t = legTiming(cur, now + m * 60_000, waited);
 			m += t.wait + t.ride;
 		}
 		// The rest by the timetable of the hour each leg starts (a railroad's by its next train).

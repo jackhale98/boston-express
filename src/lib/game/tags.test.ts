@@ -4,7 +4,7 @@ import { BOSTON } from './city/boston';
 import { conditions, tierIndex } from './meta';
 import { forCompany, missChanceOf, newGame, optionsForContract, windowFor, type Contract, type Ctx, type RouteOption } from './engine';
 import { fixtureNet } from './fixtures';
-import { buildGraph, labelOptions } from './routing';
+import { buildGraph, choose, labelOptions } from './routing';
 
 const net = fixtureNet();
 const graph = buildGraph(net);
@@ -38,14 +38,17 @@ describe('route tags', () => {
 
 	it('names the safest way by the job card’s gauge, not the planner’s rough risk', () => {
 		const s = company();
-		const c = job(4, 75);
+		const c = job(4, 70);
 		const opts = optionsForContract(s, ctx, c);
 		const g = gauge(s, c, opts);
 		const best = Math.min(...g);
 		expect(tagged(opts, 'safest').length).toBeGreaterThan(0);
 		opts.forEach((o, i) => expect(o.label.toLowerCase().includes('safest')).toBe(g[i] === best));
-		// Here the two disagree: the lowest rough risk is not the lowest chance of missing full pay.
-		const lowRisk = opts.reduce((a, b) => (b.risk < a.risk ? b : a));
+		// Here the two disagree: the streetcar's rough risk is lower than the Commuter Rail's, but it is the likelier
+		// to miss full pay, and it isn't named safest.
+		const std = opts.filter((o) => o.service === 'standard');
+		const lowRisk = std.reduce((a, b) => (b.risk < a.risk ? b : a));
+		expect(lowRisk.legs[0].routeId).toBe('E');
 		expect(lowRisk.label.toLowerCase()).not.toContain('safest');
 	});
 
@@ -69,6 +72,43 @@ describe('route tags', () => {
 					if (o.label.toLowerCase().includes('safest')) expect(g[i]).toBe(Math.min(...g));
 				});
 			}
+	});
+
+	it('shortlists by the gauge: nothing all but sure to miss full pay while another way is offered, nothing it beats', () => {
+		const s = company();
+		// Eight crates in 70 minutes: two trainloads on the Commuter Rail or the streetcar miss it for certain.
+		const c = job(8, 70);
+		const opts = optionsForContract(s, ctx, c);
+		const g = gauge(s, c, opts);
+		expect(opts.length).toBeGreaterThan(0);
+		for (const p of g) expect(p).toBeLessThanOrEqual(95);
+		const every = optionsForContract(s, ctx, c, [], true);
+		expect(gauge(s, c, every).some((p) => p > 95)).toBe(true);
+		// No way on the list is matched or beaten on minutes, tariff and the gauge by another way found.
+		const ge = gauge(s, c, every);
+		opts.forEach((o, i) => {
+			const beaten = every.some((d, j) => d.minutes <= o.minutes && d.tariff <= o.tariff && ge[j] <= g[i] && (d.minutes < o.minutes || d.tariff < o.tariff || ge[j] < g[i]));
+			expect(beaten, o.label).toBe(false);
+		});
+		// Where every way misses, the card still offers some, so the job can be sent late.
+		const hopeless = job(4, 50);
+		const late = optionsForContract(s, ctx, hopeless);
+		expect(late.length).toBeGreaterThan(0);
+		expect(gauge(s, hopeless, late).every((p) => p > 95)).toBe(true);
+	});
+
+	it('leaves a hopeless way off a shortlist by the gauge, and keeps the planner’s risk where there is none', () => {
+		const base = { legs: [], transfers: 0, label: '', service: 'standard' as const };
+		const cands = [
+			{ ...base, minutes: 10, tariff: 3, risk: 0.1 },
+			{ ...base, minutes: 14, tariff: 6, risk: 0.3 }
+		];
+		const out = choose(structuredClone(cands), [0.97, 0.2]);
+		expect(out.map((o) => o.minutes)).toEqual([14]);
+		expect(out[0].label).toBe('Standard: fastest, cheapest');
+		// Only hopeless ways: they are all there is, so they stay.
+		expect(choose(structuredClone(cands), [0.99, 0.98]).length).toBe(2);
+		expect(choose(structuredClone(cands)).map((o) => o.minutes)).toEqual([10]);
 	});
 
 	it('labels by risk where no gauge is given', () => {

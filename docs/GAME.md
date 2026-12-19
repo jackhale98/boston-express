@@ -36,25 +36,28 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 ## The loop
 
 1. **Take a job.** A board of contracts is posted every service day (the day turns over at 3 am Boston time). It is seeded by the date, so every company sees the same board. That is the hook for a fair daily leaderboard (`daySummary`, `weekSummary`). Each job names goods, crates, a client, a pickup and a delivery station, and a full-pay window based on the fastest route.
-2. **Pick the route.** The planner (`src/lib/game/routing.ts`) offers up to three options that each win on something: time, cost or risk. No option is offered if another beats it on all three (tested). Its tags are given once the minutes are final (a load that takes more than one train, the last trains): "Fastest" is the quickest door to door, and "Safest" the least likely to miss full pay by the job card's own gauge (`missChanceOf` in `engine/planning.ts`, which the card calls too), named only where the options differ on it. Each route comes in three service levels:
-   - **Economy**, 0.55× the tariff: waits a handling spell before boarding and at every change.
+2. **Pick the route.** The planner (`src/lib/game/routing.ts`) finds every way and times each in full (a load that takes more than one train, the last trains). The job card then offers up to four that each win on something: time, cost or the chance of missing full pay, by the card's own gauge (`missChanceOf` in `engine/planning.ts`, which the card calls too). No option is offered if another beats it on all three, nor one all but sure to miss full pay (over 95%) while any other is offered (tested). "Fastest" is the quickest door to door, and "Safest" the lowest on the gauge, named only where the options differ on it. Each route comes in three service levels:
+   - **Economy**, 0.55× the tariff: waits its turn at the freight door, 3 minutes before boarding and again at every change. The card counts that wait before looking for the train, as the engine does, so on a railroad or a boat it can mean the train after.
    - **Standard.**
-   - **Priority loading**, the standard tariff plus 10% of the job's full pay (at least $3), paid back if the delivery misses full pay (`PRIORITY_SHARE`, `PRIORITY_MIN`): changes trains in a minute and loads twice the porters' share onto each train, so it gets on packed trains.
-3. **Watch it ride.** Lots board the next suitable train by vehicle id and move with it. The shipment card says where every crate is and whether it will make the window ("On track, about 9 min to spare", "Cutting it close", "Running late, pay drops to about $X"). Without a telegraph office the arrival estimate is a ±35% range; each level narrows it, and live predictions tighten it further.
-4. **Get paid.** Pay follows an OpenTTD-style time factor: full pay inside the window with an on-time bonus, then falling with lateness to an insurance floor. Clients remember you: trust 3 adds 10%, trust 6 adds 20% and roomier windows. Stations in your ticket book add 10% to jobs that start or end there.
+   - **Priority loading**, the standard tariff plus 10% of the job's base pay, before the company's own bonuses (at least $3), paid back if the delivery misses full pay (`PRIORITY_SHARE`, `PRIORITY_MIN`): changes trains in a minute and loads twice the porters' share onto each train, and crowds and rush hour don't shrink it. (The old 1.6× the tariff plus $3 is only used for a way priced with no job to go by.)
+3. **Watch it ride.** Lots board the next suitable train by vehicle id and move with it. The shipment card says where every crate is and whether it will make the window ("On track, about 9 min to spare", "Cutting it close", "Running late, pay drops to about $X"). The projection remembers how long cargo has waited on the platform (only the expected rest of the wait counts, so the arrival slips about half a minute a minute, not a whole one) and counts a ride down by the clock, within a stop of where the train says it is. Without a telegraph office the arrival estimate is a ±35% range; each level narrows it, and live predictions tighten it further.
+4. **Get paid.** Pay follows an OpenTTD-style time factor: full pay inside the window with an on-time bonus, then falling with lateness to an insurance floor. Clients remember you: trust 3 adds 10%, trust 6 adds 20% and roomier windows. Stations in your ticket book add 10% to jobs that start or end there. The board shows a job's pay on time with all of these counted (`quotedPay` in `engine/pay.ts`, which asks `payAt` itself), and its $ a minute from that.
 
 ## Prices
 
-Tariffs are priced by distance and the speed of the service, not by the number of changes:
+Tariffs are priced by distance and the speed of the service, not by the number of changes (`TARIFF` in `routing.ts`), all times 1.25:
 
-- **Heavy rail:** $1.50 a km.
-- **Green Line:** $0.85 a km.
-- **Mattapan trolley:** less again.
-- **Commuter Rail:** $9 plus $1 a km.
+- **Heavy rail:** $1 to board plus $1.50 a km.
+- **Green Line:** $0.50 plus $0.85 a km.
+- **Mattapan trolley:** $0.50 plus 0.7 times the Green Line's rate.
+- **Commuter Rail:** $9 plus $1 a km: dearer than heavy rail on a short trip, cheaper beyond about 16 km.
+- **Ferry:** $3 plus $0.40 a km. **Bus and Silver Line** (and the replacement buses): $0.50 plus $0.50 a km.
+- **Porter's cart:** $3 a cart.
 - **A change of train:** $1.
-- **Dependable lines:** a small premium.
+- **Dependable lines:** a small premium (from about 0.96× for the least dependable to 1.03× for the most).
+- **The load:** priced for 10 crates; a bigger one pays in proportion (`TARIFF_CRATES`).
 
-The cheap option is genuinely slower and often misses full pay (57% of the time in simulation). The fast option costs more up front.
+The cheap option is genuinely slower and often misses full pay. The fast option costs more up front.
 
 ## Trouble on the network
 
@@ -65,9 +68,9 @@ The cheap option is genuinely slower and often misses full pay (57% of the time 
 - **A train that leaves the feed mid-ride** (taken out of service, or the feed dropped it) delivers only on evidence. Seen pulling into the cargo's stop (or leaving the stop before it, on a trip that ends there), it arrived. Watched going anywhere else, after three minutes missing, the cargo is put off at the train's last known stop and goes on by the next train, or is held if the line is down. A train that went while nobody watched (the app closed) counts as arrived by the planner's own ride time, unless its line is suspended now.
 - **Catching up after time away** (more than four minutes between ticks: the app reopened, or the Dispatcher back from an outage) moves what nobody watched by the planner's own waits and ride times (the hour's pace and the lines' measured pace). A train still in the feed is followed from where it is, not skipped past. Trouble in force on return counts for the whole time away (nothing says when it started), so cargo waiting for a suspended line, or heavy freight at a broken elevator, is held as it would be live, and cargo whose train has gone from a suspended line is put off at its last known stop. Every move made this way is logged as the dispatcher's estimate.
 - **Weather and conditions:**
-  - Rush hour pays 1.15× but cuts capacity to 0.75×.
+  - Rush hour pays 1.15× but cuts capacity to 0.75× (a train whose cars report how full they are goes by that instead; priority loading is spared). Cargo goes on the first train that comes, as much as there is room for, and only the rest waits for the next. The engine, the card's count of trains and its gauge all use the same rule (`trainSpace`).
   - Snow pays 1.2× and lengthens windows by 1.25×.
-  - Late night pays 1.1× and lengthens windows by 1.1×.
+  - Late night pays 1.1×. Windows aren't lengthened by a fixed share: a job taken when the timetable runs less often than at a weekday midday gets the extra minutes the quickest trip needs then (`disruptionAllowance`).
 - **End of service.** The delivery clock keeps running after the last trains (about 12:30 am, 1 am on Friday and Saturday nights; an approximation until per-line last-train times are used). Cargo can't move until service resumes around 5:30 am. The route picker warns when a job is a close call ("Last trains: service ends around 12:30 am; this route needs about 38 min"), and shipments say "Racing the last trains" and, if they miss, when they'll move and what they'll pay.
 
 ## Progression

@@ -6,7 +6,7 @@ import { routeSchedule } from '../../schedule.ts';
 import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, hopCut, legTiming, shuttleMinutes, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, rideFor, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf, hash } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
-import { hasBranch, payAt } from './pay.ts';
+import { hasBranch, payAt, payMulFor } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
@@ -118,6 +118,19 @@ export function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
 
 export function elevatorOut(station: string, alerts: AlertView[]): boolean {
 	return alerts.some((a) => a.effect === 'ELEVATOR_CLOSURE' && a.stops.includes(station));
+}
+
+/**
+ * Crates that go aboard one train of a leg for this company and service: the porters' load (more on a chartered
+ * line), a boat's hold or a bus's corner. Priority loading gets the porters' first call and extra hands: twice
+ * the load, and crowds and rush hour don't shrink it. Other cargo gets `crowd` of it: how full the train is
+ * (crowdFactor), or the hour's rush (capacityMul) where nothing says. The engine boards by this, and the card's
+ * trainloads and gauge count by it, so all three split a load the same way.
+ */
+export function trainSpace(s: Pick<GameState, 'upgrades' | 'charterLine'>, l: Pick<Leg, 'routeId' | 'mode'>, service?: Service, crowd = 1): number {
+	const priority = service === 'priority';
+	const cap = Math.max(1, Math.floor((capacity(s.upgrades.porters) + (s.charterLine === l.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[l.mode] * (priority ? PRIORITY_LOAD : 1)));
+	return Math.max(1, Math.floor(cap * (priority ? 1 : crowd)));
 }
 
 export function crowdPct(v: VehicleView): number | null {
@@ -436,7 +449,6 @@ export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 
 export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
 	const c = forCompany(s, ctx, job);
-	const m = combine(conds);
 	const window = windowFor(s, c, option, conds);
 	const id = `S${++s.seq}`;
 	s.shipments.unshift({
@@ -448,7 +460,7 @@ export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: Rou
 		tariff,
 		...(option.service === 'priority' && option.surcharge ? { guarantee: Math.min(tariff, option.surcharge) } : {}),
 		window: Math.round(window),
-		payMul: c.kind === 'mainline' || c.kind === 'mail' ? Math.min(m.payMul, 1.2) : m.payMul,
+		payMul: payMulFor(c, conds),
 		service: option.service ?? 'standard',
 		status: 'active',
 		// Economy cargo waits its turn at the freight door before it first boards.
@@ -639,13 +651,10 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						if (bad.length && reroute(s, ctx, sh, new Set(), new Set(bad), true)) continue;
 					}
 				}
-				// Priority loading gets the porters' first call and extra hands: crowds and rush hour don't shrink its
-				// space, and twice the usual load goes aboard each train.
 				const priority = sh.service === 'priority';
-				const cap = Math.max(1, Math.floor((capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[leg.mode] * (priority ? PRIORITY_LOAD : 1)));
 				// How full this train is, from its own cars where they report (or, in New York, the MTA's measured
 				// ridership for the hour); only a train that says nothing gets the rush-hour rule of thumb.
-				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul)));
+				const space = (x: VehicleView) => trainSpace(s, leg, sh.service, crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul);
 				const v = vehicles.find((x) => {
 					if (!boardable(x, leg, lot.at, lot.readyAt)) return false;
 					if (!priority && rulesOn && s.rules.crowdLimit !== null) {

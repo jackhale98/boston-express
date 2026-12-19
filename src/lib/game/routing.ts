@@ -58,8 +58,6 @@ export const SERVICE: Record<Service, { name: string; tariffMul: number; extra: 
 	priority: { name: 'Priority loading', tariffMul: 1.6, extra: 3 }
 };
 export const PRIORITY_HANDLING = 1;
-/** Extra minutes economy cargo spends waiting its turn: once before boarding, and again at each change (porters can't hurry the queue). */
-export const economyDelay = (legs: Leg[], _handling?: number) => ECONOMY_WAIT * legs.length;
 
 export interface RouteOption {
 	service?: Service;
@@ -124,11 +122,21 @@ export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 't
 }
 
 /**
+ * The rest of a wait for a frequent train that has already lasted `waited` minutes, where `w` is the wait expected
+ * from the start (waitFor). Cargo reaching the platform at a random moment waits anywhere from nothing to twice
+ * that, evenly, so the rest still to wait is E[W − waited | W > waited] = w − waited / 2: the expected arrival
+ * moves later by half a minute for each minute waited, not a whole one, and is back where it started when the
+ * train comes on time. A train that much overdue keeps a tenth of the wait in hand.
+ */
+export const waitLeft = (w: number, waited: number) => (waited > 0 ? Math.max(w - waited / 2, w * 0.1) : w);
+
+/**
  * A leg's wait and ride from a moment. Railroads and boats run to the clock: the wait is until the next
  * scheduled train that can carry it and the ride is that train's own time. Everything else comes every few
- * minutes: the wait is from how often it comes then, and the ride the run time for that part of the week.
+ * minutes: the wait is from how often it comes then (less what the cargo has already `waited` on the
+ * platform, waitLeft), and the ride the run time for that part of the week.
  */
-export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
+export function legTiming(l: Leg, at?: number, waited = 0): { wait: number; ride: number } {
 	if (at !== undefined && l.routeId !== WALK) {
 		let best: { dep: number; arr: number; id: string } | null = null;
 		for (const id of legRouteIds(l)) {
@@ -140,7 +148,7 @@ export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
 		const r = serviceNow(l, at);
 		if (r && !r.open) return { wait: (r.resumes - at) / 60_000 + waitFor(l, r.resumes), ride: rideFor(l, r.resumes) };
 	}
-	return { wait: waitFor(l, at), ride: rideFor(l, at) };
+	return { wait: waitLeft(waitFor(l, at), waited), ride: rideFor(l, at) };
 }
 
 /**
@@ -168,7 +176,7 @@ export function serviceNow(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' |
  * after its line's last train (it then waits for the morning), and how close does the tightest come?
  * Null when every connection has more than three hours in hand, or the timetable doesn't know the lines.
  */
-export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
+export function lastTrains(legs: Leg[], handling: number, at: number, economy = false): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
 	let m = 0;
 	let left = Infinity;
 	let lastAt: number | undefined;
@@ -176,6 +184,8 @@ export function lastTrains(legs: Leg[], handling: number, at: number): { status:
 	for (let i = 0; i < legs.length; i++) {
 		const l = legs[i];
 		if (i > 0) m += handling;
+		// Economy waits its turn at the door before each leg (estimateMinutes).
+		if (economy) m += ECONOMY_WAIT;
 		const t = at + m * 60_000;
 		const r = serviceNow(l, t);
 		const lt = legTiming(l, t);
@@ -668,7 +678,8 @@ export interface TariffOptions {
 /**
  * Freight tariff charged up front, priced by speed rather than by changes: each kilometre costs more
  * on faster, more reliable service. Heavy rail is quick and dear, the Green Line streetcars cheaper
- * and slower, the Mattapan trolley cheapest; Commuter Rail is fastest per kilometre and dearest.
+ * and slower, the Mattapan trolley cheapest. Commuter Rail charges a big fee to board and little a
+ * kilometre: dearer than heavy rail on a short trip, cheaper beyond about 16 km.
  */
 export const TARIFF = {
 	// Boats and buses are the cheap ways about: slow, and the bus is the least dependable of all.
@@ -705,12 +716,17 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 	return Math.max(1, Math.round(t * TARIFF.scale));
 }
 
-/** Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none). */
-export function estimateMinutes(legs: Leg[], handling: number, at?: number): number {
+/**
+ * Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none).
+ * Economy cargo waits its turn at the freight door before each leg, as the engine holds it, and only then looks
+ * for its train: on a railroad or a boat that can mean the one after.
+ */
+export function estimateMinutes(legs: Leg[], handling: number, at?: number, economy = false): number {
 	const when = (m: number) => (at === undefined ? undefined : at + m * 60_000);
 	let m = 0;
 	legs.forEach((l, i) => {
 		if (i > 0) m += handling;
+		if (economy) m += ECONOMY_WAIT;
 		const t = legTiming(l, when(m));
 		m += t.wait + t.ride;
 	});
@@ -811,8 +827,7 @@ export function makeOption(
 	const service = o.service ?? 'standard';
 	const handling = service === 'priority' ? Math.min(PRIORITY_HANDLING, o.handlingMinutes ?? 4) : (o.handlingMinutes ?? 4);
 	const rail = legs.filter((l) => l.routeId !== WALK);
-	let minutes = estimateMinutes(legs, handling, o.at);
-	if (service === 'economy') minutes += economyDelay(legs, handling);
+	let minutes = estimateMinutes(legs, handling, o.at, service === 'economy');
 	if (o.weather?.snow) minutes += Math.round(legs.reduce((m, l) => m + l.minutes * SNOW_SLOW[l.mode], 0));
 	let risk = riskFor(legs, o.alerts, o.weather);
 	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);
@@ -850,17 +865,32 @@ export function tradeoffWords(o: RouteOption, windowMin: number): string {
 	return '';
 }
 
-/** Keep options that no other option beats on every count and that differ from each other in two ways. */
-export function choose(cands: RouteOption[]): RouteOption[] {
+/** A way the card can't recommend: it all but certainly misses full pay. */
+export const HOPELESS = 0.95;
+
+/**
+ * Keep options that no other option beats on every count and that differ from each other in two ways. The
+ * counts are minutes, tariff and safety: with `miss` (the job card's chance of missing full pay, one per
+ * candidate, the figure its gauge shows) safety is that, in the gauge's whole percents, and a way all but sure to
+ * miss full pay is left off while any other is offered. Without it (no job, so no window), the planner's risk.
+ */
+export function choose(cands: RouteOption[], miss?: number[]): RouteOption[] {
+	const raw = new Map(cands.map((c, i) => [c, miss ? miss[i] : c.risk]));
+	const safety = (c: RouteOption) => (miss ? Math.round(raw.get(c)! * 100) / 100 : c.risk);
+	const hopeful = miss ? cands.filter((c) => raw.get(c)! <= HOPELESS) : cands;
+	const pool = hopeful.length ? hopeful : cands;
 	const better = (a: RouteOption, b: RouteOption) =>
-		a.minutes <= b.minutes && a.tariff <= b.tariff && a.risk <= b.risk + 0.005 && (a.minutes < b.minutes || a.tariff < b.tariff || a.risk < b.risk - 0.005);
-	const front = cands.filter((c) => !cands.some((d) => d !== c && better(d, c)));
+		a.minutes <= b.minutes &&
+		a.tariff <= b.tariff &&
+		safety(a) <= safety(b) + 0.005 &&
+		(a.minutes < b.minutes || a.tariff < b.tariff || safety(a) < safety(b) - 0.005);
+	const front = pool.filter((c) => !pool.some((d) => d !== c && better(d, c)));
 	front.sort((a, b) => a.minutes - b.minutes);
 	const distinct = (a: RouteOption, b: RouteOption) =>
-		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(a.risk - b.risk) >= 0.03) >= 2;
+		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(safety(a) - safety(b)) >= 0.03) >= 2;
 	const out: RouteOption[] = [];
 	for (const c of front) if (out.every((x) => distinct(x, c)) && out.length < 4) out.push(c);
-	return labelOptions(out);
+	return labelOptions(out, miss ? out.map((c) => raw.get(c)!) : undefined);
 }
 
 /**

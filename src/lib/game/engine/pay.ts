@@ -1,10 +1,11 @@
 // What a delivery pays.
 import { BRANCH_PAY, type Branch, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
 import { perks } from './career.ts';
-import { type CityPack, cityPack, tierIn, trustBonus, unlocked } from '../meta.ts';
-import { WALK } from '../routing.ts';
+import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, trustBonus, unlocked } from '../meta.ts';
+import { type Leg, plan, WALK } from '../routing.ts';
+import { forCompany, graphFor } from './movement.ts';
 import { CARGO, crackShare, EARLY, LATE, onTimeBonus, payFloor, refundShare } from './tuning.ts';
-import type { Contract, GameState, Shipment } from './types.ts';
+import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
 // ---------- pay ----------
 
@@ -48,6 +49,43 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	// Insurance covers the tariff priority's guarantee doesn't already pay back.
 	if (!onTime && s.upgrades.insurance) pay += (sh.tariff - (sh.guarantee ?? 0)) * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
+}
+
+/** The hour's pay a job is taken on (rush hour, snow, late night); the railroad and the mail never more than 1.2. */
+export function payMulFor(c: Pick<Contract, 'kind'>, conds: Condition[]): number {
+	const m = combine(conds).payMul;
+	return c.kind === 'mainline' || c.kind === 'mail' ? Math.min(m, 1.2) : m;
+}
+
+/**
+ * What a job pays if taken now and delivered on time (inside its window, short of the early bonus), worked out by
+ * payAt itself: the company's own quicker way where it has one (forCompany), reputation and medals on the lines
+ * its quickest way rides (or `legs`), the client's trust, the Telegraph's on-time bonus, branches, stamps, a rush
+ * job's bonus and the hour's pay. What the board shows, and its $ a minute.
+ */
+export function quotedPay(s: GameState, ctx: Ctx, c: Contract, o: { legs?: Leg[]; alerts?: AlertView[] } = {}): number {
+	const job = forCompany(s, ctx, c);
+	let legs = o.legs;
+	if (!legs) {
+		const g = graphFor(s, ctx);
+		const a = plan(ctx.net, g, job.from, job.via ?? job.to);
+		const b = job.via ? plan(ctx.net, g, job.via, job.to) : [];
+		legs = [...(a ?? []), ...(b ?? [])];
+	}
+	const window = Math.max(1, job.windowMin);
+	const sh: Shipment = {
+		id: 'quote',
+		...(ctx.city.id !== s.city ? { city: ctx.city.id } : {}),
+		contract: job,
+		acceptedAt: ctx.now,
+		tariff: 0,
+		window,
+		payMul: payMulFor(job, conditions(ctx.now, o.alerts ?? [], ctx.city.timezone)),
+		service: 'standard',
+		status: 'active',
+		lots: [{ id: 'quote.1', crates: job.crates, legs, leg: 0, at: job.from, state: 'waiting', readyAt: ctx.now }]
+	};
+	return payAt(s, sh, window, ctx.stamps).pay;
 }
 
 /** Line medals pay a little extra on every job that rides those lines. */

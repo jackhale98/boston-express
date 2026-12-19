@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearSchedules, type Schedule, useSchedule } from '../schedule';
-import { emptyStats, foldDay, missChance, chanceWords, useDelayStats, RUN_EDGES, GAP_EDGES } from './delays';
+import { emptyStats, fallbackRun, foldDay, missChance, chanceWords, useDelayStats, RUN_EDGES, GAP_EDGES } from './delays';
 import type { Leg } from './routing';
 
 // The made-up feed: the Red Line A-B-C every 6 minutes on weekdays, 7 minutes end to end at midday.
@@ -78,5 +78,23 @@ describe('measured delays', () => {
 		expect(missChance(o, 30, { at: now, handling: 3 })).toBeLessThan(rough);
 		expect(chanceWords(0.01).text).toBe('Almost sure of full pay');
 		expect(chanceWords(0.4)).toEqual({ text: '40% chance of missing full pay', level: 2 });
+	});
+
+	it('draws an unmeasured line’s rides about the estimate, which already runs at its measured pace', () => {
+		// A dependable subway, a middling railroad and a bus: each averages the estimate itself, slow tail and all.
+		for (const id of ['Red', 'CR-Fitchburg', '1']) {
+			let x = 7;
+			const r = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+			const n = 20_000;
+			let sum = 0;
+			let over = 0;
+			for (let i = 0; i < n; i++) {
+				const v = fallbackRun(id, r);
+				sum += v;
+				if (v > 1.25) over++;
+			}
+			expect(sum / n, id).toBeCloseTo(1, 2);
+			expect(over, id).toBeGreaterThan(0);
+		}
 	});
 });
