@@ -29,7 +29,7 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 
 **The log.** Each entry has an `id` (counting up per company) and a `code` such as `delivered`, `held` or `running-late`; its colour and whether it is worth a notification follow from the code (`LOG_CODES`, `NOTIFY_CODES`). Code reads codes, never the wording. To add an event, add a code there and log it.
 
-**Saves.** Saves carry `ENGINE_VERSION` (now 10). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
+**Saves.** Saves carry `ENGINE_VERSION` (now 11). `migrate()` runs one step per version (`STEPS[n]` takes a version-n save to n + 1), so a new version adds one step and leaves the old ones alone. A save from a newer engine is left as it is.
 
 **What the server checks.** The app plans jobs and routes itself, so play is instant. On the Dispatcher, `settle()` gets an `authority` in its context (`src/lib/game/offers.ts`): the server's own copy of every job it offered (rebuilt from the day's seeds, plus live and rescue jobs it saw in the last 45 minutes) and of the week's mail routes. An `accept` uses the server's copy of the job and re-plans the route, matching the chosen one by its lines, stops and service, so a doctored job, fare or leg changes nothing. Upgrades, charters and rules are checked by the engine everywhere. A company is uploaded once, when it first goes on the Dispatcher, and checked for shape (`checkUpload`); after that it changes only through events. The server records `checkedSince`, the time from which every change went through it, for leaderboards. Ticket-book stamps still come from the device.
 
@@ -106,13 +106,13 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
 ## The long game
 
 - **Branch offices** at real stations, from the Perishables tier.
-  - The n-th costs (400 + 250n) × 1.12^n, rounded: $400, $730, $1,130, $1,610, $2,200, then rising more slowly than before so they never stop arriving.
+  - The n-th costs (400 + 250n) × 1.12^n, rounded: $400, $730, $1,130, $1,610, $2,200, then rising more slowly than before so they never stop arriving. Each city counts its own: a company's first New York branch costs $400 however many it has in Boston (engine 11 records a branch's city). Rent counts every branch the company has.
   - Rent is $12 a day for the first, plus $4 for each one after.
   - Each branch posts two jobs a day.
   - Work through a branch pays 15% more and changes there take a minute.
   - Rent is due only for days the company does business (takes a job, buys, signs or opens something). Days away cost nothing, so a week off never closes an office.
   - If rent can't be paid, the newest branch closes and returns 40% of its cost, so cash can never lock the game.
-- **Line medals:** serve every station on a line, subway or Commuter Rail. A medal pays a bonus and adds 5% to jobs that ride that line, up to 20% across all your medals.
+- **Line medals:** serve every station on a line, subway or Commuter Rail. A city's charters count that city's medals and reputation only, and "every station on the network" counts the medals on the network being played. A medal pays a bonus and adds 5% to jobs that ride that line, up to 20% across all your medals.
 - **Company history:** 34 dated milestones, ending with "every station on the network".
 - **Live jobs from the news,** the same for every company for the same alert on the same day:
 

@@ -1,5 +1,5 @@
 // What a delivery pays.
-import { BRANCH_PAY, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
+import { BRANCH_PAY, type Branch, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
 import { perks } from './career.ts';
 import { type CityPack, cityPack, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { WALK } from '../routing.ts';
@@ -56,4 +56,8 @@ export function medalBonus(s: GameState, routes: string[]): number {
 	return Math.min(won.size ? perks(s).medalCap : MEDAL_PAY_CAP, routes.filter((r) => won.has(r)).length * MEDAL_PAY);
 }
 
+/** The city a branch stands in. */
+export const branchCity = (s: Pick<GameState, 'city'>, b: Branch) => b.city ?? s.city;
+/** The company's branches in one city: each city prices its own, so a new city's first branch costs a first branch's price. */
+export const branchesIn = (s: Pick<GameState, 'city' | 'branches'>, city: string) => (s.branches ?? []).filter((b) => branchCity(s, b) === city);
 export const hasBranch = (s: GameState, station: string) => (s.branches ?? []).some((b) => b.station === station);

@@ -1,7 +1,8 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
 import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward, totalUpkeep } from '../company.ts';
-import { type CityPack, type Progress, objectiveOpen, tierIn, tierReached, weekOf } from '../meta.ts';
+import { type CityPack, DEFAULT_CITY, type Progress, objectiveOpen, tierIn, tierReached, weekOf } from '../meta.ts';
+import { branchCity, branchesIn } from './pay.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
@@ -70,6 +71,9 @@ export function totalsOf(s: GameState, city?: string): Totals {
 	return out;
 }
 
+/** The city a line belongs to, by its id: other cities' carry a prefix (`nyc:A`); Boston's MBTA ids have none. */
+export const cityOfRoute = (routeId: string) => /^([a-z]+):/.exec(routeId)?.[1] ?? DEFAULT_CITY;
+
 /** What the company has done in a city (every city when none is named): the charter ladder's measure. */
 export function progressOf(s: GameState, city?: string): Progress {
 	const ledger = city ? s.ledger.filter((l) => (l.city ?? s.city) === city) : s.ledger;
@@ -78,11 +82,12 @@ export function progressOf(s: GameState, city?: string): Progress {
 	return {
 		deliveries: t.deliveries + ledger.filter((l) => l.kind !== 'mail').length,
 		onTime: t.onTime + ledger.filter((l) => l.onTime).length,
-		repTotal: Object.values(s.rep).reduce((a, b) => a + b, 0),
+		// Reputation on that city's lines: Boston's standing doesn't open New York's charters.
+		repTotal: Object.entries(s.rep).reduce((a, [r, n]) => a + (!city || cityOfRoute(r) === city ? n : 0), 0),
 		lines: lines.size,
 		mailRuns: t.mailRuns + ledger.filter((l) => l.kind === 'mail').length,
 		rescues: t.rescues + ledger.filter((l) => l.rescue).length,
-		medals: (s.medals ?? []).filter((m) => !city || (/^([a-z]+):/.exec(m.routeId)?.[1] ?? 'boston') === city).length
+		medals: (s.medals ?? []).filter((m) => !city || cityOfRoute(m.routeId) === city).length
 	};
 }
 
@@ -158,7 +163,7 @@ export function payUpkeep(s: GameState, ctx: Ctx) {
 	log(s, ctx, 'rent-paid', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
 	while (s.cash < 0 && s.branches.length) {
 		const b = s.branches.pop()!;
-		const back = Math.round(branchCost(s.branches.length) * 0.4);
+		const back = Math.round(branchCost(branchesIn(s, branchCity(s, b)).length) * 0.4);
 		s.cash += back;
 		log(s, ctx, 'branch-lost', `The ${name(ctx, b.station)} branch closed: the rent couldn’t be paid. Its fittings sold for $${back}.`);
 	}
@@ -201,6 +206,7 @@ export function milestoneStats(s: GameState, net: Network): MilestoneStats {
 		medals: s.medals.length,
 		cityMedals: city.filter((l) => won.has(l.id)).length,
 		cityLines: city.length,
+		allMedals: lines.filter((l) => won.has(l.id)).length,
 		allLines: lines.length,
 		linesUsed: new Set([...t.lines, ...s.ledger.flatMap((l) => l.routes.filter((r) => r !== WALK))]).size,
 		commuterRuns: t.commuterRuns + s.ledger.filter(isCommuter).length,

@@ -4,7 +4,7 @@ import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, condit
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
 import { allowanceWhy, disruptionAllowance } from './planning.ts';
-import { hasBranch } from './pay.ts';
+import { branchesIn, hasBranch } from './pay.ts';
 import { afterChange } from './progress.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
@@ -161,11 +161,12 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (!st) throw new GameError('No such station.');
 			if (!unlocked(ctx.city, tierIn(s, ctx.city), 'branches')) throw new GameError(needsFeature(ctx.city, 'branches', 'Branch offices'));
 			if (hasBranch(s, ev.station)) throw new GameError(`You already have a branch at ${st.name}.`);
-			const cost = branchCost(s.branches.length);
+			// Priced by the branches in this city: a new city's first branch costs a first branch's price.
+			const cost = branchCost(branchesIn(s, ctx.city.id).length);
 			if (s.cash < cost) throw new GameError(`A branch costs $${cost}.`);
 			s.cash -= cost;
 			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now);
-			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now) });
+			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now), ...(ctx.city.id !== s.city ? { city: ctx.city.id } : {}) });
 			log(s, ctx, 'branch-opened', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalUpkeep(s.branches.length)} a day.`);
 			break;
 		}

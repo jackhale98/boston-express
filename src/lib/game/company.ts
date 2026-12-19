@@ -25,6 +25,8 @@ export interface Branch {
 	station: string;
 	openedAt: number;
 	day: string; // service day it opened
+	/** The city it stands in; the company's home city when absent (engine 11 on). */
+	city?: string;
 }
 
 // ---------- line medals ----------
@@ -65,6 +67,8 @@ export interface MilestoneStats {
 	medals: number;
 	cityMedals: number;
 	cityLines: number;
+	/** Medals won on this city's lines (`medals` counts every city's). */
+	allMedals: number;
 	allLines: number;
 	linesUsed: number;
 	commuterRuns: number;
@@ -134,7 +138,7 @@ export const MILESTONES: Milestone[] = [
 		id: 'network',
 		text: 'Every station on the network served, Commuter Rail included',
 		reward: 15000,
-		met: (x) => x.allLines > 0 && x.medals >= x.allLines,
-		progress: (x) => [x.medals, x.allLines]
+		met: (x) => x.allLines > 0 && x.allMedals >= x.allLines,
+		progress: (x) => [x.allMedals, x.allLines]
 	}
 ];
