@@ -92,7 +92,9 @@
 	const path = $derived(page.url.hash.replace(/^#/, '') || '/');
 	// Each screen has its version of the tune (music.svelte.ts).
 	$effect(() => music.show(versionFor(page.route.id)));
-	const age = $derived(live.updatedAt ? Math.round((now - live.updatedAt) / 1000) : null);
+	// Measured on the server's clock (the snapshot's own), so a phone set a few minutes out doesn't read as stale.
+	const age = $derived(live.updatedAt ? Math.max(0, Math.round((live.clock - live.updatedAt) / 1000)) : null);
+	const offline = $derived(!!(network.error || live.error));
 	const latest = $derived(game.state?.log[0]);
 	// A new message from the office shows across the top for a few seconds, then goes: the office keeps the full log.
 	const SHOW_FOR = 6000;
@@ -133,9 +135,10 @@
 			</select>
 		</label>
 	{/if}
-	<span class="status" class:stale={age !== null && age > 60} title={age !== null && age > 120 && night ? 'The trains have stopped for the night' : 'Time since the last live update'}>
-		<span class="dot" class:on={age !== null && age < 60}></span>
-		{#if network.error || live.error}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && night}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}
+	<span class="status" class:stale={offline || (age !== null && age > 60)} title={offline ? 'No connection: nothing on screen is live' : age !== null && age > 120 && night ? 'The trains have stopped for the night' : 'Time since the last live update'}>
+		<!-- Lit only while live data is coming in: never offline, never on old data. -->
+		<span class="dot" class:on={!offline && age !== null && age < 60}></span>
+		{#if offline}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && night}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}
 	</span>
 	<a class="cog" href="#/settings" aria-label="Settings">
 		<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
