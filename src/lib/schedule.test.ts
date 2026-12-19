@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, type Schedule, serviceSpan, useSchedule } from './schedule';
+import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceSpan, useSchedule } from './schedule';
 
 // A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
 // (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
@@ -21,6 +21,14 @@ describe('the real timetable', () => {
 		expect(built.r.Red.pace[1]).toBe(1.1); // the morning rush runs slower
 		expect(red.e['place-a'].slice(0, 2)).toEqual([300, 1464]); // 5:00 am to 12:24 am
 		expect(red.h['place-c']).toBeUndefined(); // nothing leaves from the end of the line
+	});
+
+	it('knows Fridays run later into the night than other weekdays', () => {
+		// The feed's one Friday-only train leaves A at 1:20 am; other weekdays end at 12:24 am.
+		expect(built.r.Red.d['0'].e['place-a']).toEqual([300, 1464, 300, 1470, -1, -1, 300, 1520]);
+		useSchedule(built);
+		expect(running('Red', 'place-a', 'place-c', at('2026-12-19T01:00:00-05:00'))?.open).toBe(true); // Friday night
+		expect(running('Red', 'place-a', 'place-c', at('2026-12-18T01:00:00-05:00'))?.open).toBe(false); // Thursday night
 	});
 
 	it('reads each line from a day of its usual service, and knows the holidays', () => {

@@ -2,7 +2,7 @@
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
 import { WALK, estimateMinutes, lastTrains, legTiming, rideFor, serviceNow } from '../routing.ts';
-import { LAST_TRAINS, NIGHT_END, activeMinutes, bostonMinute, clockWords, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
+import { lastTrainsMinute, NIGHT_END, activeMinutes, bostonMinute, clockWords, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
@@ -94,7 +94,7 @@ export function projection(
 	const anyVehicles = Object.keys(vehicles).length > 0;
 	const lastGone =
 		!city.allNight &&
-		m >= LAST_TRAINS &&
+		m >= lastTrainsMinute(now) &&
 		m < NIGHT_END &&
 		anyVehicles &&
 		waitingOn.size > 0 &&

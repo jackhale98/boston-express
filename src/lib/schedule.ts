@@ -44,7 +44,7 @@ export interface RouteSchedule {
 			c: { s: string[]; t: number[]; w?: number | number[]; x?: number[][] }[];
 			/** Minutes between departures from each station, per band; 0 when nothing leaves then. */
 			h: Record<string, number[]>;
-			/** First and last departures from each station, minutes after the service day's midnight (may pass 1440): weekday, saturday, sunday; -1 when none. */
+			/** First and last departures from each station, minutes after the service day's midnight (may pass 1440): weekday, saturday, sunday, then Friday where it runs later than other weekdays; -1 when none. */
 			e: Record<string, number[]>;
 		}
 	>;
@@ -191,10 +191,11 @@ export function headway(routeId: string, from: string, to: string, band: number)
 }
 
 /** Midnight (Eastern) of the calendar day a moment falls on, and that day's kind. */
-function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number] } {
+function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean } {
 	const midnight = at - Math.round(easternHour(at) * 3600) * 1000 - (at % 1000);
 	const { date, wd } = easternDate(at);
-	return { midnight, day: kindOf(date, wd) };
+	const day = kindOf(date, wd);
+	return { midnight, day, friday: wd === 5 && day === 'weekday' };
 }
 
 /**
@@ -210,7 +211,8 @@ function spansAround(routeId: string, from: string, to: string, at: number): { f
 	const { midnight } = calendarDay(at);
 	for (let k = -1; k <= 3; k++) {
 		const d = calendarDay(midnight + (24 * k + 12) * 3600_000);
-		const i = SCHEDULE_DAYS.indexOf(d.day) * 2;
+		// A Friday runs the weekday timetable, but later at night where the timetable lists Friday's own (index 6).
+		const i = d.friday && (e[6] ?? -1) >= 0 ? 6 : SCHEDULE_DAYS.indexOf(d.day) * 2;
 		if (e[i] < 0) continue;
 		out.push({ first: d.midnight + e[i] * 60_000, last: d.midnight + e[i + 1] * 60_000 });
 	}

@@ -45,7 +45,7 @@ import type { DataPrint } from '../../src/lib/feed';
 import { sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, tripsCutoff, type FinishedTrip, type OpenTrip } from './trips';
 
-const NIGHT_START = 90; // 1:30 am, minutes after midnight, Boston: slow polling starts
+const NIGHT_START = 150; // 2:30 am, minutes after midnight, Boston: slow polling starts (Friday and Saturday trains run to about 2)
 const NIGHT_END = 285; // 4:45 am
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;

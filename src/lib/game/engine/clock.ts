@@ -8,10 +8,12 @@ import { bostonClock } from '../meta.ts';
 
 /** What the clock needs to know about a city. */
 type Night = { allNight?: boolean } | undefined;
-export const NIGHT_START = 60; // 1:00 am Boston: every line has stopped by now
+export const NIGHT_START = 120; // 2:00 am Boston: every line has stopped by now, Friday and Saturday nights too
 export const NIGHT_END = 330; // 5:30 am: the first trains are running again
-/** The last trains may already be gone before 1 am. */
+/** The last trains may already be gone from 12:15 am (an hour later on Friday and Saturday nights). */
 export const LAST_TRAINS = 15; // 12:15 am
+/** When the last trains may already be gone tonight: 12:15 am, or 1:15 am after a Friday or Saturday. */
+export const lastTrainsMinute = (t: number) => endOfServiceMinute(t) - 15;
 
 export const bostonMinute = (t: number) => {
 	const c = bostonClock(t);
@@ -19,15 +21,17 @@ export const bostonMinute = (t: number) => {
 };
 
 /**
- * When the night's service ends, in minutes after midnight: about 12:30 am, and about 1 am after
- * Friday and Saturday. An approximation: the network data doesn't carry each line's last train.
+ * When the night's last trains leave, in minutes after midnight: about 12:30 am, and about 1:30 am after
+ * Friday and Saturday (the MBTA's late-night service since 2025; the trains finish their runs near 2). A
+ * rule of thumb for the whole network: where the timetable is loaded, each line's own last trains
+ * (schedule.ts, Fridays included) decide.
  */
 export function endOfServiceMinute(t: number): number {
 	const { weekday } = bostonClock(t);
 	const m = bostonMinute(t);
 	// After midnight the night belongs to the day before.
 	const night = m < NIGHT_END ? (weekday + 6) % 7 : weekday;
-	return night === 5 || night === 6 ? 60 : 30;
+	return night === 5 || night === 6 ? 90 : 30;
 }
 
 /** Has tonight's service ended (and not yet restarted) at `t`? */

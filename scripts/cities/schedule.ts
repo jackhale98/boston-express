@@ -13,7 +13,8 @@
 // Output (see src/lib/schedule.ts for the reader):
 //   { v, city, dates: {weekday, saturday, sunday} (most lines'; each line is read from its own), days: {date: kind} (holidays), bands: [...],
 //     r: { routeId: { pace: [per band], d: { "0": { c: [{ s: [stops], t: [seconds from the first], w: [trains per kind of day] }], h: { stop: [minutes between departures per band, 0 none] },
-//                                                  e: { stop: [first, last] x weekday/saturday/sunday, minutes after the service day's midnight (past 1440 in the small hours) } } } } } }
+//                                                  e: { stop: [first, last] x weekday/saturday/sunday, minutes after the service day's midnight (past 1440 in the small hours),
+//                                                       then Friday's [first, last] where Friday runs later into the night than other weekdays } } } } } }
 import { createReadStream, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -107,14 +108,14 @@ function servicesOn(cal: Record<string, string>[], dates: Record<string, string>
 }
 
 /** The dates to look at: three weeks from today, each with its kind of day by the calendar. */
-function windowDates(days = 21): { date: string; kind: Day | null }[] {
-	const out: { date: string; kind: Day | null }[] = [];
+function windowDates(days = 21): { date: string; kind: Day | null; fri?: boolean }[] {
+	const out: { date: string; kind: Day | null; fri?: boolean }[] = [];
 	// SCHEDULE_TODAY (YYYY-MM-DD) fixes the start, for tests.
 	const start = process.env.SCHEDULE_TODAY ? new Date(`${process.env.SCHEDULE_TODAY}T12:00:00Z`) : new Date();
 	for (let i = 0; i < days; i++) {
 		const d = new Date(start.getTime() + i * 86_400_000);
 		const dow = d.getUTCDay();
-		out.push({ date: ymd(d), kind: dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : dow >= 2 && dow <= 4 ? 'weekday' : null });
+		out.push({ date: ymd(d), kind: dow === 6 ? 'saturday' : dow === 0 ? 'sunday' : dow >= 2 && dow <= 4 ? 'weekday' : null, ...(dow === 5 ? { fri: true } : {}) });
 	}
 	return out;
 }
@@ -127,21 +128,23 @@ function windowDates(days = 21): { date: string; kind: Day | null }[] {
  */
 function pickDates(
 	routes: string[],
-	cands: { date: string; kind: Day | null }[],
+	cands: { date: string; kind: Day | null; fri?: boolean }[],
 	on: Map<string, Set<string>>,
 	callsByRouteSvc: Map<string, Map<string, number>>
-): Map<string, Partial<Record<Day, string>>> {
-	const out = new Map<string, Partial<Record<Day, string>>>();
+): Map<string, Partial<Record<Day | 'friday', string>>> {
+	const out = new Map<string, Partial<Record<Day | 'friday', string>>>();
 	for (const r of routes) {
 		const bySvc = callsByRouteSvc.get(r) ?? new Map<string, number>();
-		const pick: Partial<Record<Day, string>> = {};
-		const best: Record<Day, number> = { weekday: 0, saturday: 0, sunday: 0 };
-		for (const { date, kind } of cands) {
-			if (!kind) continue;
+		const pick: Partial<Record<Day | 'friday', string>> = {};
+		const best: Record<Day | 'friday', number> = { weekday: 0, saturday: 0, sunday: 0, friday: 0 };
+		for (const { date, kind, fri } of cands) {
+			// Fridays are read only for how late they run (the MBTA runs about an hour later then).
+			const k = fri ? 'friday' : kind;
+			if (!k) continue;
 			const n = [...(on.get(date) ?? [])].reduce((t, svc) => t + (bySvc.get(svc) ?? 0), 0);
-			if (n > best[kind]) {
-				best[kind] = n;
-				pick[kind] = date;
+			if (n > best[k]) {
+				best[k] = n;
+				pick[k] = date;
 			}
 		}
 		out.set(r, pick);
@@ -246,7 +249,7 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	for (const t of trips) tripsBySvc.set(t.service_id, (tripsBySvc.get(t.service_id) ?? 0) + 1);
 	voteHolidays(on, tripsBySvc);
 	const pickFrom = cands.slice(0, 21);
-	const wanted = new Set(pickFrom.flatMap((c) => (c.kind ? [...on.get(c.date)!] : [])));
+	const wanted = new Set(pickFrom.flatMap((c) => (c.kind || c.fri ? [...on.get(c.date)!] : [])));
 
 	// Stations: a platform counts as its parent station, as in the game's network.
 	const parentOf = new Map<string, string>();
@@ -276,14 +279,18 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	used[sysName] = common;
 	// The days each trip counts for: those of its own line's chosen dates that it runs on.
 	const tripDays = new Map<string, Day[]>();
+	// And the trips that run on the line's chosen Friday, for how late Fridays go.
+	const friday = new Set<string>();
 	for (const t of trips) {
 		const p = picks.get(t.route_id) ?? {};
 		const ds = DAYS.filter((d) => p[d] && on.get(p[d]!)!.has(t.service_id));
-		if (ds.length && calls.has(t.trip_id)) tripDays.set(t.trip_id, ds);
+		if (!calls.has(t.trip_id)) continue;
+		if (ds.length) tripDays.set(t.trip_id, ds);
+		if (p.friday && on.get(p.friday)!.has(t.service_id)) friday.add(t.trip_id);
 	}
-	for (const id of [...calls.keys()]) if (!tripDays.has(id)) calls.delete(id);
+	for (const id of [...calls.keys()]) if (!tripDays.has(id) && !friday.has(id)) calls.delete(id);
 
-	type Trip = { route: string; dir: string; stations: string[]; arr: number[]; dep: number[]; days: Day[] };
+	type Trip = { route: string; dir: string; stations: string[]; arr: number[]; dep: number[]; days: Day[]; fri: boolean };
 	const list: Trip[] = [];
 	for (const [id, cs] of calls) {
 		const t = tripInfo.get(id)!;
@@ -302,7 +309,7 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 			dep.push(c.dep);
 		}
 		if (stations.length < 2) continue;
-		list.push({ route: t.route_id, dir: t.direction_id || '0', stations, arr, dep, days: tripDays.get(id)! });
+		list.push({ route: t.route_id, dir: t.direction_id || '0', stations, arr, dep, days: tripDays.get(id) ?? [], fri: friday.has(id) });
 	}
 
 	// Some agencies list the small hours under the next calendar day (New York: 01:30 on Sunday's
@@ -358,7 +365,13 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 				t.stations.forEach((st, j) => {
 					if (j === t.stations.length - 1) return; // nothing leaves from the end of the line
 					const tb = times.get(st) ?? times.set(st, BANDS.map(() => [])).get(st)!;
-					const sp = span.get(st) ?? span.set(st, DAYS.flatMap(() => [Infinity, -Infinity])).get(st)!;
+					const sp = span.get(st) ?? span.set(st, [...DAYS, 'friday'].flatMap(() => [Infinity, -Infinity])).get(st)!;
+					// Friday's own service day: its departures from 4 am on, past midnight included (Boston lists
+					// them as 25:xx under Friday). Small hours listed under the Friday itself are Thursday night's.
+					if (t.fri && t.dep[j] >= 4 * 3600) {
+						sp[6] = Math.min(sp[6], t.dep[j]);
+						sp[7] = Math.max(sp[7], t.dep[j]);
+					}
 					for (const day of t.days) {
 						const b = bandOf(day, t.dep[j]);
 						if (b >= 0) tb[b].push(t.dep[j]);
@@ -381,7 +394,9 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 					const gaps = sorted.slice(1).map((x, i) => x - sorted[i]).filter((g) => g > 0);
 					return gaps.length ? Math.round((median(gaps) / 60) * 2) / 2 : 0;
 				});
-				e[sys.stop(st)] = span.get(st)!.map((x) => (Number.isFinite(x) ? Math.round(x / 60) : -1));
+				const mins = span.get(st)!.map((x) => (Number.isFinite(x) ? Math.round(x / 60) : -1));
+				// Friday's pair only where it runs later than the other weekdays: otherwise a Friday is a weekday.
+				e[sys.stop(st)] = mins[7] > mins[1] + 5 ? mins : mins.slice(0, 6);
 			}
 			ro.d[dir] = { c, h, e };
 		}

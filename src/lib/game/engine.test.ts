@@ -262,7 +262,7 @@ describe('the last trains', () => {
 		expect(afterNight(at(2))).toBe(at(5, 30));
 		expect(serviceEnd(at(23, 50))).toBe(at(24, 30));
 		// Friday and Saturday nights run later.
-		expect(serviceEnd(Date.UTC(2026, 11, 18, 23 + 5, 50))).toBe(Date.UTC(2026, 11, 19, 1 + 5, 0));
+		expect(serviceEnd(Date.UTC(2026, 11, 18, 23 + 5, 50))).toBe(Date.UTC(2026, 11, 19, 1 + 5, 30));
 		expect(lastCall(at(23, 50), 20)).toBeNull();
 		expect(lastCall(at(23, 50), 35)?.status).toBe('close');
 		expect(lastCall(at(23, 50), 60)?.status).toBe('miss');
