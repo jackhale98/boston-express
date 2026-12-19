@@ -10,8 +10,12 @@ import { featureTier, type CityPack } from './meta.ts';
 /** The charter that opens branch offices in a city (Perishables in Boston), or -1 if it never does. */
 export const branchTier = (city: CityPack) => featureTier(city, 'branches');
 /** Each branch costs more than the last: a long ladder, steep enough to space them out but never a wall. */
-/** Opening an office in another city: a lease, a sign painter and a clerk who knows the streets. */
-export const officeCost = (owned: number) => 2500 + 1500 * owned;
+/**
+ * Opening an office in another city: a lease, a sign painter and a clerk who knows the streets. $50,000 for the
+ * first, $80,000 for the next: a goal worth saving toward, where the old $2,500 was under a day's income by
+ * then. Provisional: to be tuned in the simulator (scripts/sim) against what the archetypes earn there.
+ */
+export const officeCost = (owned: number) => 50_000 + 30_000 * owned;
 export const branchCost = (owned: number) => Math.round(((400 + 250 * owned) * 1.12 ** owned) / 10) * 10;
 /** Daily upkeep of the n-th branch (0-based): rent, a clerk and a stove. */
 export const branchUpkeep = (index: number) => 12 + 4 * index;
