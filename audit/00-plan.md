@@ -5,6 +5,7 @@
 Limits on the evidence:
 - The live-site tests ran at about 1:30 to 2:30 am on a Saturday. So the Commuter Rail and ferry findings, and the daytime route-choice screen, were judged from the code.
 - The engine and balance numbers come from 2 days of recorded trips and from a simulator bot that never forgets to check in. Treat the percentages as relative, not as forecasts.
+- Real play (the owner's own company, read-only, 16–18 Dec) outweighs both models. Of 94 jobs, 87 were on time (93%), including 62 of 65 on the busiest day. Deliveries came in a median 3.7 minutes *quicker* than the estimate shown when the job was taken. Tariffs were only 9–10% of pay. Priority was never used. 11 of 45 tracked shipments dipped below zero spare mid-trip and then recovered. So the game errs on the easy side, not the hard side (section 1a).
 - The app's 1,285 tests all pass.
 
 ---
@@ -37,6 +38,19 @@ Plus robustness and scale (backend):
 - The in-memory player cache is never cleared.
 - CI writes to production: about 103 of 106 players are test companies.
 - There is no privacy policy or account deletion.
+
+## 1a. What the owner's own ledger shows
+
+| Measure | Value | What it means |
+|---|---|---|
+| On time | 87 of 94 jobs (93%) | Above GAME.md's 88% target for an upgraded company. Most late jobs were small or automatic (a branch canvass run, a booked load, a two-day-old start-up job). |
+| Actual trip minus shown estimate | median −3.7 min (32 quicker, 13 slower) | Estimates are pessimistic in real play, the opposite of the simulator's +3 min. |
+| Spare at take → at delivery | 7 min → 10.5 min | Trips finish with more slack than shown. |
+| Tariff as a share of pay | 9–10% | Route cost and service level barely matter, so time is the only axis. Economy saves about 4% of pay. |
+| Service levels used | 30 standard, 15 economy, 0 priority | Priority adds no time at Porters 4 and costs as much as the whole tariff. |
+| Spare dipped below zero mid-trip | 11 of 45 | The drama exists mid-trip but resolves itself. Nothing the player decides affects it. |
+
+Conclusion: the underlying problem sits in how estimates, tariffs and windows are calculated, not only in the service-level rules. A dedicated analysis (`07-estimates-tariffs.md`, in progress) covers every mode and proposes one model.
 
 ## 2. Draft plan, in phases
 
@@ -74,28 +88,39 @@ Effort: S = hours, M = a day or two, L = a week or more. The order puts trust an
    - the gaps between trains for the next item.
 2. **Show the live first train on each option**: "Red in 1 min, then a 14-min gap". The same job now plays differently minute to minute.
 3. **Reroute on an alert:** when an alert drops mid-ride, offer to pull the cargo off at the next stop and reroute, at a cost.
-4. **Rework the service levels** (with the balance audit's numbers). Check each change in the simulator, and add a simulation test so pacing can't drift unnoticed.
-   - Replace Priority's flat refund with delay cover priced from the live miss chance. As an interim step, refund half.
-   - Economy waits for a less crowded train (live crowding) and waits 5 minutes instead of 3.
-   - Scale the tariff for small loads, which fixes the VIP and street-job traps.
+4. **Rework estimates, tariffs, windows and service levels as one model** (from `07-estimates-tariffs.md`, then checked in the simulator against the owner's real ledger, with a simulation test in CI so pacing can't drift unnoticed). It will cover:
+   - one estimate used everywhere (`quote()`): timetable, measured pace, live predictions and crowding;
+   - tariffs per mode that are a real share of pay, so cost against time against risk bites;
+   - windows set from the realistic spread of arrival times, not the fastest route;
+   - Priority as delay cover priced from the live miss chance (as an interim step, half refund);
+   - Economy waiting 5 minutes and for less crowded trains;
+   - small-load tariff scaling, which fixes the VIP and street-job traps.
 5. Later ideas from the engine report's ranked list:
    - splitting a load across two trains as a hedge;
    - connection gambles on Commuter Rail and ferry jobs;
    - a delay replay on delivery ("held 9 min at JFK, for real").
 
 ### Phase 4: pacing and retention (M to L)
-1. Require service days played for each charter, from 2 days (Street) to 24 (Rescue). It counts days, never hours, so absent players lose nothing and heavy players can't finish in two weeks.
-2. Scale objective rewards with recent income (about 6% of a day's profit). Add late-tier objectives and one swap a day. Add a weekly "5 of 7 days" breakthrough with no penalty for a missed day.
-3. Make client trust a long track that's never lost, with contracts and story jobs for each client. Don't take trust away for disruptions that begin after a job is accepted.
-4. Give late-game money purpose: branch specialisations and career ranks beyond Chairman. Fill the seasonal gaps (April to July, July to October). Add a welcome-back moment for returning players.
-5. **New York as a real second act:**
-   - depot slots and branch pricing per city;
+1. **Gates that take real time without feeling like timers (agreed).**
+   - **Upper charters: the Commission's logbook.** Proof of experiences only the real network supplies over time: a weekday morning rush, a weekend, a late evening, on time through a live disruption, each Commuter Rail line on different days.
+   - **Counted in distinct good days:** for example "5 on time on each of 6 different days", rather than raw totals.
+   - **Probation on each new kind of cargo or service:** it opens at once at limited capacity and becomes a full licence after a few good days.
+   - **Minimums:** the balance audit's days-played figures (2 days for Street up to 24 for Rescue) serve as floors.
+   - **Avoid:** countdown timers, energy, pay-to-skip and missed-day penalties.
+2. **Retune upgrade prices (agreed).** Today all 38 levels cost $23k, and a heavy player buys them all in week 1 (`tuning.ts:97`). The target is each level costing about 1–2 days of the income at the stage it unlocks, so the shop runs out around when the charter ladder does (6–8 weeks). Tune it together with the model in Phase 3.4, because maxed Porters is what makes Priority pointless.
+3. Scale objective rewards with recent income (about 6% of a day's profit). Add late-tier objectives and one swap a day. Add a weekly "5 of 7 days" breakthrough with no penalty for a missed day.
+4. Make client trust a long track that's never lost, with contracts and story jobs for each client. Don't take trust away for disruptions that begin after a job is accepted.
+5. Give late-game money purpose: branch specialisations and career ranks beyond Chairman. Fill the seasonal gaps (April to July, July to October). Add a welcome-back moment for returning players.
+6. **New York.** Every Phase 0–1 fix applies to New York as well: vanished trains, catch-up, city scoping, the clock's time zone, and classifying MTA alerts properly (today every one is a generic "service change").
+   - **Now:** raise the office price from $2,500 to about $50k, to be tuned in the simulator (roughly 2 weeks of a casual player's income), and price branches per city.
+   - **Later, the second act:**
+   - depot slots per city;
    - jobs between the two cities;
-   - at least one mechanic only New York has;
-   - classify MTA alerts properly (today every one is a generic "service change").
-6. Make medals reachable, by extending canvassing or job reach to the outer Commuter Rail stations.
+   - at least one mechanic only New York has.
+7. Make medals reachable, by extending canvassing or job reach to the outer Commuter Rail stations.
 
-### Phase 5: transit app (M to L, shares Phase 1–3 work)
+### Phase 5: transit pages (S to M; the game comes first)
+Agreed: the transit genre is saturated, so this is limited to what also serves the game.
 1. Transit pages work without starting a company, and deep links open directly.
 2. Station and train pages:
    - Commuter Rail track, train number and minutes late;
@@ -103,8 +128,8 @@ Effort: S = hours, M = a day or two, L = a week or more. The order puts trust an
    - bus crowding;
    - the next morning's first trains;
    - honest offline messages ("timetable only", not "no departures").
-3. **Trip screen** built on the game's planner, with **"Will I make it?" odds** for each connection from the delay records. It's the same number the game uses, and no competitor offers it. One tap to "carry a shipment on this trip".
-4. Add "My stops" (seeded from passport stamps), nearby stations, and saved-trip push alerts.
+3. **"Will I make it?" odds** on connections, shown where the game already has a route. It's the same number as the shipment estimate.
+4. Deferred: a separate Trip screen, "My stops" and saved-trip alerts.
 5. Don't build:
    - address-to-address routing (hand off to Google or Apple Maps);
    - fares or ticketing;
@@ -123,17 +148,21 @@ Effort: S = hours, M = a day or two, L = a week or more. The order puts trust an
 - **Only when player numbers call for it:** split settlement across several Durable Objects grouped by player, with one small feed object per city.
 - **Privacy:** a privacy policy, account deletion, session expiry and revocation, and a decision on keeping passkey companies.
 
-## 3. Decisions for you
+## 3. Decisions
 
-1. **Should the transit pages work for people who never start a company?** (Recommended: yes.)
-2. **On-time target.** The fastest standard route makes full pay 59% of the time at midday and 32% at 8 am, against GAME.md's aim of about 80%. Should we retune the windows to the target, or accept the harder game and update the docs?
-3. **Priority.** Half refund now, then delay cover priced from the live miss chance? Or go straight to the priced cover?
-4. **Days-played gates on charters.** They slow heavy players to about 6 to 8 weeks and leave casual players unchanged. Acceptable?
-5. **New York.** Invest in the second act now, or get Boston right first? (Recommended: Boston first, but fix the alert classification and the city-scoping bugs now.)
-6. **Scale.** How many players do you expect, and what is your MBTA key's rate limit? With about 3 real players today, only the cheap scale fixes are urgent.
-7. **Privacy and retention.** Account deletion, and how long to keep passkey companies.
-8. **Test-company cleanup on the live server.** Do you want them deleted? (This writes to production, so it needs your go-ahead.)
+**Made (19 Dec):**
+- Transit pages open without a company, but the app stays primarily a game. Phase 5 is trimmed.
+- On time: real play shows the game errs easy. Not retuning the windows on their own; fixing them as part of the estimates and tariffs model (Phase 3.4).
+- Gating: days played is acceptable, done as the logbook, distinct good days and probation (Phase 4.1).
+- New York gets every fix now, plus a much higher office price as a stopgap.
+- Upgrade prices get retuned, together with the estimates and tariffs model.
+
+**Still open:**
+1. Priority: half refund as an interim step, or wait for the priced cover? It depends on `07-estimates-tariffs.md`.
+2. Scale: how many players do you expect, and what is your MBTA key's rate limit?
+3. Privacy and retention: account deletion, and how long to keep passkey companies.
+4. Test-company cleanup on the live server: delete them? (This writes to production.)
 
 ## 4. Suggested first sprint
 
-Phase 0 plus Phase 1, plus items 1–2 of Phase 2 (`quote()` and "clears about $X"). That is roughly a week of focused work. It fixes every finding that makes the game wrong or confusing. It also builds the single quote function that Phase 3's live-data features and the transit app's "Will I make it?" both need. Then Phase 3.1 (server-side TripUpdates), because it unlocks the most features at once.
+Phase 0 plus Phase 1, plus items 1–2 of Phase 2 (`quote()` and "clears about $X"). That is roughly a week of focused work. It fixes every finding that makes the game wrong or confusing. It also builds the single quote function that Phase 3's live-data features and "Will I make it?" both need. Then Phase 3.4 (the estimates and tariffs model, once `07` is reviewed) and Phase 3.1 (server-side TripUpdates), which together give the choices real stakes.
