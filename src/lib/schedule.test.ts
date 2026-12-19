@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceSpan, useSchedule } from './schedule';
+import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceSpan, timetableAt, useSchedule } from './schedule';
 
 // A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
 // (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
@@ -95,6 +95,27 @@ describe('the real timetable', () => {
 		// The 11:50 pm still counts from 11:40.
 		expect(new Date(nextTrain('CR-Test', 'place-x', 'place-y', at('2026-12-16T23:40:00-05:00'))!.dep).toISOString()).toBe('2026-12-17T04:50:00.000Z');
 		expect(nextTrain('Red', 'place-a', 'place-b', at('2026-12-16T07:00:00-05:00'))).toBeNull(); // the subway comes every few minutes
+	});
+
+	it('lists a station\'s departures from the timetable alone, for when nothing live can be had', () => {
+		useSchedule(built);
+		// The railroad train by train, within the window asked about.
+		const from = at('2026-12-16T07:00:00-05:00');
+		const cr = timetableAt('CR-Test', 'place-x', from, from + 3 * 3600_000);
+		expect(cr).toHaveLength(1);
+		expect(cr[0].every).toBeNull();
+		expect(new Date(cr[0].deps[0]).toISOString()).toBe('2026-12-16T12:15:00.000Z'); // the 7:15
+		expect(cr[0].deps.every((d) => d >= from && d <= from + 3 * 3600_000)).toBe(true);
+		// The subway as how often it comes, and until when; nothing from the end of the line.
+		const noon = at('2026-12-16T12:00:00-05:00');
+		const red = timetableAt('Red', 'place-a', noon, noon + 3 * 3600_000);
+		expect(red).toMatchObject([{ dir: 0, to: 'place-c', every: 6, deps: [] }]);
+		expect(new Date(red[0].last!).toISOString()).toBe('2026-12-17T05:24:00.000Z');
+		expect(timetableAt('Red', 'place-c', noon, noon + 3600_000).filter((r) => r.dir === 0)).toEqual([]);
+		// Sunday, when this Red Line doesn't run: when it starts again.
+		const sun = timetableAt('Red', 'place-a', at('2026-12-20T12:00:00-05:00'), at('2026-12-20T15:00:00-05:00'));
+		expect(sun[0].every).toBe(0);
+		expect(new Date(sun[0].resumes!).toISOString()).toBe('2026-12-21T10:00:00.000Z');
 	});
 
 	it("counts only a branch's own trains in the wait for it", () => {

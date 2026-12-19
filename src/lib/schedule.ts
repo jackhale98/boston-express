@@ -377,3 +377,61 @@ export function running(routeId: string, from: string, to: string, at: number): 
 	const next = merged.find((s) => s.first > at);
 	return { open: false, resumes: next ? next.first : at + 24 * 3600_000 };
 }
+
+/** What the timetable on the device says leaves a station on one route toward one terminus. */
+export interface TimetableRow {
+	dir: number;
+	/** The last station of the stopping order. */
+	to: string;
+	/** Trains that run to the clock (railroads, boats): each departure (ms) in the window asked about. */
+	deps: number[];
+	/** Lines that come every few minutes: minutes between them now; 0 when none run now. Null for clock lines. */
+	every: number | null;
+	/** For a line every few minutes: tonight's last departure while it runs, the next first when it doesn't. */
+	last?: number;
+	resumes?: number;
+}
+
+/**
+ * Departures from a station by the timetable kept on the device, for when nothing live can be had: trains
+ * that run to the clock one by one between two moments, lines that come every few minutes as how often.
+ */
+export function timetableAt(routeId: string, station: string, from: number, until: number): TimetableRow[] {
+	const r = table.get(routeId);
+	if (!r) return [];
+	const rows = new Map<string, TimetableRow>();
+	// As in nextTrain: only railroads and boats run to the clock; the rest come every few minutes.
+	const clock = Object.values(r.d).some((d) => d.c.some((c) => c.x));
+	const today = serviceDay(from);
+	const days = [today, serviceDay(today.midnight + 36 * 3600_000)];
+	for (const [dir, d] of Object.entries(r.d)) {
+		for (const c of d.c) {
+			const i = c.s.indexOf(station);
+			if (i < 0 || i === c.s.length - 1) continue;
+			const to = c.s[c.s.length - 1];
+			const key = `${dir}|${to}`;
+			const row = rows.get(key) ?? { dir: Number(dir), to, deps: [], every: clock ? null : 0 };
+			rows.set(key, row);
+			if (!clock) continue;
+			for (const sd of days) {
+				const starts = covers(r, sd.date) ? (c.y?.[sd.date] ?? []) : (c.x?.[SCHEDULE_DAYS.indexOf(sd.day)] ?? []);
+				for (const start of starts) {
+					const dep = sd.midnight + start * 60_000 + c.t[i] * 1000;
+					if (dep >= from && dep <= until && !row.deps.includes(dep)) row.deps.push(dep);
+				}
+			}
+		}
+	}
+	for (const row of rows.values()) {
+		row.deps.sort((a, b) => a - b);
+		if (row.every === null) continue;
+		const run = running(routeId, station, row.to, from);
+		if (run && !run.open) {
+			row.resumes = run.resumes;
+			continue;
+		}
+		row.every = Math.round(headway(routeId, station, row.to, bandAt(from), from) ?? 0);
+		if (run?.open) row.last = run.last;
+	}
+	return [...rows.values()];
+}
