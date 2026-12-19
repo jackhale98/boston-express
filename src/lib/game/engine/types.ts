@@ -330,7 +330,8 @@ export type GameEvent = (
 	| { type: 'accept'; contract: Contract; option: RouteOption; alerts?: AlertView[] }
 	| { type: 'reroute'; shipmentId: string; avoidRoutes: string[] }
 	| { type: 'buy'; upgrade: UpgradeKey }
-	| { type: 'catchup' }
+	/** After time away: with the trains and alerts the app has now, if any, so a train still running is followed and today's trouble holds cargo. */
+	| { type: 'catchup'; vehicles?: VehicleView[]; alerts?: AlertView[] }
 	| { type: 'charter'; routeId: string }
 	| { type: 'rules'; rules: Rules }
 	| { type: 'sign-mail'; offer: MailRoute }

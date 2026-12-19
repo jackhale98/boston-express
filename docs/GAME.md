@@ -2,7 +2,7 @@
 
 A slow freight game played against the live MBTA. You run an express company in the 1890s style; your crates ride the real trains that are running now, so a broken elevator, a shuttle-bus diversion or a packed rush-hour train is your problem too. It is played in real time, a few minutes at a time, and it keeps running while you're away when the company is synced to the Dispatcher.
 
-The engine is one pure function, `settle(state, event, ctx)`, exported from `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, `reset` (start over) and `catchup` after time away.
+The engine is one pure function, `settle(state, event, ctx)`, exported from `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, `reset` (start over) and `catchup` after time away (with the trains and alerts the app has, when it has them).
 
 ### How the engine is laid out
 
@@ -63,6 +63,7 @@ The cheap option is genuinely slower and often misses full pay (57% of the time 
 - **Elevator outages** stop heavy freight loading or changing there, unless you have a freight hoist (which adds its minutes, at the pickup as well as at a change) or a branch office there. Without either, a heavy job starting there offers no route.
 - **Packed trains** carry less, unless you paid for priority loading.
 - **A train that leaves the feed mid-ride** (taken out of service, or the feed dropped it) delivers only on evidence. Seen pulling into the cargo's stop (or leaving the stop before it, on a trip that ends there), it arrived. Watched going anywhere else, after three minutes missing, the cargo is put off at the train's last known stop and goes on by the next train, or is held if the line is down. A train that went while nobody watched (the app closed) counts as arrived by the planner's own ride time, unless its line is suspended now.
+- **Catching up after time away** (more than four minutes between ticks: the app reopened, or the Dispatcher back from an outage) moves what nobody watched by the planner's own waits and ride times (the hour's pace and the lines' measured pace). A train still in the feed is followed from where it is, not skipped past. Trouble in force on return counts for the whole time away (nothing says when it started), so cargo waiting for a suspended line, or heavy freight at a broken elevator, is held as it would be live, and cargo whose train has gone from a suspended line is put off at its last known stop. Every move made this way is logged as the dispatcher's estimate.
 - **Weather and conditions:**
   - Rush hour pays 1.15× but cuts capacity to 0.75×.
   - Snow pays 1.2× and lengthens windows by 1.25×.

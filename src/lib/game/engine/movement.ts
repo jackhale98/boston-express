@@ -193,6 +193,19 @@ const tripsEndAt = (leg: Leg) => {
 	return acc.length > 0 && acc.every((a) => a.stops[a.stops.length - 1] === leg.to);
 };
 
+/** Is this the train the cargo boarded, still on the same run? Not once it runs the other way or on another trip. */
+const turnedBack = (lot: Lot, v: VehicleView) =>
+	(lot.boardedDir !== undefined && v.direction !== lot.boardedDir) || (!!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip);
+
+/** Has a train gone past the end of the cargo's leg on its run (seen from where it is now, not stop by stop)? */
+function passedEnd(v: VehicleView, leg: Leg): boolean {
+	if (v.prevStop === leg.to) return true;
+	const pat = vehicleServes(v, leg);
+	if (!pat || !v.stop) return false;
+	const iTo = pat.stops.indexOf(leg.to);
+	return iTo >= 0 && pat.stops.indexOf(v.stop) > iTo;
+}
+
 export type LostTrain = { kind: 'wait' } | { kind: 'arrived'; at: number } | { kind: 'strand'; at: string; why: string };
 
 /**
@@ -210,7 +223,8 @@ export type LostTrain = { kind: 'wait' } | { kind: 'arrived'; at: number } | { k
 export function lostTrain(s: GameState, ctx: Ctx, lot: Lot, vehicles: VehicleView[], alerts: AlertView[], watching = true): LostTrain {
 	const leg = lot.legs[lot.leg];
 	const boarded = lot.boardedAt ?? s.lastTick;
-	const seenAt = lot.seenAt ?? boarded;
+	// Not yet missed at any tick (catching up): it was there at the last one.
+	const seenAt = lot.goneAt === undefined ? Math.max(lot.seenAt ?? boarded, s.lastTick) : (lot.seenAt ?? boarded);
 	const goneAt = lot.goneAt ?? ctx.now;
 	const ride = rideFor(leg, boarded);
 	const due = boarded + ride * 60_000;
@@ -543,7 +557,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
 	// Before catching up, so changes made while away use this city's elevators, not the last city ticked.
 	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
-	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx);
+	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx, { vehicles, alerts });
 	spawnMail(s, ctx, alerts);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
 	const byIdRecord = Object.fromEntries(byId);
@@ -665,7 +679,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
 				const was = lot.vehicleId!;
 				// The train turned back short of the stop (it now runs the other way, or another trip): off it goes.
-				const turned = !!v && ((lot.boardedDir !== undefined && v.direction !== lot.boardedDir) || (!!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip));
+				const turned = !!v && turnedBack(lot, v);
 				if (v) {
 					// Still in the feed: noted now and then (not every tick, which would rewrite the save each time).
 					if (lot.goneAt !== undefined || ctx.now - (lot.seenAt ?? lot.boardedAt ?? 0) >= SEEN_REFRESH_MS) lot.seenAt = ctx.now;
@@ -751,20 +765,59 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 	}
 }
 
-/** After time away, advance anything we could not watch using typical waits and run times. */
-export function catchUp(s: GameState, ctx: Ctx) {
+/** Would live play hold this lot where it is: its line down, or heavy freight at a broken elevator with no hoist? */
+function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): boolean {
+	const leg = lot.legs[lot.leg];
+	if (leg.routeId === WALK) return false;
+	if (legBlocked(leg, alerts)) return true;
+	return sh.contract.kind === 'heavy' && !s.upgrades.hoist && !hasBranch(s, lot.at) && elevatorOut(lot.at, alerts);
+}
+
+/**
+ * After time away, advance what no one watched, by the planner's own waits and ride times (rideFor: the hour's
+ * pace and the lines' measured pace). Deterministic: the same save, feed and time give the same result on the
+ * phone, the server and the simulator.
+ *
+ * With the feed at hand (always on a tick; on a 'catchup' event when the app sends what it has):
+ * - A train still in the feed is followed by the tick from here, not skipped past; unless it has plainly gone
+ *   past the cargo's stop, or run its trip and come back, while no one looked, when the cargo got off there.
+ * - A train no longer in the feed: as lostTrain() reads a train that went while no one watched.
+ * - Today's trouble holds cargo as live play would: a lot waiting for a line suspended now, or heavy freight at
+ *   a broken elevator, doesn't ride; the tick holds it and says why. Nothing says when an alert began, so one in
+ *   force now counts for the whole time away: the cautious reading.
+ * Without the feed (an older app's catch-up) it is all estimated, as before. Every move made here is logged as
+ * the dispatcher's estimate.
+ */
+export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]; alerts: AlertView[] }) {
+	const alerts = feed?.alerts ?? [];
+	if (feed) elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
 	spawnMail(s, ctx);
+	const byId = new Map((feed?.vehicles ?? []).map((v) => [v.id, v]));
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.carry || sh.stranded || !inCity(s, sh, ctx)) continue;
-		const handling = changeMinutes(s, sh) + (sh.service === 'economy' ? ECONOMY_WAIT : 0);
 		for (const lot of sh.lots) {
 			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
 			let guard = 0;
 			while (lot.state !== 'delivered' && guard++ < 20) {
 				const leg = lot.legs[lot.leg];
 				let done: number;
-				if (lot.state === 'riding') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
-				else {
+				if (lot.state === 'riding' && lot.vehicleId === 'cart') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
+				else if (lot.state === 'riding') {
+					const boarded = lot.boardedAt ?? t;
+					const due = boarded + rideFor(leg, boarded) * 60_000;
+					const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
+					if (v) {
+						const turned = turnedBack(lot, v);
+						if (!(turned ? ctx.now >= due : passedEnd(v, leg))) break;
+						done = Math.min(ctx.now, Math.max(s.lastTick, due));
+					} else if (feed) {
+						const lost = lostTrain(s, ctx, lot, feed.vehicles, alerts, false);
+						if (lost.kind === 'strand') offShort(s, ctx, sh, lot, lost.at, `${lost.why} (dispatcher’s estimate)`);
+						if (lost.kind !== 'arrived') break;
+						done = lost.at;
+					} else done = due;
+				} else {
+					if (feed && heldHere(s, sh, lot, alerts)) break;
 					// The next train comes after a typical wait, unless the last one has already gone.
 					// By the timetable where it's in (overnight waits included); otherwise the usual night off.
 					const timed = !!routeSchedule(leg.routeId);
@@ -775,8 +828,10 @@ export function catchUp(s: GameState, ctx: Ctx) {
 				}
 				if (done > ctx.now) break;
 				finishLeg(s, ctx, sh, lot, done, true);
-				t = done + (lot.state === 'handling' ? handling * 60_000 : 0);
-				if (lot.state === 'handling') lot.state = 'waiting';
+				if (lot.state !== 'handling') break;
+				// Its change takes the porters' own time there (a branch, the hoist); still with them, the tick moves it on.
+				t = lot.readyAt;
+				if (t <= ctx.now) lot.state = 'waiting';
 			}
 		}
 		maybeComplete(s, ctx, sh);

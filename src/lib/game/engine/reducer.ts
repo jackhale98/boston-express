@@ -190,7 +190,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			break;
 		}
 		case 'catchup':
-			catchUp(s, ctx);
+			catchUp(s, ctx, ev.vehicles ? { vehicles: ev.vehicles, alerts: ev.alerts ?? [] } : undefined);
 			break;
 		case 'reset': {
 			// Start over: a new company from this moment. The log keeps counting so no entry id is reused.

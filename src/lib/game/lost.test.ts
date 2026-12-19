@@ -1,6 +1,7 @@
 // A train that leaves the feed mid-ride, and catching up after time away: only evidence delivers cargo.
 // Built from the engine audit's demonstrations (demo-bugs.ts: F1 and F2).
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { clearSchedules, type Schedule } from '../schedule';
 import { BOSTON } from './city/boston';
 import { newGame, settle, type AlertView, type Contract, type Ctx, type GameState, type VehicleView } from './engine';
 import { fixtureNet } from './fixtures';
@@ -144,5 +145,134 @@ describe('a train that leaves the feed mid-ride (F1)', () => {
 			['active', 'a2'],
 			['active', 'a2']
 		]);
+	});
+});
+
+describe('catching up after time away (F2)', () => {
+	it('follows a train still in the feed instead of finishing the ride by the clock', () => {
+		let { s } = aboard();
+		// Away 25 minutes; the train is still stalled at a2 when the app looks again.
+		const back = T0 + 25 * MIN;
+		s = settle(s, { type: 'tick', vehicles: [veh('T1', 'a2', 'STOPPED_AT', 'a1')], alerts: [] }, ctx(back));
+		let lot = s.shipments[0].lots[0];
+		expect(s.shipments[0].status).toBe('active');
+		expect(lot.state).toBe('riding');
+		expect(lot.vehicleId).toBe('T1');
+		// It moves again and gets there: a delivery seen, not estimated.
+		s = settle(s, { type: 'tick', vehicles: [veh('T1', 'a5', 'STOPPED_AT', 'a4')], alerts: [] }, ctx(back + 6 * MIN));
+		lot = s.shipments[0].lots[0];
+		expect(s.shipments[0].status).toBe('delivered');
+		expect(lot.estimated).toBeUndefined();
+		expect(s.shipments[0].deliveredAt).toBe(back + 6 * MIN);
+	});
+
+	it('counts a train seen past the stop on its run as having called there while no one looked', () => {
+		let { s } = aboard();
+		const leg = s.shipments[0].lots[0].legs[0];
+		// a1 to a3 on the same train: it is at a5 when the app looks again.
+		s.shipments[0].lots[0].legs = [{ ...leg, to: 'a3', stops: ['a1', 'a2', 'a3'], minutes: 4 }];
+		s.shipments[0].contract.to = 'a3';
+		const back = T0 + 20 * MIN;
+		s = settle(s, { type: 'tick', vehicles: [veh('T1', 'a5', 'STOPPED_AT', 'a4')], alerts: [] }, ctx(back));
+		expect(s.shipments[0].status).toBe('delivered');
+		expect(s.shipments[0].lots[0].estimated).toBe(true);
+		expect(s.shipments[0].deliveredAt).toBeLessThan(back);
+	});
+
+	it('does not ride cargo on a line suspended throughout the time away: it is held, and the log says why', () => {
+		let s = newGame(T0, 'boston');
+		s.cash = 1000;
+		const o = options(net, graph, 'a1', 'a5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 1)!;
+		s = settle(s, { type: 'accept', contract: job(), option: o }, ctx(T0));
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [suspended] }, ctx(T0 + 40 * MIN));
+		const sh = s.shipments[0];
+		expect(sh.status).toBe('active');
+		expect(sh.lots[0].at).toBe('a1');
+		expect(sh.stranded).toMatch(/Suspended/);
+		expect(s.log.some((e) => e.code === 'held')).toBe(true);
+	});
+
+	it('puts cargo off at its last known stop when its train went missing on a line suspended now', () => {
+		let { s } = aboard();
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [suspended] }, ctx(T0 + 40 * MIN));
+		const sh = s.shipments[0];
+		expect(sh.status).toBe('active');
+		expect(sh.lots[0].at).toBe('a2');
+		expect(s.log.some((e) => e.code === 'held' && /dispatcher’s estimate/.test(e.text))).toBe(true);
+	});
+
+	it('holds heavy freight at a change whose elevator is out, as a live tick would', () => {
+		let s = newGame(T0, 'boston');
+		s.cash = 1000;
+		s.tier = 1;
+		const o = options(net, graph, 'a1', 'b5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 2)!;
+		expect(o.legs[0].to).toBe('a3');
+		s = settle(s, { type: 'accept', contract: { ...job('2026-12-15#2', 'a1', 'b5'), kind: 'heavy', goods: 'machinery' }, option: o }, ctx(T0));
+		const lift: AlertView = { id: 'l', effect: 'ELEVATOR_CLOSURE', severity: 3, routes: [], stops: ['a3'], short: 'Elevator out', lifecycle: 'NEW' };
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [lift] }, ctx(T0 + 90 * MIN));
+		const sh = s.shipments[0];
+		expect(sh.status).toBe('active');
+		expect(sh.lots[0].at).toBe('a3');
+		expect(sh.stranded).toMatch(/Elevator out/);
+	});
+
+	it('still settles everything on an estimate when the app has no feed to go by', () => {
+		let { s } = aboard();
+		s = settle(s, { type: 'catchup' }, ctx(T0 + 3 * 3600_000));
+		expect(s.shipments[0].status).toBe('delivered');
+		expect(s.shipments[0].lots[0].estimated).toBe(true);
+		expect(s.log.some((e) => e.code.startsWith('delivered') && /dispatcher’s estimate/.test(e.text))).toBe(true);
+	});
+
+	it('takes the feed with the app’s catch-up, and settles the same as a tick would', () => {
+		const { s } = aboard();
+		const back = T0 + 25 * MIN;
+		const feed = { vehicles: [veh('T1', 'a2', 'STOPPED_AT', 'a1')], alerts: [] };
+		const viaCatchup = settle(s, { type: 'catchup', ...feed }, ctx(back));
+		expect(viaCatchup.shipments[0].lots[0].state).toBe('riding');
+		const viaTick = settle(s, { type: 'tick', ...feed }, ctx(back));
+		const where = (x: typeof s) => x.shipments.map((sh) => [sh.status, sh.lots.map((l) => [l.state, l.at, l.vehicleId, l.leg])]);
+		expect(where(viaTick)).toEqual(where(viaCatchup));
+	});
+});
+
+describe('catching up by the planner’s ride times (F2)', () => {
+	// Line A runs a1 to a5 in 8 minutes by the timetable, a quarter slower at the morning rush.
+	const zeros = Array.from({ length: 10 }, () => 1);
+	const schedule: Schedule = {
+		v: 1,
+		city: 'test',
+		dates: {},
+		bands: [],
+		r: {
+			A: {
+				pace: zeros.map((x, i) => (i === 1 ? 1.25 : x)),
+				d: {
+					'0': {
+						c: [{ s: ['a1', 'a2', 'a3', 'a4', 'a5'], t: [0, 120, 240, 360, 480] }],
+						h: Object.fromEntries(['a1', 'a2', 'a3', 'a4'].map((x) => [x, [6, 3, 4, 3, 6, 10, 8, 12, 15, 20]])),
+						e: Object.fromEntries(['a1', 'a2', 'a3', 'a4'].map((x) => [x, [300, 1470, 360, 1500, 420, 1410]]))
+					}
+				}
+			}
+		}
+	};
+	afterEach(() => clearSchedules());
+
+	it('finishes a ride at the rush hour’s pace, not the midday timetable minutes', () => {
+		const tnet = { ...fixtureNet(), schedule };
+		const tgraph = buildGraph(tnet);
+		const tctx = (now: number): Ctx => ({ city: BOSTON, net: tnet, graph: tgraph, now });
+		const rush = Date.parse('2026-12-16T08:00:00-05:00');
+		let s = newGame(rush, 'boston');
+		s.cash = 1000;
+		const o = options(tnet, tgraph, 'a1', 'a5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 1)!;
+		expect(o.legs[0].minutes).toBe(8);
+		s = settle(s, { type: 'accept', contract: { ...job(), day: '2026-12-16', id: '2026-12-16#1' }, option: o }, tctx(rush));
+		s = settle(s, { type: 'tick', vehicles: [veh('T1', 'a1')], alerts: [] }, tctx(rush + 10_000));
+		const boarded = s.shipments[0].lots[0].boardedAt!;
+		s = settle(s, { type: 'tick', vehicles: [veh('T9', 'a2')], alerts: [] }, tctx(rush + 40 * MIN));
+		expect(s.shipments[0].status).toBe('delivered');
+		expect(s.shipments[0].deliveredAt).toBe(boarded + 10 * MIN);
 	});
 });
