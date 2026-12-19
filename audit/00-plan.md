@@ -58,7 +58,6 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 ### Needs the owner
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
-  - tariff share 0.25 or 0.30, and accepting the 16–19% profit drop alongside the upgrade retune;
   - delay cover bundled with Priority or sold separately;
   - whether Commuter Rail should have a role inside the city.
 
@@ -232,6 +231,19 @@ The game is the product, and the transit pages sit beside it. Nothing that exist
 - Upgrade prices get retuned, together with the estimates and tariffs model.
 - **Tariffs are priced from the job alone**: route, load, service level and time of day. Company bonuses (reputation, trust, stamps) raise pay but never the tariff, so doing well never costs more to ship.
 - **Deadlines come from the timetable when the job is posted.** They work like a client's contract term: every company sees the same window on the same day's board. The card shows the live estimate beside it, for example "Live: arrives 3:28–3:36 · Deadline 3:40", so the deadline never looks like a false promise, and live delays bring the tension. One exception: a disruption already announced when a job is accepted widens that job's window by a small allowance, since the client knew about it too.
+
+- **Tariff share: start at 25% of the job's base on-time pay, behind a switch.** A CI balance check requires careful play to beat the best fixed strategy by at least 6% in the mid and late game; if 25% fails it, move to 30%.
+- **Gates before balance.** Players are arriving, so the ladder gates (Phase 4.1) are built now, alongside the estimate fixes. Good-day minimums: Street 2, Perishables 4, Mainline 7, Harbor 10, Mail 14, Rules 18, Rescue 24. The logbook's desk ways were made harder than first drafted, so the field way is clearly quicker:
+  - morning rush: 3 on-time rush deliveries on each of 3 weekdays;
+  - weekend: 3 on-time deliveries on each of 2 weekend days, in 2 different weekends;
+  - late shift: deliveries loaded after 9 pm on 4 days;
+  - through trouble: 5 on-time deliveries through live alerts, across 3 days;
+  - know three lines: each line on 5 different days;
+  - railroads: Commuter Rail on 4 lines, on 4 days;
+  - through trouble again: 5 days.
+
+  Probation on new cargo is one job at a time until on-time deliveries on 3 days. Current holdings are kept, and good days are filled in from each save's history.
+- **Music:** a note button in the top bar. Turned on with a tap, it plays with the iPhone's ringer off; music left on from an earlier visit starts in ambient mode.
 
 **Still open:**
 1. Priority: half refund as an interim step, or wait for the priced cover? It depends on `07-estimates-tariffs.md`.
