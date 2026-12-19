@@ -31,16 +31,16 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 | ✅ Estimates, tariffs, windows and service levels analysed | 3.4 | `audit/07-estimates-tariffs.md` | Tariffs are flat $/km while pay grows about 1.9×. Windows come from the timetable minimum. 13 mismatches between the card, gauge and engine. The proposed `quote()` model, at a 0.25 tariff share, turns a late-game careful-play margin of +1.9% into +8.3% and full pay on the fastest route into 74–92% everywhere. It costs 16–19% of profit per job, so it needs the upgrade retune |
 | ✅ Engine fixes | 1.1–1.6, 4.6 | `bf4773b`…`a75a91d`, merged `b92653f` | F1: a train that leaves the feed delivers only on evidence (seen at the end, or the last hop of a trip ending there, after 3 min). Otherwise the cargo is put off at its last known stop, or waits while the line's feed is down. F2: catch-up follows trains still in the feed and holds cargo on lines suspended now. Route tags are re-read after load time. Milestones, reputation and branch prices are scoped per city (engine 11 migration). A New York office costs $50k, the next $80k (provisional). Every clock reads the city's own time zone. New York's alerts are classed as Boston's are. Root tests 1,285 → 1,322 |
 | ✅ Engine follow-ups | — | (this commit) | The office page's next-branch price counts only this city's branches; New York's crowding estimate uses New York's clock |
+| ✅ UI fixes | 0.5, 1.5, 1.7 | `a9da4da`…`21e191b`, merged `4fab0e5` | **Board:** shows "No live data" (with the reason and since when) when offline, when the Dispatcher is down, or when data is over 2 min old (5 min overnight), instead of "Running normally"; the masthead dot is lit only while data arrives. **Station pages:** line-wide alerts with line chips; the time always shows, with the MBTA status underneath; service by hour counts both directions and the folded stops (Long Wharf, Hingham, Braintree now right); offline it lists departures from the timetable on the phone. **Search:** Long Wharf, Central Wharf, Lovejoy Wharf and Logan aliases. **Pinch zoom** back, and no sideways scrolling at 200%. **Music** off unless chosen. The station page's service-by-hour call changed but fits `proxy.ts` `PARAMS` as is. Root tests 1,326 |
 | ✅ Server tests 16 → 42 | — | — | A real Dispatcher harness in `worker/test/support/`. Verified on staging: no tick errors; a junk parameter gets 400 |
 
 ### In progress
 | Item | Plan ref | Owner |
 |---|---|---|
-| 🔄 UI fixes: "No live data" state, station pages (line alerts, time plus status, service by hour, honest offline text), Long Wharf search, pinch zoom, music off by default | 0.5, 1.5, 1.7 | UI workstream (worktree) |
 | ⏳ Daytime check (Commuter Rail, ferries, buses, daytime data use) | — | Scheduled 12:30 pm Boston, 19 Dec, on a cheaper model → `audit/06-daytime.md` |
 
 ### Next, in order
-1. 🔄 Merge the UI workstream (the engine one is merged), run every suite, check them on staging.
+1. ✅ Engine and UI workstreams merged; every suite passes; staging runs the build.
 2. ⏳ Build the estimates model, in `07`'s order:
    - (a) the fixes that need no balance decision: M1 economy wait order, M2 rush capacity (F3), M3 the gauge-only "left behind", double-counted pace, M6 one risk model for "Safest", M7 the board's pay figure, M9 the in-transit projection;
    - (b) the Dispatcher's gap-histogram coverage;
@@ -65,6 +65,13 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
   - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
+- UI leftovers:
+  - the Board map still draws trains at their last positions when data is stale;
+  - the last-known alerts aren't kept across a reload;
+  - chart axis labels overlap at 200% zoom;
+  - the Office at 200% zoom isn't checked yet (it needs a company);
+  - pinch zoom couldn't be tested with a gesture in headless Chromium, so check it on a phone;
+  - `static/welcome/index.html` always reads production `/live`; it's read-only, so harmless.
 - Still assume Eastern time (harmless while both cities are Eastern; fix before a city in another zone): the worker's `trips.ts` service day, `src/lib/feed.ts` (`scheduleClock`, `clockWords`), and the Almanac.
 - F7: when cargo is put off short, `offShort` replans without avoiding lines under an alert.
 - A company with offices in two cities shares one `lastTick`. If one city's feed is stale while the other settles, the stale city's gap isn't replayed.

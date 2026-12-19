@@ -429,8 +429,9 @@ export function timetableAt(routeId: string, station: string, from: number, unti
 	const rows = new Map<string, TimetableRow>();
 	// As in nextTrain: only railroads and boats run to the clock; the rest come every few minutes.
 	const clock = Object.values(r.d).some((d) => d.c.some((c) => c.x));
-	const today = serviceDay(from);
-	const days = [today, serviceDay(today.midnight + 36 * 3600_000)];
+	const zone = zoneOf(routeId);
+	const today = serviceDay(from, zone);
+	const days = [today, serviceDay(today.midnight + 36 * 3600_000, zone)];
 	for (const [dir, d] of Object.entries(r.d)) {
 		for (const c of d.c) {
 			const i = c.s.indexOf(station);
@@ -457,7 +458,7 @@ export function timetableAt(routeId: string, station: string, from: number, unti
 			row.resumes = run.resumes;
 			continue;
 		}
-		row.every = Math.round(headway(routeId, station, row.to, bandAt(from), from) ?? 0);
+		row.every = Math.round(headway(routeId, station, row.to, bandAt(from, zone), from) ?? 0);
 		if (run?.open) row.last = run.last;
 	}
 	return [...rows.values()];
