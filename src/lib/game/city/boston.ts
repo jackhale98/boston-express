@@ -46,6 +46,7 @@ export const BOSTON: CityPack = {
 		blurb: 'The Silver Line and the frequent buses',
 		rule: 'The Silver Line and the frequent buses join your network, stopping at stations and the big bus terminals. Cheap, but a bus holds a few crates and traffic and snow hit it hardest. Cargo can ride the shuttle buses past a closed stretch of track.',
 		need: { deliveries: 20, onTime: 12 },
+		days: 2,
 		kinds: ['street'],
 		upgrades: [],
 		modes: ['bus']
@@ -56,6 +57,7 @@ export const BOSTON: CityPack = {
 		blurb: 'Fish, flowers, VIP express and two-stop parcels',
 		rule: 'Fish and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way.',
 		need: { deliveries: 45, onTime: 32 },
+		days: 4,
 		kinds: ['perishables', 'vip', 'multidrop'],
 		upgrades: ['cold'],
 		features: ['branches']
@@ -66,6 +68,8 @@ export const BOSTON: CityPack = {
 		blurb: 'Long hauls by Commuter Rail',
 		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high.',
 		need: { deliveries: 90, repTotal: 50 },
+		days: 7,
+		logbook: ['rush'],
 		kinds: ['mainline'],
 		upgrades: ['charters'],
 		modes: ['commuter']
@@ -76,6 +80,8 @@ export const BOSTON: CityPack = {
 		blurb: 'Ferries across the harbor and down the coast',
 		rule: 'Ferries to Hingham, Hull, Charlestown and across the harbor. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable, some sail only in summer, and wind cancels sailings.',
 		need: { deliveries: 140, lines: 8 },
+		days: 10,
+		logbook: ['weekend'],
 		kinds: ['harbor'],
 		upgrades: [],
 		modes: ['ferry']
@@ -86,6 +92,8 @@ export const BOSTON: CityPack = {
 		blurb: 'Standing mail routes that pay while you’re away',
 		rule: 'Sign standing mail routes that run every few hours, day after day, and pay while you are away.',
 		need: { deliveries: 260, lines: 10, onTime: 200 },
+		days: 14,
+		logbook: ['late', 'trouble'],
 		kinds: ['mail'],
 		upgrades: [],
 		features: ['mail']
@@ -96,6 +104,8 @@ export const BOSTON: CityPack = {
 		blurb: 'Standing orders, and offices in other cities',
 		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: New York, say.',
 		need: { deliveries: 380, mailRuns: 25, medals: 1 },
+		days: 18,
+		logbook: ['lines', 'railroads'],
 		kinds: [],
 		upgrades: [],
 		features: ['rules', 'offices']
@@ -106,6 +116,8 @@ export const BOSTON: CityPack = {
 		blurb: 'First call on rescue jobs, at 2.2 times the rate',
 		rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
 		need: { deliveries: 500, rescues: 3, medals: 3 },
+		days: 24,
+		logbook: ['trouble-again'],
 		kinds: [],
 		upgrades: [],
 		features: ['rescue']

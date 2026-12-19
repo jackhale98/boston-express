@@ -1,12 +1,12 @@
 // City packs: Boston's must hang together, and the check must catch a pack that doesn't.
 import { describe, expect, it } from 'vitest';
-import { CARGO, UPGRADES } from '../engine';
+import { CARGO, LOGBOOK, UPGRADES } from '../engine';
 import type { CargoKind, UpgradeKey } from '../meta';
 import { featureTier, lineModesFor, modesFor, modeTier, objectiveOpen, reached, tierIndex, unlocked } from '../meta';
 import { BOSTON } from './boston';
 import { checkPack, type CityPack } from './pack';
 
-const all = { kinds: Object.keys(CARGO) as CargoKind[], upgrades: Object.keys(UPGRADES) as UpgradeKey[] };
+const all = { kinds: Object.keys(CARGO) as CargoKind[], upgrades: Object.keys(UPGRADES) as UpgradeKey[], logbook: Object.keys(LOGBOOK) };
 
 describe('city packs', () => {
 	it('Boston hangs together', () => {
@@ -26,7 +26,8 @@ describe('city packs', () => {
 			ladder: [
 				{ ...BOSTON.ladder[0] },
 				{ ...BOSTON.ladder[1], need: {} },
-				{ ...BOSTON.ladder[2], kinds: ['parcels'], need: { deliveries: 5 } }
+				{ ...BOSTON.ladder[2], kinds: ['parcels'], need: { deliveries: 5 }, days: 4, logbook: ['rush', 'moonwalk'] },
+				{ ...BOSTON.ladder[3], days: 2, logbook: ['rush'] }
 			],
 			objectives: [{ id: 'x', text: 'x', reward: 1, after: 'harbor' }]
 		};
@@ -36,6 +37,9 @@ describe('city packs', () => {
 		expect(problems).toMatch(/level cap moon/);
 		expect(problems).toMatch(/waits on harbor/);
 		expect(problems).toMatch(/more deliveries/);
+		expect(problems).toMatch(/fewer good days/);
+		expect(problems).toMatch(/logbook entry moonwalk doesn't exist/);
+		expect(problems).toMatch(/rush is asked for by both/);
 	});
 });
 

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearSchedules, type Schedule } from '../schedule';
 import { BOSTON } from './city/boston';
+import { chartersTo } from './meta';
 import { newGame, settle, type AlertView, type Contract, type Ctx, type GameState, type VehicleView } from './engine';
 import { fixtureNet } from './fixtures';
 import { buildGraph, options, rideFor } from './routing';
@@ -204,7 +205,7 @@ describe('catching up after time away (F2)', () => {
 	it('holds heavy freight at a change whose elevator is out, as a live tick would', () => {
 		let s = newGame(T0, 'boston');
 		s.cash = 1000;
-		s.tier = 1;
+		s.charters = chartersTo(BOSTON, 1);
 		const o = options(net, graph, 'a1', 'b5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 2)!;
 		expect(o.legs[0].to).toBe('a3');
 		s = settle(s, { type: 'accept', contract: { ...job('2026-12-15#2', 'a1', 'b5'), kind: 'heavy', goods: 'machinery' }, option: o }, ctx(T0));

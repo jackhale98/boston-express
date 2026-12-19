@@ -19,7 +19,7 @@ import {
 	type Ctx,
 	type GameState
 } from './engine';
-import { kindTier, weekOf } from './meta';
+import { chartersTo, kindTier, tierIn, weekOf } from './meta';
 import { OfferBook } from './offers';
 import { buildGraph, relayLegs } from './routing';
 
@@ -35,7 +35,7 @@ const strict = (s: GameState, now = T0): Ctx => ({ ...plain, now, authority: boo
 /** A job a new company can take, with a planned route it can afford. */
 function firstJob(s: GameState) {
 	for (const c of dailyBoard(net, graph, day)) {
-		if (kindTier(BOSTON, c.kind) > s.tier || c.hours || c.needs || c.branch) continue;
+		if (kindTier(BOSTON, c.kind) > tierIn(s, BOSTON) || c.hours || c.needs || c.branch) continue;
 		const o = optionsForContract(s, plain, c).find((x) => x.tariff <= s.cash && x.legs.every((l) => l.mode === 'subway' || l.mode === 'light'));
 		if (o) return { c, o };
 	}
@@ -133,9 +133,9 @@ describe('the server checks what the app sends', () => {
 	it('takes a real way that has just dropped off the shortlist', () => {
 		// The app plans a moment before the server checks: a train due or gone in between can reshuffle the
 		// shortlist. A way the server's own search still finds is taken, at the server's own price.
-		const s0: GameState = { ...newGame(T0), tier: 9, cash: 500 };
+		const s0: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 9), cash: 500 };
 		for (const c of dailyBoard(net, graph, day)) {
-			if (kindTier(BOSTON, c.kind) > s0.tier || c.hours || c.needs || c.branch) continue;
+			if (kindTier(BOSTON, c.kind) > tierIn(s0, BOSTON) || c.hours || c.needs || c.branch) continue;
 			const short = new Set(optionsForContract(s0, plain, c).map(optionKey));
 			const off = optionsForContract(s0, plain, c, [], true).find((o) => !short.has(optionKey(o)) && o.tariff <= s0.cash);
 			if (!off) continue;
@@ -150,7 +150,7 @@ describe('the server checks what the app sends', () => {
 	it('takes a real way its own search didn’t list, at its own price, and nothing that can’t run', () => {
 		// The app and the server can each find a different one of two equal ways (or plan on network copies
 		// fetched at different times): a way the company can really run is laid on the server's map again.
-		const s0: GameState = { ...newGame(T0), tier: 9, cash: 500 };
+		const s0: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 9), cash: 500 };
 		const { c, o } = firstJob(s0);
 		const listed = new Set(optionsForContract(s0, plain, c, [], true).map(optionKey));
 		// The same way with its last leg ending one stop short, then the rest of the way on the same line,
@@ -178,13 +178,13 @@ describe('the server checks what the app sends', () => {
 	});
 
 	it('signs only mail routes it offered', () => {
-		const s0: GameState = { ...newGame(T0), tier: 9, cash: 5000 };
+		const s0: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 9), cash: 5000 };
 		const real = mailOffers(net, graph, weekOf(day))[0];
 		expect(() => settle(s0, { type: 'sign-mail', offer: { ...real, id: 'fake' } }, strict(s0))).toThrow(/no longer offered/);
 	});
 
 	it('cleans what the player sets', () => {
-		let s: GameState = { ...newGame(T0), tier: 9, cash: 10_000 };
+		let s: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 9), cash: 10_000 };
 		expect(() => settle(s, { type: 'buy', upgrade: 'gold' as any }, plain)).toThrow(/No such improvement/);
 		s = settle(s, { type: 'rules', rules: { reroute: 'yes' as any, liftOut: true, crowdLimit: 500 } }, plain);
 		expect(s.rules).toEqual({ reroute: false, liftOut: true, crowdLimit: 100 });
@@ -266,7 +266,7 @@ describe('the offer book', () => {
 
 describe('laying a chosen way on the map again', () => {
 	it('joins two legs on one line, and refuses loading at a closed station', () => {
-		const s0: GameState = { ...newGame(T0), tier: 9, cash: 500 };
+		const s0: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 9), cash: 500 };
 		const { o } = firstJob(s0);
 		const last = o.legs[o.legs.length - 1];
 		const mid = last.stops[1];

@@ -30,6 +30,13 @@ export interface Tier {
 	blurb?: string;
 	/** What the company must have done for this charter; each charter needs the one before it too. */
 	need: Partial<Progress>;
+	/**
+	 * Good days needed: service days with at least one on-time delivery in this city, not necessarily in a row.
+	 * Days away cost nothing. Counted from engine 12; charters already held are kept.
+	 */
+	days?: number;
+	/** Entries in the Commission's logbook this charter needs, by id (LOGBOOK in engine/tuning.ts). */
+	logbook?: string[];
 	kinds: CargoKind[];
 	upgrades: UpgradeKey[];
 	/** Services this charter adds: booked, drawn on the Office map and charterable. */
@@ -89,7 +96,7 @@ export interface CityPack {
 }
 
 /** Problems with a pack, in words; empty when it hangs together. */
-export function checkPack(p: CityPack, all: { kinds: CargoKind[]; upgrades: UpgradeKey[] }): string[] {
+export function checkPack(p: CityPack, all: { kinds: CargoKind[]; upgrades: UpgradeKey[]; logbook?: string[] }): string[] {
 	const out: string[] = [];
 	const ids = p.ladder.map((t) => t.id);
 	if (!p.ladder.length) return ['the ladder is empty'];
@@ -104,7 +111,18 @@ export function checkPack(p: CityPack, all: { kinds: CargoKind[]; upgrades: Upgr
 			if ((need[k] ?? 0) < before) out.push(`${p.ladder[i].name} needs fewer ${k} than a charter before it`);
 		}
 		if ((need.deliveries ?? 0) <= (p.ladder[i - 1].need.deliveries ?? 0)) out.push(`${p.ladder[i].name} should need more deliveries than ${p.ladder[i - 1].name}`);
+		const days = Math.max(0, ...p.ladder.slice(0, i).map((t) => t.days ?? 0));
+		if ((p.ladder[i].days ?? 0) < days) out.push(`${p.ladder[i].name} needs fewer good days than a charter before it`);
 	}
+	if (p.ladder[0].days || p.ladder[0].logbook?.length) out.push(`the first charter, ${p.ladder[0].name}, must need nothing`);
+	// Each logbook entry is one the game knows, asked for by one charter at most.
+	const entries = new Map<string, string>();
+	for (const t of p.ladder)
+		for (const e of t.logbook ?? []) {
+			if (all.logbook && !all.logbook.includes(e)) out.push(`logbook entry ${e} doesn't exist`);
+			if (entries.has(e)) out.push(`logbook entry ${e} is asked for by both ${entries.get(e)} and ${t.name}`);
+			entries.set(e, t.name);
+		}
 	// Each cargo kind, upgrade, feature and service comes with exactly one charter.
 	const once = (what: 'kinds' | 'upgrades' | 'features' | 'modes', label: string) => {
 		const seen = new Map<string, string>();

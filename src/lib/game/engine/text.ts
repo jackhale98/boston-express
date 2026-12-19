@@ -30,6 +30,10 @@ export const LOG_CODES = {
 	'branch-opened': 'good',
 	'office-opened': 'good',
 	'new-charter': 'good',
+	/** A logbook entry met (standing.ts). */
+	logbook: 'good',
+	/** A cargo kind off probation: a full licence. */
+	licensed: 'good',
 	objective: 'good',
 	promoted: 'good',
 	'booking-signed': 'info',
@@ -62,6 +66,8 @@ export const NOTIFY_CODES: ReadonlySet<LogCode> = new Set<LogCode>([
 	'night',
 	'branch-lost',
 	'new-charter',
+	'logbook',
+	'licensed',
 	'objective',
 	'medal',
 	'history'

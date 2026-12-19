@@ -1,7 +1,7 @@
 // The server's check on what the app sends. The app plans jobs and routes itself so play feels instant,
 // but only what was really on offer counts: with an Authority in the context, settle() swaps in the
 // server's own copy of the contract and re-plans the route, so a doctored job, fare or leg changes nothing.
-import { CITIES } from '../meta.ts';
+import { CITIES, type CityPack, tierIndex } from '../meta.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
 import { GameError } from './errors.ts';
@@ -9,6 +9,7 @@ import { replanOption } from './planning.ts';
 import { loadFromState } from './bookings.ts';
 import { isMessengerId, messengerJob } from './messenger.ts';
 import { dayOf } from './clock.ts';
+import { cleanStanding } from './standing.ts';
 import type { AlertView, BookingOffer, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
 import { legRouteIds, type RouteOption } from '../routing.ts';
 
@@ -124,12 +125,15 @@ export function checkUpload(raw: unknown, now: number): GameState {
 	if (!isNum(s.cash) || Math.abs(s.cash) > 1e9) bad('the cash isn’t a sensible number');
 	const home = CITIES[s.city];
 	if (!home) bad('its home city is unknown');
-	if (!Number.isInteger(s.tier) || s.tier < 0 || s.tier >= home.ladder.length) bad('the charter is unknown');
+	// Charters by id: a short list of short names, at least one of them on the city's ladder.
+	const charters = (ids: unknown, city: CityPack) =>
+		Array.isArray(ids) && ids.length > 0 && ids.length <= 40 && ids.every((x) => typeof x === 'string' && x.length <= 40) && ids.some((x) => tierIndex(city, x) >= 0);
+	if (!charters(s.charters, home)) bad('the charter is unknown');
 	if (!s.offices || typeof s.offices !== 'object' || Array.isArray(s.offices)) bad('its offices are missing');
 	for (const [id, o] of Object.entries(s.offices)) {
 		const city = CITIES[id];
 		if (!city || id === s.city) bad(`it has an office in an unknown city`);
-		if (!o || !Number.isInteger(o.tier) || o.tier < 0 || o.tier >= city.ladder.length) bad(`its ${city.name} charter is unknown`);
+		if (!o || !charters(o.charters, city)) bad(`its ${city.name} charter is unknown`);
 	}
 	for (const k of Object.keys(UPGRADES) as (keyof typeof UPGRADES)[]) {
 		const lvl = s.upgrades?.[k] ?? 0;
@@ -149,6 +153,9 @@ export function checkUpload(raw: unknown, now: number): GameState {
 		if (t.onTimeBoard > t.deliveries || t.onTime > t.deliveries + t.mailRuns) bad('its lifetime totals don’t add up');
 	}
 	s.rules = cleanRules(s.rules);
+	const standing = cleanStanding(s.standing, Object.keys(CITIES));
+	if (standing) s.standing = standing;
+	else delete s.standing;
 	s.lastTick = isNum(s.lastTick) && s.lastTick > 0 && s.lastTick <= now ? s.lastTick : now;
 	return s;
 }

@@ -10,7 +10,8 @@ import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
-import { BASE_HANDLING, CARGO, capacity, crackChance, ECONOMY_WAIT, handlingMinutes, hoistMinutes, PORTER_SHARE, PRIORITY_LOAD, walkRadius } from './tuning.ts';
+import { BASE_HANDLING, CARGO, capacity, crackChance, ECONOMY_WAIT, handlingMinutes, hoistMinutes, LOGBOOK, PORTER_SHARE, PRIORITY_LOAD, PROBATION_DAYS, walkRadius } from './tuning.ts';
+import { recordDelivery } from './standing.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -114,6 +115,44 @@ export function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
 		}
 	}
 	return null;
+}
+
+/** Alerts that slow a line without stopping it: counted as trouble on the way, never as a block. */
+const SLOWING = new Set(['DELAY', 'DETOUR']);
+
+/**
+ * Trouble on a leg: an alert in force that blocks it (legBlocked: a suspension, shuttle buses or a closure on
+ * the stretch, a cancelled day of sailings, a detoured bus's stop) or slows its line (a delay or detour on the
+ * line, at one of the leg's stops if the alert names stops).
+ */
+export function troubleOn(leg: Leg, alerts: AlertView[]): AlertView | null {
+	if (leg.routeId === WALK) return null;
+	const blocked = legBlocked(leg, alerts);
+	if (blocked) return blocked;
+	const lines = new Set(legAccepts(leg).map((x) => x.routeId));
+	return alerts.find((a) => a.lifecycle !== 'UPCOMING' && SLOWING.has(a.effect) && a.routes.some((r) => lines.has(r)) && (!a.stops.length || a.stops.some((x) => leg.stops.includes(x)))) ?? null;
+}
+
+/**
+ * Through trouble: mark each shipment under way in this city whose cargo is waiting for, or riding, a leg with
+ * trouble on it (troubleOn), or is heavy freight waiting at a station whose elevator is out. Hand deliveries
+ * count by the leg the player is on. Run on every tick and catch-up with the alerts in force, before anything
+ * moves, so cargo delivered on the same tick is counted. Once marked, a shipment stays marked.
+ */
+export function markTrouble(s: GameState, ctx: Ctx, alerts: AlertView[]) {
+	if (!alerts.length) return;
+	for (const sh of s.shipments) {
+		if (sh.status !== 'active' || sh.trouble || sh.contract.kind === 'mail' || !inCity(s, sh, ctx)) continue;
+		for (const lot of sh.lots) {
+			if (lot.state === 'delivered') continue;
+			const leg = lot.legs[lot.leg];
+			const lift = sh.contract.kind === 'heavy' && lot.state !== 'riding' && elevatorOut(lot.at, alerts);
+			if (lift || (leg && troubleOn(leg, alerts))) {
+				sh.trouble = true;
+				break;
+			}
+		}
+	}
 }
 
 export function elevatorOut(station: string, alerts: AlertView[]): boolean {
@@ -354,6 +393,8 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 		branch: sh.contract.branch ? true : undefined
 	});
 	if (sh.contract.booking) loadDelivered(s, sh, onTime);
+	// Good days, probation and the Commission's logbook (standing.ts).
+	const { met, licensed } = recordDelivery(s, sh);
 	const served = new Set(s.served);
 	for (const x of [sh.contract.from, sh.contract.to, sh.contract.via]) if (x && !served.has(x)) s.served.push(x);
 	const est = sh.lots.some((l) => l.estimated) ? ' (dispatcher’s estimate)' : '';
@@ -365,6 +406,8 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 		`${cap(sh.contract.goods)} delivered to ${name(ctx, sh.contract.to)}${who} in ${Math.round(minutes)} min${est}. Paid $${pay}${onTime ? ', on time' : ', late'}${refund ? `, and the $${refund} priority surcharge back` : ''}.`,
 		sh.id
 	);
+	for (const k of licensed) log(s, ctx, 'licensed', `Full licence for ${CARGO[k].label.toLowerCase()}: on time on ${PROBATION_DAYS} different days. Take as many at once as the depot holds.`);
+	for (const id of met) log(s, ctx, 'logbook', `Entered in the Commission’s logbook: ${LOGBOOK[id].name}.`);
 }
 
 /**
@@ -557,6 +600,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
 	// Before catching up, so changes made while away use this city's elevators, not the last city ticked.
 	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
+	markTrouble(s, ctx, alerts);
 	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx, { vehicles, alerts });
 	spawnMail(s, ctx, alerts);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
@@ -791,6 +835,7 @@ function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): bo
 export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]; alerts: AlertView[] }) {
 	const alerts = feed?.alerts ?? [];
 	if (feed) elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
+	markTrouble(s, ctx, alerts);
 	spawnMail(s, ctx);
 	const byId = new Map((feed?.vehicles ?? []).map((v) => [v.id, v]));
 	for (const sh of s.shipments) {

@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { cityNet } from '../../../../scripts/sim/city';
 import { checkUpload, ENGINE_VERSION, migrate, newGame, settle, type Ctx, type GameState, type LedgerEntry } from '../engine';
-import { CITIES, cityPack, homeOf, kindTier, modesFor, tierIn, unlocked } from '../meta';
+import { CITIES, chartersTo, cityPack, homeOf, kindTier, modesFor, tierIn, unlocked } from '../meta';
 import { buildGraph } from '../routing';
 import { BOSTON } from './boston';
 import { officeCost } from '../company';
@@ -44,7 +44,7 @@ describe('a company and its cities', () => {
 	});
 
 	it('holds a charter per city, and nothing where it has no office', () => {
-		const s: GameState = { ...newGame(T0), tier: 4, offices: { testville: { tier: 1, openedAt: T0 } } };
+		const s: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 4), offices: { testville: { charters: chartersTo(TESTVILLE, 1), openedAt: T0 } } };
 		expect(tierIn(s, BOSTON)).toBe(4);
 		expect(tierIn(s, TESTVILLE)).toBe(1);
 		expect(tierIn(newGame(T0), TESTVILLE)).toBe(-1);
@@ -66,14 +66,14 @@ describe('a company and its cities', () => {
 	});
 
 	it('raises an office’s charter on the work done in that city only', () => {
-		let s: GameState = { ...newGame(T0), offices: { testville: { tier: 0, openedAt: T0 } }, ledger: [...delivered(undefined, 30), ...delivered('testville', 2)] };
+		let s: GameState = { ...newGame(T0), offices: { testville: { charters: ['cartage'], openedAt: T0 } }, ledger: [...delivered(undefined, 30), ...delivered('testville', 2)] };
 		s = settle(s, { type: 'catchup' }, ctxIn(TESTVILLE));
-		expect(s.offices.testville.tier).toBe(1); // two Testville deliveries: Heavy freight there
-		expect(s.tier).toBe(0); // home charters move only when Boston is played
+		expect(tierIn(s, TESTVILLE)).toBe(1); // two Testville deliveries: Heavy freight there
+		expect(tierIn(s, BOSTON)).toBe(0); // home charters move only when Boston is played
 		expect(s.log[0].text).toMatch(/New charter: Heavy freight/);
 		s = settle(s, { type: 'catchup' }, ctxIn(BOSTON));
-		expect(s.tier).toBeGreaterThan(0); // thirty Boston deliveries count in Boston
-		expect(s.offices.testville.tier).toBe(1);
+		expect(tierIn(s, BOSTON)).toBeGreaterThan(0); // thirty Boston deliveries count in Boston
+		expect(tierIn(s, TESTVILLE)).toBe(1);
 	});
 });
 
@@ -81,13 +81,13 @@ describe('saves', () => {
 	it('opens an office in another city once the home charter allows it, for a price', () => {
 		const rulesTier = BOSTON.ladder.findIndex((t) => t.features?.includes('offices'));
 		expect(rulesTier).toBeGreaterThan(0);
-		const early: GameState = { ...newGame(T0), cash: 100_000, tier: rulesTier - 1 };
+		const early: GameState = { ...newGame(T0), cash: 100_000, charters: chartersTo(BOSTON, rulesTier - 1) };
 		expect(() => settle(early, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/Dispatcher rules charter/);
-		const poor: GameState = { ...newGame(T0), cash: 100, tier: rulesTier };
+		const poor: GameState = { ...newGame(T0), cash: 100, charters: chartersTo(BOSTON, rulesTier) };
 		expect(() => settle(poor, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/costs \$50,000/);
-		let s: GameState = { ...newGame(T0), cash: 100_000, tier: rulesTier };
+		let s: GameState = { ...newGame(T0), cash: 100_000, charters: chartersTo(BOSTON, rulesTier) };
 		s = settle(s, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON));
-		expect(s.offices.testville).toEqual({ tier: 0, openedAt: T0 });
+		expect(s.offices.testville).toEqual({ charters: [TESTVILLE.ladder[0].id], openedAt: T0 });
 		expect(s.cash).toBe(50_000);
 		expect(s.log[0].code).toBe('office-opened');
 		expect(tierIn(s, TESTVILLE)).toBe(0);
@@ -110,9 +110,9 @@ describe('saves', () => {
 
 	it('an upload must name a known city and sensible offices', () => {
 		expect(() => checkUpload({ ...newGame(T0), city: 'atlantis' }, T0)).toThrow(/home city/);
-		expect(() => checkUpload({ ...newGame(T0), offices: { atlantis: { tier: 0, openedAt: 0 } } }, T0)).toThrow(/unknown city/);
-		expect(() => checkUpload({ ...newGame(T0), offices: { testville: { tier: 9, openedAt: 0 } } }, T0)).toThrow(/Testville charter/);
-		expect(checkUpload({ ...newGame(T0), offices: { testville: { tier: 1, openedAt: 0 } } }, T0).offices.testville.tier).toBe(1);
+		expect(() => checkUpload({ ...newGame(T0), offices: { atlantis: { charters: ['cartage'], openedAt: 0 } } }, T0)).toThrow(/unknown city/);
+		expect(() => checkUpload({ ...newGame(T0), offices: { testville: { charters: ['nowhere'], openedAt: 0 } } }, T0)).toThrow(/Testville charter/);
+		expect(tierIn(checkUpload({ ...newGame(T0), offices: { testville: { charters: chartersTo(TESTVILLE, 1), openedAt: 0 } } }, T0), TESTVILLE)).toBe(1);
 	});
 });
 describe('New York’s Harbor charter', () => {
@@ -121,10 +121,10 @@ describe('New York’s Harbor charter', () => {
 		expect(ny.ladder.map((t) => t.id)).toEqual(['cartage', 'heavy', 'perishables', 'trunk', 'harbor', 'mail', 'rules', 'rescue']);
 		const old = { ...newGame(Date.parse('2026-12-17T15:00:00Z'), 'nyc'), v: 8, tier: 5 } as GameState; // Rules, before Harbor
 		const home = migrate(old, Date.parse('2026-12-17T15:00:00Z'));
-		expect(ny.ladder[home.tier].id).toBe('rules');
+		expect(ny.ladder[tierIn(home, ny)].id).toBe('rules');
 		const boston = { ...newGame(Date.parse('2026-12-17T15:00:00Z')), v: 8, tier: 5, offices: { nyc: { tier: 4, openedAt: 0 } } } as unknown as GameState;
 		const moved = migrate(boston, Date.parse('2026-12-17T15:00:00Z'));
-		expect(moved.tier).toBe(5);
-		expect(ny.ladder[moved.offices.nyc.tier].id).toBe('mail');
+		expect(tierIn(moved, BOSTON)).toBe(5);
+		expect(ny.ladder[tierIn(moved, ny)].id).toBe('mail');
 	});
 });

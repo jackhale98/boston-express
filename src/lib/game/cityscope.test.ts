@@ -6,7 +6,7 @@ import type { CityPack } from './city/pack';
 import { branchCost, MILESTONES } from './company';
 import { linesFor, milestoneStats, migrate, newGame, progressOf, settle, type Ctx, type GameState } from './engine';
 import { fixtureNet } from './fixtures';
-import { CITIES } from './meta';
+import { CITIES, chartersTo } from './meta';
 import { buildGraph } from './routing';
 
 const net = fixtureNet();
@@ -72,7 +72,7 @@ describe('branch prices by city', () => {
 	it('prices a new city’s first branch as a first branch, and the home city’s by its own', () => {
 		// What the log says it cost (milestones for the company's branch count may pay out at the same time).
 		const paid = (x: GameState) => Number(/for \$([\d,]+)/.exec(x.log.find((e) => e.code === 'branch-opened')!.text)![1].replace(',', ''));
-		let s: GameState = { ...newGame(T0), cash: 100_000, tier: 7, offices: { testville: { tier: 2, openedAt: T0 } }, branches: branchesAt(['a1', 'a2', 'a3']) };
+		let s: GameState = { ...newGame(T0), cash: 100_000, charters: chartersTo(BOSTON, 7), offices: { testville: { charters: chartersTo(TESTVILLE, 2), openedAt: T0 } }, branches: branchesAt(['a1', 'a2', 'a3']) };
 		s = settle(s, { type: 'open-branch', station: 'b1' }, ctxIn(TESTVILLE));
 		expect(paid(s)).toBe(branchCost(0));
 		expect(s.cash).toBe(100_000 - branchCost(0));
@@ -89,8 +89,8 @@ describe('branch prices by city', () => {
 		const s: GameState = {
 			...newGame(T0),
 			cash: 0,
-			tier: 7,
-			offices: { testville: { tier: 2, openedAt: T0 } },
+			charters: chartersTo(BOSTON, 7),
+			offices: { testville: { charters: chartersTo(TESTVILLE, 2), openedAt: T0 } },
 			branches: [...branchesAt(['a1', 'a2', 'a3']), { station: 'b1', openedAt: T0, day: '2026-12-15', city: 'testville' }],
 			upkeepDay: '2026-12-14',
 			businessDay: '2026-12-14'

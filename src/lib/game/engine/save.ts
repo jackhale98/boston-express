@@ -1,13 +1,14 @@
 // A new company, and bringing an older save up to the current engine.
 import { BOSTON } from '../city/boston.ts';
-import { CITIES, DEFAULT_CITY, tierIndex, tierReached } from '../meta.ts';
+import { CITIES, DEFAULT_CITY, chartersTo, cityPack, tierIndex, tierReached } from '../meta.ts';
 import { careerProfit, careerRank } from './career.ts';
 import { progressOf } from './progress.ts';
+import { backfill } from './standing.ts';
 import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 11;
+export const ENGINE_VERSION = 12;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -19,7 +20,7 @@ export function newGame(now: number, city: string = DEFAULT_CITY): GameState {
 		upgrades: { ...NO_UPGRADES },
 		charterLine: null,
 		city,
-		tier: 0,
+		charters: [cityPack(city).ladder[0].id],
 		offices: {},
 		rules: { reroute: false, liftOut: false, crowdLimit: null },
 		clients: {},
@@ -58,6 +59,8 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// Versions 0 to 2: the first editions. Keep the money and record; the rest starts fresh.
 	0: (old, st) => {
 		const s: any = newGame(st.now);
+		delete s.charters;
+		s.tier = 0;
 		delete s.logSeq;
 		delete s.city;
 		delete s.offices;
@@ -84,6 +87,8 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// Version 4: the long game (branches, medals, company history, rent).
 	3: (old, st) => {
 		const s = { ...newGame(st.now), ...old, upgrades: { ...NO_UPGRADES, ...(old.upgrades ?? {}) } };
+		delete s.charters;
+		s.tier = old.tier ?? 0;
 		delete s.logSeq;
 		delete s.city;
 		delete s.offices;
@@ -152,6 +157,24 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 			const city = p && Object.hasOwn(CITIES, p) ? p : DEFAULT_CITY;
 			if (city !== s.city) b.city = city;
 		}
+		return s;
+	},
+	// Version 12: the charter ladder's slow gates: good days, the Commission's logbook and probation on new
+	// cargo. Every charter held is kept and every kind the company carries now holds a full licence; only the
+	// charters ahead ask for the new things. What the save still records counts toward them (backfill).
+	// Charters are stored by id, not position, so a city pack can insert or reorder charters without a
+	// migration. A position past the end of the ladder keeps the last charter.
+	11: (s, st) => {
+		const home = CITIES[s.city] ? cityPack(s.city) : cityPack(DEFAULT_CITY);
+		if (!Array.isArray(s.charters) || typeof s.tier === 'number') s.charters = chartersTo(home, Number.isInteger(s.tier) ? s.tier : 0);
+		delete s.tier;
+		for (const [id, o] of Object.entries<any>(s.offices ?? {})) {
+			if (!o || !CITIES[id]) continue;
+			if (!Array.isArray(o.charters) || typeof o.tier === 'number') o.charters = chartersTo(cityPack(id), Number.isInteger(o.tier) ? o.tier : 0);
+			delete o.tier;
+		}
+		backfill(s);
+		if (s.standing) st.notes.push('Your good days and logbook so far are credited from the ledger.');
 		return s;
 	}
 };
