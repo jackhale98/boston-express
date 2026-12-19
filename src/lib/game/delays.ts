@@ -201,8 +201,6 @@ export interface ChanceOptions {
 	handling: number;
 	/** Economy waits its turn before boarding and at every change. */
 	economy?: boolean;
-	/** Priority loading gets aboard packed trains; other cargo can be left for the next at rush hour. */
-	priority?: boolean;
 	snow?: boolean;
 	/** Lines with delays reported now: they count as running a quarter slow. */
 	delayed?: Set<string>;
@@ -246,9 +244,9 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 				// Frequent service: the wait is the rest of whatever gap the cargo lands in.
 				const gaps = histFor(id, dir, 'gap', band);
 				const g = gaps ? draw(gaps, GAP_EDGES, r, (m) => m) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8;
+				// Packed trains don't leave cargo that fits behind: the engine boards it on the first that comes. A packed
+				// train takes less of it (the space the caller passes), and the rest waits for the next, below.
 				wait = r() * g * h;
-				// At rush hour a packed train can leave cargo behind for the next one.
-				if (!c.priority && isRush(band) && r() < LEFT_BEHIND) wait += g * h;
 			}
 			// A load too big for one train: the last of it goes on a later one, a full spacing (or more) behind.
 			const loads = c.crates && c.space ? trainloads(c.crates, c.space(l)) : 1;
@@ -267,10 +265,6 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 	}
 	return late / n;
 }
-
-/** At rush hour, the share of trains too packed to take cargo that isn't priority. */
-const LEFT_BEHIND = 0.12;
-const isRush = (band: number) => BANDS[band].id === 'weekday morning rush' || BANDS[band].id === 'weekday evening rush';
 
 /** Words for a chance of missing full pay, and its level for colour (0 low, 1 some, 2 high). */
 export function chanceWords(p: number): { text: string; level: 0 | 1 | 2 } {

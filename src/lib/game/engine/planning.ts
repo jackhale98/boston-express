@@ -200,7 +200,6 @@ export function missChanceOf(
 		at: now,
 		handling: o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling,
 		economy: o.service === 'economy',
-		priority: o.service === 'priority',
 		snow: conds.some((x) => x.id === 'snow'),
 		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
 		...(crates ? { crates, space: (l: Leg) => trainSpace(co, l, o.service, capacityMul) } : {})
