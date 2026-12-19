@@ -137,4 +137,4 @@ export const TARIFF_CRATES = 10;
  * crates one ordinary trainload is reckoned at for their windows, the minutes allowed for each further
  * trainload, and the share of the usual rate a crate pays.
  */
-export const CONSIGNMENT = { perDay: 2, size: [2, 3] as [number, number], cap: 48, load: 8, perLoad: 9, rate: 0.85, kinds: ['parcels', 'heavy', 'bulk'] as const };
+export const CONSIGNMENT = { perDay: 2, size: [2, 3] as [number, number], cap: 48, load: 8, perLoad: 9, rate: 0.55, kinds: ['parcels', 'heavy', 'bulk'] as const };

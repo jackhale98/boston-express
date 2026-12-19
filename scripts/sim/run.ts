@@ -235,6 +235,7 @@ function play(st: Strategy, seed: number): Result {
 		idleSessions: 0
 	};
 	const modeOf = new Map<string, string>();
+	const serviceOf = new Map<string, string>();
 	const seen = { tier: 0, branches: 0, medals: 0, milestones: 0, upgrades: 0 };
 	// What a job is worth to the player: its pay, and for a long contract's load a share of the bonus too.
 	const worth = (c: Contract) => {
@@ -316,6 +317,14 @@ function play(st: Strategy, seed: number): Result {
 				e.n++;
 				e.onTime += l.onTime ? 1 : 0;
 				e.profit += l.payout - l.tariff;
+				// And by service, big consignments apart: which the player chose, and how it went.
+				const sv = serviceOf.get(l.contractId);
+				if (sv) {
+					const f = (res.modes[sv] ??= { n: 0, onTime: 0, profit: 0 });
+					f.n++;
+					f.onTime += l.onTime ? 1 : 0;
+					f.profit += l.payout - l.tariff;
+				}
 			}
 			// What the tick took that deliveries didn't give: rent (and fittings sold if a branch closed).
 			const paidIn = s.ledger.slice(paidBefore).reduce((a, l) => a + l.payout, 0);
@@ -405,6 +414,7 @@ function play(st: Strategy, seed: number): Result {
 					if (process.env.DIAG) predicted.set(c.id, { service: o.service, minutes: o.minutes, legs: o.legs.length, window: s.shipments.find((x) => x.contract.id === c.id)?.window ?? c.windowMin, risk: o.risk });
 					choose();
 					modeOf.set(c.id, o.legs.some((l) => l.mode === 'ferry') ? 'boat' : o.legs.some((l) => l.mode === 'bus') ? 'bus' : 'rail');
+					serviceOf.set(c.id, `${c.consignment ? 'big ' : ''}${o.service ?? 'standard'}`);
 				if (lateSession && now >= lateSession[0]) res.lateTaken.push(c.id);
 				break;
 			}

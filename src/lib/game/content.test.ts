@@ -308,7 +308,7 @@ describe('board and saves', () => {
 		const c = big[0];
 		const s = newGame(T0);
 		s.tier = 9;
-		const opts = (crates: number) => optionsForContract(s, { ...ctx(), now: T0 }, { ...c, crates }).find((o) => o.service === 'standard')!;
+		const opts = (crates: number) => optionsForContract(s, ctx(T0), { ...c, crates }).find((o) => o.service === 'standard')!;
 		expect(opts(4 * TARIFF_CRATES).tariff).toBeGreaterThan(opts(TARIFF_CRATES).tariff * 3);
 	});
 
