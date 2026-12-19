@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bandAt, BANDS, clearSchedules, DEFAULT_ZONE, setCityZone, useSchedule, zoneOf, zoneOfCity, type Schedule } from '../schedule';
+import { bandAt, BANDS, clearSchedules, DEFAULT_ZONE, setCityZone, useSchedule, zoneOf, zoneOffset, zoneOfCity, type Schedule } from '../schedule';
 import { BOSTON } from './city/boston';
 import { rushPostedAt, serviceDay } from './contracts';
 import { afterNight, clockWords, dayOf, serviceOver } from './engine/clock';
@@ -78,5 +78,22 @@ describe('each city keeps its own clock', () => {
 			expect(rideFor({ routeId: 'west-A', minutes: 8 }, westRush)).toBe(10);
 			expect(rideFor({ routeId: 'boston-A', minutes: 8 }, westRush)).toBe(8);
 		});
+	});
+});
+
+describe('a zone’s clock from its offset', () => {
+	it('reads the same date and time as asking Intl, across the clock changes, in zones off the hour too', () => {
+		const zones = ['America/New_York', 'America/Los_Angeles', 'America/St_Johns', 'Asia/Kolkata', 'Australia/Lord_Howe', 'Europe/London'];
+		// Every 7 minutes and 13 seconds through days around this year's and next year's changes.
+		const spans = ['2026-03-07', '2026-10-31', '2026-11-01', '2027-03-13', '2027-04-03', '2027-10-02'].map((d) => Date.parse(`${d}T00:00:00Z`));
+		for (const zone of zones) {
+			const f = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+			for (const start of spans)
+				for (let at = start; at < start + 3 * 86_400_000; at += 433_000) {
+					const p = Object.fromEntries(f.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+					const d = new Date(at + zoneOffset(at, zone));
+					expect(d.toISOString().slice(0, 19), `${zone} ${new Date(at).toISOString()}`).toBe(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`);
+				}
+		}
 	});
 });
