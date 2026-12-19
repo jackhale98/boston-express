@@ -49,6 +49,8 @@ function dispatcher(env: Env) {
 }
 
 const proxyMemo = new Map<string, { body: string; until: number }>();
+/** The longest the pass-through waits for the MBTA before telling the app it timed out. */
+const UPSTREAM_TIMEOUT_MS = 10_000;
 const MBTA_PATHS = /^\/(vehicles|alerts|predictions|schedules|routes|route_patterns|stops|trips|shapes|lines|facilities)(\/[\w.-]+)?$/;
 
 async function mbtaProxy(req: Request, url: URL, env: Env, ctx: ExecutionContext, h: Record<string, string>): Promise<Response> {
@@ -70,7 +72,13 @@ async function mbtaProxy(req: Request, url: URL, env: Env, ctx: ExecutionContext
 	const upstream = new URL((env.MBTA_BASE ?? 'https://api-v3.mbta.com') + path);
 	upstream.search = q.toString();
 	if (env.MBTA_API_KEY) upstream.searchParams.set('api_key', env.MBTA_API_KEY);
-	const res = await fetch(upstream, { headers: { accept: 'application/vnd.api+json' } });
+	let res: Response;
+	try {
+		res = await fetch(upstream, { headers: { accept: 'application/vnd.api+json' }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+	} catch (e) {
+		const timedOut = (e as Error)?.name === 'TimeoutError';
+		return json({ error: timedOut ? 'MBTA timed out' : 'MBTA unreachable' }, timedOut ? 504 : 502, h);
+	}
 	if (!res.ok) return json({ error: `MBTA ${res.status}` }, res.status === 429 ? 429 : 502, h);
 	const body = await res.text();
 	if (proxyMemo.size > 300) proxyMemo.clear();

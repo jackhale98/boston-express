@@ -880,7 +880,11 @@ export class Dispatcher extends DurableObject<Env> {
 		const vapid = { publicKey: this.env.VAPID_PUBLIC_KEY!, privateKey: this.env.VAPID_PRIVATE_KEY!, subject: this.env.VAPID_SUBJECT };
 		for (const device of results ?? []) {
 			for (const m of messages) {
-				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag });
+				// A push service that doesn't answer (timed out, unreachable) counts as a failure for that device only.
+				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag }).catch((e) => ({
+					status: 0,
+					reason: String((e as Error)?.message ?? e).slice(0, 200)
+				}));
 				this.push.lastAt = Date.now();
 				this.push.lastStatus = r.status;
 				if (r.status >= 200 && r.status < 300) {
@@ -891,7 +895,7 @@ export class Dispatcher extends DurableObject<Env> {
 					this.push.lastError = `${r.status} ${r.reason}`.slice(0, 200);
 					console.warn('push refused', r.status, r.reason);
 				}
-				out.push({ status: r.status, error: r.status >= 300 ? r.reason : undefined });
+				out.push({ status: r.status, error: r.status >= 300 || r.status === 0 ? r.reason : undefined });
 				if (r.status === 404 || r.status === 410) {
 					await this.env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(device.id).run();
 					break;

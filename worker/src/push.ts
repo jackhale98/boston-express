@@ -4,6 +4,9 @@ import { b64url, concat, fromB64url } from './codec';
 
 const enc = new TextEncoder();
 
+/** The longest a push service may take to answer one message: the tick waits for it. */
+export const PUSH_TIMEOUT_MS = 5_000;
+
 async function hmac(key: Uint8Array, data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
 	const k = await crypto.subtle.importKey('raw', key as Uint8Array<ArrayBuffer>, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 	return new Uint8Array(await crypto.subtle.sign('HMAC', k, data as Uint8Array<ArrayBuffer>));
@@ -107,7 +110,7 @@ export async function sendPush(
 		authorization: await vapidAuth(target.endpoint, vapid.publicKey, vapid.privateKey, vapid.subject)
 	};
 	if (opts.topic) headers.topic = opts.topic.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
-	const res = await fetch(target.endpoint, { method: 'POST', headers, body: body as Uint8Array<ArrayBuffer> });
+	const res = await fetch(target.endpoint, { method: 'POST', headers, body: body as Uint8Array<ArrayBuffer>, signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) });
 	// Apple and the others explain a refusal in the body (BadJwtToken, VapidPkHashMismatch, ExpiredSubscription...).
 	const reason = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
 	return { status: res.status, reason };
