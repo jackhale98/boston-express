@@ -1,0 +1,139 @@
+# Stand Clear audit: combined findings and draft plan
+
+19 December 2026. This draws on five read-only audits in this folder: `01-ui.md`, `02-engine.md`, `03-backend.md`, `04-balance.md` and `05-transit.md`. A daytime recheck (`06-daytime.md`) is scheduled for 12:30 pm Boston time today and will confirm or correct the overnight findings. This plan is for discussion: nothing has been changed.
+
+Limits on the evidence:
+- The live-site tests ran at about 1:30 to 2:30 am on a Saturday. So the Commuter Rail and ferry findings, and the daytime route-choice screen, were judged from the code.
+- The engine and balance numbers come from 2 days of recorded trips and from a simulator bot that never forgets to check in. Treat the percentages as relative, not as forecasts.
+- The app's 1,285 tests all pass.
+
+---
+
+## 1. The big picture
+
+The foundations are good. The audits agree on these strengths:
+- One pure engine is shared by the phone, the server and the simulator.
+- Resent player actions are never applied twice.
+- There is an offline outbox.
+- One server poll serves every player.
+- Saves are tiny: 713 B on average.
+- The wording is honest and the visual pieces (the route ladder and the line strips) are strong.
+- Raw GPS never leaves the phone.
+
+The problems cluster into five themes, and most cut across several audits.
+
+| # | Theme | What the audits found | Reports |
+|---|---|---|---|
+| A | **The game sometimes tells a false story** | A train that vanishes from the feed still delivers on time (F1, confirmed at `movement.ts:618`). Catch-up rides cargo through suspended lines on the midday timetable (F2). Rush-hour estimates ignore crowding: a card shows "7 to spare" for a trip with a 97% chance to miss full pay (F3). The "Fastest" tag goes on the wrong option (`routing.ts:865` tags before `planning.ts:59` adds load time). The Board shows "Running normally" when it has no data. | 02, 01 |
+| B | **Decisions aren't legible** | No option shows what you'd clear (pay minus tariff). There's no warning before a losing choice. The default sort hides the best-paying job per minute. The Office redoes engine maths itself (`payOf` with a bare `* 1.2`, `chanceOf`), so the screen and the engine drift apart. | 01, 02 |
+| C | **Live data moves cargo but doesn't shape choices** | Options are the same whether the next train is 1 or 17 minutes away. MBTA predictions are used only for the shipment card's arrival range, on the phone. The server has no predictions for Boston. The free `TripUpdates.pb` feed (no key, no rate limit) would serve the game, the station pages and trip planning from one fetch. | 02, 03, 05 |
+| D | **Service levels and pacing don't create lasting tension** | Priority's surcharge is refunded when it misses, which makes it near-free insurance. With porters maxed, economy fits 91 to 100% of jobs, so the late game becomes "always economy". Over 21 days the fixed strategies score: always priority $39.2k, standard $38.4k, economy $36.6k, and the careful bot $37.1k, so thinking loses. Heavy players reach the top charter on day 15. Money stops mattering by weeks 3 to 6. New York is a re-climb, not a second act. | 04, 02 |
+| E | **The transit side doesn't use what the game already has** | The game's planner (all modes, alerts, replacement buses, last trains) isn't offered to riders. Riders get the subway-only Almanac planner, which routed Harvard → Logan through a suspended Blue Line. Station pages miss line-wide delays, and a status replaces the time. There's no Commuter Rail track number. A new visitor's station link opens the city picker. | 05, 01 |
+
+Plus robustness and scale (backend):
+- One failing stage stops the whole 15-second tick.
+- The `/mbta/*` pass-through shares the live feed's key and has no rate limit.
+- Saves are written serially, about 60 times an hour per active company.
+- The in-memory player cache is never cleared.
+- CI writes to production: about 103 of 106 players are test companies.
+- There is no privacy policy or account deletion.
+
+## 2. Draft plan, in phases
+
+Effort: S = hours, M = a day or two, L = a week or more. The order puts trust and correctness before new features.
+
+### Phase 0: hygiene (all S, low risk)
+1. Point the CI audit and local builds at a non-production server. Remove `localhost` from production CORS. Clean out the test companies (this needs your go-ahead, because it deletes data).
+2. Isolate each tick stage in its own try/catch, and add timeouts to push and pass-through fetches.
+3. Give the pass-through a rate limit and a query-parameter allowlist, and ideally its own MBTA key.
+4. Validate and cap the ticket book and stamps the phone uploads, because they're worth +10% pay.
+5. Re-enable pinch zoom. Make music opt-in: it is 1.7 MB of a 2.6 MB first visit.
+6. Fix the doc drift: 13 places, including the missing MBTA fallback, Priority pricing and the pull interval.
+
+### Phase 1: make the game tell the truth (S to M)
+1. **F1:** a vanished train strands the cargo at its last known stop instead of delivering it.
+2. **F3:** add the rush-hour crowding time to the planner's minutes, so the card and the miss gauge agree.
+3. **F2:** catch-up follows recorded vehicle positions and alerts where the server has them, and marks the rest as estimated.
+4. Assign the "Fastest" and "Safest" tags after load time is added, from the measured miss gauge.
+5. The Board says "No live data" rather than "Running normally" when the feed is missing or stale.
+6. City-scoping bugs: the station milestone counts medals from every city (`progress.ts:201`), and `repTotal` isn't limited to one city (`progress.ts:81`).
+7. Station pages: show alerts for the whole line, show the time plus status, fix "Service by hour" (both directions, ferry piers), and make Long Wharf findable by search.
+
+### Phase 2: make decisions legible (M)
+1. Add one engine function, `quote()`, that returns expected pay, tariff, clear, miss chance and arrival range for each option. The Office uses only this function, and its duplicated maths is deleted.
+2. Each option shows **"clears about $X"** first. Warn before a choice that's expected to lose money.
+3. Add one chart of pay against arrival time, with a dot per option, to replace several written explainers.
+4. Sort the board by pay per minute, or by clear. Put the first takeable job at the top for a new player.
+5. Move route planning off the main thread: lazily per job, or in a Web Worker. This fixes the 1.8 s job open and the 6.4 s Office load on mid-range phones.
+6. Over time, split the 2,320-line Office into one component per tab.
+
+### Phase 3: live data drives choices (M to L) — the heart of what you asked for
+1. **Server fetches `TripUpdates.pb`** every 30 s, with an ETag, keeping only the tracked routes. This one feed powers:
+   - departure lists for every station (for the transit app and the station pages);
+   - live ETAs and cancellations for the engine and for the server's "running late" pushes;
+   - the gaps between trains for the next item.
+2. **Show the live first train on each option**: "Red in 1 min, then a 14-min gap". The same job now plays differently minute to minute.
+3. **Reroute on an alert:** when an alert drops mid-ride, offer to pull the cargo off at the next stop and reroute, at a cost.
+4. **Rework the service levels** (with the balance audit's numbers). Check each change in the simulator, and add a simulation test so pacing can't drift unnoticed.
+   - Replace Priority's flat refund with delay cover priced from the live miss chance. As an interim step, refund half.
+   - Economy waits for a less crowded train (live crowding) and waits 5 minutes instead of 3.
+   - Scale the tariff for small loads, which fixes the VIP and street-job traps.
+5. Later ideas from the engine report's ranked list:
+   - splitting a load across two trains as a hedge;
+   - connection gambles on Commuter Rail and ferry jobs;
+   - a delay replay on delivery ("held 9 min at JFK, for real").
+
+### Phase 4: pacing and retention (M to L)
+1. Require service days played for each charter, from 2 days (Street) to 24 (Rescue). It counts days, never hours, so absent players lose nothing and heavy players can't finish in two weeks.
+2. Scale objective rewards with recent income (about 6% of a day's profit). Add late-tier objectives and one swap a day. Add a weekly "5 of 7 days" breakthrough with no penalty for a missed day.
+3. Make client trust a long track that's never lost, with contracts and story jobs for each client. Don't take trust away for disruptions that begin after a job is accepted.
+4. Give late-game money purpose: branch specialisations and career ranks beyond Chairman. Fill the seasonal gaps (April to July, July to October). Add a welcome-back moment for returning players.
+5. **New York as a real second act:**
+   - depot slots and branch pricing per city;
+   - jobs between the two cities;
+   - at least one mechanic only New York has;
+   - classify MTA alerts properly (today every one is a generic "service change").
+6. Make medals reachable, by extending canvassing or job reach to the outer Commuter Rail stations.
+
+### Phase 5: transit app (M to L, shares Phase 1–3 work)
+1. Transit pages work without starting a company, and deep links open directly.
+2. Station and train pages:
+   - Commuter Rail track, train number and minutes late;
+   - the stops still to come on a train;
+   - bus crowding;
+   - the next morning's first trains;
+   - honest offline messages ("timetable only", not "no departures").
+3. **Trip screen** built on the game's planner, with **"Will I make it?" odds** for each connection from the delay records. It's the same number the game uses, and no competitor offers it. One tap to "carry a shipment on this trip".
+4. Add "My stops" (seeded from passport stamps), nearby stations, and saved-trip push alerts.
+5. Don't build:
+   - address-to-address routing (hand off to Google or Apple Maps);
+   - fares or ticketing;
+   - a home-made predictions engine;
+   - the full bus network;
+   - native widgets.
+
+### Phase 6: scale (do the cheap parts early)
+- **Early, S:**
+  - batch save writes to about 10 an hour per active company, and stop rewriting `last_seen` on every save;
+  - clear idle players from memory;
+  - poll `/live` every 15 s instead of 10, with an ETag and the alerts split out;
+  - back off the save pull when nothing is moving.
+
+  The audit estimates these cut a phone's data use from about 10 to 15 MB an hour to 2 to 5 MB, and the cost at 10k players from about $100 to $15 to 25 a month.
+- **Only when player numbers call for it:** split settlement across several Durable Objects grouped by player, with one small feed object per city.
+- **Privacy:** a privacy policy, account deletion, session expiry and revocation, and a decision on keeping passkey companies.
+
+## 3. Decisions for you
+
+1. **Should the transit pages work for people who never start a company?** (Recommended: yes.)
+2. **On-time target.** The fastest standard route makes full pay 59% of the time at midday and 32% at 8 am, against GAME.md's aim of about 80%. Should we retune the windows to the target, or accept the harder game and update the docs?
+3. **Priority.** Half refund now, then delay cover priced from the live miss chance? Or go straight to the priced cover?
+4. **Days-played gates on charters.** They slow heavy players to about 6 to 8 weeks and leave casual players unchanged. Acceptable?
+5. **New York.** Invest in the second act now, or get Boston right first? (Recommended: Boston first, but fix the alert classification and the city-scoping bugs now.)
+6. **Scale.** How many players do you expect, and what is your MBTA key's rate limit? With about 3 real players today, only the cheap scale fixes are urgent.
+7. **Privacy and retention.** Account deletion, and how long to keep passkey companies.
+8. **Test-company cleanup on the live server.** Do you want them deleted? (This writes to production, so it needs your go-ahead.)
+
+## 4. Suggested first sprint
+
+Phase 0 plus Phase 1, plus items 1–2 of Phase 2 (`quote()` and "clears about $X"). That is roughly a week of focused work. It fixes every finding that makes the game wrong or confusing. It also builds the single quote function that Phase 3's live-data features and the transit app's "Will I make it?" both need. Then Phase 3.1 (server-side TripUpdates), because it unlocks the most features at once.
