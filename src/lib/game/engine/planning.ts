@@ -159,18 +159,20 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 }
 
 /**
- * A job's ways, as its card offers them. "Safest" names the way least likely to miss full pay by the card's own
- * gauge (missChanceOf, with the window and allowance the job gets), so the tag and the gauge agree.
+ * A job's ways, as its card offers them. Every way is found and timed in full first (loads that take more than
+ * one train, the last trains); then the shortlist and its "Safest" tag go by the card's own gauge (missChanceOf,
+ * with the window and allowance the job gets), so what is offered, its tags and its gauge agree. A way all but
+ * sure to miss full pay is offered only when there is nothing better.
  */
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
-	const opts = waysFor(s, ctx, c, alerts, all);
-	if (all || opts.length < 2) return opts;
+	const ways = waysFor(s, ctx, c, alerts, true);
+	if (all || !ways.length) return ways;
 	const conds = conditions(ctx.now, alerts, ctx.city.timezone);
 	const job = forCompany(s, ctx, c);
 	const extra = disruptionAllowance(s, ctx, c, alerts)?.minutes ?? 0;
-	return labelOptions(
-		opts,
-		opts.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
+	return choose(
+		ways,
+		ways.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
 	);
 }
 /** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */

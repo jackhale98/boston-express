@@ -854,17 +854,32 @@ export function tradeoffWords(o: RouteOption, windowMin: number): string {
 	return '';
 }
 
-/** Keep options that no other option beats on every count and that differ from each other in two ways. */
-export function choose(cands: RouteOption[]): RouteOption[] {
+/** A way the card can't recommend: it all but certainly misses full pay. */
+export const HOPELESS = 0.95;
+
+/**
+ * Keep options that no other option beats on every count and that differ from each other in two ways. The
+ * counts are minutes, tariff and safety: with `miss` (the job card's chance of missing full pay, one per
+ * candidate, the figure its gauge shows) safety is that, in the gauge's whole percents, and a way all but sure to
+ * miss full pay is left off while any other is offered. Without it (no job, so no window), the planner's risk.
+ */
+export function choose(cands: RouteOption[], miss?: number[]): RouteOption[] {
+	const raw = new Map(cands.map((c, i) => [c, miss ? miss[i] : c.risk]));
+	const safety = (c: RouteOption) => (miss ? Math.round(raw.get(c)! * 100) / 100 : c.risk);
+	const hopeful = miss ? cands.filter((c) => raw.get(c)! <= HOPELESS) : cands;
+	const pool = hopeful.length ? hopeful : cands;
 	const better = (a: RouteOption, b: RouteOption) =>
-		a.minutes <= b.minutes && a.tariff <= b.tariff && a.risk <= b.risk + 0.005 && (a.minutes < b.minutes || a.tariff < b.tariff || a.risk < b.risk - 0.005);
-	const front = cands.filter((c) => !cands.some((d) => d !== c && better(d, c)));
+		a.minutes <= b.minutes &&
+		a.tariff <= b.tariff &&
+		safety(a) <= safety(b) + 0.005 &&
+		(a.minutes < b.minutes || a.tariff < b.tariff || safety(a) < safety(b) - 0.005);
+	const front = pool.filter((c) => !pool.some((d) => d !== c && better(d, c)));
 	front.sort((a, b) => a.minutes - b.minutes);
 	const distinct = (a: RouteOption, b: RouteOption) =>
-		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(a.risk - b.risk) >= 0.03) >= 2;
+		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(safety(a) - safety(b)) >= 0.03) >= 2;
 	const out: RouteOption[] = [];
 	for (const c of front) if (out.every((x) => distinct(x, c)) && out.length < 4) out.push(c);
-	return labelOptions(out);
+	return labelOptions(out, miss ? out.map((c) => raw.get(c)!) : undefined);
 }
 
 /**

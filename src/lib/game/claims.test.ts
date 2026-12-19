@@ -24,7 +24,7 @@ import {
 import { hoistMinutes, payFloor, PRIORITY_MIN, PRIORITY_SHARE, refundShare } from './engine/tuning';
 import { forCompany, maybeComplete } from './engine/movement';
 import { tierIndex, trustBonus } from './meta';
-import { buildGraph } from './routing';
+import { buildGraph, type RouteOption } from './routing';
 
 // Line A runs s1-s2-s3-s4; line B runs s3-s5-s6. A job from s1 to s6 rides A, changes at s3, rides B.
 function toyNet(): Network {
@@ -99,7 +99,9 @@ function company(over: Partial<GameState['upgrades']> = {}): GameState {
 }
 function take(s: GameState, c: Contract, opts: { now?: number; alerts?: AlertView[]; service?: string } = {}) {
 	const now = opts.now ?? T0;
-	const o = optionsForContract(s, ctx(now), c, opts.alerts ?? []).find((x) => (x.service ?? 'standard') === (opts.service ?? 'standard'))!;
+	const svc = (x: RouteOption) => (x.service ?? 'standard') === (opts.service ?? 'standard');
+	// The card leaves off a way all but sure to miss full pay; these claims are about the engine, so any way will do.
+	const o = optionsForContract(s, ctx(now), c, opts.alerts ?? []).find(svc) ?? optionsForContract(s, ctx(now), c, opts.alerts ?? [], true).find(svc)!;
 	expect(o, `an option for ${c.kind}`).toBeTruthy();
 	return settle(s, { type: 'accept', contract: c, option: o, alerts: opts.alerts ?? [] }, ctx(now));
 }
