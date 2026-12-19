@@ -2,6 +2,87 @@
 import { type CargoKind, type UpgradeKey, homeOf, homeTier, unlocked } from '../meta.ts';
 import type { GameState, Upgrades } from './types.ts';
 
+// ---------- which balance ----------
+
+/**
+ * The balance the game plays.
+ * - 1: the rules as first shipped. Tariffs by distance and mode, windows from the timetable's best time and
+ *   each company's porters, priority's surcharge paid back on any miss, the first upgrade prices.
+ * - 2: the class rate and what comes with it (audit/07, and the owner's decisions in audit/00 section 3):
+ *   - a tariff is a share of what the job pays on time, by the way it goes and the hour (CLASS_RATE);
+ *   - priority sells certainty: quicker changes, a railroad or boat held for it, room on packed trains, and its
+ *     surcharge back only for trouble that began after the job was taken;
+ *   - economy skips packed trains and has a cut-off for railroads and boats;
+ *   - deadlines are set from the timetable when a job is posted, the same for every company (WINDOW_Q);
+ *   - the upgrade prices that go with them (UPGRADE_PRICES).
+ *
+ * The phone, the Dispatcher and the simulator all read this one value, so the new balance ships by changing it
+ * here. It is mutable only so the simulator and the balance test can play both from the same code: nothing in
+ * the game writes it.
+ */
+export const BALANCE = { rules: 1 as 1 | 2 };
+/** Is the second balance in play: the class rate, the service rules and deadlines set when a job is posted? */
+export const classRates = () => BALANCE.rules >= 2;
+
+/**
+ * The class rate (BALANCE 2): what a way costs, as a share of the job's value. Freight was classed by its value
+ * in the 1890s ("what the traffic will bear"), so dearer goods pay more to ship.
+ *
+ * tariff = share × value × route index × service, where the value is the job's base pay on time before any
+ * company's own bonuses (jobValue in pay.ts). The route index prices the way the freight goes: for each leg a
+ * charge to board and one per km of track ridden (a little more on a dependable line), more on the trains at
+ * rush hour, plus a charge per change; all over what a direct trip of the job's own distance is reckoned at
+ * (1 + `perJobKm` × its km). A direct subway trip scores about 1, the bus about half that, Commuter Rail about
+ * 1.1 on a mainline haul and 1.5 to 2 in town. Charters take 6% a level off their line; a reroute pays
+ * `reroute` of the class rate of the new legs.
+ */
+export const CLASS_RATE = {
+	share: 0.25,
+	service: { economy: 0.5, standard: 1, priority: 1.2 } as Record<string, number>,
+	/** Per mode: to board, per km, and at rush hour. New York's railroads and ferries price as Boston's; the Staten Island Ferry is free in life, so cheapest of all. */
+	modes: {
+		subway: { board: 0.8, perKm: 1.0, peak: 1.2 },
+		light: { board: 0.5, perKm: 0.7, peak: 1.2 },
+		mattapan: { board: 0.4, perKm: 0.45, peak: 1 },
+		commuter: { board: 3.0, perKm: 1.1, peak: 1.2 },
+		ferry: { board: 1.5, perKm: 0.35, peak: 1 },
+		islandFerry: { board: 0.5, perKm: 0.2, peak: 1 },
+		bus: { board: 0.3, perKm: 0.45, peak: 1 },
+		cart: { board: 0.6, perKm: 1.5, peak: 1 }
+	} as Record<string, { board: number; perKm: number; peak: number }>,
+	change: 0.3,
+	perJobKm: 1.15,
+	reroute: 0.5
+};
+
+/** BALANCE 2: economy won't board a train fuller than `pct` where its cars say; where they don't, it passes up this share of the trains (by a fixed draw per train), at rush and off-peak. Railroads and boats go by the cut-off instead. */
+export const ECONOMY_CROWD = { pct: 60, rush: 0.5, offPeak: 0.1 };
+/** BALANCE 2: economy freight for a railroad or a boat must be on the platform this many minutes before it leaves. */
+export const ECONOMY_CUTOFF = 12;
+/** BALANCE 2: a railroad or boat is held this many minutes for priority freight. */
+export const PRIORITY_HOLD = 3;
+/** BALANCE 2: priority's change of trains takes half the porters' time, never under half a minute. */
+export const priorityChange = (handling: number) => Math.max(0.5, handling / 2);
+
+/**
+ * BALANCE 2: a job's deadline, set when it is posted and the same for every company: this quantile of its
+ * door-to-door minutes by the timetable (and the lines' published records) for a reference company (porters at
+ * level 2, so 3-minute changes and 16 crates a train; standard service). Tight kinds get less, bulky ones more.
+ * The company's own spare over the reference's middle time is then widened by cold storage (perishables and VIP,
+ * a quarter a level) and a client's trust (a fifth, at 6 or more).
+ */
+export const WINDOW_Q = {
+	tight: 0.65,
+	normal: 0.75,
+	generous: 0.85,
+	tightKinds: ['vip', 'perishables', 'newspapers', 'programmes'],
+	generousKinds: ['bulk', 'mainline', 'harbor', 'mail'],
+	coldSpare: 0.25,
+	trustSpare: 1.2,
+	/** The reference company's porters. */
+	porters: 2
+};
+
 // ---------- tuning ----------
 
 export const CARGO: Record<
@@ -67,7 +148,13 @@ export const UPGRADES: Record<UpgradeKey, { name: string; base: number; max: num
 		max: 3,
 		blurb: (l) => (l ? `Heavy freight can be handled where an elevator is out, taking ${hoistMinutes(l)} extra minutes` : 'Heavy freight needs working elevators')
 	},
-	cold: { name: 'Cold storage', base: 110, max: 4, blurb: (l) => `Perishable and VIP windows ${Math.round(l * 20)}% longer` },
+	cold: {
+		name: 'Cold storage',
+		base: 110,
+		max: 4,
+		blurb: (l) =>
+			classRates() ? `Perishable and VIP deadlines leave ${Math.round(l * WINDOW_Q.coldSpare * 100)}% more time to spare` : `Perishable and VIP windows ${Math.round(l * 20)}% longer`
+	},
 	charters: {
 		name: 'Charters',
 		base: 180,
@@ -93,10 +180,29 @@ export const crackShare = (porters: number) => Math.max(0.04, 0.12 - 0.015 * por
  */
 export const crackChance = (porters: number, service?: string) =>
 	Math.min(0.6, Math.max(0.06, 0.3 - 0.04 * porters) * (service === 'priority' ? 0.5 : service === 'economy' ? 1.3 : 1));
-/** Each level compounds 25% on the last, times the level number, so late levels are a real goal. */
-export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl));
+/**
+ * What the next level of an improvement costs. The first balance: each level compounds 25% on the last, times the
+ * level number, so late levels are a real goal. The second: the price table (UPGRADE_PRICES).
+ */
+export const upgradeCost = (k: UpgradeKey, lvl: number) =>
+	classRates() ? UPGRADE_PRICES[k][Math.min(lvl, UPGRADE_PRICES[k].length - 1)] : Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl));
 /** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */
 export const UPGRADE_PRICE = 1.2;
+/**
+ * BALANCE 2: each level's price, level 1 first. Set so a level costs about one to two days of what a company
+ * earns at the charter that opens it (with class-rate tariffs), so the shop runs out about when the charter
+ * ladder does rather than in the first week.
+ */
+export const UPGRADE_PRICES: Record<UpgradeKey, number[]> = {
+	porters: [72, 180, 338, 563, 879, 1318],
+	depot: [132, 330, 619, 1031, 1611],
+	telegraph: [96, 240, 450, 750, 1172],
+	insurance: [108, 270, 506],
+	wagons: [180, 450, 844, 1406],
+	hoist: [156, 390, 731],
+	cold: [132, 330, 619, 1031],
+	charters: [216, 540, 1013, 1688, 2637]
+};
 export const mailSlots = (s: GameState) => (unlocked(homeOf(s), homeTier(s), 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
 

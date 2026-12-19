@@ -4,9 +4,9 @@
 // for less); the app loads them and works out, for a route and a job's spare minutes, the chance of missing
 // full pay. Pure functions: the Dispatcher, the app and the tests all run this file.
 import { BANDS, bandAt, headway, measured, routeSchedule, runMinutes, zoneOf } from '../schedule.ts';
-import type { Leg, RouteOption } from './routing.ts';
-import { legRouteIds, legTiming, reliability, SNOW_SLOW, WALK } from './routing.ts';
-import { ECONOMY_WAIT } from './engine/tuning.ts';
+import type { Leg, RouteOption, Service } from './routing.ts';
+import { boardTiming, doorMinutes, economySkips, legRouteIds, legTiming, reliability, SNOW_SLOW, WALK } from './routing.ts';
+import { classRates } from './engine/tuning.ts';
 
 /** Run time against the timetable's (1 = on time): the upper edge of each bin; the last bin is anything over. */
 export const RUN_EDGES = [0.85, 0.95, 1.02, 1.08, 1.15, 1.25, 1.4, 1.6, 1.9, 2.4];
@@ -156,7 +156,8 @@ function rng(seed: number) {
 	return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
-function histFor(routeId: string, dir: number, kind: 'run' | 'gap', band: number): number[] | null {
+function histFor(routeId: string, dir: number, kind: 'run' | 'gap', band: number, measuredToo = true): number[] | null {
+	if (!measuredToo) return null;
 	const e = table?.r[`${routeId}|${dir}`]?.[kind];
 	if (!e) return null;
 	const row = e[band];
@@ -207,6 +208,8 @@ export interface ChanceOptions {
 	handling: number;
 	/** Economy waits its turn before boarding and at every change. */
 	economy?: boolean;
+	/** The service, where more than economy or not matters (the second balance's rules for each; see boardTiming). */
+	service?: Service;
 	snow?: boolean;
 	/** Lines with delays reported now: they count as running a quarter slow. */
 	delayed?: Set<string>;
@@ -214,28 +217,37 @@ export interface ChanceOptions {
 	crates?: number;
 	space?: (l: Leg) => number;
 	samples?: number;
+	/** False: by the timetable and the lines' published records only, never the measured histograms (a job's posted deadline, the same for everyone whatever the app has loaded). */
+	measured?: boolean;
+	/** Start each play-out at a moment drawn evenly over this many minutes from `at`: cargo turning up at any time in that spell. */
+	spread?: number;
 }
 
 /** How many trains it takes to carry a load on a leg, by what goes aboard one. */
 export const trainloads = (crates: number, space: number) => Math.max(1, Math.ceil(crates / Math.max(1, space)));
 
 /**
- * The chance a route runs more than `spare` minutes over its estimate (so misses full pay), by playing it
- * out many times: each wait drawn from how far apart that line's trains really come then (a rider is likelier
- * to arrive in a long gap than a short one), each ride from how long its trips really take; a railroad or
- * boat waits for its actual next train, so a late connection costs the wait for the one after. Lines without
- * enough measured trips yet use their published on-time records.
+ * A way played out many times: door-to-door minutes from `at`, sorted. Each wait is drawn from how far apart that
+ * line's trains really come then (a rider is likelier to arrive in a long gap than a short one), each ride from
+ * how long its trips really take; a railroad or boat waits for its actual next train, so a late connection costs
+ * the wait for the one after. Lines without enough measured trips yet use their published on-time records.
+ * The service's own rules count as the engine plays them: economy's turn at the door (and, under the second
+ * balance, its cut-off for railroads and boats and the trains it passes up as too full), priority's held
+ * connection.
  */
-export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: number, c: ChanceOptions): number {
+export function tripSamples(o: Pick<RouteOption, 'legs'>, c: ChanceOptions, seed: number): number[] {
 	const n = c.samples ?? 300;
-	const r = rng(o.legs.reduce((h, l) => h * 31 + l.from.length * 7 + l.to.length + l.routeId.length, 17) + Math.floor(spare));
-	let late = 0;
+	const r = rng(seed);
+	const service: Service | undefined = c.service ?? (c.economy ? 'economy' : undefined);
+	const measuredToo = c.measured !== false;
+	const out: number[] = [];
 	for (let k = 0; k < n; k++) {
-		let t = c.at;
+		const start = c.at + (c.spread ? r() * c.spread * 60_000 : 0);
+		let t = start;
 		for (let i = 0; i < o.legs.length; i++) {
 			const l = o.legs[i];
 			// Changes take the porters' time; economy also waits its turn, before boarding and at every change.
-			t += ((i > 0 ? c.handling : 0) + (c.economy ? ECONOMY_WAIT : 0)) * 60_000;
+			t += ((i > 0 ? c.handling : 0) + doorMinutes(l, service)) * 60_000;
 			if (l.routeId === WALK) {
 				t += l.minutes * (c.snow ? 1 + SNOW_SLOW.walk : 1) * 60_000;
 				continue;
@@ -243,34 +255,57 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 			const id = l.routeId;
 			const band = bandAt(t, zoneOf(id));
 			const dir = l.accept[0]?.direction ?? 0;
-			const timing = legTiming(l, t);
+			// A railroad held for priority, by the timetable; anything else by its own next train or how often it comes.
+			const timing = classRates() && service === 'priority' ? boardTiming(l, t, service) : legTiming(l, t);
 			const h = legHeadway(l, band, t);
 			let wait = timing.wait;
-			if (h !== null && h < 30) {
+			const frequent = h !== null && h < 30;
+			const gaps = frequent ? histFor(id, dir, 'gap', band, measuredToo) : null;
+			const gap = () => (gaps ? draw(gaps, GAP_EDGES, r, (m) => m) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8);
+			if (frequent) {
 				// Frequent service: the wait is the rest of whatever gap the cargo lands in.
-				const gaps = histFor(id, dir, 'gap', band);
-				const g = gaps ? draw(gaps, GAP_EDGES, r, (m) => m) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8;
 				// Packed trains don't leave cargo that fits behind: the engine boards it on the first that comes. A packed
 				// train takes less of it (the space the caller passes), and the rest waits for the next, below.
-				wait = r() * g * h;
+				const g = gap();
+				wait = r() * g * h!;
+				// Economy, under the second balance: each train too full for it goes by, and it waits the next gap.
+				const skip = service === 'economy' ? economySkips(l, t) : 0;
+				for (let guard = 0; skip > 0 && guard < 12 && r() < skip; guard++) wait += gap() * h!;
 			}
 			// A load too big for one train: the last of it goes on a later one, a full spacing (or more) behind.
 			const loads = c.crates && c.space ? trainloads(c.crates, c.space(l)) : 1;
 			for (let k = 1; k < loads; k++) {
-				const gaps = h !== null && h < 30 ? histFor(id, dir, 'gap', band) : null;
 				wait += (h ?? 10) * (gaps ? draw(gaps, GAP_EDGES, r) : 1);
 			}
-			const runs = histFor(id, dir, 'run', band);
+			const runs = histFor(id, dir, 'run', band, measuredToo);
 			// The estimate already runs at the line's usual measured pace: draw around that, not on top of it.
 			let ratio = runs ? draw(runs, RUN_EDGES, r) / measured(id, band) : fallbackRun(id, r);
 			if (c.delayed?.has(id)) ratio *= 1.25;
 			if (c.snow) ratio *= 1 + SNOW_SLOW[l.mode];
 			t += (wait + timing.ride * ratio) * 60_000;
 		}
-		if ((t - c.at) / 60_000 > o.minutes + spare) late++;
+		out.push((t - start) / 60_000);
 	}
-	return late / n;
+	return out.sort((a, b) => a - b);
 }
+
+/** The seed a way's gauge draws from: the same way and spare give the same chance from one look to the next. */
+const seedOf = (legs: Leg[], spare: number) => legs.reduce((h, l) => h * 31 + l.from.length * 7 + l.to.length + l.routeId.length, 17) + Math.floor(spare);
+
+/**
+ * The chance a route runs more than `spare` minutes over its estimate (so misses full pay), from its play-outs
+ * (tripSamples).
+ */
+export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: number, c: ChanceOptions): number {
+	const xs = tripSamples(o, c, seedOf(o.legs, spare));
+	const limit = o.minutes + spare;
+	let late = 0;
+	for (const x of xs) if (x > limit) late++;
+	return late / xs.length;
+}
+
+/** A sorted sample's q-quantile. */
+export const quantile = (xs: ArrayLike<number>, q: number) => xs[Math.min(xs.length - 1, Math.max(0, Math.floor(xs.length * q)))];
 
 /** Words for a chance of missing full pay, and its level for colour (0 low, 1 some, 2 high). */
 export function chanceWords(p: number): { text: string; level: 0 | 1 | 2 } {

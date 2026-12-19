@@ -22,6 +22,8 @@ export interface Contract {
 	km: number;
 	bestMin: number;
 	windowMin: number;
+	/** Second balance: the reference company's middle time for the trip when the job was posted; the spare cold storage and trust widen is the window over this. */
+	refMin?: number;
 	rate: number;
 	client?: string;
 	hours?: [number, number]; // Boston hours when it can be taken, e.g. [5, 10]
@@ -65,6 +67,8 @@ export interface BookingOffer {
 	crates: number;
 	bestMin: number;
 	windowMin: number;
+	/** Second balance: the reference company's middle time for a load (Contract.refMin). */
+	refMin?: number;
 	rate: number;
 	/** Days from signing to deliver every load. */
 	days: number;
@@ -124,8 +128,16 @@ export interface Shipment {
 	contract: Contract;
 	acceptedAt: number;
 	tariff: number;
-	/** Priority loading's surcharge, paid back if the delivery misses full pay. */
+	/** Priority loading's surcharge, paid back if the delivery misses full pay (priorityBack: for shipments with `known`, only through fresh trouble). */
 	guarantee?: number;
+	/**
+	 * Second balance, priority loading: the alerts in force on its way when it was taken (their ids). Trouble from
+	 * any other alert that touches its way later marks it `fresh`, and only then does a late delivery get the
+	 * surcharge back. Absent on shipments taken under the first balance, which keep its rule: back on any miss.
+	 */
+	known?: string[];
+	/** Trouble that began after it was taken touched its way (see `known`). */
+	fresh?: true;
 	window: number; // full-pay window after upgrades and conditions
 	/** Minutes added to the window for trouble already on the lines when it was taken. */
 	allowance?: number;

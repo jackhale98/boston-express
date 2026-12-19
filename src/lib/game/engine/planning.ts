@@ -3,12 +3,12 @@ import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, combine, conditions, modesFor, tierIn, withTier } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule, zoneOf, zoneOfCity } from '../../schedule.ts';
-import { PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
+import { type Leg, type PlanOptions, type RouteOption, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceHandling, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { missChance } from '../delays.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, forCompany, graphFor, trainSpace, weatherOf, windowFor } from './movement.ts';
-import { handlingMinutes, NO_UPGRADES } from './tuning.ts';
-import { basePay } from './pay.ts';
+import { classRates, handlingMinutes, NO_UPGRADES } from './tuning.ts';
+import { basePay, jobValue } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
 // ---------- planning helpers used by the UI ----------
@@ -23,14 +23,15 @@ export function routeOptionsFor(
 	via?: string,
 	all = false,
 	pay?: number,
-	crates?: number
+	crates?: number,
+	job?: { value: number; km: number }
 ): RouteOption[] {
 	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, kind);
 	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
 	// with no hoist) has no route: offering one would only strand it at the door.
 	if (noHandling.has(from)) return [];
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
-	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean; pay?: number; crates?: number } = {
+	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean; pay?: number; crates?: number; value?: number; km?: number } = {
 		avoidRoutes,
 		avoidStops,
 		avoidEnds,
@@ -44,7 +45,9 @@ export function routeOptionsFor(
 		weather: weatherOf(ctx.now, alerts),
 		all,
 		pay,
-		crates
+		crates,
+		// The class rate (second balance): priced from the job's value and distance.
+		...(job ? { value: job.value, km: job.km } : {})
 	};
 	const shortlist = (x: RouteOption[]) => (all ? x : choose(x));
 	const g = graphFor(s, ctx);
@@ -125,7 +128,16 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 	const a = plan(ctx.net, g, c.from, c.via ?? c.to, o);
 	const b = c.via ? plan(ctx.net, g, c.via, c.to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== c.via)) }) : [];
 	if (!a || !b) return null;
-	const opt = makeOption(ctx.net, [...a, ...b], { ...o, at: o2.midday ? undefined : ctx.now, charterLine: s.charterLine, charterLevel: s.upgrades.charters, service: 'standard', weather: weatherOf(ctx.now, alerts) });
+	const opt = makeOption(ctx.net, [...a, ...b], {
+		...o,
+		at: o2.midday ? undefined : ctx.now,
+		charterLine: s.charterLine,
+		charterLevel: s.upgrades.charters,
+		service: 'standard',
+		weather: weatherOf(ctx.now, alerts),
+		value: jobValue(c),
+		km: c.km
+	});
 	return { minutes: opt.minutes, tariff: opt.tariff };
 }
 
@@ -153,7 +165,9 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 		weather: weatherOf(ctx.now, alerts),
 		service,
 		pay: jobPay(s, ctx, c),
-		crates: c.crates
+		crates: c.crates,
+		value: jobValue(c),
+		km: c.km
 	});
 	return withLastCall(withLoads(s, ctx, [opt], c.crates), ctx.now, ctx.city, handling)[0];
 }
@@ -177,7 +191,7 @@ export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: 
 }
 /** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */
 const waysFor = (s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) =>
-	routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all, jobPay(s, ctx, c), c.crates);
+	routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all, jobPay(s, ctx, c), c.crates, { value: jobValue(c), km: c.km });
 
 /**
  * The job card's gauge: the chance a way misses full pay with `spare` minutes in hand, from how the lines
@@ -200,8 +214,9 @@ export function missChanceOf(
 	const capacityMul = combine(conds).capacityMul;
 	const p = missChance(o, spare, {
 		at: now,
-		handling: o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling,
+		handling: serviceHandling(handling, o.service),
 		economy: o.service === 'economy',
+		service: o.service,
 		snow: conds.some((x) => x.id === 'snow'),
 		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
 		...(crates ? { crates, space: (l: Leg) => trainSpace(co, l, o.service, capacityMul) } : {})
@@ -210,9 +225,10 @@ export function missChanceOf(
 }
 
 /**
- * A job's full pay before the company's own bonuses: what priority loading is priced by. Kept on this bare figure on
- * purpose, though the board shows what is really paid (quotedPay, about a quarter more for a late company): pricing
- * priority on that would make it dearer, a change of balance, not of honesty.
+ * A job's full pay before the company's own bonuses: what priority loading is priced by under the first balance.
+ * Kept on this bare figure on purpose, though the board shows what is really paid (quotedPay, about a quarter more
+ * for a late company): pricing priority on that would make it dearer, a change of balance, not of honesty. (The
+ * second balance prices every service from jobValue.)
  */
 export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(forCompany(s, ctx, c), ctx.city, Math.max(0, tierIn(s, ctx.city)));
 
@@ -239,9 +255,10 @@ export interface Allowance {
  */
 export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): Allowance | null {
 	if (c.rescue || c.carry) return null;
-	// The hour: the quickest trip now against the same at a weekday midday, both without trouble.
-	const now = quickTrip(s, ctx, c, []);
-	const midday = quickTrip(s, ctx, c, [], { midday: true });
+	// The hour: the quickest trip now against the same at a weekday midday, both without trouble. Under the second
+	// balance a deadline is set by the timetable when the job is posted, so only trouble already announced counts.
+	const now = classRates() ? null : quickTrip(s, ctx, c, []);
+	const midday = classRates() ? null : quickTrip(s, ctx, c, [], { midday: true });
 	const hour = now && midday ? Math.max(0, Math.round(now.minutes - midday.minutes)) : 0;
 	let trouble = 0;
 	let lines: string[] = [];
@@ -339,7 +356,7 @@ export function withLastCall(opts: RouteOption[], now: number, city?: { allNight
 		const timed = o.legs.some((l) => routeSchedule(l.routeId));
 		const old = timed ? null : lastCall(now, o.minutes, city);
 		// Either way, minutesLeft is the time in hand at the tightest connection.
-		const call = timed ? lastTrains(o.legs, o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling, now, o.service === 'economy') : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
+		const call = timed ? lastTrains(o.legs, serviceHandling(handling, o.service), now, o.service) : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
 		if (!call) continue;
 		o.lastCall = call;
 		o.risk = call.status === 'miss' ? Math.max(o.risk, 0.9) : Math.min(0.95, o.risk + 0.25);

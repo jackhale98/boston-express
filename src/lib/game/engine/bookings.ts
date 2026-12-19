@@ -28,6 +28,7 @@ export function bookingLoad(o: BookingOffer, n: number, day: string, signed: str
 		km: o.km,
 		bestMin: o.bestMin,
 		windowMin: o.windowMin,
+		...(o.refMin !== undefined ? { refMin: o.refMin } : {}),
 		rate: o.rate,
 		client: o.client,
 		booking: o.id
