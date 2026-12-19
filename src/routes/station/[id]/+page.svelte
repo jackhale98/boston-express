@@ -488,6 +488,23 @@
 	.where {
 		margin: -6px 0 10px;
 	}
+	/* Zoomed in, the times go under the destination instead of squeezing it to a letter a line. */
+	@media (max-width: 340px) {
+		.deps tr {
+			display: grid;
+			grid-template-columns: 2.6em minmax(0, 1fr);
+			border-bottom: 1px solid var(--rule);
+		}
+		.deps td {
+			border-bottom: 0;
+		}
+		.deps td:nth-child(3) {
+			width: auto;
+			grid-column: 2;
+			padding-top: 0;
+			text-align: left;
+		}
+	}
 	/* What the MBTA says about the next train, under its time: secondary, never in its place. */
 	.status {
 		display: block;
@@ -511,10 +528,16 @@
 	}
 	.alerts li {
 		display: flex;
-		gap: 10px;
+		flex-wrap: wrap;
+		gap: 4px 10px;
 		align-items: baseline;
 		padding: 8px 0;
 		border-bottom: 1px solid var(--rule);
+	}
+	.alerts li > span:last-child {
+		flex: 1 1 10em;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.alerts .chips {
 		display: inline-flex;

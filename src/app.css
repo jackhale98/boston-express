@@ -244,3 +244,9 @@ select,
 textarea {
 	font-size: max(16px, 1em);
 }
+
+/* A chart's "Show as a table": zoomed in, a table wider than the screen scrolls sideways on its own, not the page. */
+figure details {
+	max-width: 100%;
+	overflow-x: auto;
+}

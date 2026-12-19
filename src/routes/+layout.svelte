@@ -349,4 +349,16 @@
 		border-top-color: var(--brass);
 		background: var(--slate-2);
 	}
+	/* Zoomed in (or a very narrow screen), five labels no longer fit across: two rows, in the same height. */
+	@media (max-width: 340px) {
+		.tabs {
+			grid-template-columns: repeat(3, 1fr);
+		}
+		.tabs a {
+			border-top-width: 3px;
+		}
+		.tabs a:nth-child(4) {
+			border-left: 0;
+		}
+	}
 </style>

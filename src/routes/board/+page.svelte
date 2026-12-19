@@ -232,18 +232,20 @@
 	.pad {
 		padding: 16px;
 	}
+	/* One row of tabs across a phone; zoomed in, they wrap onto a second row rather than run off the side. */
 	.sections {
 		position: sticky;
 		top: 0;
 		z-index: 10;
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: 1fr;
+		display: flex;
+		flex-wrap: wrap;
 		background: var(--paper);
 		border-bottom: 2px solid var(--ink);
 	}
 	.sections button {
-		padding: 12px 4px 10px;
+		flex: 1 1 0;
+		min-width: max-content;
+		padding: 12px 6px 10px;
 		border: 0;
 		border-bottom: 4px solid transparent;
 		background: transparent;
@@ -303,6 +305,20 @@
 		font-family: var(--display);
 		font-weight: 700;
 	}
+	/* Zoomed in, how a line is running goes under its name instead of squeezing it to a letter a line. */
+	@media (max-width: 340px) {
+		.health li {
+			grid-template-columns: 2.8em minmax(0, 1fr);
+			row-gap: 2px;
+		}
+		.state {
+			grid-column: 2;
+			flex-flow: row wrap;
+			align-items: baseline;
+			column-gap: 8px;
+			text-align: left;
+		}
+	}
 	h2.first {
 		margin-top: 0.2em;
 	}
@@ -317,6 +333,14 @@
 		align-items: baseline;
 		padding: 8px 0;
 		border-bottom: 1px solid var(--rule);
+	}
+	.alerts li > span:last-child {
+		flex: 1 1 10em;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.alerts li {
+		flex-wrap: wrap;
 	}
 	.alerts li.stack {
 		flex-direction: column;
