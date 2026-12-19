@@ -58,7 +58,6 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 ### Needs the owner
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
-  - delay cover bundled with Priority or sold separately;
   - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
@@ -243,10 +242,17 @@ The game is the product, and the transit pages sit beside it. Nothing that exist
   - through trouble again: 5 days.
 
   Probation on new cargo is one job at a time until on-time deliveries on 3 days. Current holdings are kept, and good days are filled in from each save's history.
+- **Priority and insurance:**
+  - Priority buys certainty through how the cargo moves: half the change time, Commuter Rail and ferry connections held 3 minutes, boarding even packed trains, double space. Its price is 1.2× the tariff.
+  - The card shows on-time chance by service side by side.
+  - The surcharge comes back only if the shipment is late because of a disruption that began after the job was accepted.
+  - There is no per-job delay cover (this drops `07`'s priced cover). The Insurance upgrade stays the safety net for every service, repriced in the upgrade retune.
+  - The simulator must show always choosing Priority about 5% below careful play.
+- **Order of the balance work:** estimate fixes, then gates, then tariffs and service rules behind a switch, then simulator runs, then the upgrade retune. The last two ship together.
 - **Music:** a note button in the top bar. Turned on with a tap, it plays with the iPhone's ringer off; music left on from an earlier visit starts in ambient mode.
 
 **Still open:**
-1. Priority: half refund as an interim step, or wait for the priced cover? It depends on `07-estimates-tariffs.md`.
+1. ✅ Priority: decided (see above).
 2. Scale: how many players do you expect, and what is your MBTA key's rate limit?
 3. Privacy and retention: account deletion, and how long to keep passkey companies.
 4. ✅ Test companies: left to the daily sweep (companies tried for under a day and idle for two weeks are deleted), as the owner chose.
