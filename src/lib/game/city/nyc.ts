@@ -27,6 +27,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'cartage',
 			name: 'City cartage',
+			blurb: 'Parcels, newspapers and theatre programmes by subway',
 			rule: 'Parcels on the subway, plus morning papers from Newspaper Row and evening programmes for the Broadway houses, which only run at those hours. The trains never stop for the night, so neither do you.',
 			need: {},
 			kinds: ['parcels', 'newspapers', 'programmes'],
@@ -35,6 +36,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'heavy',
 			name: 'Heavy freight',
+			blurb: 'Heavy goods, glass and bulk',
 			rule: 'Heavy goods need a working elevator wherever they are loaded or change trains. Fragile glass cracks a little at every change. Bulk needs several trains.',
 			need: { deliveries: 8 },
 			kinds: ['heavy', 'fragile', 'bulk'],
@@ -43,6 +45,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'perishables',
 			name: 'Perishables',
+			blurb: 'Fish, flowers, VIP express, two-stop parcels and branch offices',
 			rule: 'Fish from Fulton Market and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way. Branch offices open.',
 			need: { deliveries: 25, onTime: 16 },
 			kinds: ['perishables', 'vip', 'multidrop'],
@@ -52,6 +55,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'trunk',
 			name: 'Railroads',
+			blurb: 'Long hauls on the LIRR and Metro-North',
 			rule: 'The Long Island Rail Road and Metro-North take your freight out to the suburbs: long hauls from Penn Station, Grand Central and Jamaica, fast once moving but with trains far apart. And take a charter on one line and its tariff drops.',
 			need: { deliveries: 60, repTotal: 40 },
 			kinds: ['mainline'],
@@ -61,6 +65,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'harbor',
 			name: 'Harbor',
+			blurb: 'NYC Ferry and the Staten Island Ferry',
 			rule: 'NYC Ferry boats up the East River, out to the Rockaways and across to Staten Island, and the Staten Island Ferry from Whitehall. Slow and cheap, and a boat holds over twice what a train does. Boats keep a timetable; landings no train reaches post harbor freight.',
 			need: { deliveries: 100, lines: 10 },
 			kinds: ['harbor'],
@@ -70,6 +75,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'mail',
 			name: 'Mail routes',
+			blurb: 'Standing mail routes that pay while you’re away',
 			rule: 'Sign standing routes for the General Post Office that run every few hours, day and night, and pay while you are away.',
 			need: { deliveries: 220, lines: 14, onTime: 170 },
 			kinds: ['mail'],
@@ -79,6 +85,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'rules',
 			name: 'Dispatcher rules',
+			blurb: 'Standing orders, and offices in other cities',
 			rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: Boston, say.',
 			need: { deliveries: 330, mailRuns: 25, medals: 1 },
 			kinds: [],
@@ -88,6 +95,7 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'rescue',
 			name: 'Rescue division',
+			blurb: 'First call on rescue jobs, at 2.2 times the rate',
 			rule: 'First call on rescue jobs when a line breaks down. They pay 2.2 times the usual rate.',
 			need: { deliveries: 460, rescues: 3, medals: 3 },
 			kinds: [],

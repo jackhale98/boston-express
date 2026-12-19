@@ -26,6 +26,8 @@ export interface Tier {
 	name: string;
 	/** The rule this charter teaches, in a sentence or two: shown when it arrives. */
 	rule: string;
+	/** What it brings, in a few words, for the list of charters (the rule is a tap away). */
+	blurb?: string;
 	/** What the company must have done for this charter; each charter needs the one before it too. */
 	need: Partial<Progress>;
 	kinds: CargoKind[];

@@ -973,8 +973,11 @@
 						<details>
 							<summary>
 								<span class="t-mark" aria-hidden="true"></span>
-								<b>{t.name}</b>
-								{#if done && i === tier}<span class="small muted">held</span>{/if}
+								<span class="t-text">
+									<b>{t.name}</b>{#if done && i === tier}<span class="small muted"> held</span>{/if}
+									{#if t.blurb}<span class="small muted t-blurb">{t.blurb}</span>{/if}
+								</span>
+								<span class="more" aria-hidden="true"></span>
 							</summary>
 							<p class="small">{t.rule}</p>
 						</details>
@@ -1034,6 +1037,7 @@
 						<summary>
 							<b>{u.name}</b>
 							<span class="pips" aria-label="Level {lvl} of {u.max}">{#each Array(u.max) as _, i (i)}<span class:on={i < lvl}></span>{/each}</span>
+							<span class="more" aria-hidden="true"></span>
 						</summary>
 						{#if lockedAt > homeTier}
 							<p class="small">{u.blurb(1)}.</p>
@@ -1120,7 +1124,7 @@
 							{#if l.won}
 								<span class="medal" aria-hidden="true"></span>
 							{:else}
-								<span class="small num m-left">{l.have}/{l.stations.length}<span class="muted"> ${medalReward(l.stations.length)}</span></span>
+								<span class="small num m-left">{l.have}/{l.stations.length}<span class="muted m-pay">${medalReward(l.stations.length)}</span></span>
 							{/if}
 						</li>
 					{/each}
@@ -1668,6 +1672,12 @@
 		height: 10px;
 	}
 	.m-left {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+	}
+	.m-pay {
+		min-width: 3em;
 		text-align: right;
 	}
 	/* A won medal: a brass diamond. */
@@ -1762,6 +1772,7 @@
 	.u-what summary {
 		display: flex;
 		align-items: center;
+		min-height: 32px;
 		gap: 8px;
 		cursor: pointer;
 		list-style: none;
@@ -1773,6 +1784,31 @@
 	.tiers details p,
 	.u-what p {
 		margin: 4px 0 0;
+	}
+	.t-text {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+	}
+	/* A small chevron: these rows open on a tap, and turn it when open. */
+	.more {
+		width: 7px;
+		height: 7px;
+		margin: 0 4px 0 auto;
+		border-right: 1.5px solid var(--ink-2);
+		border-bottom: 1.5px solid var(--ink-2);
+		transform: rotate(45deg);
+		flex: none;
+		transition: transform 0.15s;
+	}
+	details[open] > summary .more {
+		transform: rotate(225deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.more {
+			transition: none;
+		}
 	}
 	/* Done: filled; next: ringed in brass; ahead: an empty ring. */
 	.t-mark {
