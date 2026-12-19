@@ -1,7 +1,9 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
 import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward, totalUpkeep } from '../company.ts';
-import { type CityPack, DEFAULT_CITY, type Progress, homeOf, objectiveOpen, tierIn, tierReached, weekOf } from '../meta.ts';
+import { type CityPack, DEFAULT_CITY, type Progress, chartersTo, homeOf, objectiveOpen, tierIn, weekOf } from '../meta.ts';
+import { charterReached, onProbation } from './standing.ts';
+import { PROBATION_DAYS } from './tuning.ts';
 import { branchCity, branchesIn } from './pay.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
@@ -93,8 +95,8 @@ export function progressOf(s: GameState, city?: string): Progress {
 
 /** Set the company's charter in a city: its own in the home city, the office's elsewhere. */
 function setTierIn(s: GameState, city: CityPack, tier: number) {
-	if (city.id === s.city) s.tier = tier;
-	else if (s.offices[city.id]) s.offices[city.id].tier = tier;
+	if (city.id === s.city) s.charters = chartersTo(city, tier, s.charters);
+	else if (s.offices[city.id]) s.offices[city.id].charters = chartersTo(city, tier, s.offices[city.id].charters);
 }
 
 
@@ -113,11 +115,17 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 	const city = ctx.city;
 	let tier = tierIn(s, city);
 	if (tier < 0) return; // no office here: nothing to earn
-	const reachedHere = tierReached(city, progressOf(s, city.id));
+	// Counts, good days and the Commission's logbook (standing.ts).
+	const reachedHere = charterReached(city, progressOf(s, city.id), s.standing?.[city.id]);
 	while (tier < reachedHere) {
 		tier++;
 		setTierIn(s, city, tier);
-		log(s, ctx, 'new-charter', `New charter: ${city.ladder[tier].name}. ${city.ladder[tier].rule}`);
+		// What it brings opens at once, each new kind of cargo on probation: one job of it at a time for now.
+		const kinds = onProbation(s, city, city.ladder[tier].kinds);
+		const prob = kinds.length
+			? ` New cargo is on probation: one job of each kind at a time, until it has run on time on ${PROBATION_DAYS} different days.`
+			: '';
+		log(s, ctx, 'new-charter', `New charter: ${city.ladder[tier].name}. ${city.ladder[tier].rule}${prob}`);
 	}
 	// Daily objectives pay out as soon as they are met.
 	const day = dayOf(ctx.now, city.timezone);

@@ -32,7 +32,7 @@ import { BOSTON } from '../../src/lib/game/city/boston.ts';
 import { NEW_YORK } from '../../src/lib/game/city/nyc.ts';
 import { readFileSync } from 'node:fs';
 import type { Network } from '../../src/lib/netbuild.ts';
-import { bostonClock, kindTier, levelTier, tierIndex, unlocked, upgradeTier, weekOf, type UpgradeKey } from '../../src/lib/game/meta.ts';
+import { bostonClock, kindTier, levelTier, tierIn, tierIndex, unlocked, upgradeTier, weekOf, withTier, type UpgradeKey } from '../../src/lib/game/meta.ts';
 
 /**
  * By default the simulator plays Boston's pack on a synthetic Boston-shaped city. CITY=nyc plays New York's
@@ -338,7 +338,7 @@ function play(st: Strategy, seed: number): Result {
 			// Act: reroute anything held, buy upgrades, take work.
 			for (const sh of s.shipments) if (sh.status === 'active' && sh.stranded) apply({ type: 'reroute', shipmentId: sh.id, avoidRoutes: live.flatMap((a) => a.routes) }, now);
 			for (const k of PRIORITY[st]) {
-				if (upgradeTier(CITY, k) > s.tier || s.upgrades[k] >= UPGRADES[k].max || levelTier(CITY, k, s.upgrades[k]) > s.tier) continue;
+				if (upgradeTier(CITY, k) > tierIn(s, CITY) || s.upgrades[k] >= UPGRADES[k].max || levelTier(CITY, k, s.upgrades[k]) > tierIn(s, CITY)) continue;
 				const cost = upgradeCost(k, s.upgrades[k]);
 				if (s.cash - cost >= 40 && apply({ type: 'buy', upgrade: k }, now)) {
 					today.upgrades += cost;
@@ -348,8 +348,8 @@ function play(st: Strategy, seed: number): Result {
 				}
 			}
 			// Long game: open branch offices once most upgrades are bought.
-			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(CITY, k, s.upgrades[k]) <= s.tier && s.upgrades[k] < UPGRADES[k].max).length;
-			if (unlocked(CITY, s.tier, 'branches') && upgradesLeft <= 3) {
+			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(CITY, k, s.upgrades[k]) <= tierIn(s, CITY) && s.upgrades[k] < UPGRADES[k].max).length;
+			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalUpkeep(s.branches.length + 1);
 				if (s.cash - cost >= reserve) {
@@ -368,15 +368,15 @@ function play(st: Strategy, seed: number): Result {
 				}
 			}
 			if (s.upgrades.charters && !s.charterLine) apply({ type: 'charter', routeId: CHARTER }, now);
-			if (unlocked(CITY, s.tier, 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
-			if (unlocked(CITY, s.tier, 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
+			if (unlocked(CITY, tierIn(s, CITY), 'rules') && !s.rules.reroute) apply({ type: 'rules', rules: { reroute: true, liftOut: true, crowdLimit: 70 } }, now);
+			if (unlocked(CITY, tierIn(s, CITY), 'mail')) for (const o of mailOffers(net, graph, weekOf(day))) apply({ type: 'sign-mail', offer: o }, now);
 			// A long contract whenever there's room: the biggest bonus among those it may carry.
 			if (process.env.BOOK !== '0') {
 				const held = s.bookings?.length ?? 0;
 				const offers = bookingOffers(net, graph, weekOf(day))
-					.filter((o) => kindTier(CITY, o.kind) <= s.tier && !bookingUsed(s, o.id))
+					.filter((o) => kindTier(CITY, o.kind) <= tierIn(s, CITY) && !bookingUsed(s, o.id))
 					.sort((a, b) => b.bonus - a.bonus);
-				if (offers[0] && held < (unlocked(CITY, s.tier, 'rules') ? 2 : 1) && apply({ type: 'sign-booking', offer: offers[0] }, now)) res.bookings.signed++;
+				if (offers[0] && held < (unlocked(CITY, tierIn(s, CITY), 'rules') ? 2 : 1) && apply({ type: 'sign-booking', offer: offers[0] }, now)) res.bookings.signed++;
 			}
 			const rescues = rescueContracts(net, graph, day, live);
 			const free = slots(s.upgrades.depot) + perks(s).depot - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
@@ -391,7 +391,7 @@ function play(st: Strategy, seed: number): Result {
 				.filter(
 					(c) =>
 						!s.taken.includes(c.id) &&
-						kindTier(CITY, c.kind) <= s.tier &&
+						kindTier(CITY, c.kind) <= tierIn(s, CITY) &&
 						(!c.needs || s.upgrades[c.needs.upgrade] >= c.needs.level) &&
 						(!c.hours || (hour >= c.hours[0] && hour < c.hours[1])) &&
 						(!c.open || (now >= c.open[0] && now <= c.open[1]))
@@ -429,17 +429,17 @@ function play(st: Strategy, seed: number): Result {
 			if (!n) res.idleSessions++;
 		}
 		res.tierDays.forEach((v, i) => {
-			if (v === null && s.tier >= i) res.tierDays[i] = d + 1;
+			if (v === null && tierIn(s, CITY) >= i) res.tierDays[i] = d + 1;
 		});
 		const ups = Object.values(s.upgrades).reduce((a, b) => a + b, 0);
 		const news: string[] = [];
-		if (s.tier > seen.tier) news.push(`tier ${s.tier}`);
+		if (tierIn(s, CITY) > seen.tier) news.push(`tier ${tierIn(s, CITY)}`);
 		if (ups > seen.upgrades) news.push(`${ups - seen.upgrades} upgrade${ups - seen.upgrades > 1 ? 's' : ''}`);
 		if (s.branches.length > seen.branches) news.push(`${s.branches.length - seen.branches} branch${s.branches.length - seen.branches > 1 ? 'es' : ''}`);
 		if (s.medals.length > seen.medals) news.push(`medal ${s.medals.map((m) => m.routeId).slice(seen.medals).join('+')}`);
 		if (s.milestones.length > seen.milestones) news.push(`milestone ${s.milestones.slice(seen.milestones).map((m) => m.id).join('+')}`);
 		if (news.length) res.news.push({ day: d + 1, what: news.join(', ') });
-		Object.assign(seen, { tier: s.tier, upgrades: ups, branches: s.branches.length, medals: s.medals.length, milestones: s.milestones.length });
+		Object.assign(seen, { tier: tierIn(s, CITY), upgrades: ups, branches: s.branches.length, medals: s.medals.length, milestones: s.milestones.length });
 	}
 	const board = s.ledger.filter((l) => l.kind !== 'mail');
 	res.deliveries = board.length;
@@ -508,7 +508,7 @@ function play(st: Strategy, seed: number): Result {
 
 // The same, for a company holding the Street routes and Harbor charters, over the whole board.
 {
-	const s0 = { ...newGame(START, CITY.id), tier: SIM === 'boston' ? tierIndex(CITY, 'harbor') : CITY.ladder.length - 1 };
+	const s0 = withTier(newGame(START, CITY.id), CITY, SIM === 'boston' ? tierIndex(CITY, 'harbor') : CITY.ladder.length - 1);
 	let n = 0,
 		multi = 0,
 		cheapFast = 0,

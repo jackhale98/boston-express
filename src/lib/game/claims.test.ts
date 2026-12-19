@@ -23,7 +23,7 @@ import {
 } from './engine';
 import { hoistMinutes, payFloor, PRIORITY_MIN, PRIORITY_SHARE, refundShare } from './engine/tuning';
 import { forCompany, maybeComplete } from './engine/movement';
-import { tierIndex, trustBonus } from './meta';
+import { chartersTo, tierIn, tierIndex, trustBonus } from './meta';
 import { buildGraph, type RouteOption } from './routing';
 
 // Line A runs s1-s2-s3-s4; line B runs s3-s5-s6. A job from s1 to s6 rides A, changes at s3, rides B.
@@ -92,7 +92,7 @@ const job = (kind: Contract['kind'], extra: Partial<Contract> = {}): Contract =>
 /** A company holding the Rescue division (every kind and service open), with plenty of cash. */
 function company(over: Partial<GameState['upgrades']> = {}): GameState {
 	const s = newGame(T0);
-	s.tier = tierIndex(BOSTON, 'rescue');
+	s.charters = chartersTo(BOSTON, tierIndex(BOSTON, 'rescue'));
 	s.cash = 10_000;
 	s.upgrades = { ...s.upgrades, ...over };
 	return s;
@@ -182,12 +182,12 @@ describe('suspensions, shuttle buses and closed stations', () => {
 		// The Street routes charter lets cargo ride the shuttle buses themselves.
 		expect(held.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleLabel: 'shuttle bus' });
 		const s0 = company();
-		s0.tier = tierIndex(BOSTON, 'heavy');
+		s0.charters = chartersTo(BOSTON, tierIndex(BOSTON, 'heavy'));
 		const noBus = tick(take(s0, job('parcels')), T0 + MIN, [], gap);
 		expect(noBus.shipments[0].lots[0].state).toBe('waiting');
 		expect(noBus.shipments[0].stranded).toMatch(/Shuttle buses/);
 		const s1 = company({ wagons: 1 });
-		s1.tier = tierIndex(BOSTON, 'heavy');
+		s1.charters = chartersTo(BOSTON, tierIndex(BOSTON, 'heavy'));
 		const wagon = tick(take(s1, job('parcels')), T0 + MIN, [], gap);
 		expect(wagon.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleLabel: 'wagon' });
 	});
@@ -327,7 +327,7 @@ describe('pay', () => {
 		const sh = take(s, job('parcels')).shipments[0];
 		const late = payAt(s, sh, sh.window * 1.5).pay;
 		const veryLate = payAt(s, sh, sh.window * 3).pay;
-		const full = basePay(sh.contract, BOSTON, s.tier) * sh.payMul;
+		const full = basePay(sh.contract, BOSTON, tierIn(s, BOSTON)) * sh.payMul;
 		expect(late).toBeGreaterThanOrEqual(Math.round(full * payFloor(2)) - 1);
 		expect(veryLate).toBe(Math.round(full * payFloor(2) + sh.tariff * refundShare(2)));
 	});

@@ -40,13 +40,51 @@ export function cityPack(id: string | undefined): CityPack {
 /** A company's home city: where it was founded, and where its own charter (`tier`) applies. */
 export const homeOf = (s: { city?: string }) => cityPack(s.city);
 
+/** What a save holds of its charters: by id, the home city's and each office's (engine 12). */
+export interface HoldsCharters {
+	city?: string;
+	charters?: TierId[];
+	offices?: Record<string, { charters?: TierId[] }>;
+}
+
 /**
- * The company's charter in a city: its own for the home city, an office's for another, -1 where it has no
- * office (it holds nothing there).
+ * Where on a city's ladder a set of held charters (by id) reaches: the position of the highest one still on
+ * the ladder. Charters are stored by id, so a city pack can insert, reorder or take charters off its ladder
+ * without a save migration. An id no longer on the ladder is passed over: the company keeps the highest
+ * remaining charter it held, at or below that one's old place, and never drops below a charter it still
+ * holds. Every company in a city holds its first charter.
  */
-export function tierIn(s: { city?: string; tier: number; offices?: Record<string, { tier: number }> }, city: CityPack): number {
-	if (city.id === (s.city ?? DEFAULT_CITY)) return s.tier;
-	return s.offices?.[city.id]?.tier ?? -1;
+export function heldIndex(city: CityPack, ids: readonly TierId[] | undefined): number {
+	let t = 0;
+	for (const id of ids ?? []) t = Math.max(t, tierIndex(city, id));
+	return t;
+}
+
+/**
+ * The ids a company holds once it reaches position `tier` on a city's ladder: every charter up to it, plus
+ * any it held before that the ladder no longer has (kept, so nothing held is ever lost).
+ */
+export function chartersTo(city: CityPack, tier: number, before: readonly TierId[] = []): TierId[] {
+	const ids = city.ladder.slice(0, Math.max(0, Math.min(city.ladder.length - 1, tier)) + 1).map((t) => t.id);
+	return [...ids, ...before.filter((id) => !ids.includes(id))];
+}
+
+/**
+ * The company's charter in a city, as a position on that city's ladder now: its own for the home city, an
+ * office's for another, -1 where it has no office (it holds nothing there). Worked out from the ids held.
+ */
+export function tierIn(s: HoldsCharters, city: CityPack): number {
+	if (city.id === (s.city ?? DEFAULT_CITY)) return heldIndex(city, s.charters);
+	const o = s.offices?.[city.id];
+	return o ? heldIndex(city, o.charters) : -1;
+}
+/** The company's charter in its home city, as a position on that ladder. */
+export const homeTier = (s: HoldsCharters) => tierIn(s, cityPack(s.city));
+
+/** A copy of a company holding the charters up to `tier` in a city (for "what if" questions and tests). */
+export function withTier<S extends HoldsCharters>(s: S, city: CityPack, tier: number): S {
+	if (city.id === (s.city ?? DEFAULT_CITY)) return { ...s, charters: chartersTo(city, tier) };
+	return { ...s, offices: { ...s.offices, [city.id]: { ...s.offices?.[city.id], charters: chartersTo(city, tier) } } };
 }
 
 export const clientById = (city: CityPack, id: string) => city.clients.find((c) => c.id === id);
@@ -81,6 +119,10 @@ export function lineModesFor(city: CityPack, tier: number): PackMode[] {
 	return [...new Set([...city.baseLines, ...held(city, tier).flatMap((t) => t.modes ?? [])])];
 }
 
+/**
+ * The charter a record's counts alone earn (`need`), as the ladder stood before good days and the logbook.
+ * Old save migrations use it; play itself asks charterReached (engine/standing.ts), which adds the slow gates.
+ */
 export function tierReached(city: CityPack, p: Progress): number {
 	let t = 0;
 	for (let i = 1; i < city.ladder.length; i++) {

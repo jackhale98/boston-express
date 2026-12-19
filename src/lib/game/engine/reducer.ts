@@ -1,8 +1,9 @@
 // settle(): every player action and tick goes through here.
 import { branchCost, officeCost, totalUpkeep } from '../company.ts';
-import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
+import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, homeTier, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
-import { catchUp, modeAllowed, reroute, startShipment, tick } from './movement.ts';
+import { catchUp, modeAllowed, reroute, startShipment, tick, troubleOn } from './movement.ts';
+import { probationOf, probationWords } from './standing.ts';
 import { allowanceWhy, disruptionAllowance } from './planning.ts';
 import { branchesIn, hasBranch } from './pay.ts';
 import { afterChange } from './progress.ts';
@@ -40,6 +41,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				startShipment(s, ctx, c, option, 0, conditions(ctx.now, alerts, ctx.city.timezone), alerts);
 				const sh = s.shipments[0];
 				sh.carry = { stage: 'pickup', deadline: ctx.now + START_WITHIN_MIN * 60_000 };
+				if (option.legs.some((l) => troubleOn(l, alerts))) sh.trouble = true;
 				for (const lot of sh.lots) lot.state = 'waiting';
 				s.taken.push(c.id);
 				log(s, ctx, 'took', `Took ${c.goods} to carry yourself: ${name(ctx, c.from)} to ${name(ctx, c.to)}. Check in at ${name(ctx, c.from)} to pick it up.`, sh.id);
@@ -48,6 +50,10 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const needs = kindTier(city, c.kind);
 			if (needs < 0) throw new GameError(`No one ships ${CARGO[c.kind].label.toLowerCase()} in ${city.name}.`);
 			if (needs > tier) throw new GameError(`${CARGO[c.kind].label} needs the ${city.ladder[needs].name} charter.`);
+			// A kind on probation: one job of it at a time, in this city.
+			const prob = probationOf(s, city.id, c.kind);
+			if (prob && s.shipments.some((x) => x.status === 'active' && !x.carry && x.contract.kind === c.kind && (x.city ?? s.city) === city.id))
+				throw new GameError(`${probationWords(c.kind, prob)} Deliver the one on its way first.`);
 			const locked = option.legs.find((l) => !modeAllowed(s, ctx, l.mode));
 			if (locked) {
 				const at = modeTier(city, locked.mode as PackMode);
@@ -77,6 +83,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				s.shipments[0].window += extra.minutes;
 				s.shipments[0].allowance = extra.minutes;
 			}
+			// Through trouble from the start: a rescue (a line is down), a way made longer by trouble in force, or a
+			// line on the way under an alert now.
+			if (c.rescue || extra?.trouble || option.legs.some((l) => troubleOn(l, alerts))) s.shipments[0].trouble = true;
 			log(
 				s,
 				ctx,
@@ -102,10 +111,10 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const home = homeOf(s);
 			const own = upgradeTier(home, k);
 			if (own < 0) throw new GameError(`${UPGRADES[k].name} aren’t sold in ${home.name}.`);
-			if (own > s.tier) throw new GameError(`${UPGRADES[k].name} come with the ${home.ladder[own].name} charter.`);
+			if (own > homeTier(s)) throw new GameError(`${UPGRADES[k].name} come with the ${home.ladder[own].name} charter.`);
 			if (lvl >= UPGRADES[k].max) throw new GameError('Already at the top level.');
 			const next = levelTier(home, k, lvl);
-			if (next > s.tier) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${home.ladder[next].name} charter.`);
+			if (next > homeTier(s)) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${home.ladder[next].name} charter.`);
 			const cost = upgradeCost(k, lvl);
 			if (s.cash < cost) throw new GameError(`You need $${cost}.`);
 			s.cash -= cost;
@@ -120,14 +129,14 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			log(s, ctx, 'chartered-line', `Chartered space on the ${routeName(ctx.net, ev.routeId)}.`);
 			break;
 		case 'rules':
-			if (!unlocked(homeOf(s), s.tier, 'rules')) throw new GameError(needsFeature(homeOf(s), 'rules', 'Dispatcher rules'));
+			if (!unlocked(homeOf(s), homeTier(s), 'rules')) throw new GameError(needsFeature(homeOf(s), 'rules', 'Dispatcher rules'));
 			s.rules = cleanRules(ev.rules);
 			log(s, ctx, 'rules', 'Dispatcher rules updated.');
 			break;
 		case 'sign-mail': {
 			const offer = authorizeMail(ctx, ev.offer);
 			if (s.mail.length >= mailSlots(s))
-				throw new GameError(!unlocked(homeOf(s), s.tier, 'mail') ? needsFeature(homeOf(s), 'mail', 'Mail routes') : 'Expand the depot to run more mail routes.');
+				throw new GameError(!unlocked(homeOf(s), homeTier(s), 'mail') ? needsFeature(homeOf(s), 'mail', 'Mail routes') : 'Expand the depot to run more mail routes.');
 			if (s.mail.some((m) => m.id === offer.id)) throw new GameError('You already run that route.');
 			if (s.cash < MAIL_SIGNING_FEE) throw new GameError(`Signing costs $${MAIL_SIGNING_FEE}.`);
 			s.cash -= MAIL_SIGNING_FEE;
@@ -142,7 +151,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (tier < 0) throw new GameError(`Open an office in ${city.name} to take work there.`);
 			const needs = kindTier(city, offer.kind);
 			if (needs < 0 || needs > tier) throw new GameError(`${CARGO[offer.kind].label} needs the ${city.ladder[Math.max(0, needs)].name} charter.`);
-			signBooking(s, ctx, offer, bookingSlots(unlocked(homeOf(s), s.tier, 'rules')));
+			signBooking(s, ctx, offer, bookingSlots(unlocked(homeOf(s), homeTier(s), 'rules')));
 			break;
 		}
 		case 'drop-mail':
@@ -176,11 +185,11 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (!there || !Object.hasOwn(CITIES, ev.at)) throw new GameError('No such city.');
 			if (ev.at === s.city || s.offices[ev.at]) throw new GameError(`The company already has an office in ${there.name}.`);
 			const home = homeOf(s);
-			if (!unlocked(home, s.tier, 'offices')) throw new GameError(needsFeature(home, 'offices', 'Offices in other cities'));
+			if (!unlocked(home, homeTier(s), 'offices')) throw new GameError(needsFeature(home, 'offices', 'Offices in other cities'));
 			const cost = officeCost(Object.keys(s.offices).length);
 			if (s.cash < cost) throw new GameError(`An office in ${there.name} costs $${cost.toLocaleString('en-US')}.`);
 			s.cash -= cost;
-			s.offices[ev.at] = { tier: 0, openedAt: ctx.now };
+			s.offices[ev.at] = { charters: [there.ladder[0].id], openedAt: ctx.now };
 			log(s, ctx, 'office-opened', `Opened an office in ${there.name} for $${cost.toLocaleString('en-US')}. Work there starts on the ${there.ladder[0].name} charter and climbs ${there.name}'s own ladder.`);
 			break;
 		}

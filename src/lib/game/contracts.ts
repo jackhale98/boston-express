@@ -4,7 +4,7 @@ import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, RUSH, WINDOW, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { CONSIGNMENT } from './engine/tuning.ts';
-import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
+import { bostonClock, cityPack, kindTier, tierIn, type CargoKind, type HoldsCharters } from './meta.ts';
 import { DEFAULT_ZONE, zoneOfCity } from '../schedule.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
@@ -438,12 +438,12 @@ export function branchContracts(
 	net: Network,
 	g: Graph,
 	day: string,
-	company: { branches: { station: string }[]; served: string[]; tier: number }
+	company: { branches: { station: string }[]; served: string[] } & HoldsCharters
 ): Contract[] {
 	const out: Contract[] = [];
 	const served = new Set(company.served);
 	const city = cityPack(net.city);
-	const kinds = BRANCH_KINDS.filter((k) => kindTier(city, k) >= 0 && kindTier(city, k) <= company.tier);
+	const kinds = BRANCH_KINDS.filter((k) => kindTier(city, k) >= 0 && kindTier(city, k) <= tierIn(company, city));
 	for (const b of company.branches) {
 		const home = net.stations[b.station];
 		if (!home) continue;

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../../../static/data/cities/nyc/network.json';
 import { dailyBoard } from '../contracts';
-import { CARGO, newGame, optionsForContract, routeOptionsFor, settle, UPGRADES, type Ctx, type VehicleView } from '../engine';
+import { CARGO, LOGBOOK, newGame, optionsForContract, routeOptionsFor, settle, UPGRADES, type Ctx, type VehicleView } from '../engine';
 import type { CargoKind, UpgradeKey } from '../meta';
 import { cityPack, kindTier, tierIn } from '../meta';
 import type { Network } from '../../netbuild';
@@ -16,7 +16,7 @@ const graph = buildGraph(net);
 // A Tuesday at 11:00 in New York.
 const T0 = Date.parse('2026-12-15T16:00:00Z');
 const ctx = (now = T0): Ctx => ({ city: NEW_YORK, net, graph, now });
-const all = { kinds: Object.keys(CARGO) as CargoKind[], upgrades: Object.keys(UPGRADES) as UpgradeKey[] };
+const all = { kinds: Object.keys(CARGO) as CargoKind[], upgrades: Object.keys(UPGRADES) as UpgradeKey[], logbook: Object.keys(LOGBOOK) };
 
 describe('New York', () => {
 	it('is registered and hangs together', () => {

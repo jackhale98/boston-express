@@ -143,6 +143,11 @@ export interface Shipment {
 	carry?: { stage: 'pickup' | 'riding'; startedAt?: number; deadline: number };
 	/** Minutes to spare over the trip, one point a minute: [minutes since it was taken, minutes to spare]. */
 	margin?: [number, number][];
+	/**
+	 * Through trouble: an alert in force touched the way it was going while it was under way (standing.ts says
+	 * which). Set once, never cleared; the logbook's "through trouble" entries count it.
+	 */
+	trouble?: true;
 	payout?: number;
 	deliveredAt?: number;
 	onTime?: boolean;
@@ -184,7 +189,8 @@ export type Upgrades = Record<UpgradeKey, number>;
 
 /** The company's office in a city other than its home. */
 export interface Office {
-	tier: number;
+	/** The charters held in that city, by id, as for the home city (GameState.charters). */
+	charters: string[];
 	openedAt: number;
 }
 
@@ -203,6 +209,34 @@ export interface MailRoute {
 	rate: number;
 	nextAt: number;
 	runs: number;
+}
+
+/**
+ * A company's standing with the Commission in one city (engine 12; see standing.ts): its good days, the
+ * logbook entries met and under way, and cargo kinds still on probation. Day numbers count days since
+ * 1 January 1970 (dayNumber). Everything is optional, so a company that hasn't worked there holds nothing.
+ */
+export interface Standing {
+	/** Good days (service days with an on-time delivery here): how many, and the last one. */
+	good?: [count: number, last: number];
+	/** Logbook entries met, by id (LOGBOOK in tuning.ts). */
+	done?: string[];
+	/** Logbook entries under way, by id; an entry met is dropped from here. */
+	log?: Record<string, Tally>;
+	/** Cargo kinds on probation: on-time days so far and the last. A kind not listed holds a full licence. */
+	prob?: Partial<Record<CargoKind, [days: number, last: number]>>;
+}
+
+/** How far a logbook entry has got by the desk way. */
+export interface Tally {
+	/** Day by day: days (or weekends) that counted, the last day seen, matching deliveries that day, the last day or weekend counted, all matching deliveries. */
+	t?: [counted: number, day: number, today: number, key: number, all: number];
+	/** Line by line: the days each line was used (only as many as the entry needs). */
+	l?: Record<string, number[]>;
+	/** Hand deliveries that matched (the field way). */
+	f?: number;
+	/** Line by line: hand deliveries on each line. */
+	h?: Record<string, number>;
 }
 
 /** What a company did in a city before the ledger's kept window: enough to keep every count that is lifelong. */
@@ -234,8 +268,11 @@ export interface GameState {
 	charterLine: string | null;
 	/** The company's home city, where it was founded (a city pack id). */
 	city: string;
-	/** The charter held in the home city: a position on that city's ladder. */
-	tier: number;
+	/**
+	 * The charters held in the home city, by id (engine 12; before that a position, `tier`). The charter
+	 * itself, as a position on the ladder now, is tierIn(s, city): the highest of these still on the ladder.
+	 */
+	charters: string[];
 	/** Offices in other cities, each with its own charter on that city's ladder. */
 	offices: Record<string, Office>;
 	rules: Rules;
@@ -269,6 +306,8 @@ export interface GameState {
 	bookings?: Booking[];
 	/** The career rank last reached (index into CAREER in career.ts): ranks only go up, and each is logged once. */
 	rank?: number;
+	/** Standing with the Commission, city by city: good days, the logbook and probation (engine 12). */
+	standing?: Record<string, Standing>;
 }
 
 export interface VehicleView {

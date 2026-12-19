@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Network } from '../network.svelte';
 import { NEW_YORK as NYC } from './city/nyc';
+import { chartersTo } from './meta';
 import { bookingJobs, bookingOffers, bookingUsed } from './contracts';
 import { newGame, settle, type Ctx, type GameState, type Shipment } from './engine';
 import { loadDelivered, loadFromState, settleBookings } from './engine/bookings';
@@ -15,7 +16,7 @@ const offers = bookingOffers(net, graph, '2026-12-14');
 
 function company(): GameState {
 	const s = newGame(T0, 'nyc');
-	s.tier = NYC.ladder.length - 1;
+	s.charters = chartersTo(NYC, NYC.ladder.length - 1);
 	s.cash = 10_000;
 	return s;
 }
@@ -41,7 +42,7 @@ describe('long contracts', () => {
 		// A company with Dispatcher rules may hold two; one without, only one.
 		expect(settle(s, { type: 'sign-booking', offer: offers[1] }, ctx()).bookings).toHaveLength(2);
 		const small = company();
-		small.tier = NYC.ladder.findIndex((t) => t.id === 'rules') - 1;
+		small.charters = chartersTo(NYC, NYC.ladder.findIndex((t) => t.id === 'rules') - 1);
 		const one = settle(small, { type: 'sign-booking', offer: offers[0] }, ctx());
 		expect(() => settle(one, { type: 'sign-booking', offer: offers[1] }, ctx())).toThrow(/Finish your long contract/);
 		const jobs = bookingJobs(s, 'nyc', '2026-12-17');

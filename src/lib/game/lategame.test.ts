@@ -21,7 +21,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNet } from './fixtures';
-import { tierIndex } from './meta';
+import { chartersTo, tierIndex } from './meta';
 import { buildGraph, options, tradeoffWords, type RouteOption } from './routing';
 
 const net = fixtureNet();
@@ -56,7 +56,7 @@ const contract = (over: Partial<Contract> = {}): Contract => ({
 	rate: 1.6,
 	...over
 });
-const rich = (tier = tierIndex(BOSTON, 'mainline')): GameState => ({ ...newGame(T0), cash: 20_000, tier });
+const rich = (tier = tierIndex(BOSTON, 'mainline')): GameState => ({ ...newGame(T0), cash: 20_000, charters: chartersTo(BOSTON, tier) });
 const dominated = (a: RouteOption, b: RouteOption) =>
 	b.minutes <= a.minutes && b.tariff <= a.tariff && b.risk <= a.risk + 0.005 && (b.minutes < a.minutes || b.tariff < a.tariff || b.risk < a.risk - 0.005);
 
@@ -169,13 +169,13 @@ describe('branch offices', () => {
 	});
 
 	it('posts a local job and a canvassing run to an unserved station on its lines', () => {
-		const jobs = branchContracts(net, graph, '2026-12-15', { branches: [{ station: 'a3' }], served: ['a3', 'a2'], tier: 1 });
+		const jobs = branchContracts(net, graph, '2026-12-15', { branches: [{ station: 'a3' }], served: ['a3', 'a2'], charters: chartersTo(BOSTON, 1) });
 		expect(jobs.some((c) => c.id.startsWith('branch:a3:2026-12-15:1'))).toBe(true);
 		const canvass = jobs.find((c) => c.id.includes(':canvass:'));
 		expect(canvass?.from).toBe('a3');
 		expect(['a2', 'a3']).not.toContain(canvass?.to);
 		// The same branch on the same day posts the same jobs.
-		expect(branchContracts(net, graph, '2026-12-15', { branches: [{ station: 'a3' }], served: ['a3', 'a2'], tier: 1 })).toEqual(jobs);
+		expect(branchContracts(net, graph, '2026-12-15', { branches: [{ station: 'a3' }], served: ['a3', 'a2'], charters: chartersTo(BOSTON, 1) })).toEqual(jobs);
 	});
 
 	it('pays more for deliveries from a branch, and its clerks change trains in a minute', () => {

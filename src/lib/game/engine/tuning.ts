@@ -1,5 +1,5 @@
 // The numbers: cargo kinds, upgrades and what each level does. Balance changes live here.
-import { type CargoKind, type UpgradeKey, homeOf, unlocked } from '../meta.ts';
+import { type CargoKind, type UpgradeKey, homeOf, homeTier, unlocked } from '../meta.ts';
 import type { GameState, Upgrades } from './types.ts';
 
 // ---------- tuning ----------
@@ -97,7 +97,7 @@ export const crackChance = (porters: number, service?: string) =>
 export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl));
 /** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */
 export const UPGRADE_PRICE = 1.2;
-export const mailSlots = (s: GameState) => (unlocked(homeOf(s), s.tier, 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
+export const mailSlots = (s: GameState) => (unlocked(homeOf(s), homeTier(s), 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
 
 /**
@@ -146,3 +146,95 @@ export const TARIFF_CRATES = 10;
  * trainload, and the share of the usual rate a crate pays.
  */
 export const CONSIGNMENT = { perDay: 2, size: [2, 3] as [number, number], cap: 48, load: 8, perLoad: 9, rate: 0.55, kinds: ['parcels', 'heavy', 'bulk'] as const };
+
+// ---------- the charter ladder's slow gates (standing.ts) ----------
+
+/** A new kind of cargo is on probation (one job of it at a time) until it has run on time on this many different days. */
+export const PROBATION_DAYS = 3;
+
+/** Which deliveries a logbook entry counts. */
+export type LogbookMatch =
+	/** Loaded inside the hours `from` to `to` (minutes after local midnight; `to` past midnight wraps), on weekdays only if `weekdays`. */
+	| { kind: 'hours'; from: number; to: number; weekdays?: boolean; words: string }
+	/** On a Saturday or Sunday (the job's service day). */
+	| { kind: 'weekend' }
+	/** Through trouble: an alert in force touched its way while it was under way (Shipment.trouble). */
+	| { kind: 'trouble' }
+	/** Line by line: each line it rode. */
+	| { kind: 'line' }
+	/** Line by line: each Commuter Rail line it rode (in New York, the LIRR and Metro-North). */
+	| { kind: 'railroad' };
+
+/**
+ * An entry in the Commission's logbook: proof of something only the real network supplies over time. Each has
+ * a field way (in person: hand deliveries the player carried and checked in at both ends) and a desk way
+ * (ordinary deliveries), unless `field` is absent, when the desk way is the only one.
+ */
+export interface LogbookEntry {
+	name: string;
+	match: LogbookMatch;
+	/** In person: this many hand deliveries that match (per line, for line-by-line entries). None: desk way only. */
+	field?: number;
+	/**
+	 * At the desk: deliveries that match (on time, if `onTime`), at least `perDay` of them on a day for the day
+	 * to count, on `days` different days (each in a different weekend, if `apart` is 'weekend'), and at least
+	 * `total` of them in all. Line-by-line entries count `days` per line.
+	 */
+	desk: { onTime: boolean; perDay: number; days: number; total?: number; apart?: 'weekend' };
+	/** Line-by-line entries: this many lines, each met by its own field or desk way. */
+	lines?: number;
+	/** Line-by-line entries: each line's day must be a different day from the others'. */
+	ownDay?: boolean;
+}
+
+/**
+ * The Commission's logbook: every entry's numbers in one place. City packs name which charter asks for which
+ * entry (`Tier.logbook`) and the good days each needs (`Tier.days`). Changing a number here applies at once
+ * to entries not yet met; an entry already met stays met.
+ */
+export const LOGBOOK: Record<string, LogbookEntry> = {
+	rush: {
+		name: 'The morning rush',
+		match: { kind: 'hours', from: 7 * 60, to: 9 * 60 + 30, weekdays: true, words: 'in the weekday morning rush, 7 to 9:30 am' },
+		field: 1,
+		desk: { onTime: true, perDay: 3, days: 3 }
+	},
+	weekend: {
+		name: 'A weekend on the network',
+		match: { kind: 'weekend' },
+		field: 1,
+		desk: { onTime: true, perDay: 3, days: 2, apart: 'weekend' }
+	},
+	late: {
+		name: 'The late shift',
+		// Until the service day turns at 4 am.
+		match: { kind: 'hours', from: 21 * 60, to: 4 * 60, words: 'after 9 pm' },
+		field: 1,
+		desk: { onTime: true, perDay: 1, days: 4 }
+	},
+	trouble: {
+		name: 'Through trouble',
+		match: { kind: 'trouble' },
+		field: 1,
+		desk: { onTime: true, perDay: 1, days: 3, total: 5 }
+	},
+	lines: {
+		name: 'Know three lines',
+		match: { kind: 'line' },
+		lines: 3,
+		field: 1,
+		desk: { onTime: false, perDay: 1, days: 5 }
+	},
+	railroads: {
+		name: 'The railroads',
+		match: { kind: 'railroad' },
+		lines: 4,
+		ownDay: true,
+		desk: { onTime: false, perDay: 1, days: 1 }
+	},
+	'trouble-again': {
+		name: 'Through trouble, again',
+		match: { kind: 'trouble' },
+		desk: { onTime: true, perDay: 1, days: 5 }
+	}
+};

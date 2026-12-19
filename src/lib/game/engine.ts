@@ -2,7 +2,7 @@
 // The browser runs it now; the Cloudflare Dispatcher and the balance simulator run the same code.
 // The code lives in ./engine/, one file per concern; this file is the public face, so imports stay put.
 
-export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, BookingOffer, Booking, GameState, VehicleView, AlertView, Ctx, GameEvent } from './engine/types.ts';
+export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, BookingOffer, Booking, GameState, VehicleView, AlertView, Ctx, GameEvent, Standing, Tally } from './engine/types.ts';
 export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread, WINDOW, PORTER_SHARE, EARLY, LATE, BASE_HANDLING, ECONOMY_WAIT } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
 export { timeFactor, basePay, repBonus, payAt, payMulFor, quotedPay, medalBonus, hasBranch, branchesIn, branchCity } from './engine/pay.ts';
@@ -22,3 +22,5 @@ export type { RouteOption, Leg, Service } from './routing.ts';
 export { SERVICE, tariffFor } from './routing.ts';
 export { CAREER, careerProfit, careerRank, perks, type CareerRank } from './engine/career.ts';
 export { PLAYER_EVENTS } from './engine/verify.ts';
+export { charterReached, goodDays, logbookFor, probationOf, probationWords, entryWords, dayNumber, type LogbookLine } from './engine/standing.ts';
+export { LOGBOOK, PROBATION_DAYS, type LogbookEntry } from './engine/tuning.ts';

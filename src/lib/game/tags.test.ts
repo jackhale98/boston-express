@@ -1,7 +1,7 @@
 // Route tags name what each way wins on once its minutes are final, and "Safest" follows the job card's gauge.
 import { describe, expect, it } from 'vitest';
 import { BOSTON } from './city/boston';
-import { conditions, tierIndex } from './meta';
+import { chartersTo, conditions, tierIndex } from './meta';
 import { forCompany, missChanceOf, newGame, optionsForContract, windowFor, type Contract, type Ctx, type RouteOption } from './engine';
 import { fixtureNet } from './fixtures';
 import { buildGraph, choose, labelOptions } from './routing';
@@ -12,7 +12,7 @@ const T0 = Date.parse('2026-12-15T13:00:00Z'); // a Tuesday, 8 am in Boston
 const ctx: Ctx = { city: BOSTON, net, graph, now: T0 };
 const company = () => {
 	const s = newGame(T0, 'boston');
-	s.tier = tierIndex(BOSTON, 'mainline');
+	s.charters = chartersTo(BOSTON, tierIndex(BOSTON, 'mainline'));
 	s.cash = 9999;
 	return s;
 };

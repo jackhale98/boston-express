@@ -1,7 +1,7 @@
 // Route options for the screens that plan a job.
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
-import { type CargoKind, combine, conditions, modesFor, tierIn } from '../meta.ts';
+import { type CargoKind, combine, conditions, modesFor, tierIn, withTier } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule, zoneOf, zoneOfCity } from '../../schedule.ts';
 import { PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { missChance } from '../delays.ts';
@@ -391,8 +391,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 	const st = (id: string) => net.stations[id]?.name ?? id;
 	const line = (id: string) => net.routes.find((r) => r.id === id)?.name ?? id;
 	const tier = tierIn(s, ctx.city);
-	const atTier = (t: number): GameState =>
-		ctx.city.id === s.city ? { ...s, tier: t } : { ...s, offices: { ...s.offices, [ctx.city.id]: { ...s.offices[ctx.city.id], tier: t } } };
+	const atTier = (t: number): GameState => withTier(s, ctx.city, t);
 	const withWagons = (x: GameState): GameState => ({ ...x, upgrades: { ...x.upgrades, wagons: Math.max(1, x.upgrades.wagons) } });
 	const carts = (o: RouteOption) => o.legs.flatMap((l, i) => (l.mode === 'walk' && !passageBetween(l.from, l.to, net) ? [i] : []));
 	const live = alerts.filter((a) => a.lifecycle !== 'UPCOMING');

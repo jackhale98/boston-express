@@ -22,7 +22,7 @@ import {
 } from './engine';
 import { fixtureNet } from './fixtures';
 import { TARIFF_CRATES } from './engine/tuning';
-import { levelTier, tierIndex, tierReached, } from './meta';
+import { chartersTo, levelTier, tierIn, tierIndex, tierReached, } from './meta';
 import { buildGraph, options, WALK } from './routing';
 
 /** The standard-service option, so these tests aren't about economy or priority loading. */
@@ -52,7 +52,7 @@ function contract(over: Partial<Contract> = {}): Contract {
 function richGame(tier = 0): GameState {
 	const s = newGame(T0);
 	s.cash = 5000;
-	s.tier = tier;
+	s.charters = chartersTo(BOSTON, tier);
 	return s;
 }
 function ledger(n: number, extra: Partial<LedgerEntry> = {}): LedgerEntry[] {
@@ -101,7 +101,7 @@ describe('tiers and locks', () => {
 		const s = richGame();
 		s.ledger = ledger(8);
 		const next = settle(s, { type: 'catchup' }, ctx(T0));
-		expect(next.tier).toBe(1);
+		expect(tierIn(next, BOSTON)).toBe(1);
 		expect(next.log[0].text).toMatch(BOSTON.ladder[1].name);
 		const top = { deliveries: 500, onTime: 400, repTotal: 80, lines: 10, mailRuns: 25, rescues: 3, medals: 3 };
 		expect(tierReached(BOSTON, top)).toBe(tierIndex(BOSTON, 'rescue'));
@@ -319,7 +319,7 @@ describe('board and saves', () => {
 		}
 		const c = big[0];
 		const s = newGame(T0);
-		s.tier = 9;
+		s.charters = chartersTo(BOSTON, 9);
 		const opts = (crates: number) => optionsForContract(s, ctx(T0), { ...c, crates }).find((o) => o.service === 'standard')!;
 		expect(opts(4 * TARIFF_CRATES).tariff).toBeGreaterThan(opts(TARIFF_CRATES).tariff * 3);
 	});
@@ -332,7 +332,7 @@ describe('board and saves', () => {
 		expect(s.upgrades.porters).toBe(1);
 		expect(s.upgrades.wagons).toBe(0);
 		expect(s.ledger).toHaveLength(8);
-		expect(s.tier).toBe(1);
+		expect(tierIn(s, BOSTON)).toBe(1);
 	});
 });
 

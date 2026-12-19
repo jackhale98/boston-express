@@ -39,7 +39,7 @@ import {
 	type Shipment
 } from './engine.ts';
 import { ferriesOff, shuttlesOf } from '../feed';
-import { conditions, tierIn, unlocked, weekOf } from './meta.ts';
+import { conditions, homeOf, homeTier, tierIn, unlocked, weekOf } from './meta.ts';
 import { buildGraph, type Graph } from './routing.ts';
 
 const SAVE_KEY = 'bx.game';
@@ -392,7 +392,7 @@ class Game {
 
 	/** Leaderboard hook: the week's total, keyed by the Monday of the service week. */
 	weekSummary(day = this.day) {
-		return { week: weekOf(day), engine: ENGINE_VERSION, profit: this.weekProfit(), tier: this.state?.tier ?? 0 };
+		return { week: weekOf(day), engine: ENGINE_VERSION, profit: this.weekProfit(), tier: this.state ? homeTier(this.state) : 0, charter: this.state ? homeOf(this.state).ladder[homeTier(this.state)].id : undefined };
 	}
 }
 

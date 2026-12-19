@@ -19,7 +19,7 @@ import {
 import { fixtureNetModes } from './fixtures';
 import { legBlocked } from './engine/movement';
 import { normalizeAlerts, normalizeShuttles, shuttlesOf } from '../feed';
-import { kindTier, tierIndex, } from './meta';
+import { chartersTo, kindTier, tierIn, tierIndex, } from './meta';
 import { buildGraph, choose, makeOption, plan, riskFor } from './routing';
 
 const net = fixtureNetModes();
@@ -27,7 +27,7 @@ const graph = buildGraph(net);
 const T0 = Date.parse('2026-12-15T16:00:00Z'); // a Tuesday, 11:00 in Boston
 const min = (m: number) => T0 + m * 60_000;
 const ctx = (now = T0, extra: Partial<Ctx> = {}): Ctx => ({ city: BOSTON, net, graph, now, ...extra });
-const game = (tier: number): GameState => ({ ...newGame(T0), cash: 5000, tier });
+const game = (tier: number): GameState => ({ ...newGame(T0), cash: 5000, charters: chartersTo(BOSTON, tier) });
 const veh = (id: string, routeId: string, stop: string, extra: Partial<VehicleView> = {}): VehicleView => ({
 	id,
 	label: id,
@@ -243,22 +243,22 @@ describe('saves from before boats and buses', () => {
 		const old = { ...newGame(T0), v: 4, tier: 2, cash: 900 } as any; // Perishables, in the old ladder
 		const s = migrate(old, T0);
 		expect(s.v).toBe(ENGINE_VERSION);
-		expect(s.tier).toBe(tierIndex(BOSTON, 'perishables'));
+		expect(tierIn(s, BOSTON)).toBe(tierIndex(BOSTON, 'perishables'));
 		expect(s.cash).toBe(900);
 		expect(s.log[0].text).toMatch(/Street routes/);
 		expect(s.log[0].text).not.toMatch(/Harbor/);
 		const late = migrate({ ...newGame(T0), v: 4, tier: 6 } as any, T0);
-		expect(late.tier).toBe(tierIndex(BOSTON, 'rescue'));
+		expect(tierIn(late, BOSTON)).toBe(tierIndex(BOSTON, 'rescue'));
 		expect(late.log[0].text).toMatch(/Street routes and Harbor/);
 		const fresh = migrate({ ...newGame(T0), v: 4, tier: 0 } as any, T0);
-		expect(fresh.tier).toBe(0);
+		expect(tierIn(fresh, BOSTON)).toBe(0);
 		expect(fresh.log[0].text).not.toMatch(/New charters/);
 	});
 
 	it('settle a version 4 save straight into the new ladder', () => {
 		const old = { ...newGame(T0), v: 4, tier: 4 } as any; // Mail routes, in the old ladder
 		const s = settle(old, { type: 'catchup' }, ctx());
-		expect(s.tier).toBe(tierIndex(BOSTON, 'mail'));
+		expect(tierIn(s, BOSTON)).toBe(tierIndex(BOSTON, 'mail'));
 	});
 });
 
