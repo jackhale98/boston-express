@@ -58,8 +58,6 @@ export const SERVICE: Record<Service, { name: string; tariffMul: number; extra: 
 	priority: { name: 'Priority loading', tariffMul: 1.6, extra: 3 }
 };
 export const PRIORITY_HANDLING = 1;
-/** Extra minutes economy cargo spends waiting its turn: once before boarding, and again at each change (porters can't hurry the queue). */
-export const economyDelay = (legs: Leg[], _handling?: number) => ECONOMY_WAIT * legs.length;
 
 export interface RouteOption {
 	service?: Service;
@@ -168,7 +166,7 @@ export function serviceNow(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' |
  * after its line's last train (it then waits for the morning), and how close does the tightest come?
  * Null when every connection has more than three hours in hand, or the timetable doesn't know the lines.
  */
-export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
+export function lastTrains(legs: Leg[], handling: number, at: number, economy = false): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
 	let m = 0;
 	let left = Infinity;
 	let lastAt: number | undefined;
@@ -176,6 +174,8 @@ export function lastTrains(legs: Leg[], handling: number, at: number): { status:
 	for (let i = 0; i < legs.length; i++) {
 		const l = legs[i];
 		if (i > 0) m += handling;
+		// Economy waits its turn at the door before each leg (estimateMinutes).
+		if (economy) m += ECONOMY_WAIT;
 		const t = at + m * 60_000;
 		const r = serviceNow(l, t);
 		const lt = legTiming(l, t);
@@ -705,12 +705,17 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 	return Math.max(1, Math.round(t * TARIFF.scale));
 }
 
-/** Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none). */
-export function estimateMinutes(legs: Leg[], handling: number, at?: number): number {
+/**
+ * Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none).
+ * Economy cargo waits its turn at the freight door before each leg, as the engine holds it, and only then looks
+ * for its train: on a railroad or a boat that can mean the one after.
+ */
+export function estimateMinutes(legs: Leg[], handling: number, at?: number, economy = false): number {
 	const when = (m: number) => (at === undefined ? undefined : at + m * 60_000);
 	let m = 0;
 	legs.forEach((l, i) => {
 		if (i > 0) m += handling;
+		if (economy) m += ECONOMY_WAIT;
 		const t = legTiming(l, when(m));
 		m += t.wait + t.ride;
 	});
@@ -811,8 +816,7 @@ export function makeOption(
 	const service = o.service ?? 'standard';
 	const handling = service === 'priority' ? Math.min(PRIORITY_HANDLING, o.handlingMinutes ?? 4) : (o.handlingMinutes ?? 4);
 	const rail = legs.filter((l) => l.routeId !== WALK);
-	let minutes = estimateMinutes(legs, handling, o.at);
-	if (service === 'economy') minutes += economyDelay(legs, handling);
+	let minutes = estimateMinutes(legs, handling, o.at, service === 'economy');
 	if (o.weather?.snow) minutes += Math.round(legs.reduce((m, l) => m + l.minutes * SNOW_SLOW[l.mode], 0));
 	let risk = riskFor(legs, o.alerts, o.weather);
 	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);

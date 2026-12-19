@@ -339,7 +339,7 @@ export function withLastCall(opts: RouteOption[], now: number, city?: { allNight
 		const timed = o.legs.some((l) => routeSchedule(l.routeId));
 		const old = timed ? null : lastCall(now, o.minutes, city);
 		// Either way, minutesLeft is the time in hand at the tightest connection.
-		const call = timed ? lastTrains(o.legs, o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling, now) : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
+		const call = timed ? lastTrains(o.legs, o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling, now, o.service === 'economy') : old && { ...old, minutesLeft: old.minutesLeft - o.minutes };
 		if (!call) continue;
 		o.lastCall = call;
 		o.risk = call.status === 'miss' ? Math.max(o.risk, 0.9) : Math.min(0.95, o.risk + 0.25);

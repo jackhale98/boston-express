@@ -3,7 +3,8 @@ import { clearSchedules, type Schedule, useSchedule } from '../schedule';
 import { fixtureNet } from './fixtures';
 import { BOSTON } from './city/boston';
 import { type Contract, newGame, routeOptionsFor, settle } from './engine';
-import { buildGraph, estimateMinutes, lastTrains, legTiming, plan, waitFor, WAIT } from './routing';
+import { buildGraph, estimateMinutes, lastTrains, legTiming, makeOption, plan, waitFor, WAIT } from './routing';
+import { ECONOMY_WAIT } from './engine/tuning';
 
 // The made-up network with a timetable: line A every 4 minutes at weekday midday and every 15 on Sunday,
 // A1 to A5 in 8 minutes; the Commuter Rail A5 to F2 at 7:50 and 8:50 on weekdays, 20 minutes to A1.
@@ -60,6 +61,26 @@ describe('trips timed by the real timetable', () => {
 		const leg = plan(net, g, 'a5', 'a1', { modeWeight: { subway: 10 } })!.find((l) => l.routeId === 'CR-C')!;
 		expect(legTiming(leg, wednesday('07:40'))).toEqual({ wait: 10, ride: 20 });
 		expect(legTiming(leg, wednesday('07:55'))).toEqual({ wait: 55, ride: 20 }); // just missed the 7:50
+	});
+
+	it('times economy from when its turn at the door is over: a train leaving in 2 minutes is gone, so the next one', () => {
+		const net = { ...fixtureNet(), schedule };
+		const g = buildGraph(net, { modes: ['subway', 'commuter'] });
+		const legs = plan(net, g, 'a5', 'a1', { modeWeight: { subway: 10 } })!;
+		expect(legs.map((l) => l.routeId)).toEqual(['CR-C']);
+		const at = wednesday('07:48');
+		const standard = makeOption(net, legs, { at, service: 'standard', handlingMinutes: 3 });
+		const economy = makeOption(net, legs, { at, service: 'economy', handlingMinutes: 3 });
+		expect(standard.minutes).toBe(2 + 20); // the 7:50
+		// Three minutes at the door, then the 8:50: not the 7:50 plus three minutes.
+		expect(economy.minutes).toBe(ECONOMY_WAIT + 59 + 20);
+		expect(estimateMinutes(legs, 3, at, true)).toBe(economy.minutes);
+		// Windows are built on standard timings, which don't change.
+		expect(estimateMinutes(legs, 3, at)).toBe(standard.minutes);
+		// On a frequent line it is still the wait at the door on top of the usual.
+		const a = plan(net, buildGraph(net), 'a1', 'a5')!;
+		const noon = wednesday('12:00');
+		expect(makeOption(net, a, { at: noon, service: 'economy', handlingMinutes: 3 }).minutes).toBe(makeOption(net, a, { at: noon, handlingMinutes: 3 }).minutes + ECONOMY_WAIT * a.length);
 	});
 
 	it('falls back to typical times where there is no timetable', () => {
