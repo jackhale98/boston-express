@@ -463,7 +463,7 @@
 	}
 	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run (the engine's gauge, which the "Safest" tag follows too). */
 	function chanceOf(o: Way, spare: number, c?: Contract): number {
-		return missChanceOf(s, serverNow(), o, spare, live.alerts, c?.crates);
+		return missChanceOf(s, serverNow(), o, spare, live.alerts, c?.crates, city.timezone);
 	}
 	const objectives = $derived(s && office ? objectivesFor(city, game.day, tier).map((o) => ({ ...o, met: objectiveMet(s, o.id, game.day, city.id) })) : []);
 	const week = $derived.by(() => {
