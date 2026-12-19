@@ -275,9 +275,14 @@
 	 * Street too). A closure or a staircase out at another station on the line is that station's business, not this one's.
 	 */
 	const alerts = $derived.by(() => {
-		const own = live.alerts.filter((a) => a.stops.includes(id) && a.effect !== 'ELEVATOR_CLOSURE');
+		// The MBTA sometimes repeats an alert word for word under two ids: once is enough.
+		const heads = new Set<string>();
+		const own = live.alerts.filter((a) => {
+			if (!a.stops.includes(id) || a.effect === 'ELEVATOR_CLOSURE' || heads.has(a.header)) return false;
+			heads.add(a.header);
+			return true;
+		});
 		const ids = new Set(own.map((a) => a.id));
-		const heads = new Set(own.map((a) => a.header));
 		const lines = (only ? [only] : (station?.routes ?? []))
 			.flatMap((r) => serviceAlerts(live.alerts, r))
 			.filter((a) => !(ELSEWHERE.has(a.effect) && a.stops.length && !a.stops.includes(id)));
