@@ -47,6 +47,7 @@
 	} from '#lib/game/engine.ts';
 	import { chanceWords, missChance } from '#lib/game/delays.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
+	import PasskeyNudge from '#lib/components/PasskeyNudge.svelte';
 	import { bostonClock, CITIES, clientById, combine, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
@@ -589,6 +590,7 @@
 			<div><span class="big">{office ? city.ladder[tier].name : 'No office'}</span><span class="small muted">{others.length && view.id !== home.id ? `in ${city.name}` : 'charter'}</span></div>
 		</div>
 		{#each conds as c (c.id)}<p class="cond small">{c.label}</p>{/each}
+		<PasskeyNudge deliveries={progressOf(s).deliveries} />
 		<div class="subtabs" role="tablist" aria-label="Express office">
 			{#each tabs as t (t.id)}
 				<button role="tab" aria-selected={tab === t.id} onclick={() => switchTab(t.id)}>
