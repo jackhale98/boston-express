@@ -97,6 +97,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
   - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
+- **Train position lags (seen 19 Dec, Orange Line).** The owner was at Back Bay heading to Oak Grove while the app put the train at Mass Ave, one stop behind. To check: how old the feed snapshot is (MBTA vehicle timestamp vs our poll and the Dispatcher fan-out), whether we use `current_status` (STOPPED_AT / IN_TRANSIT_TO) or only `stop_id`, and the phone's /live refresh interval.
 - Estimate follow-ups:
   - on lines with no timetable, a load needing extra trains is timed differently on the card (`withLoads`: 2× the mode's wait per extra load) and the gauge (`h ?? 10`);
   - a load split at boarding keeps its `readyAt`, so the projection treats the part left behind as overdue (needs a save field);
