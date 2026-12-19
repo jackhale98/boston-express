@@ -209,7 +209,7 @@
 			<button role="radio" aria-checked={sound} onclick={() => setSound(true)}>Ring the bell</button>
 			<button role="radio" aria-checked={!sound} onclick={() => setSound(false)}>Quiet</button>
 		</div>
-		<p>Music is off unless you turn it on, here or with the note button in the top bar. Then it plays softly while the app is open, a different version on each kind of page. It stays silent when your ringer is off, and each version downloads once, about 1.5 MB; nothing is downloaded while the music is off.</p>
+		<p>Music is off unless you turn it on, here or with the note button in the top bar. Then it plays softly while the app is open, a different version on each kind of page. Turned on with a tap, it plays even with an iPhone's ringer off (pausing other audio, as any player does); left on from an earlier visit, it starts alongside your podcast instead, and the ringer switch silences it. Each version downloads once, about 1.5 MB; nothing is downloaded while the music is off.</p>
 		<div class="seg" role="radiogroup" aria-label="Music">
 			<button role="radio" aria-checked={tune} onclick={() => setTune(true)}>Play the music</button>
 			<button role="radio" aria-checked={!tune} onclick={() => setTune(false)}>No music</button>

@@ -1,9 +1,13 @@
 // The game's music: "The Express Office Two-Step", in three versions of the same 124.8-second loop (see
 // docs/music-source/README.md). Each screen has its version; changing screens starts the new one at the same
-// point in the loop and crossfades, so the tune carries on. Off until the player turns it on in Settings (a
-// phone on a train shouldn't start playing, or spend data on music, unasked), silent with the phone's ringer
-// switch (an "ambient" audio session), and stopped whenever the app is out of sight. The top bar's note button
-// and Settings both turn it on and off, through music.set(), and both read music.on.
+// point in the loop and crossfades, so the tune carries on. Off until the player turns it on (a phone on a train
+// shouldn't start playing, or spend data on music, unasked), and stopped whenever the app is out of sight. The top
+// bar's note button and Settings both turn it on and off, through music.set(), and both read music.on.
+//
+// The iPhone's ringer switch: music left on from an earlier visit starts as an "ambient" audio session, which
+// plays alongside a podcast and goes quiet with the ringer off. Turning it on with a tap is asking to hear it now,
+// so that switches to a "playback" session, which plays with the ringer off (and pauses other apps' audio, as any
+// player does). Turned off, it goes back to ambient.
 //
 // Nothing is downloaded while it's off. The files are fetched only when first played and kept by the service worker; decoded, each takes about
 // 44 MB of memory, so versions not heard for a couple of minutes are let go.
@@ -54,13 +58,7 @@ class Music {
 	init() {
 		if (typeof window === 'undefined') return;
 		this.on = musicOn();
-		try {
-			// Plays alongside a podcast rather than stopping it, and honours the ringer switch on iPhone.
-			const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-			if (session) session.type = 'ambient';
-		} catch {
-			/* not offered here */
-		}
+		this.session('ambient');
 		const a = document.createElement('audio');
 		this.ext = a.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'm4a';
 		// Every tap is a chance to (re)start: iPhone suspends the audio when the app goes to the background or a
@@ -97,7 +95,20 @@ class Music {
 		}
 		this.on = on;
 		if (on) this.unlocked = true;
-		void this.sync();
+		this.session(on ? 'playback' : 'ambient');
+		// A running context keeps the session it started with: suspended here, sync() resumes it under the new one.
+		if (on && this.ctx?.state === 'running') void this.ctx.suspend().then(() => this.sync());
+		else void this.sync();
+	}
+
+	/** The iPhone's audio session (Safari's audioSession; elsewhere nothing): see the note at the top. */
+	private session(type: 'ambient' | 'playback') {
+		try {
+			const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+			if (s) s.type = type;
+		} catch {
+			/* not offered here */
+		}
 	}
 
 	private async sync() {
