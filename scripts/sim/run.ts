@@ -5,6 +5,7 @@ import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, l
 import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
+	BALANCE,
 	porterShare,
 	WINDOW,
 	PORTER_SHARE,
@@ -48,6 +49,8 @@ import { scheduleDay, useNetwork, vehiclesAt } from './trains.ts';
 
 const DAYS = Number(process.argv[2] ?? 14);
 // Window tuning to try: WIN_MUL=0.95 WIN_ADD=2 PORTER_SHARE=0.5 EARLY_BONUS=0.1 (see engine/tuning.ts).
+// RULES=2: the second balance (class rates, posted deadlines, the services' own rules, the new upgrade prices).
+if (process.env.RULES) BALANCE.rules = Number(process.env.RULES) as 1 | 2;
 if (process.env.WIN_MUL) WINDOW.mul = Number(process.env.WIN_MUL);
 if (process.env.WIN_ADD) WINDOW.add = Number(process.env.WIN_ADD);
 if (process.env.PORTER_SHARE) PORTER_SHARE.share = Number(process.env.PORTER_SHARE);
@@ -161,7 +164,9 @@ function pickOption(st: Strategy, opts: RouteOption[], c: Contract, state?: Game
 	const by = (f: (o: RouteOption) => number) => [...opts].sort((a, b) => f(a) - f(b))[0];
 	if (st === 'fastest') return by((o) => o.minutes);
 	if (st === 'cheapest') return by((o) => o.tariff);
-	if (st === 'safest') return by((o) => o.risk);
+	// The card's safest: the shortlist names it by the gauge's chance of missing full pay (missChanceOf), not the
+	// planner's rough risk. Where every way is as safe, the quickest.
+	if (st === 'safest') return by((o) => (/safest/.test(o.label ?? '') ? 0 : 1e6) + o.minutes);
 	if (st === 'careful') return carefulPick(opts, c, state).o;
 	// Restricted players: one service every time, on the way the standard player would take.
 	if (st === 'standard' || st === 'economy' || st === 'priority') {
