@@ -46,7 +46,6 @@
 		type Allowance
 	} from '#lib/game/engine.ts';
 	import { chanceWords, missChance } from '#lib/game/delays.ts';
-	import { nextTrains } from '#lib/nextTrains.svelte.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
@@ -449,18 +448,16 @@
 	const misses = new Map<string, ReturnType<typeof chanceWords>>();
 	function missOf(o: Way, c: Contract) {
 		const spare = windowOn(c, o) + (allowed?.minutes ?? 0) - o.minutes;
-		// The live next trains, as they come in: a new set of predictions works the chance out again.
-		const first = nextTrains(o.legs[0]);
-		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}|${first?.at ?? 0}`;
+		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}`;
 		let w = misses.get(k);
 		if (!w) {
 			if (misses.size > 200) misses.clear();
-			misses.set(k, (w = chanceWords(chanceOf(o, spare, first?.times))));
+			misses.set(k, (w = chanceWords(chanceOf(o, spare))));
 		}
 		return w;
 	}
 	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run. */
-	function chanceOf(o: Way, spare: number, first?: number[]): number {
+	function chanceOf(o: Way, spare: number): number {
 		const handling = handlingMinutes(s?.upgrades.porters ?? 0);
 		const snow = conds.some((x) => x.id === 'snow');
 		const delayed = new Set(live.alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes));
@@ -470,8 +467,7 @@
 			economy: o.service === 'economy',
 			priority: o.service === 'priority',
 			snow,
-			delayed,
-			first
+			delayed
 		});
 		// Past tonight's last connection it waits for the morning: that alone decides it.
 		return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
@@ -870,7 +866,7 @@
 								</p>
 								{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed, Date.now())}.</p>{/if}
 								{#if opts[choice]}
-									{@const spare = win - opts[choice].minutes}
+									{@const spare = Math.round(win - opts[choice].minutes)}
 									<div class="spare-bar" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
 									<p class="small muted">{spare >= 0 ? `About ${spare} min to spare on this route.` : `This route runs about ${-spare} min past the window.`}</p>
 								{/if}
@@ -913,7 +909,7 @@
 														<span class="lastcall"
 															>{o.lastCall.status === 'miss'
 																? 'Last trains: it misses tonight’s last connection and waits for the morning trains.'
-																: `Last trains: it makes tonight’s last connection with about ${Math.max(0, o.lastCall.minutesLeft)} min to spare.`}</span
+																: `Last trains: it makes tonight’s last connection with about ${Math.max(0, Math.round(o.lastCall.minutesLeft))} min to spare.`}</span
 														>
 													{/if}</span
 												>

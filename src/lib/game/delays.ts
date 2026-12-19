@@ -86,32 +86,6 @@ export function measureTrip(t: RecordedTrip, bandOfSec: (sec: number) => number 
 	return { stops, band, ratio: sched >= 4 && obs > 0 ? obs / sched : null };
 }
 
-/** How each line has run in the last hour: the middle of its trips' run times against the timetable, and how many. */
-export type Running = Record<string, { r: number; n: number }>;
-export const RUNNING_WINDOW_MS = 60 * 60_000;
-
-/**
- * Each line's running over the last hour, from trips finished in it and trips still under way (as far as
- * they've got), for the Dispatcher to publish.
- */
-export function runningNow(trips: RecordedTrip[], now: number): Running {
-	const by = new Map<string, number[]>();
-	for (const t of trips) {
-		const last = t.stops?.[t.stops.length - 1]?.[1];
-		if (!last || now - last * 1000 > RUNNING_WINDOW_MS) continue;
-		const m = measureTrip(t);
-		if (!m || m.ratio === null) continue;
-		const k = `${t.route_id}|${t.direction}`;
-		(by.get(k) ?? by.set(k, []).get(k)!).push(m.ratio);
-	}
-	const out: Running = {};
-	for (const [k, rs] of by) {
-		rs.sort((a, b) => a - b);
-		out[k] = { r: Math.round(rs[Math.floor(rs.length / 2)] * 100) / 100, n: rs.length };
-	}
-	return out;
-}
-
 /**
  * Fold one service day's recorded trips into the histograms (older counts fade first). Run times compare each
  * trip's recorded stretch with the timetable's time for it at that part of the week; gaps compare the time
@@ -226,58 +200,10 @@ export interface ChanceOptions {
 	/** Priority loading gets aboard packed trains; other cargo can be left for the next at rush hour. */
 	priority?: boolean;
 	snow?: boolean;
-	/** Lines with delays reported now: they count as running a quarter slow where the last hour hasn't been measured. */
+	/** Lines with delays reported now: they count as running a quarter slow. */
 	delayed?: Set<string>;
-	/**
-	 * When the trains that can carry the first leg are predicted to leave its station (epoch ms, soonest first),
-	 * from the live feeds; the timetable and the measured gaps decide where there are none.
-	 */
-	first?: number[];
 	samples?: number;
 }
-
-let running: Running = {};
-/** How each line of the city on screen has run in the last hour (from the Dispatcher's /running). */
-export function useRunning(r: Running | null | undefined) {
-	running = r ?? {};
-}
-
-/** The middle of a histogram (its median bin's midpoint). */
-function middle(row: number[], edges: number[]): number | null {
-	const n = row.reduce((a, b) => a + b, 0);
-	if (!n) return null;
-	let c = 0;
-	for (let i = 0; i < row.length; i++) {
-		c += row[i];
-		if (c >= n / 2) return i === 0 ? edges[0] : i >= edges.length ? edges[edges.length - 1] : (edges[i - 1] + edges[i]) / 2;
-	}
-	return null;
-}
-
-/** Trips seen in the last hour that count as much as the line's whole history: fewer lean on the history more. */
-const RUNNING_WEIGHT = 4;
-
-/**
- * How much slower (over 1) or quicker a line is running now than it usually does at this time of week: the
- * last hour's trips against the measured history (or the timetable's usual pace), counting for more the more
- * trips there are. Null when the last hour has too few trips to say.
- */
-export function runningFactor(routeId: string, dir: number, band: number): number | null {
-	const now = running[`${routeId}|${dir}`];
-	if (!now || now.n < 2) return null;
-	const runs = histFor(routeId, dir, 'run', band);
-	const usual = (runs && middle(runs, RUN_EDGES)) || measured(routeId, band);
-	const w = now.n / (now.n + RUNNING_WEIGHT);
-	return Math.min(2, Math.max(0.8, 1 + w * (now.r / usual - 1)));
-}
-
-/** A standard normal draw. */
-function normal(r: () => number): number {
-	return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
-}
-
-/** How far off a live departure prediction tends to be, in minutes, by how far ahead it looks. */
-export const predictionSpread = (aheadMin: number) => Math.min(6, 0.3 + 0.1 * Math.max(0, aheadMin));
 
 /**
  * The chance a route runs more than `spare` minutes over its estimate (so misses full pay), by playing it
@@ -303,16 +229,10 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 			const band = bandAt(t);
 			const dir = l.accept[0]?.direction ?? 0;
 			const id = l.routeId;
-			let timing = legTiming(l, t);
+			const timing = legTiming(l, t);
 			const h = legHeadway(l, band);
 			let wait = timing.wait;
-			const live = i === 0 && c.first?.length ? boardLive(c.first, c.at, t, !c.priority && isRush(band), r) : null;
-			if (live !== null) {
-				// The live prediction says when a train comes: the ride is the one that train makes.
-				wait = live;
-				timing = legTiming(l, t + live * 60_000);
-				wait = Math.max(wait, 0);
-			} else if (h !== null && h < 30) {
+			if (h !== null && h < 30) {
 				// Frequent service: the wait is the rest of whatever gap the cargo lands in.
 				const gaps = histFor(id, dir, 'gap', band);
 				const g = gaps ? draw(gaps, GAP_EDGES, r, (m) => m) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8;
@@ -323,10 +243,7 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 			const runs = histFor(id, dir, 'run', band);
 			// The estimate already runs at the line's usual measured pace: draw around that, not on top of it.
 			let ratio = runs ? draw(runs, RUN_EDGES, r) / measured(id, band) : fallbackRun(id, r);
-			// How the line is running this past hour, where it's been seen; a posted delay where it hasn't.
-			const today = runningFactor(id, dir, band);
-			if (today !== null) ratio *= today;
-			else if (c.delayed?.has(id)) ratio *= 1.25;
+			if (c.delayed?.has(id)) ratio *= 1.25;
 			if (c.snow) ratio *= 1 + SNOW_SLOW[l.mode];
 			t += (wait + timing.ride * ratio) * 60_000;
 		}
@@ -338,22 +255,6 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 /** At rush hour, the share of trains too packed to take cargo that isn't priority. */
 const LEFT_BEHIND = 0.12;
 const isRush = (band: number) => BANDS[band].id === 'weekday morning rush' || BANDS[band].id === 'weekday evening rush';
-
-/**
- * Minutes from `ready` until the cargo boards one of the predicted trains (each off its prediction by about
- * as much as predictions that far ahead usually are, never leaving before now), or null past the last
- * prediction, for the timetable and the measured gaps to decide.
- */
-function boardLive(first: number[], now: number, ready: number, crowded: boolean, r: () => number): number | null {
-	for (const p of first) {
-		const ahead = (p - now) / 60_000;
-		const dep = Math.max(now, p + normal(r) * predictionSpread(ahead) * 60_000);
-		if (dep < ready) continue;
-		if (crowded && r() < LEFT_BEHIND) continue;
-		return (dep - ready) / 60_000;
-	}
-	return null;
-}
 
 /** Words for a chance of missing full pay, and its level for colour (0 low, 1 some, 2 high). */
 export function chanceWords(p: number): { text: string; level: 0 | 1 | 2 } {

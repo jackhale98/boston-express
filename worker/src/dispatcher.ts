@@ -34,7 +34,7 @@ import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { mbtaGet, setMbtaBase } from './network';
-import { emptyStats, foldDay, RUNNING_WINDOW_MS, runningNow, STATS_VERSION, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
+import { emptyStats, foldDay, STATS_VERSION, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
 import { DATA_EVERY, loadCity } from './citydata';
 import type { DataPrint } from '../../src/lib/feed';
 import { sendPush, type PushTarget } from './push';
@@ -110,9 +110,6 @@ export class Dispatcher extends DurableObject<Env> {
 	private alertsAt = 0;
 	private liveJson = '';
 	private trips = new Map<string, OpenTrip>();
-	/** Trips finished in the last hour, and each line's running worked out from them and the trips under way. */
-	private recent: Record<'boston' | 'nyc', RecordedTrip[]> = { boston: [], nyc: [] };
-	private running: Record<'boston' | 'nyc', { at: number; json: string }> = { boston: { at: 0, json: '{}' }, nyc: { at: 0, json: '{}' } };
 	/** New York's trips in progress, kept apart so each city's checkpoint stays small. */
 	private nycTrips = new Map<string, OpenTrip>();
 	private nycTripsSavedAt = 0;
@@ -308,7 +305,6 @@ export class Dispatcher extends DurableObject<Env> {
 		// Recorded trips need real positions: boats placed from the timetable are left out.
 		const finished = advanceTrips(this.trips, live, now);
 		if (finished.length) await this.writeTrips(finished);
-		this.updateRunning('boston', finished, this.trips, now);
 		if (now - this.tripsSavedAt > CHECKPOINT_MS) {
 			this.put('trips', JSON.stringify([...this.trips.values()]));
 			this.tripsSavedAt = now;
@@ -320,7 +316,6 @@ export class Dispatcher extends DurableObject<Env> {
 		if (!this.nyc.net) return;
 		const finished = advanceTrips(this.nycTrips, Object.values(this.nyc.vehicles), now);
 		if (finished.length) await this.writeTrips(finished);
-		this.updateRunning('nyc', finished, this.nycTrips, now);
 		if (now - this.nycTripsSavedAt > CHECKPOINT_MS) {
 			this.put('trips:nyc', JSON.stringify([...this.nycTrips.values()]));
 			this.nycTripsSavedAt = now;
@@ -403,25 +398,6 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	/** A city's measured delays, for the apps (GET /stats). */
-	/** Once a minute: each line's last hour, from the trips finished in it and those still under way. */
-	private updateRunning(city: 'boston' | 'nyc', finished: FinishedTrip[], open: Map<string, OpenTrip>, now: number) {
-		const asRecord = (t: { routeId: string; direction: number; stops: [string, number][] }): RecordedTrip => ({ route_id: t.routeId, direction: t.direction, stops: t.stops });
-		const fresh = (t: RecordedTrip) => now - (t.stops[t.stops.length - 1]?.[1] ?? 0) * 1000 <= RUNNING_WINDOW_MS;
-		this.recent[city] = [...this.recent[city], ...finished.map(asRecord)].filter(fresh);
-		if (now - this.running[city].at < 60_000) return;
-		try {
-			const all = [...this.recent[city], ...[...open.values()].filter((t) => t.stops.length >= 3).map(asRecord)];
-			this.running[city] = { at: now, json: JSON.stringify({ at: now, lines: runningNow(all, now) }) };
-		} catch (e) {
-			console.warn('running failed', e);
-			this.running[city].at = now;
-		}
-	}
-
-	runningOf(city: string): string {
-		return this.running[city === 'nyc' ? 'nyc' : 'boston'].json;
-	}
-
 	statsOf(city: string): string {
 		return JSON.stringify(this.stats[city === 'nyc' ? 'nyc' : 'boston']);
 	}
@@ -476,7 +452,6 @@ export class Dispatcher extends DurableObject<Env> {
 			data: this.print,
 			dataError: this.dataError,
 			stats: { days: this.statsDays.slice(-5), error: this.statsError },
-			running: { boston: Object.keys(JSON.parse(this.running.boston.json).lines ?? {}).length, nyc: Object.keys(JSON.parse(this.running.nyc.json).lines ?? {}).length },
 			swept: this.swept,
 			nyc: { ...this.nyc.status(), openTrips: this.nycTrips.size }
 		};

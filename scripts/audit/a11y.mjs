@@ -46,7 +46,14 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 		await p.keyboard.press('Escape');
 		await p.waitForTimeout(300);
 		for (const t of ['In transit', 'Company', 'Ledger']) {
-			await p.getByRole('tab', { name: new RegExp(t) }).click();
+			// Whatever is still open over the office (the job sheet, a notice) is closed first; if the tab still
+			// can't be reached, say what was in the way.
+			await p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+			await p.getByRole('tab', { name: new RegExp(t) }).click({ timeout: 10_000 }).catch(async (e) => {
+				const open = await p.evaluate(() => [...document.querySelectorAll('dialog[open], [role=dialog]')].map((d) => `${d.tagName} ${d.className} ${(d.textContent ?? '').slice(0, 60).replace(/\s+/g, ' ')}`));
+				await p.screenshot({ path: `audit-shots/a11y-${city}-${theme}-${t.replace(/\s+/g, '-')}.png` }).catch(() => {});
+				throw new Error(`${city} ${theme}: couldn't reach the ${t} tab (open: ${open.join(' | ') || 'nothing'}): ${e.message.split('\n')[0]}`);
+			});
 			await p.waitForTimeout(600);
 			await check(p, `${city} ${theme} office, ${t}`);
 		}

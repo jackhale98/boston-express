@@ -756,11 +756,11 @@ export function tradeoffWords(o: RouteOption, all: RouteOption[], windowMin: num
 	const fastest = all.reduce((a, b) => (b.minutes < a.minutes ? b : a), all[0]);
 	const cheapest = all.reduce((a, b) => (b.tariff < a.tariff ? b : a), all[0]);
 	if (all.length > 1) {
-		if (o !== fastest && o.minutes > fastest.minutes) parts.push(`about ${o.minutes - fastest.minutes} min slower than the fastest`);
+		if (o !== fastest && o.minutes > fastest.minutes) parts.push(`about ${Math.round(o.minutes - fastest.minutes)} min slower than the fastest`);
 		if (o !== cheapest && o.tariff > cheapest.tariff) parts.push(`$${o.tariff - cheapest.tariff} more than the cheapest`);
 		if (o === cheapest && o !== fastest && fastest.tariff > o.tariff) parts.push(`saves $${fastest.tariff - o.tariff}`);
 	}
-	const spare = windowMin - o.minutes;
+	const spare = Math.round(windowMin - o.minutes);
 	if (spare < 0) parts.push('too slow for full pay');
 	// Under about six minutes in hand, an ordinary hold-up is enough to miss (the simulator's record).
 	else if (spare < Math.max(6, windowMin * 0.12) || o.risk >= 0.3) parts.push('may miss full pay');

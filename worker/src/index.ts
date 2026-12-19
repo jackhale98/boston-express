@@ -132,11 +132,6 @@ export default {
 					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
 					return json(await dispatcher(env).statsOf(city), 200, h, { 'cache-control': 'public, max-age=3600' });
 				}
-				case 'GET /running': {
-					// How each line has run in the last hour, worked out once a minute.
-					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
-					return json(await dispatcher(env).runningOf(city), 200, h, { 'cache-control': 'public, max-age=60' });
-				}
 				case 'GET /health':
 					return json(await dispatcher(env).status(), 200, h);
 				case 'GET /push/key':

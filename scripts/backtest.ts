@@ -9,11 +9,11 @@
 // what was known then. Then the recorded trains of the test day carry it: the first train of the leg's lines
 // that really called at the station after it was ready and went on to the leg's end, then the next. The
 // report sets the chances given against how often the replays really ran over (calibration), with the
-// Brier score, for the published records alone, the measured history, and the history with the last hour.
+// Brier score, for the published records alone and for the measured history.
 import { readFileSync } from 'node:fs';
 import type { Network } from '../src/lib/netbuild.ts';
 import { buildGraph, legRouteIds, legTiming, options, WALK, type RouteOption } from '../src/lib/game/routing.ts';
-import { emptyStats, foldDay, measureTrip, missChance, runningNow, useDelayStats, useRunning, type RecordedTrip } from '../src/lib/game/delays.ts';
+import { emptyStats, foldDay, measureTrip, missChance, useDelayStats, type RecordedTrip } from '../src/lib/game/delays.ts';
 import { haversineKm } from '../src/lib/geo.ts';
 import { headway, runMinutes, bandAt } from '../src/lib/schedule.ts';
 
@@ -109,13 +109,6 @@ function replay(o: RouteOption, ready: number, trace?: string[], flags?: { disru
 	return t;
 }
 
-/** The last hour as it was known at a moment: trips as far as they'd got by then. */
-function lastHourAt(at: number) {
-	const sec = at / 1000;
-	const sofar = test.map((t) => ({ ...t, stops: t.stops.filter(([, x]) => x <= sec) })).filter((t) => t.stops.length >= 3);
-	return runningNow(sofar, at);
-}
-
 // ---------- sampling ----------
 let seed = 12345;
 const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
@@ -129,18 +122,8 @@ console.log(`${CITY}: test ${dayOfFile(TEST)}, ${runs.length} trips; history ${h
 type Row = { p: Record<string, number>; miss: boolean; over: number; disrupted: boolean };
 const rows: Row[] = [];
 const variants = {
-	published: () => {
-		useDelayStats(emptyStats());
-		useRunning(null);
-	},
-	history: () => {
-		useDelayStats(history);
-		useRunning(null);
-	},
-	'history + last hour': (at: number) => {
-		useDelayStats(history);
-		useRunning(lastHourAt(at));
-	}
+	published: () => useDelayStats(emptyStats()),
+	history: () => useDelayStats(history)
 } as Record<string, (at: number) => void>;
 
 let tries = 0;
