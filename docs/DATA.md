@@ -4,11 +4,11 @@ How Stand Clear gets MBTA data to players, and where everything is stored. The g
 
 ## How the app gets its data
 
-The public site carries **no MBTA key**. With `VITE_SERVER_URL` set (the repository variable `SERVER_URL`), every MBTA request goes through the Dispatcher: live trains and alerts from its shared `/live` snapshot, and everything else (the network, predictions, schedules) through its read-only `/mbta/*` pass-through, which adds the server's key and keeps answers for a few seconds (an hour for the network). If the Dispatcher can't be reached, or its snapshot is more than four minutes old, the app reads the MBTA directly without a key for five minutes (20 requests a minute is plenty for one person), then tries the server again.
+The public site carries **no MBTA key**. With `VITE_SERVER_URL` set (the repository variable `SERVER_URL`), every MBTA request goes through the Dispatcher: live trains and alerts from its shared `/live` snapshot, and everything else (the network, predictions, schedules) through its read-only `/mbta/*` pass-through, which adds the server's key and keeps answers for a few seconds (an hour for the network). There is no direct fallback for live trains: if the Dispatcher can't be reached, the app keeps retrying with back-off (10 s up to a minute), says plainly that it has no live data, and shows the timetable it already holds. Only a build without `VITE_SERVER_URL` (local development) talks to the MBTA directly, without a key.
 
 | Data | Source | How often | Where it lives |
 | --- | --- | --- | --- |
-| Network: routes, stations, canonical stop patterns, shapes | `/mbta/routes` + one `/mbta/route_patterns` call with stops and shapes included | Once a day per device | IndexedDB (`bx.network`), shapes thinned ~5x |
+| Network and timetable: routes, stations, stop patterns, shapes, schedules | Static files built in CI (`cities.yml`: `static/data/cities/<city>/network.json` and `schedule.json`), fingerprinted in `data.json` at deploy | When the fingerprint the Dispatcher names changes (`network.svelte.ts`) | IndexedDB (`bx.network`) |
 | Live vehicles and alerts | Dispatcher `/live` | Every 10 s; paused while the app is hidden | Memory |
 | Station departures | `/mbta/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
 | Scheduled service by hour | `/mbta/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
@@ -19,7 +19,7 @@ Vehicles that haven't reported for 15 minutes are dropped, so trains that have f
 
 ## The Dispatcher (Cloudflare Worker + Durable Object + D1)
 
-Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 1:30 and 4:45 am Boston time the alarm slows to every two minutes rather than stopping, so the snapshot never freezes with the night's last trains on it.
+Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 2:30 and 4:45 am Boston time the alarm slows to every two minutes rather than stopping, so the snapshot never freezes with the night's last trains on it.
 
 ```
 MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──> Dispatcher Durable Object
@@ -31,29 +31,32 @@ MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──>
                                                 └──> GET /live snapshot (5 s cache) ──> every client
 ```
 
-- **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, falling back to direct MBTA polling for 5 minutes after a failure). MBTA traffic is about 5 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
+- **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, retrying with back-off after a failure; there is no direct fallback). MBTA traffic is about 5 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
 - **One writer**: every player request goes through the single Durable Object, so saves never race the alarm.
 - **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm (see docs/GAME.md for the layout and what the server checks) for players with active shipments. A save is written to D1 only when something besides the clock changed (or every 10 minutes).
-- **Stop events**: a station is recorded when a train is seen stopped there, or when it is first seen having left it if a poll missed the dwell (`worker/src/trips.ts`, unit-tested). A trip finishes when its vehicle starts a new trip or goes quiet for 10 minutes; then it is written to D1 as **one row**. Once a service day the Dispatcher deletes rows older than 30 days (`TRIPS_KEEP_DAYS`); nothing in the app reads them yet.
+- **Stop events**: a station is recorded when a train is seen stopped there, or when it is first seen having left it if a poll missed the dwell (`worker/src/trips.ts`, unit-tested). A trip finishes when its vehicle starts a new trip or goes quiet for 10 minutes; then it is written to D1 as **one row**. Once a service day the Dispatcher deletes rows older than 30 days (`TRIPS_KEEP_DAYS`). `foldStats` turns them into each city's measured delays and pace, served by `GET /stats`, which the app's estimates and CI's `scripts/cities/measured-pace.ts` read.
 
 ### HTTP API
 
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /live` | none | `{at, alertsAt, vehicles, alerts}`, `Cache-Control: max-age=5` |
+| `GET /live` | none | The packed live snapshot (format 2: vehicles, alerts, live job offers, ferries and the data fingerprint), `Cache-Control: max-age=5` |
+| `GET /departures` | none | New York departures built from the MTA's trip updates |
+| `GET /stats` | none | A city's measured delays and pace, folded from the recorded trips |
 | `GET /health` | none | Counters for monitoring |
 | `GET /push/key` | none | VAPID public key for `pushManager.subscribe` |
 | `POST /players` | none (10 an hour per IP) | Creates `{id, secret}`; only the SHA-256 of the secret is stored |
 | `GET /save`, `PUT /save` | `Bearer id.secret` | Whole save; `PUT` takes `{state, stamps, baseRev}` and answers 409 with the server copy if `baseRev` is stale |
 | `POST /events` | `Bearer id.secret` | `{events, stamps}`: `accept`, `buy`, `reroute` applied server-side; returns `{rev, state, errors}` |
 | `POST /push/subscribe`, `DELETE /push/subscribe` | `Bearer id.secret` | Register or remove this device for notifications |
+| `POST /push/test` | `Bearer id.secret` | Send a test notification to this company's devices |
 | `GET /mbta/<path>` | none | Read-only MBTA pass-through for an allowlist of paths (vehicles, alerts, predictions, schedules, routes, route_patterns, stops, trips, shapes, lines, facilities); adds the server key, caches 8 s for live feeds, 5 min for schedules, 1 h for the network |
 | `GET /account` | `Bearer id.secret` | `{passkeys, devices}` for this company |
 | `POST /passkeys/register/options`, `POST /passkeys/register/verify` | `Bearer id.secret` | Save a passkey for this company (WebAuthn; the relying party is the page's own host) |
 | `POST /passkeys/login/options`, `POST /passkeys/login/verify` | none | Sign a new device in with a passkey; returns that device's own `{id, secret}` |
 | `POST /link`, `POST /link/redeem` | `Bearer id.secret` / none (20 tries an hour per IP) | A one-time, ten-minute code (8 unambiguous characters) that joins another device to the company |
 
-CORS allows `ALLOWED_ORIGINS` (the Pages site and local dev).
+CORS allows `ALLOWED_ORIGINS`: in production only the site itself (standclear.org and its workers.dev address). Local builds and the CI browser audit use the **staging Dispatcher** (`boston-express-staging`, `env.staging` in `worker/wrangler.jsonc`, deployed from every branch but main by `worker-staging.yml`), with its own Durable Object and D1 database, so test companies never reach production.
 
 ### D1 schema
 
@@ -73,7 +76,7 @@ CREATE TABLE saves (
   player_id  TEXT PRIMARY KEY REFERENCES players(id),
   rev        INTEGER NOT NULL,           -- client sends the rev it read; mismatch = conflict
   engine     INTEGER NOT NULL,           -- ENGINE_VERSION, for migrations
-  state      BLOB NOT NULL,              -- gzip(JSON), typically 2 to 10 KB
+  state      BLOB NOT NULL,              -- gzip(JSON); measured December 2026: about 0.7 KB on average, 19 KB for the oldest company
   updated_at INTEGER NOT NULL
 );
 
@@ -100,7 +103,7 @@ CREATE TABLE trips (
 ) WITHOUT ROWID;
 CREATE INDEX trips_route_day ON trips(route_id, service_day);
 
--- Leaderboard hook: one comparable result per player per seeded daily board.
+-- Leaderboard hook: one comparable result per player per seeded daily board. Not written yet: the table is reserved for leaderboards.
 CREATE TABLE day_results (
   service_day TEXT NOT NULL,
   player_id   TEXT NOT NULL REFERENCES players(id),
@@ -127,13 +130,13 @@ Workers Paid includes 50 million row writes and 25 billion row reads a month. Th
 
 | Writer | Rows written a day |
 | --- | --- |
-| Finished trips (~4,000) plus their index | ~8,000 |
+| Finished trips (measured about 18,500 a day across Boston and New York, December 2026) plus their index | ~37,000 |
 | Saves (~20 actions a player, batched) | ~10,000 |
-| Day results (one a player) plus index | ~1,000 |
+| Day results (reserved; not written yet) | 0 |
 | Alarm (`setAlarm` every 15 s) and Durable Object checkpoints | ~7,500 |
-| **Total** | **~26,500** |
+| **Total** | **~54,500** |
 
-At this size that is roughly 800,000 writes a month, under 2% of the included 50 million.
+At this size that is roughly 1.6 million writes a month, about 3% of the included 50 million. See `audit/03-backend.md` section 6 for costs at larger scales; saves written while cargo moves dominate beyond a few thousand players.
 
 ### Accounts across devices
 
@@ -141,11 +144,11 @@ A company is still created anonymously on its first device. Passkeys and link co
 
 ### Sync protocol
 
-Sync is opt-in from Settings ("Keep my company running while the app is closed"), which also turns on notifications. Code: `src/lib/sync.svelte.ts`.
+Sync is on by default wherever a Dispatcher is set; a player can turn it off for a device in Settings ("Keep my company running while the app is closed"), which also governs notifications. Code: `src/lib/sync.svelte.ts`.
 
 1. First time: the device creates a player and uploads its company (`PUT /save` with `baseRev: null`). If the server already has one (another device), the device adopts the server copy.
 2. The server copy is authoritative. Player actions (taking a job, buying, rerouting, chartering, rules, mail routes, branch offices) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.
-3. On open, on returning to the app, and every minute, the device pulls `GET /save` and adopts it if the revision changed, which brings in everything the Dispatcher settled while the phone was locked.
+3. On open, on returning to the app, and every 15 seconds while it is open, the device pulls `GET /save` and adopts it if the revision changed, which brings in everything the Dispatcher settled while the phone was locked.
 4. The device keeps ticking locally for a responsive screen; the next pull replaces that with the server's result.
 5. The ticket book travels with the company: every save and event carries the device's stamps, the server keeps the union, and devices merge what comes back, so a stamp collected on one phone appears on the others.
 

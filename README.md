@@ -1,6 +1,6 @@
 # Stand Clear
 
-A slow freight game played on Boston's real trains, with a live board, a station ticket book and an almanac of the MBTA. An installable web app on GitHub Pages, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
+A slow freight game played on Boston's real trains, with a live board, a station ticket book and an almanac of the MBTA. An installable web app served by Cloudflare, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
 
 **Play:** https://standclear.org/ (first-time visitors see the front page at `/welcome/`). The old address, https://jackhale98.github.io/boston-express/, is retired: it sends visitors to standclear.org and uninstalls the old app.
 
@@ -21,7 +21,7 @@ npm test        # game engine and app tests
 npm run check   # types
 ```
 
-Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 requests a minute, plenty for one person). With it, everything goes through the Dispatcher.
+Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 requests a minute, plenty for one person). With it, everything goes through the Dispatcher. Production builds point at the live Dispatcher, which only accepts the site itself; to run a production build locally against a server, set `VITE_SERVER_URL=https://boston-express-staging.fonur.workers.dev` (the staging Dispatcher).
 
 - `worker/`: `npm test`, `npx tsc --noEmit`.
 - `scripts/etl/`: `python -m pytest scripts/etl/tests`.
@@ -30,8 +30,9 @@ Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 r
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `deploy.yml` | Push to `main` | Tests, builds and publishes the site to GitHub Pages |
-| `worker.yml` | Changes under `worker/` | Applies the D1 schema and deploys the Dispatcher |
+| `deploy.yml` | Push to `main` | Builds and publishes the site to the `stand-clear` Worker at standclear.org (GitHub Pages only serves the old address's redirect) |
+| `worker.yml` | Changes under `worker/` on `main` | Applies the D1 schema and deploys the Dispatcher |
+| `worker-staging.yml` | The same changes on any other branch | Deploys the staging Dispatcher (`boston-express-staging`, its own Durable Object and D1), which local builds and the CI audit use |
 | `data.yml` | Nightly at 09:17 UTC, and when the ETL changes | Rebuilds the Almanac (last 90 days plus the monthly record) and redeploys |
 | `backfill.yml` | When the file changes, or by hand | Walks the monthly record back to the start of the MBTA's archive in one run |
 | `oldmap.yml` | When `scripts/etl/oldmap.py` changes, or by hand | Builds the 1893–1903 survey map tiles |

@@ -39,7 +39,7 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 2. **Pick the route.** The planner (`src/lib/game/routing.ts`) offers up to three options that each win on something: time, cost or risk. No option is offered if another beats it on all three (tested). Each route comes in three service levels:
    - **Economy**, 0.55× the tariff: waits a handling spell before boarding and at every change.
    - **Standard.**
-   - **Priority loading**, 1.6× plus $3: changes trains in a minute and gets on packed trains.
+   - **Priority loading**, the standard tariff plus 10% of the job's full pay (at least $3), paid back if the delivery misses full pay (`PRIORITY_SHARE`, `PRIORITY_MIN`): changes trains in a minute and loads twice the porters' share onto each train, so it gets on packed trains.
 3. **Watch it ride.** Lots board the next suitable train by vehicle id and move with it. The shipment card says where every crate is and whether it will make the window ("On track, about 9 min to spare", "Cutting it close", "Running late, pay drops to about $X"). Without a telegraph office the arrival estimate is a ±35% range; each level narrows it, and live predictions tighten it further.
 4. **Get paid.** Pay follows an OpenTTD-style time factor: full pay inside the window with an on-time bonus, then falling with lateness to an insurance floor. Clients remember you: trust 3 adds 10%, trust 6 adds 20% and roomier windows. Stations in your ticket book add 10% to jobs that start or end there.
 
@@ -84,7 +84,7 @@ Nine tiers, each adding a kind of freight and a rule, not just bigger numbers:
 | Dispatcher rules | 380 deliveries, 25 mail runs, 1 line medal | Rules the office applies itself: reroute around suspensions, avoid broken elevators, skip packed trains |
 | Rescue division | 500 deliveries, 3 rescue jobs, 3 line medals | First call when a line breaks down, at 2.2× pay. Rescue jobs only appear during real suspensions, so this one is partly luck, by design |
 
-The later charters ask for more than volume (lines, on-time runs, medals, rescues), so rush jobs speed the climb without skipping it: about five to six weeks of steady play to the top. Charters already held are kept when the ladder changes. New York's ladder has the same shape, eight charters ending at 460 deliveries, 3 rescues and 3 medals. In the simulator, which plays two sessions a day as hard as it can, Boston reaches Mail routes in about four weeks; a person playing for fun takes longer.
+The later charters ask for more than volume (lines, on-time runs, medals, rescues), so rush jobs speed the climb without skipping it: about five to six weeks of steady play to the top. Charters already held are kept when the ladder changes. New York's ladder has the same shape, eight charters ending at 460 deliveries, 3 rescues and 3 medals. In the balance audit's simulation (December 2026, `audit/04-balance.md`) a commuter playing two rides a day reached Mail routes on day 20 and the top on day 52, a casual player the top on day 49, and a player opening the app 13 times a day the top on day 15; charters are gated by counts alone, which the planned day-based logbook will change.
 
 Buses and boats can only be booked once the company holds that tier. Ferries are placed from the day's timetable when they don't report live positions, and are shown as "by the timetable". Saves from before these tiers (engine 4) move onto the new ladder and are told what came with them.
 

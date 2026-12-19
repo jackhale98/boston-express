@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS devices_player ON devices(player_id);
 
--- One row per finished trip, rolling 60 days.
+-- One row per finished trip, rolling 30 days (TRIPS_KEEP_DAYS).
 CREATE TABLE IF NOT EXISTS trips (
   service_day TEXT NOT NULL,
   trip_id     TEXT NOT NULL,
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS trips (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS trips_route_day ON trips(route_id, service_day);
 
--- Leaderboard hook: one comparable result per player per seeded daily board.
+-- Leaderboard hook: one comparable result per player per seeded daily board. Reserved: not written yet.
 CREATE TABLE IF NOT EXISTS day_results (
   service_day TEXT NOT NULL,
   player_id   TEXT NOT NULL REFERENCES players(id),
