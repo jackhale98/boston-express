@@ -569,7 +569,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 			if (lot.state === 'riding' && lot.vehicleId && lot.vehicleId !== 'cart') loaded.set(lot.vehicleId, (loaded.get(lot.vehicleId) ?? 0) + lot.crates);
 	}
 	const unload = (id: string, crates: number) => loaded.set(id, Math.max(0, (loaded.get(id) ?? 0) - crates));
-	const conds = combine(conditions(ctx.now, alerts));
+	const conds = combine(conditions(ctx.now, alerts, ctx.city.timezone));
 	const rulesOn = unlocked(ctx.city, tierIn(s, ctx.city), 'rules');
 	const shuttles = mayShuttle(s, ctx);
 
@@ -739,14 +739,14 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 			if (!legs) continue;
 			// No mail while its first line is shut for the night, by the timetable (New York's subway never is).
 			const open = serviceNow(legs[0], at);
-			if (open ? !open.open : !ctx.city.allNight && bostonClock(at).hour >= 1 && bostonClock(at).hour < 6) continue;
+			if (open ? !open.open : !ctx.city.allNight && bostonClock(at, ctx.city.timezone).hour >= 1 && bostonClock(at, ctx.city.timezone).hour < 6) continue;
 			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts, at });
 			// The run's window from the timetable of its hour, on the changes the windows assume, like every job's.
 			const best = estimateMinutes(legs, BASE_HANDLING, at);
 			const run = ++m.runs;
 			const c: Contract = {
 				id: `mail:${m.id}:${run}`,
-				day: dayOf(at),
+				day: dayOf(at, ctx.city.timezone),
 				kind: 'mail',
 				goods: 'mail sacks',
 				crates: m.crates,

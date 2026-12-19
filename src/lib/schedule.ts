@@ -67,6 +67,22 @@ export interface Schedule {
 	on?: string[];
 }
 
+// ---------- local time ----------
+// Every city's timetable runs on its own clock. Boston's and New York's are both Eastern; a city pack names its
+// zone (CityPack.timezone) and meta.ts registers each one here, so a schedule is read in its own city's time.
+
+/** The zone of the first city (Boston): what a moment is read in where nothing names a city. */
+export const DEFAULT_ZONE = 'America/New_York';
+const cityZones = new Map<string, string>();
+/** A city's time zone, by its id (registered from its pack). */
+export function setCityZone(city: string, zone: string) {
+	cityZones.set(city, zone);
+}
+export const zoneOfCity = (city: string | undefined) => (city && cityZones.get(city)) || DEFAULT_ZONE;
+/** Each loaded route's zone: its schedule's city's. */
+const routeZones = new Map<string, string>();
+export const zoneOf = (routeId: string) => routeZones.get(routeId) ?? DEFAULT_ZONE;
+
 /** Holidays by date, from every schedule loaded (the cities keep the same ones near enough). */
 const holidays = new Map<string, (typeof SCHEDULE_DAYS)[number]>();
 const KINDS = ['sunday', 'weekday', 'weekday', 'weekday', 'weekday', 'weekday', 'saturday'] as const;
@@ -105,7 +121,10 @@ export function atStations(s: Schedule, toStation?: Record<string, string>): Sch
 /** Make a city's schedule the one its routes are timed by (called wherever its network's graph is built). */
 export function useSchedule(s: Schedule | undefined | null, toStation?: Record<string, string>) {
 	if (!s?.r) return;
-	for (const [id, r] of Object.entries(atStations(s, toStation).r)) table.set(id, s.on ? { ...r, on: s.on } : r);
+	for (const [id, r] of Object.entries(atStations(s, toStation).r)) {
+		table.set(id, s.on ? { ...r, on: s.on } : r);
+		routeZones.set(id, zoneOfCity(s.city));
+	}
 	departures.clear();
 	for (const [date, kind] of Object.entries(s.days ?? {})) holidays.set(date, kind);
 	clockMemo.clear();
@@ -113,30 +132,32 @@ export function useSchedule(s: Schedule | undefined | null, toStation?: Record<s
 /** For tests: forget every schedule. */
 export function clearSchedules() {
 	table.clear();
+	routeZones.clear();
 	departures.clear();
 	clockMemo.clear();
 	holidays.clear();
 }
 export const routeSchedule = (routeId: string) => table.get(routeId);
 
-/** The service day and hour of a moment in Eastern time: before 4 am still counts as the night before. */
+/** The service day and hour of a moment in a zone's local time: before 4 am still counts as the night before. */
 // The clock is asked the same minute thousands of times while routes are searched: remember the last few.
-const clockMemo = new Map<number, { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string }>();
-function serviceClock(now: number): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
+const clockMemo = new Map<string, { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string }>();
+function serviceClock(now: number, zone = DEFAULT_ZONE): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	const minute = Math.floor(now / 60_000);
-	const hit = clockMemo.get(minute);
+	const key = `${zone}|${minute}`;
+	const hit = clockMemo.get(key);
 	if (hit) return { ...hit, hour: hit.hour + (now - minute * 60_000) / 3600_000 };
-	const c = serviceClockOf(minute * 60_000);
+	const c = serviceClockOf(minute * 60_000, zone);
 	if (clockMemo.size > 64) clockMemo.clear();
-	clockMemo.set(minute, c);
+	clockMemo.set(key, c);
 	return { ...c, hour: c.hour + (now - minute * 60_000) / 3600_000 };
 }
-function serviceClockOf(now: number): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
-	let hour = easternHour(now);
+function serviceClockOf(now: number, zone: string): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
+	let hour = localHour(now, zone);
 	// Before 4 am: the service day that began the morning before.
 	const at = hour < 4 ? now - 12 * 3600_000 : now;
 	if (hour < 4) hour += 24;
-	const { date, wd } = easternDate(at);
+	const { date, wd } = localDate(at, zone);
 	return { day: kindOf(date, wd), hour, date };
 }
 
@@ -170,7 +191,7 @@ function departuresOn(routeId: string, from: string, to: string, date: string): 
  */
 function realHeadway(routeId: string, from: string, to: string, at: number): number | null {
 	const r = table.get(routeId);
-	const { date, hour } = serviceClock(at);
+	const { date, hour } = serviceClock(at, zoneOf(routeId));
 	if (!covers(r, date)) return null;
 	const deps = departuresOn(routeId, from, to, date);
 	const m = hour * 60;
@@ -187,23 +208,27 @@ function realHeadway(routeId: string, from: string, to: string, at: number): num
 	return Math.max(1, (next - m) / 0.6);
 }
 
-const HOURS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
-const DATES = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
-function easternHour(at: number): number {
-	const parts = HOURS.formatToParts(new Date(at));
+const hours = new Map<string, Intl.DateTimeFormat>();
+const dates = new Map<string, Intl.DateTimeFormat>();
+const fmt = (m: Map<string, Intl.DateTimeFormat>, zone: string, make: (zone: string) => Intl.DateTimeFormat) => m.get(zone) ?? m.set(zone, make(zone)).get(zone)!;
+/** The local hour of a moment in a zone, with minutes and seconds as a fraction. */
+function localHour(at: number, zone: string): number {
+	const f = fmt(hours, zone, (timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }));
+	const parts = f.formatToParts(new Date(at));
 	const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
 	return get('hour') + get('minute') / 60 + get('second') / 3600;
 }
-/** The Eastern calendar date (YYYY-MM-DD) of a moment, and its day of the week (0 = Sunday). */
-function easternDate(at: number): { date: string; wd: number } {
-	const parts = DATES.formatToParts(new Date(at));
+/** The local calendar date (YYYY-MM-DD) of a moment in a zone, and its day of the week (0 = Sunday). */
+function localDate(at: number, zone: string): { date: string; wd: number } {
+	const f = fmt(dates, zone, (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }));
+	const parts = f.formatToParts(new Date(at));
 	const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
 	return { date: `${get('year')}-${get('month')}-${get('day')}`, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')) };
 }
 
-/** Which band a moment falls in. */
-export function bandAt(now: number): number {
-	const { day, hour } = serviceClock(now);
+/** Which band a moment falls in, by a zone's local time (Boston's when none is named). */
+export function bandAt(now: number, zone = DEFAULT_ZONE): number {
+	const { day, hour } = serviceClock(now, zone);
 	const i = BANDS.findIndex((b) => b.day === day && hour >= b.from && hour < b.to);
 	return i >= 0 ? i : MIDDAY;
 }
@@ -267,10 +292,10 @@ export function headway(routeId: string, from: string, to: string, band: number,
 	return all && going ? h * (all / going) : h;
 }
 
-/** Midnight (Eastern) of the calendar day a moment falls on, and that day's kind. */
-function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean; date: string } {
-	const midnight = at - Math.round(easternHour(at) * 3600) * 1000 - (at % 1000);
-	const { date, wd } = easternDate(at);
+/** Local midnight of the calendar day a moment falls on, and that day's kind. */
+function calendarDay(at: number, zone: string): { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean; date: string } {
+	const midnight = at - Math.round(localHour(at, zone) * 3600) * 1000 - (at % 1000);
+	const { date, wd } = localDate(at, zone);
 	const day = kindOf(date, wd);
 	return { midnight, day, friday: wd === 5 && day === 'weekday', date };
 }
@@ -285,9 +310,10 @@ function spansAround(routeId: string, from: string, to: string, at: number): { f
 	const e = hit?.d.e[from];
 	if (!e && !r?.on) return [];
 	const out: { first: number; last: number }[] = [];
-	const { midnight } = calendarDay(at);
+	const zone = zoneOf(routeId);
+	const { midnight } = calendarDay(at, zone);
 	for (let k = -1; k <= 3; k++) {
-		const d = calendarDay(midnight + (24 * k + 12) * 3600_000);
+		const d = calendarDay(midnight + (24 * k + 12) * 3600_000, zone);
 		// A real date listed train by train: its own first and last trains, or none at all.
 		if (covers(r, d.date)) {
 			const deps = departuresOn(routeId, from, to, d.date);
@@ -314,8 +340,8 @@ export function serviceSpan(routeId: string, from: string, to: string, now: numb
 }
 
 /** The service day a moment belongs to (before 4 am, the day before): its kind and its midnight. */
-function serviceDay(now: number): { day: (typeof SCHEDULE_DAYS)[number]; midnight: number; date: string } {
-	const { day, hour, date } = serviceClock(now);
+function serviceDay(now: number, zone: string): { day: (typeof SCHEDULE_DAYS)[number]; midnight: number; date: string } {
+	const { day, hour, date } = serviceClock(now, zone);
 	return { day, midnight: now - hour * 3600_000, date };
 }
 
@@ -330,8 +356,9 @@ export function nextTrain(routeId: string, from: string, to: string, at: number)
 	// Only railroads and boats run to the clock (their stopping orders list each train); the rest come every
 	// few minutes, and a wait for them is from how often they come.
 	if (!Object.values(r.d).some((d) => d.c.some((c) => c.x))) return null;
-	const today = serviceDay(at);
-	const days = [today, serviceDay(today.midnight + 36 * 3600_000)];
+	const zone = zoneOf(routeId);
+	const today = serviceDay(at, zone);
+	const days = [today, serviceDay(today.midnight + 36 * 3600_000, zone)];
 	let best: { dep: number; arr: number } | null = null;
 	for (const d of Object.values(r.d)) {
 		for (const c of d.c) {

@@ -3,7 +3,7 @@
 // The server folds each day's trips into histograms that remember about the last 90 days (older days count
 // for less); the app loads them and works out, for a route and a job's spare minutes, the chance of missing
 // full pay. Pure functions: the Dispatcher, the app and the tests all run this file.
-import { BANDS, bandAt, headway, measured, routeSchedule, runMinutes } from '../schedule.ts';
+import { BANDS, bandAt, headway, measured, routeSchedule, runMinutes, zoneOf } from '../schedule.ts';
 import type { Leg, RouteOption } from './routing.ts';
 import { legRouteIds, legTiming, reliability, SNOW_SLOW, WALK } from './routing.ts';
 import { ECONOMY_WAIT } from './engine/tuning.ts';
@@ -60,7 +60,7 @@ function hopMinutes(route: string, dir: number, a: string, b: string): number | 
  * direction count: a record that runs back on itself (a train's turn at the end of the line joined to its trip
  * back) or lists a station out of order is no measure.
  */
-export function measureTrip(t: RecordedTrip, bandOfSec: (sec: number) => number = (sec) => bandAt(sec * 1000)): { stops: [string, number][]; band: number; ratio: number | null } | null {
+export function measureTrip(t: RecordedTrip, bandOfSec: (sec: number) => number = (sec) => bandAt(sec * 1000, zoneOf(t.route_id))): { stops: [string, number][]; band: number; ratio: number | null } | null {
 	if (!Array.isArray(t.stops) || t.stops.length < 2 || !routeSchedule(t.route_id)) return null;
 	const keeps = (i: number) => t.stops[i][1] >= t.stops[i - 1][1] && hopMinutes(t.route_id, t.direction, t.stops[i - 1][0], t.stops[i][0]) !== null;
 	// A first stop off the line (a bus's garage, say) is dropped; then as far as the order holds.
@@ -101,14 +101,17 @@ export function foldDay(stats: DelayStats, day: string, trips: RecordedTrip[]): 
 	};
 	const arrivals = new Map<string, number[]>(); // "route|dir|station" -> arrival times (s)
 	// Tens of thousands of trips a day: look each band and each timetabled hop up once.
-	const bands = new Map<number, number>();
-	const bandOfSec = (sec: number) => {
+	// Each line's band by its own city's clock.
+	const bands = new Map<string, number>();
+	const bandIn = (zone: string) => (sec: number) => {
 		const m = Math.floor(sec / 60);
-		let b = bands.get(m);
-		if (b === undefined) bands.set(m, (b = bandAt(m * 60_000)));
+		const k = `${zone}|${m}`;
+		let b = bands.get(k);
+		if (b === undefined) bands.set(k, (b = bandAt(m * 60_000, zone)));
 		return b;
 	};
 	for (const t of trips) {
+		const bandOfSec = bandIn(zoneOf(t.route_id));
 		const m = measureTrip(t, bandOfSec);
 		if (!m) continue;
 		const key = `${t.route_id}|${t.direction}`;
@@ -122,6 +125,7 @@ export function foldDay(stats: DelayStats, day: string, trips: RecordedTrip[]): 
 		const h = routeSchedule(route)?.d[dir]?.h[st];
 		if (!h) continue;
 		ats.sort((a, b) => a - b);
+		const bandOfSec = bandIn(zoneOf(route));
 		for (let i = 1; i < ats.length; i++) {
 			const band = bandOfSec(ats[i]);
 			const want = h[band];
@@ -232,9 +236,9 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 				t += l.minutes * (c.snow ? 1 + SNOW_SLOW.walk : 1) * 60_000;
 				continue;
 			}
-			const band = bandAt(t);
-			const dir = l.accept[0]?.direction ?? 0;
 			const id = l.routeId;
+			const band = bandAt(t, zoneOf(id));
+			const dir = l.accept[0]?.direction ?? 0;
 			const timing = legTiming(l, t);
 			const h = legHeadway(l, band, t);
 			let wait = timing.wait;

@@ -24,7 +24,8 @@ export { GameError };
 export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 	const s: GameState = prev.v === ENGINE_VERSION ? structuredClone(prev) : migrate(structuredClone(prev), ctx.now);
 	const before = `${s.ledger.length}|${s.served.length}|${s.branches.length}|${s.medals.length}`;
-	if (ev.type !== 'tick' && ev.type !== 'catchup') s.businessDay = dayOf(ctx.now);
+	// The company's day (rent, its week) goes by its home city's clock; a city's own work by that city's.
+	if (ev.type !== 'tick' && ev.type !== 'catchup') s.businessDay = dayOf(ctx.now, homeOf(s).timezone);
 	switch (ev.type) {
 		case 'accept': {
 			const { contract: c, option, alerts } = authorizeAccept(s, ctx, ev);
@@ -35,8 +36,8 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail' && !x.carry).length;
 			if (c.carry) {
 				if (carrying(s)) throw new GameError('You’re already carrying something. Deliver it first.');
-				if (c.day !== dayOf(ctx.now)) throw new GameError('That job was for another day.');
-				startShipment(s, ctx, c, option, 0, conditions(ctx.now, alerts), alerts);
+				if (c.day !== dayOf(ctx.now, ctx.city.timezone)) throw new GameError('That job was for another day.');
+				startShipment(s, ctx, c, option, 0, conditions(ctx.now, alerts, ctx.city.timezone), alerts);
 				const sh = s.shipments[0];
 				sh.carry = { stage: 'pickup', deadline: ctx.now + START_WITHIN_MIN * 60_000 };
 				for (const lot of sh.lots) lot.state = 'waiting';
@@ -56,7 +57,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (active >= slots(s.upgrades.depot) + perks(s).depot) throw new GameError('Your depot is full. Deliver something or expand the depot.');
 			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
 			if (c.hours) {
-				const { hour } = bostonClock(ctx.now);
+				const { hour } = bostonClock(ctx.now, ctx.city.timezone);
 				if (hour < c.hours[0] || hour >= c.hours[1]) throw new GameError(`This job can only start between ${fmtHour(c.hours[0])} and ${fmtHour(c.hours[1])}.`);
 			}
 			// A rush job closes on the minute; a few minutes' grace covers a tap that reaches the server late.
@@ -70,7 +71,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			s.taken.push(c.id);
 			if (c.booking) loadTaken(s, c);
 			if (s.taken.length > 200) s.taken = s.taken.slice(-200);
-			startShipment(s, ctx, c, option, tariff, conditions(ctx.now, alerts), alerts);
+			startShipment(s, ctx, c, option, tariff, conditions(ctx.now, alerts, ctx.city.timezone), alerts);
 			const extra = disruptionAllowance(s, ctx, c, alerts);
 			if (extra) {
 				s.shipments[0].window += extra.minutes;
@@ -165,8 +166,8 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const cost = branchCost(branchesIn(s, ctx.city.id).length);
 			if (s.cash < cost) throw new GameError(`A branch costs $${cost}.`);
 			s.cash -= cost;
-			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now);
-			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now), ...(ctx.city.id !== s.city ? { city: ctx.city.id } : {}) });
+			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now, homeOf(s).timezone);
+			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now, ctx.city.timezone), ...(ctx.city.id !== s.city ? { city: ctx.city.id } : {}) });
 			log(s, ctx, 'branch-opened', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalUpkeep(s.branches.length)} a day.`);
 			break;
 		}

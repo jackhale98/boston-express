@@ -93,13 +93,13 @@ export function projection(
 	let pay = payAt(s, sh, elapsed + eta).pay;
 	// The trains have stopped, or the cargo's next train has stopped running for the night.
 	const city = cityPack(sh.city ?? s.city);
-	const m = bostonMinute(now);
+	const m = bostonMinute(now, city.timezone);
 	const waiting = sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling');
 	const waitingOn = new Set(waiting.map((l) => l.legs[l.leg].routeId));
 	const anyVehicles = Object.keys(vehicles).length > 0;
 	const lastGone =
 		!city.allNight &&
-		m >= lastTrainsMinute(now) &&
+		m >= lastTrainsMinute(now, city.timezone) &&
 		m < NIGHT_END &&
 		anyVehicles &&
 		waitingOn.size > 0 &&
@@ -166,19 +166,19 @@ export function projection(
 		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
 		live,
 		...(resumesAt ? { resumesAt } : {}),
-		...(endSpareMin !== undefined ? { endSpareMin, endWords: endAt ? clockWords(endAt) : endOfServiceWords(now) } : {}),
+		...(endSpareMin !== undefined ? { endSpareMin, endWords: endAt ? clockWords(endAt, city.timezone) : endOfServiceWords(now, city.timezone) } : {}),
 		...(missed ? { missed } : {})
 	};
 }
 
 /** One sentence for the card and the map label. Colour is added by the page, never alone. */
-export function trackWords(p: Projection): string {
+export function trackWords(p: Projection, zone?: string): string {
 	switch (p.status) {
 		case 'stranded':
 			return 'Held up: it will be late unless it moves soon';
 		case 'night': {
 			const then = p.spareMin >= 0 ? `should still make full pay` : `will be about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
-			return `The trains have stopped for the night. It moves again when service starts around ${p.resumesAt ? clockWords(p.resumesAt) : '5:30 am'} and ${then}`;
+			return `The trains have stopped for the night. It moves again when service starts around ${p.resumesAt ? clockWords(p.resumesAt, zone) : '5:30 am'} and ${then}`;
 		}
 		case 'lastcall':
 			return (p.endSpareMin ?? 0) >= 0
@@ -213,7 +213,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 	recordMargin(sh, ctx.now, p);
 	if (p.status === 'night' && was !== 'night') {
 		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
-		log(s, ctx, 'night', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around ${p.resumesAt ? clockWords(p.resumesAt) : '5:30 am'}, ${how}.`, sh.id);
+		log(s, ctx, 'night', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around ${p.resumesAt ? clockWords(p.resumesAt, ctx.city.timezone) : '5:30 am'}, ${how}.`, sh.id);
 		return;
 	}
 	if (p.status === 'lastcall' && was !== 'lastcall') {

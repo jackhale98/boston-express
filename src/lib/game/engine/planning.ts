@@ -2,7 +2,7 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, combine, conditions, modesFor, tierIn } from '../meta.ts';
-import { bandAt, BANDS, headway, routeSchedule } from '../../schedule.ts';
+import { bandAt, BANDS, headway, routeSchedule, zoneOf, zoneOfCity } from '../../schedule.ts';
 import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { missChance } from '../delays.ts';
 import { lastCall } from './clock.ts';
@@ -165,12 +165,12 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
 	const opts = waysFor(s, ctx, c, alerts, all);
 	if (all || opts.length < 2) return opts;
-	const conds = conditions(ctx.now, alerts);
+	const conds = conditions(ctx.now, alerts, ctx.city.timezone);
 	const job = forCompany(s, ctx, c);
 	const extra = disruptionAllowance(s, ctx, c, alerts)?.minutes ?? 0;
 	return labelOptions(
 		opts,
-		opts.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates))
+		opts.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
 	);
 }
 /** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */
@@ -189,11 +189,12 @@ export function missChanceOf(
 	o: Pick<RouteOption, 'legs' | 'minutes' | 'service' | 'lastCall'>,
 	spare: number,
 	alerts: AlertView[] = [],
-	crates?: number
+	crates?: number,
+	zone?: string
 ): number {
 	const co = s ?? { upgrades: NO_UPGRADES, charterLine: null };
 	const handling = handlingMinutes(co.upgrades.porters);
-	const conds = conditions(now, alerts);
+	const conds = conditions(now, alerts, zone);
 	const capacityMul = combine(conds).capacityMul;
 	const p = missChance(o, spare, {
 		at: now,
@@ -277,7 +278,7 @@ export function allowanceWhy(ctx: Pick<Ctx, 'net'>, a: Pick<Allowance, 'lines' |
 		const names = a.lines.slice(0, 2).map((r) => ctx.net.routes.find((x) => x.id === r)?.name ?? r);
 		why.push(names.length ? `trouble on the ${names.join(' and ')}` : 'today’s closures');
 	}
-	if (a.hour) why.push(`the ${HOUR_WORDS[BANDS[bandAt(now)].id] ?? 'hour’s'} timetable`);
+	if (a.hour) why.push(`the ${HOUR_WORDS[BANDS[bandAt(now, zoneOfCity(ctx.net.city))].id] ?? 'hour’s'} timetable`);
 	return why.join(' and ');
 }
 
@@ -321,7 +322,7 @@ function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number)
 			const loads = Math.ceil(crates / trainSpace(s, l, o.service));
 			if (loads <= 1) continue;
 			most = Math.max(most, loads);
-			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now), ctx.now) || WAIT[l.mode] * 2;
+			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now, zoneOf(l.routeId)), ctx.now) || WAIT[l.mode] * 2;
 			extra = Math.max(extra, (loads - 1) * h);
 		}
 		if (most > 1) {

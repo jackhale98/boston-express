@@ -5,6 +5,7 @@ import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, RUSH, WINDOW, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { CONSIGNMENT } from './engine/tuning.ts';
 import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
+import { DEFAULT_ZONE, zoneOfCity } from '../schedule.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { type Season, seasonsOn } from './seasons.ts';
@@ -29,9 +30,9 @@ export function onlyBy(net: Network, s: { routes: string[] }, mode: Mode): boole
 	return s.routes.length > 0 && s.routes.every((rt) => m.get(rt) === mode);
 }
 
-/** Boston service day: trains after midnight still belong to yesterday until 3 am. */
-export function serviceDay(now: number): string {
-	return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+/** A city's service day, in its time zone (Boston's when none is given): trains after midnight still belong to yesterday until 4 am. */
+export function serviceDay(now: number, zone: string = DEFAULT_ZONE): string {
+	return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
 		new Date(now - 4 * 3600_000)
 	);
 }
@@ -303,11 +304,11 @@ const stripLegs = (c: Contract & { legs?: string[] }): Contract => {
 	return rest;
 };
 
-/** When a service day's rush slot `k` is posted (epoch ms): 6 am local plus k times 45 minutes, nudged a little. */
-export function rushPostedAt(day: string, k: number): number {
-	// 11:00 UTC is 6 am in New York in winter and 7 am in summer: step back by whatever the clock says.
+/** When a service day's rush slot `k` is posted (epoch ms): 6 am local (in the city's zone) plus k times 45 minutes, nudged a little. */
+export function rushPostedAt(day: string, k: number, zone: string = DEFAULT_ZONE): number {
+	// 11:00 UTC is 6 am in New York in winter and 7 am in summer: step back by whatever the local clock says.
 	const t = Date.parse(`${day}T11:00:00Z`);
-	const six = t - (bostonClock(t).hour - RUSH.firstHour) * 3600_000;
+	const six = t - (bostonClock(t, zone).hour - RUSH.firstHour) * 3600_000;
 	const nudge = Math.floor(rng(hash(`rushat|${day}|${k}`))() * 10) * 60_000;
 	return six + k * RUSH.everyMin * 60_000 + nudge;
 }
@@ -317,7 +318,7 @@ export function rushJob(net: Network, g: Graph, day: string, k: number): Contrac
 	if (k < 0 || k >= RUSH.slots) return null;
 	const r = rng(hash(`${day}|rush|${k}|v${BOARD_VERSION}`));
 	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
-	const at = rushPostedAt(day, k);
+	const at = rushPostedAt(day, k, zoneOfCity(net.city));
 	for (let tries = 0; tries < 60; tries++) {
 		const a = pick(r, city).id,
 			b = pick(r, city).id;
@@ -337,7 +338,7 @@ export function rushJob(net: Network, g: Graph, day: string, k: number): Contrac
 export function rushJobs(net: Network, g: Graph, day: string, now: number): Contract[] {
 	const out: Contract[] = [];
 	for (let k = 0; k < RUSH.slots; k++) {
-		const at = rushPostedAt(day, k);
+		const at = rushPostedAt(day, k, zoneOfCity(net.city));
 		if (at > now) break;
 		if (now > at + RUSH.openMin * 60_000) continue;
 		const c = rushJob(net, g, day, k);
@@ -546,7 +547,7 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	const packed = [...byRoute.entries()].filter(([, ps]) => ps.filter((x) => x > 60).length >= 2).sort((a, b) => b[1].length - a[1].length);
 	if (packed.length) {
 		const route = packed[0][0];
-		const block = Math.floor(bostonClock(now).hour / 2);
+		const block = Math.floor(bostonClock(now, zoneOfCity(net.city)).hour / 2);
 		const r = rng(hash(`event|crowd|${route}|${day}|${block}`));
 		const on = Object.values(net.stations).filter((x) => x.routes.includes(route));
 		for (let tries = 0; tries < 30 && on.length > 1; tries++) {

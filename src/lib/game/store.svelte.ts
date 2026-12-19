@@ -143,7 +143,7 @@ class Game {
 	refreshBoard() {
 		const c = this.ctx();
 		if (!c) return;
-		const day = serviceDay(c.now);
+		const day = serviceDay(c.now, c.city.timezone);
 		// Harbor work follows the day's timetable: seasonal boats post jobs only on days they sail.
 		const idle = idleFerries(c.net, live.ferries, day);
 		const boardKey = `${c.city.id}|${day}|${idle?.join(',') ?? '-'}`;
@@ -301,7 +301,7 @@ class Game {
 	}
 
 	conditions() {
-		return conditions(Date.now(), live.alerts);
+		return conditions(Date.now(), live.alerts, city.pack.timezone);
 	}
 
 	weekProfit() {

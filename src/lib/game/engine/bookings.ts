@@ -60,7 +60,7 @@ export function bookingUsed(s: GameState, offerId: string): boolean {
 }
 
 export function signBooking(s: GameState, ctx: Ctx, offer: BookingOffer, slots: number) {
-	const day = dayOf(ctx.now);
+	const day = dayOf(ctx.now, ctx.city.timezone);
 	const held = s.bookings ?? [];
 	if (offer.city !== ctx.city.id) throw new GameError('That long contract is in another city.');
 	if (held.some((b) => b.offer.id === offer.id)) throw new GameError('You already hold that contract.');
@@ -88,10 +88,11 @@ export function loadDelivered(s: GameState, sh: Shipment, onTime: boolean) {
 /** Contracts finished pay their bonus; those past their last day with nothing left riding lapse. */
 export function settleBookings(s: GameState, ctx: Ctx) {
 	if (!s.bookings?.length) return;
-	const day = dayOf(ctx.now);
 	const keep: Booking[] = [];
 	for (const b of s.bookings) {
 		const o = b.offer;
+		// Each contract's days are its own city's.
+		const day = dayOf(ctx.now, cityPack(o.city).timezone);
 		const riding = b.taken - b.done;
 		const who = o.client ? clientById(cityPack(o.city), o.client)?.name : undefined;
 		if (b.done >= o.loads) {

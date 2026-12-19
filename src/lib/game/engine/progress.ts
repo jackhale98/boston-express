@@ -1,7 +1,7 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
 import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward, totalUpkeep } from '../company.ts';
-import { type CityPack, DEFAULT_CITY, type Progress, objectiveOpen, tierIn, tierReached, weekOf } from '../meta.ts';
+import { type CityPack, DEFAULT_CITY, type Progress, homeOf, objectiveOpen, tierIn, tierReached, weekOf } from '../meta.ts';
 import { branchCity, branchesIn } from './pay.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
@@ -22,7 +22,7 @@ const isCommuter = (l: LedgerEntry) => l.routes.some((r) => isCommuterId(r));
  * however long it is played. Every lifelong count reads the totals as well as the lines.
  */
 export function foldLedger(s: GameState, now: number) {
-	const cutoff = dayOf(now - LEDGER_KEEP_DAYS * 86_400_000);
+	const cutoff = dayOf(now - LEDGER_KEEP_DAYS * 86_400_000, homeOf(s).timezone);
 	if (s.ledger.every((l) => l.day >= cutoff)) return;
 	s.totals ??= {};
 	const keep: LedgerEntry[] = [];
@@ -104,7 +104,7 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 	settleBookings(s, ctx);
 	if (changed) {
 		awardMedals(s, ctx);
-		const wk = weekProfit(s, dayOf(ctx.now));
+		const wk = weekProfit(s, dayOf(ctx.now, homeOf(s).timezone));
 		if (wk > (s.bestWeek ?? 0)) s.bestWeek = wk;
 		awardMilestones(s, ctx);
 		promote(s, ctx);
@@ -120,7 +120,7 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 		log(s, ctx, 'new-charter', `New charter: ${city.ladder[tier].name}. ${city.ladder[tier].rule}`);
 	}
 	// Daily objectives pay out as soon as they are met.
-	const day = dayOf(ctx.now);
+	const day = dayOf(ctx.now, city.timezone);
 	for (const o of objectivesFor(city, day, tier)) {
 		const key = city.id === s.city ? `${day}:${o.id}` : `${day}:${city.id}:${o.id}`;
 		if (s.objectivesDone.includes(key) || !objectiveMet(s, o.id, day, city.id)) continue;
@@ -147,7 +147,7 @@ export function promote(s: GameState, ctx: Ctx) {
  * never closes an office. A company that can't pay closes its newest branch.
  */
 export function payUpkeep(s: GameState, ctx: Ctx) {
-	const day = dayOf(ctx.now);
+	const day = dayOf(ctx.now, homeOf(s).timezone);
 	if (!s.branches.length) {
 		s.upkeepDay = day;
 		return;
