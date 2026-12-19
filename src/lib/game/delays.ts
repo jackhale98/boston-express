@@ -179,11 +179,11 @@ function fallbackRun(routeId: string, r: () => number): number {
 }
 
 /** Minutes between the trains that can carry a leg at a moment, all of them together; null if not in the timetable. */
-function legHeadway(l: Leg, band: number): number | null {
+function legHeadway(l: Leg, band: number, at?: number): number | null {
 	let per = 0;
 	let known = false;
 	for (const id of legRouteIds(l)) {
-		const h = headway(id, l.from, l.to, band);
+		const h = headway(id, l.from, l.to, band, at);
 		if (h === null) continue;
 		known = true;
 		if (h > 0) per += 1 / h;
@@ -236,7 +236,7 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 			const dir = l.accept[0]?.direction ?? 0;
 			const id = l.routeId;
 			const timing = legTiming(l, t);
-			const h = legHeadway(l, band);
+			const h = legHeadway(l, band, t);
 			let wait = timing.wait;
 			if (h !== null && h < 30) {
 				// Frequent service: the wait is the rest of whatever gap the cargo lands in.

@@ -23,6 +23,21 @@ describe('the real timetable', () => {
 		expect(red.h['place-c']).toBeUndefined(); // nothing leaves from the end of the line
 	});
 
+	it('times the next few real dates by their own trains', () => {
+		expect(built.on).toEqual(['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']);
+		useSchedule(built);
+		// Monday the 14th has an extra late train (1:40 am) that no usual weekday runs: that night runs later.
+		expect(running('Red', 'place-a', 'place-c', at('2026-12-15T01:30:00-05:00'))?.open).toBe(true);
+		expect(running('Red', 'place-a', 'place-c', at('2026-12-16T01:30:00-05:00'))?.open).toBe(false);
+		// The day's own trains set how often it comes: every 6 minutes at midday, none left after the last.
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY, at('2026-12-14T12:00:00-05:00'))).toBe(6);
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY, at('2026-12-17T03:00:00-05:00'))).toBe(0);
+		// The 13th is a Sunday, with no trains in this feed: closed, until Monday's first.
+		const sun = running('Red', 'place-a', 'place-c', at('2026-12-13T12:00:00-05:00'));
+		expect(sun?.open).toBe(false);
+		expect(new Date((sun as { resumes: number }).resumes).toISOString()).toBe('2026-12-14T10:00:00.000Z');
+	});
+
 	it('knows Fridays run later into the night than other weekdays', () => {
 		// The feed's one Friday-only train leaves A at 1:20 am; other weekdays end at 12:24 am.
 		expect(built.r.Red.d['0'].e['place-a']).toEqual([300, 1464, 300, 1470, -1, -1, 300, 1520]);

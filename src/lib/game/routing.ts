@@ -112,7 +112,7 @@ export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 't
 		let known = false;
 		let perMinute = 0;
 		for (const id of ids) {
-			const h = headway(id, l.from, l.to, band);
+			const h = headway(id, l.from, l.to, band, at);
 			if (h === null) continue;
 			known = true;
 			if (h > 0) perMinute += 1 / h;
@@ -465,7 +465,7 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 		const k = `${e.routeId}|${at}|${e.to}`;
 		let w = waits.get(k);
 		if (w === undefined) {
-			const h = headway(e.routeId, at, e.to, band);
+			const h = headway(e.routeId, at, e.to, band, o.at);
 			w = h === null ? WAIT[e.mode] : h > 0 ? WAIT_SHARE * h : NO_SERVICE_WAIT;
 			waits.set(k, w);
 		}

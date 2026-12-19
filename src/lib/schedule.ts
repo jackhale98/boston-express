@@ -26,6 +26,8 @@ export const SCHEDULE_DAYS = ['weekday', 'saturday', 'sunday'] as const;
 export interface RouteSchedule {
 	/** How long trips take in each band against a weekday midday (1.2 = a fifth slower), by the timetable. */
 	pace: number[];
+	/** The real dates this route's trains are listed for (the schedule's `on`, copied here as it's loaded). */
+	on?: string[];
 	/**
 	 * How much longer trips really take than the timetable says, per band (1.15 = 15% longer), measured from
 	 * the trips the Dispatcher recorded (scripts/cities/measured-pace.ts). Absent where too few were seen.
@@ -41,7 +43,7 @@ export interface RouteSchedule {
 			 * the service day's midnight), since they run to the clock, not every few minutes.
 			 */
 			/** w: how many of the line's trains run this way, per kind of day (older files: one count). */
-			c: { s: string[]; t: number[]; w?: number | number[]; x?: number[][] }[];
+			c: { s: string[]; t: number[]; w?: number | number[]; x?: number[][]; y?: Record<string, number[]> }[];
 			/** Minutes between departures from each station, per band; 0 when nothing leaves then. */
 			h: Record<string, number[]>;
 			/** First and last departures from each station, minutes after the service day's midnight (may pass 1440): weekday, saturday, sunday, then Friday where it runs later than other weekdays; -1 when none. */
@@ -57,6 +59,12 @@ export interface Schedule {
 	days?: Record<string, (typeof SCHEDULE_DAYS)[number]>;
 	bands: string[];
 	r: Record<string, RouteSchedule>;
+	/**
+	 * Real service dates (YYYY-MM-DD) timed train by train: each stopping order's y[date] lists every train's
+	 * departure from its first stop that day, minutes after the service day's midnight. On these dates a route
+	 * is timed by its own trains (none listed: it doesn't run); on any other, by the kinds of day.
+	 */
+	on?: string[];
 }
 
 /** Holidays by date, from every schedule loaded (the cities keep the same ones near enough). */
@@ -97,24 +105,86 @@ export function atStations(s: Schedule, toStation?: Record<string, string>): Sch
 /** Make a city's schedule the one its routes are timed by (called wherever its network's graph is built). */
 export function useSchedule(s: Schedule | undefined | null, toStation?: Record<string, string>) {
 	if (!s?.r) return;
-	for (const [id, r] of Object.entries(atStations(s, toStation).r)) table.set(id, r);
+	for (const [id, r] of Object.entries(atStations(s, toStation).r)) table.set(id, s.on ? { ...r, on: s.on } : r);
+	departures.clear();
 	for (const [date, kind] of Object.entries(s.days ?? {})) holidays.set(date, kind);
+	clockMemo.clear();
 }
 /** For tests: forget every schedule. */
 export function clearSchedules() {
 	table.clear();
+	departures.clear();
+	clockMemo.clear();
 	holidays.clear();
 }
 export const routeSchedule = (routeId: string) => table.get(routeId);
 
 /** The service day and hour of a moment in Eastern time: before 4 am still counts as the night before. */
-function serviceClock(now: number): { day: (typeof SCHEDULE_DAYS)[number]; hour: number } {
+// The clock is asked the same minute thousands of times while routes are searched: remember the last few.
+const clockMemo = new Map<number, { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string }>();
+function serviceClock(now: number): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
+	const minute = Math.floor(now / 60_000);
+	const hit = clockMemo.get(minute);
+	if (hit) return { ...hit, hour: hit.hour + (now - minute * 60_000) / 3600_000 };
+	const c = serviceClockOf(minute * 60_000);
+	if (clockMemo.size > 64) clockMemo.clear();
+	clockMemo.set(minute, c);
+	return { ...c, hour: c.hour + (now - minute * 60_000) / 3600_000 };
+}
+function serviceClockOf(now: number): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	let hour = easternHour(now);
 	// Before 4 am: the service day that began the morning before.
 	const at = hour < 4 ? now - 12 * 3600_000 : now;
 	if (hour < 4) hour += 24;
 	const { date, wd } = easternDate(at);
-	return { day: kindOf(date, wd), hour };
+	return { day: kindOf(date, wd), hour, date };
+}
+
+// ---------- real dates, train by train ----------
+
+/** Is this route's every train listed for a service date? Then that day goes by them alone. */
+const covers = (r: RouteSchedule | undefined, date: string) => !!r?.on?.includes(date);
+/** Departures (minutes after the service day's midnight, in order) from one station toward another on a real date. */
+const departures = new Map<string, number[]>();
+function departuresOn(routeId: string, from: string, to: string, date: string): number[] {
+	const key = `${routeId}|${from}|${to}|${date}`;
+	let out = departures.get(key);
+	if (out) return out;
+	out = [];
+	const r = table.get(routeId);
+	for (const d of Object.values(r?.d ?? {}))
+		for (const c of d.c) {
+			const i = c.s.indexOf(from);
+			if (i < 0 || c.s.indexOf(to, i + 1) < 0) continue;
+			for (const start of c.y?.[date] ?? []) out.push(start + c.t[i] / 60);
+		}
+	out.sort((a, b) => a - b);
+	if (departures.size > 4000) departures.clear();
+	departures.set(key, out);
+	return out;
+}
+/**
+ * How often a route leaves a station toward another around a moment, from that day's own trains: the usual gap
+ * between those leaving from half an hour before to an hour and a half after; 0 when none is left that day;
+ * null when the day isn't listed train by train.
+ */
+function realHeadway(routeId: string, from: string, to: string, at: number): number | null {
+	const r = table.get(routeId);
+	const { date, hour } = serviceClock(at);
+	if (!covers(r, date)) return null;
+	const deps = departuresOn(routeId, from, to, date);
+	const m = hour * 60;
+	const next = deps.find((x) => x >= m);
+	if (next === undefined) return 0;
+	const near = deps.filter((x) => x >= m - 30 && x <= m + 90);
+	if (near.length >= 2) {
+		const gaps = near.slice(1).map((x, k) => x - near[k]).sort((a, b) => a - b);
+		const g = gaps[Math.floor((gaps.length - 1) / 2)];
+		// The gap the cargo actually waits through, if the next train is further off than the usual.
+		return Math.max(g, (next - m) / 0.6);
+	}
+	// A lone train in the window (late at night, a sparse line): the wait is until it.
+	return Math.max(1, (next - m) / 0.6);
 }
 
 const HOURS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
@@ -167,11 +237,18 @@ export function measured(routeId: string, band = MIDDAY): number {
 	return table.get(routeId)?.m?.[band] || 1;
 }
 
-/** Minutes between a route's departures from a station toward another, in a band: 0 when none leave then, null if unknown. */
-export function headway(routeId: string, from: string, to: string, band: number): number | null {
+/**
+ * Minutes between a route's departures from a station toward another, in a band: 0 when none leave then, null if
+ * unknown. Given the moment (`at`) and a real date listed train by train, that day's own trains say.
+ */
+export function headway(routeId: string, from: string, to: string, band: number, at?: number): number | null {
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	if (!hit) return null;
+	if (at !== undefined) {
+		const real = realHeadway(routeId, from, to, at);
+		if (real !== null) return real;
+	}
 	const h = hit.d.h[from]?.[band];
 	if (h === undefined || h === null) return null;
 	if (!h) return 0;
@@ -191,11 +268,11 @@ export function headway(routeId: string, from: string, to: string, band: number)
 }
 
 /** Midnight (Eastern) of the calendar day a moment falls on, and that day's kind. */
-function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean } {
+function calendarDay(at: number): { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean; date: string } {
 	const midnight = at - Math.round(easternHour(at) * 3600) * 1000 - (at % 1000);
 	const { date, wd } = easternDate(at);
 	const day = kindOf(date, wd);
-	return { midnight, day, friday: wd === 5 && day === 'weekday' };
+	return { midnight, day, friday: wd === 5 && day === 'weekday', date };
 }
 
 /**
@@ -206,11 +283,18 @@ function spansAround(routeId: string, from: string, to: string, at: number): { f
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	const e = hit?.d.e[from];
-	if (!e) return [];
+	if (!e && !r?.on) return [];
 	const out: { first: number; last: number }[] = [];
 	const { midnight } = calendarDay(at);
 	for (let k = -1; k <= 3; k++) {
 		const d = calendarDay(midnight + (24 * k + 12) * 3600_000);
+		// A real date listed train by train: its own first and last trains, or none at all.
+		if (covers(r, d.date)) {
+			const deps = departuresOn(routeId, from, to, d.date);
+			if (deps.length) out.push({ first: d.midnight + deps[0] * 60_000, last: d.midnight + deps[deps.length - 1] * 60_000 });
+			continue;
+		}
+		if (!e) continue;
 		// A Friday runs the weekday timetable, but later at night where the timetable lists Friday's own (index 6).
 		const i = d.friday && (e[6] ?? -1) >= 0 ? 6 : SCHEDULE_DAYS.indexOf(d.day) * 2;
 		if (e[i] < 0) continue;
@@ -230,9 +314,9 @@ export function serviceSpan(routeId: string, from: string, to: string, now: numb
 }
 
 /** The service day a moment belongs to (before 4 am, the day before): its kind and its midnight. */
-function serviceDay(now: number): { day: (typeof SCHEDULE_DAYS)[number]; midnight: number } {
-	const { day, hour } = serviceClock(now);
-	return { day, midnight: now - hour * 3600_000 };
+function serviceDay(now: number): { day: (typeof SCHEDULE_DAYS)[number]; midnight: number; date: string } {
+	const { day, hour, date } = serviceClock(now);
+	return { day, midnight: now - hour * 3600_000, date };
 }
 
 /**
@@ -243,18 +327,21 @@ function serviceDay(now: number): { day: (typeof SCHEDULE_DAYS)[number]; midnigh
 export function nextTrain(routeId: string, from: string, to: string, at: number): { dep: number; arr: number } | null {
 	const r = table.get(routeId);
 	if (!r) return null;
+	// Only railroads and boats run to the clock (their stopping orders list each train); the rest come every
+	// few minutes, and a wait for them is from how often they come.
+	if (!Object.values(r.d).some((d) => d.c.some((c) => c.x))) return null;
 	const today = serviceDay(at);
 	const days = [today, serviceDay(today.midnight + 36 * 3600_000)];
 	let best: { dep: number; arr: number } | null = null;
 	for (const d of Object.values(r.d)) {
 		for (const c of d.c) {
-			if (!c.x) continue;
 			const i = c.s.indexOf(from);
 			if (i < 0) continue;
 			const j = c.s.indexOf(to, i + 1);
 			if (j < 0) continue;
 			for (const sd of days) {
-				const starts = c.x[SCHEDULE_DAYS.indexOf(sd.day)] ?? [];
+				// That day's own trains where it's listed train by train; otherwise its kind of day's.
+				const starts = covers(r, sd.date) ? (c.y?.[sd.date] ?? []) : (c.x?.[SCHEDULE_DAYS.indexOf(sd.day)] ?? []);
 				for (const start of starts) {
 					const dep = sd.midnight + start * 60_000 + c.t[i] * 1000;
 					if (dep < at) continue;
@@ -275,7 +362,7 @@ export function nextTrain(routeId: string, from: string, to: string, at: number)
 export function running(routeId: string, from: string, to: string, at: number): { open: true; last: number } | { open: false; resumes: number } | null {
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
-	if (!hit?.d.e[from]) return null; // no first and last trains listed here
+	if (!hit || (!hit.d.e[from] && !r?.on)) return null; // no first and last trains listed here
 	const spans = spansAround(routeId, from, to, at);
 	if (!spans.length) return { open: false, resumes: at + 24 * 3600_000 }; // nothing for days: as good as closed
 	// Days whose service runs into the next (all night, or a gap of under an hour) count as one stretch.

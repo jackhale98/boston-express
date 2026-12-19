@@ -271,7 +271,7 @@ function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number)
 			const loads = Math.ceil(crates / trainSpace(s, l, o.service));
 			if (loads <= 1) continue;
 			most = Math.max(most, loads);
-			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now)) || WAIT[l.mode] * 2;
+			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now), ctx.now) || WAIT[l.mode] * 2;
 			extra = Math.max(extra, (loads - 1) * h);
 		}
 		if (most > 1) {
