@@ -4,6 +4,7 @@ import './shim';
 import type { Env } from './env';
 import { packLive } from '../../src/lib/livewire';
 import { sha256Hex } from './codec';
+import { mbtaProxy } from './proxy';
 
 export { Dispatcher } from './dispatcher';
 
@@ -46,53 +47,6 @@ function json(body: unknown, status: number, headers: Record<string, string>, ex
 
 function dispatcher(env: Env) {
 	return env.DISPATCHER.get(env.DISPATCHER.idFromName('main'));
-}
-
-const proxyMemo = new Map<string, { body: string; until: number }>();
-/** The longest the pass-through waits for the MBTA before telling the app it timed out. */
-const UPSTREAM_TIMEOUT_MS = 10_000;
-const MBTA_PATHS = /^\/(vehicles|alerts|predictions|schedules|routes|route_patterns|stops|trips|shapes|lines|facilities)(\/[\w.-]+)?$/;
-
-async function mbtaProxy(req: Request, url: URL, env: Env, ctx: ExecutionContext, h: Record<string, string>): Promise<Response> {
-	const path = url.pathname.slice('/mbta'.length);
-	if (!MBTA_PATHS.test(path)) return json({ error: 'Not found' }, 404, h);
-	const q = new URLSearchParams(url.search);
-	q.delete('api_key');
-	q.sort();
-	// Live feeds change every few seconds; the network itself, much more slowly.
-	const ttl = /^\/(routes|route_patterns|stops|lines|shapes|facilities)/.test(path) ? 3600 : /^\/schedules/.test(path) ? 300 : 8;
-	// Per-isolate memory first (the edge cache isn't available on workers.dev), then the edge cache.
-	const memKey = `${path}?${q}`;
-	const mem = proxyMemo.get(memKey);
-	if (mem && mem.until > Date.now()) return withHeaders(new Response(mem.body, { headers: { 'content-type': 'application/json' } }), h, ttl);
-	const cacheKey = new Request(`https://mbta-cache${path}?${q}`);
-	const cache = (caches as unknown as { default: Cache }).default;
-	const hit = await cache.match(cacheKey).catch(() => undefined);
-	if (hit) return withHeaders(hit, h, ttl);
-	const upstream = new URL((env.MBTA_BASE ?? 'https://api-v3.mbta.com') + path);
-	upstream.search = q.toString();
-	if (env.MBTA_API_KEY) upstream.searchParams.set('api_key', env.MBTA_API_KEY);
-	let res: Response;
-	try {
-		res = await fetch(upstream, { headers: { accept: 'application/vnd.api+json' }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-	} catch (e) {
-		const timedOut = (e as Error)?.name === 'TimeoutError';
-		return json({ error: timedOut ? 'MBTA timed out' : 'MBTA unreachable' }, timedOut ? 504 : 502, h);
-	}
-	if (!res.ok) return json({ error: `MBTA ${res.status}` }, res.status === 429 ? 429 : 502, h);
-	const body = await res.text();
-	if (proxyMemo.size > 300) proxyMemo.clear();
-	proxyMemo.set(memKey, { body, until: Date.now() + ttl * 1000 });
-	const out = new Response(body, { status: 200, headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` } });
-	ctx.waitUntil(cache.put(cacheKey, out.clone()).catch(() => {}));
-	return withHeaders(out, h, ttl);
-}
-
-function withHeaders(res: Response, h: Record<string, string>, ttl: number): Response {
-	const out = new Response(res.body, res);
-	for (const [k, v] of Object.entries(h)) out.headers.set(k, v);
-	out.headers.set('cache-control', `public, max-age=${ttl}`);
-	return out;
 }
 
 export default {
