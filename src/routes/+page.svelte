@@ -964,17 +964,31 @@
 		{:else if tab === 'company'}
 			<h2>{others.length && (view.id !== home.id || Object.keys(s.offices).length) ? `Charters in ${city.name}` : 'Charters'}</h2>
 			{#if !office}<p class="small muted">The company has no office in {city.name} yet; its charters start once it opens one.</p>{/if}
+			<!-- Each charter a line: done, next (with what it still needs) or ahead; a tap shows what it brings. -->
 			<ol class="tiers">
 				{#each city.ladder as t, i (t.name)}
-					<li class:done={office && i <= tier} class:next={office ? i === tier + 1 : i === 0}>
-						<b>{t.name}</b>
-						{#if office ? i <= tier : i === 0}<span class="small">{t.rule}</span>{/if}
-						{#if office && i === tier + 1 && prog}
-							<span class="small">
-								Needs {Object.entries(t.need)
-									.map(([k, v]) => `${Math.min(prog[k as keyof typeof prog], v as number)} of ${v} ${needWords[k]}`)
-									.join(', ')}.
-							</span>
+					{@const done = office && i <= tier}
+					{@const next = office ? i === tier + 1 : i === 0}
+					<li class:done class:next>
+						<details>
+							<summary>
+								<span class="t-mark" aria-hidden="true"></span>
+								<b>{t.name}</b>
+								{#if done && i === tier}<span class="small muted">held</span>{/if}
+							</summary>
+							<p class="small">{t.rule}</p>
+						</details>
+						{#if office && next && prog}
+							<div class="needs">
+								{#each Object.entries(t.need) as [k, v] (k)}
+									{@const have = Math.min(prog[k as keyof typeof prog], v as number)}
+									<div class="need" aria-label="{have} of {v} {needWords[k]}">
+										<span class="small">{needWords[k]}</span>
+										<span class="bar" aria-hidden="true"><span style:width="{(100 * have) / (v as number)}%"></span></span>
+										<span class="small num">{have}/{v}</span>
+									</div>
+								{/each}
+							</div>
 						{/if}
 					</li>
 				{/each}
@@ -982,11 +996,15 @@
 
 			<h2>Other cities</h2>
 			{#if !officesOpen}
-				<p class="muted small">
-					Come with the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter: open an office in {others.map((c) => c.name).join(' or ')}, and climb that city’s own ladder of charters on its trains. Cash, improvements and rules go with you.
-				</p>
+				<details class="locked-note">
+					<summary class="small muted">With the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter</summary>
+					<p class="small">Open an office in {others.map((c) => c.name).join(' or ')} and climb that city’s own ladder of charters on its trains. Cash, improvements and rules go with you.</p>
+				</details>
 			{:else}
-				<p class="small">An office in another city starts on that city’s first charter and climbs its own ladder. Cash, improvements and rules are the company’s, wherever you work.</p>
+				<details class="locked-note">
+					<summary class="small muted">How offices work</summary>
+					<p class="small">An office in another city starts on that city’s first charter and climbs its own ladder. Cash, improvements and rules are the company’s, wherever you work.</p>
+				</details>
 				{#each others as c (c.id)}
 					{@const there = s.offices[c.id]}
 					<div class="upgrade">
@@ -1005,28 +1023,34 @@
 			{/if}
 
 			<h2>Upgrades</h2>
+			<!-- Each upgrade: its level as pips and the price of the next; a tap on the name says what it does. -->
 			{#each allUpgrades as key (key)}
 				{@const lvl = s.upgrades[key]}
 				{@const u = UPGRADES[key]}
 				{@const lockedAt = upgradeTier(home, key)}
 				{@const nextAt = lvl < u.max ? levelTier(home, key, lvl) : 0}
 				<div class="upgrade" class:dim={lockedAt > homeTier}>
-					<div>
-						<h3>{u.name}, level {lvl} of {u.max}</h3>
+					<details class="u-what">
+						<summary>
+							<b>{u.name}</b>
+							<span class="pips" aria-label="Level {lvl} of {u.max}">{#each Array(u.max) as _, i (i)}<span class:on={i < lvl}></span>{/each}</span>
+						</summary>
 						{#if lockedAt > homeTier}
-							<p class="small muted">Comes with the {home.ladder[lockedAt].name} charter.</p>
+							<p class="small">{u.blurb(1)}.</p>
 						{:else}
 							<p class="small">Now: {u.blurb(lvl)}.</p>
 							{#if lvl < u.max}<p class="small muted">Next: {u.blurb(lvl + 1)}.</p>{/if}
 						{/if}
-					</div>
-					{#if lockedAt <= homeTier && lvl < u.max && nextAt > homeTier}
-						<span class="muted small">Level {lvl + 1} with the {home.ladder[nextAt].name} charter</span>
-					{:else if lockedAt <= homeTier && lvl < u.max}
+					</details>
+					{#if lockedAt > homeTier}
+						<span class="muted small">With {home.ladder[lockedAt].name}</span>
+					{:else if lvl < u.max && nextAt > homeTier}
+						<span class="muted small">Next with {home.ladder[nextAt].name}</span>
+					{:else if lvl < u.max}
 						<button class="btn small" disabled={s.cash < upgradeCost(key, lvl)} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
 							${upgradeCost(key, lvl)}
 						</button>
-					{:else if lvl >= u.max}
+					{:else}
 						<span class="muted small">Top level</span>
 					{/if}
 				</div>
@@ -1045,12 +1069,18 @@
 
 			<h2 id="branches">Branch offices</h2>
 			{#if !unlocked(city, tier, 'branches')}
-				<p class="muted small">Come with the {city.ladder[branchTier(city)].name} charter. A branch posts its own jobs every day, pays {Math.round(BRANCH_PAY * 100)}% more on work that starts or ends there, and its clerks change trains in a minute, broken elevator or not.</p>
+				<details class="locked-note">
+					<summary class="small muted">With the {city.ladder[branchTier(city)].name} charter</summary>
+					<p class="small">A branch posts its own jobs every day, pays {Math.round(BRANCH_PAY * 100)}% more on work that starts or ends there, and its clerks change trains in a minute, broken elevator or not.</p>
+				</details>
 			{:else}
-				<p class="small">
-					A branch posts two jobs a day: one local consignment and one to the nearest station on its lines you’ve never served. Work through it pays
-					{Math.round(BRANCH_PAY * 100)}% more, and changes there take a minute. Each costs more than the last, and rent is due on each day you do business; days away cost nothing.
-				</p>
+				<details class="locked-note">
+					<summary class="small muted">How branches work</summary>
+					<p class="small">
+						A branch posts two jobs a day: one local consignment and one to the nearest station on its lines you’ve never served. Work through it pays
+						{Math.round(BRANCH_PAY * 100)}% more, and changes there take a minute. Each costs more than the last, and rent is due on each day you do business; days away cost nothing.
+					</p>
+				</details>
 				{#if s.branches.length}
 					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalUpkeep(s.branches.length)} a day.</p>
 					{#each s.branches as b, i (b.station)}
@@ -1076,32 +1106,40 @@
 			{/if}
 
 			<h2>Line medals</h2>
-			<p class="small">Serve every station on a line, picking up or delivering, to win its medal: a bonus, and 5% more on every job that rides it.</p>
-			<ul class="medals">
-				{#each medalRows.filter((l) => !l.commuter) as l (l.id)}
-					<li class:won={l.won}>
-						<b>{l.name}</b>
-						<span class="small">{l.won ? `Won ${dateWords(l.won)}` : `${l.have} of ${l.stations.length} stations, $${medalReward(l.stations.length)} when done`}</span>
-					</li>
-				{/each}
-			</ul>
+			<details class="locked-note">
+				<summary class="small muted">Serve every station on a line to win its medal</summary>
+				<p class="small">Picking up or delivering counts. A medal pays its bonus once, and 5% more on every job that rides the line after.</p>
+			</details>
+			{#snippet medalList(rows: typeof medalRows)}
+				<ul class="medals">
+					{#each rows as l (l.id)}
+						{@const color = routeById(network.net!, l.id)?.color ?? 'var(--ink)'}
+						<li class:won={l.won} aria-label="{l.name}: {l.won ? `medal won ${dateWords(l.won)}` : `${l.have} of ${l.stations.length} stations`}">
+							<Chip id={l.id} link={false} />
+							<span class="bar" aria-hidden="true"><span style:width="{(100 * l.have) / l.stations.length}%" style:background={color}></span></span>
+							{#if l.won}
+								<span class="medal" aria-hidden="true"></span>
+							{:else}
+								<span class="small num m-left">{l.have}/{l.stations.length}<span class="muted"> ${medalReward(l.stations.length)}</span></span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/snippet}
+			{@render medalList(medalRows.filter((l) => !l.commuter))}
 			{#if lineModesFor(city, tier).includes('commuter')}
 				<details class="locked">
 					<summary>{city.commuterName ?? 'Commuter Rail'} medals</summary>
-					<ul class="medals">
-						{#each medalRows.filter((l) => l.commuter) as l (l.id)}
-							<li class:won={l.won}>
-								<b>{l.name}</b>
-								<span class="small">{l.won ? `Won ${dateWords(l.won)}` : `${l.have} of ${l.stations.length} stations`}</span>
-							</li>
-						{/each}
-					</ul>
+					{@render medalList(medalRows.filter((l) => l.commuter))}
 				</details>
 			{/if}
 
 			<h2>Dispatcher rules</h2>
 			{#if !unlocked(home, homeTier, 'rules')}
-				<p class="muted small">Comes with the {home.ladder[featureTier(home, 'rules')]?.name ?? 'Dispatcher rules'} charter. Then your dispatcher acts on these while you’re away.</p>
+				<details class="locked-note">
+					<summary class="small muted">With the {home.ladder[featureTier(home, 'rules')]?.name ?? 'Dispatcher rules'} charter</summary>
+					<p class="small">Standing orders your dispatcher acts on while you’re away: reroute around closures, keep heavy freight from broken elevators, skip packed trains.</p>
+				</details>
 			{:else}
 				<label class="rule"><input type="checkbox" bind:checked={rules.reroute} /> Reroute around suspensions and closures by myself</label>
 				<label class="rule"><input type="checkbox" bind:checked={rules.liftOut} /> Keep heavy freight away from stations whose elevator fails</label>
@@ -1119,7 +1157,10 @@
 
 			<h2>Mail routes</h2>
 			{#if !unlocked(home, homeTier, 'mail')}
-				<p class="muted small">Comes with the {home.ladder[featureTier(home, 'mail')]?.name ?? 'Mail routes'} charter: standing routes that run every few hours and pay while you’re away.</p>
+				<details class="locked-note">
+					<summary class="small muted">With the {home.ladder[featureTier(home, 'mail')]?.name ?? 'Mail routes'} charter</summary>
+					<p class="small">Standing routes that run every few hours and pay while you’re away.</p>
+				</details>
 			{:else if view.id !== home.id}
 				<p class="muted small">Mail routes run in {home.name}, where the company was founded.</p>
 			{:else}
@@ -1616,17 +1657,24 @@
 		margin: 0 0 12px;
 	}
 	.medals li {
-		display: flex;
-		justify-content: space-between;
+		display: grid;
+		grid-template-columns: 3.2em minmax(0, 1fr) 6.5em;
+		align-items: center;
 		gap: 10px;
 		padding: 6px 0;
 		border-bottom: 1px solid var(--rule);
 	}
-	.medals li.won b::before {
-		content: '';
-		display: inline-block;
-		width: 10px;
+	.medals .bar {
 		height: 10px;
+	}
+	.m-left {
+		text-align: right;
+	}
+	/* A won medal: a brass diamond. */
+	.medal {
+		justify-self: end;
+		width: 14px;
+		height: 14px;
 		margin-right: 6px;
 		background: var(--brass);
 		border: 1.5px solid var(--ink);
@@ -1709,6 +1757,85 @@
 	.tiers li.next {
 		border-left-color: var(--brass);
 		color: var(--ink);
+	}
+	.tiers summary,
+	.u-what summary {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
+		list-style: none;
+	}
+	.tiers summary::-webkit-details-marker,
+	.u-what summary::-webkit-details-marker {
+		display: none;
+	}
+	.tiers details p,
+	.u-what p {
+		margin: 4px 0 0;
+	}
+	/* Done: filled; next: ringed in brass; ahead: an empty ring. */
+	.t-mark {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		border: 2px solid var(--rule);
+		flex: none;
+	}
+	.tiers li.done .t-mark {
+		background: var(--signal);
+		border-color: var(--signal);
+	}
+	.tiers li.next .t-mark {
+		border-color: var(--brass);
+	}
+	.needs {
+		display: grid;
+		gap: 4px;
+		margin-top: 6px;
+	}
+	.need {
+		display: grid;
+		grid-template-columns: 7.5em minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 8px;
+	}
+	.bar {
+		display: block;
+		height: 8px;
+		background: color-mix(in srgb, var(--ink) 12%, transparent);
+	}
+	.bar > span {
+		display: block;
+		height: 100%;
+		background: var(--brass);
+	}
+	.u-what {
+		flex: 1;
+		min-width: 0;
+	}
+	.pips {
+		display: inline-flex;
+		gap: 3px;
+		margin-left: 4px;
+	}
+	.pips span {
+		width: 9px;
+		height: 9px;
+		border: 1.5px solid var(--ink);
+	}
+	.pips span.on {
+		background: var(--signal);
+		border-color: var(--signal);
+	}
+	.locked-note {
+		margin: 0 0 8px;
+	}
+	.locked-note summary {
+		cursor: pointer;
+	}
+	.locked-note p {
+		margin: 4px 0 0;
 	}
 	.upgrade {
 		display: flex;

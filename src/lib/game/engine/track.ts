@@ -140,7 +140,8 @@ export function projection(
 			? 'night'
 			: endSpareMin !== undefined
 				? 'lastcall'
-				: spare < 0
+				: // Late once it's a whole minute over (rounding a few seconds over to "0 min over" says nothing).
+					spare <= -1
 					? 'late'
 					: spare < 0.1 * sh.window
 						? 'close'
