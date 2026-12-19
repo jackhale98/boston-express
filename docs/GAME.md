@@ -62,6 +62,7 @@ The cheap option is genuinely slower and often misses full pay (57% of the time 
 - **Station closures** block loading at that station only. A job starting at a closed station offers no route until it reopens.
 - **Elevator outages** stop heavy freight loading or changing there, unless you have a freight hoist (which adds its minutes, at the pickup as well as at a change) or a branch office there. Without either, a heavy job starting there offers no route.
 - **Packed trains** carry less, unless you paid for priority loading.
+- **A train that leaves the feed mid-ride** (taken out of service, or the feed dropped it) delivers only on evidence. Seen pulling into the cargo's stop (or leaving the stop before it, on a trip that ends there), it arrived. Watched going anywhere else, after three minutes missing, the cargo is put off at the train's last known stop and goes on by the next train, or is held if the line is down. A train that went while nobody watched (the app closed) counts as arrived by the planner's own ride time, unless its line is suspended now.
 - **Weather and conditions:**
   - Rush hour pays 1.15× but cuts capacity to 0.75×.
   - Snow pays 1.2× and lengthens windows by 1.25×.

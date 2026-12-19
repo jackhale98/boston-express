@@ -106,6 +106,13 @@ export interface Lot {
 	boardedTrip?: string;
 	/** Stations this ride's train was seen at or heading for, so a stop it ran through isn't counted as reached. */
 	seen?: string[];
+	/**
+	 * When its train was last seen in the feed (refreshed about once a minute while it is, so a tick doesn't
+	 * rewrite the save), and the first tick it was missing. Together they say whether the train was watched
+	 * leaving the feed or went while nobody looked. Absent in saves from before this rule: boarding time.
+	 */
+	seenAt?: number;
+	goneAt?: number;
 	deliveredAt?: number;
 	estimated?: boolean;
 }
