@@ -448,14 +448,15 @@
 		return windowFor(s, game.forCompany(c), o, conds);
 	}
 	/** The chance in words, for a way on a job's card (worked out once per way and window). */
-	const misses = new Map<string, ReturnType<typeof chanceWords>>();
+	const misses = new Map<string, ReturnType<typeof chanceWords> & { pct: number }>();
 	function missOf(o: Way, c: Contract) {
 		const spare = windowOn(c, o) + (allowed?.minutes ?? 0) - o.minutes;
 		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}`;
 		let w = misses.get(k);
 		if (!w) {
 			if (misses.size > 200) misses.clear();
-			misses.set(k, (w = chanceWords(chanceOf(o, spare, c))));
+			const p = chanceOf(o, spare, c);
+			misses.set(k, (w = { ...chanceWords(p), pct: Math.round(p * 100) }));
 		}
 		return w;
 	}
@@ -876,8 +877,7 @@
 								{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed, Date.now())}.</p>{/if}
 								{#if opts[choice]}
 									{@const spare = Math.round(win - opts[choice].minutes)}
-									<div class="spare-bar" aria-hidden="true"><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
-									<p class="small muted">{spare >= 0 ? `About ${spare} min to spare on this route.` : `This route runs about ${-spare} min past the window.`}</p>
+									<div class="spare-bar" role="img" aria-label={spare >= 0 ? `${spare} min to spare` : `${-spare} min over`}><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
 								{/if}
 								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
 								{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
@@ -885,7 +885,7 @@
 								{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 								{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
 								{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
-								{#if c.kind === 'fragile'}<p class="small muted">Loses some value at every change of train.</p>{/if}
+
 								{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
 								{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
 								{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
@@ -902,6 +902,8 @@
 									<fieldset>
 										<legend class="small muted">Choose how it travels</legend>
 										{#each opts as o, i (i)}
+											{@const flag = tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0))}
+											{@const miss = missOf(o, c)}
 											<label class="opt">
 												<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
 												<span class="legs">
@@ -911,22 +913,36 @@
 												</span>
 												<span class="num">~{o.minutes} min</span>
 												<span class="num">${o.tariff}</span>
-												<span class="small meta"
-													><b>{o.label}.</b> {tradeoffWords(o, opts, windowOn(c, o) + (allowed?.minutes ?? 0))}.
-													{#if (o.trainloads ?? 1) > 1}{o.trainloads} trains for all {c.crates} crates, counted in the time.{/if}
-													{#if o.surcharge}Surcharge ${o.surcharge}, paid back if it misses full pay.{/if}
-													<span class="risk r{missOf(o, c).level}">{missOf(o, c).text}</span>.
-													{#if o.lastCall}
-														<span class="lastcall"
-															>{o.lastCall.status === 'miss'
-																? 'Last trains: it misses tonight’s last connection and waits for the morning trains.'
-																: `Last trains: it makes tonight’s last connection with about ${Math.max(0, Math.round(o.lastCall.minutesLeft))} min to spare.`}</span
+												<span class="small meta">
+													<b>{o.label}</b>
+													<span class="gauge r{miss.level}" role="img" aria-label={miss.text}
+														><span class="track"><span style:width="{Math.max(4, Math.min(100, miss.pct))}%"></span></span><em class="num">{miss.pct < 3 ? 'safe' : `${Math.min(99, miss.pct)}%`}</em></span
+													>
+													{#if (o.trainloads ?? 1) > 1}
+														<span class="trains" role="img" aria-label="{o.trainloads} trains"
+															>{#each Array(Math.min(6, o.trainloads ?? 1)) as _, i (i)}<i></i>{/each}</span
 														>
-													{/if}</span
-												>
+													{/if}
+													{#if o.surcharge}<span class="num">${o.surcharge} back if late</span>{/if}
+													{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
+													{#if o.lastCall}
+														<span class={o.lastCall.status === 'miss' ? 'bad' : 'warnish'}
+															>{o.lastCall.status === 'miss' ? 'misses last train' : `last train, ${Math.max(0, Math.round(o.lastCall.minutesLeft))} min spare`}</span
+														>
+													{/if}
+												</span>
 											</label>
 										{/each}
 									</fieldset>
+									<details class="explain">
+										<summary>What these mean</summary>
+										<p>The bar by each way is its chance of missing full pay, from how the trains have really run. The bar above the ways shows how much of the full-pay window the chosen one uses.</p>
+										{#if opts.some((o) => (o.trainloads ?? 1) > 1)}<p>Each block is a train: a load too big for one goes on the next, and the time counts them all.</p>{/if}
+										{#if opts.some((o) => o.surcharge)}<p>Priority loading's surcharge comes back if the delivery misses full pay.</p>{/if}
+										{#if opts.some((o) => tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0)))}<p>Too slow means it arrives after the full-pay window; early bonus means it arrives well inside it, for extra pay.</p>{/if}
+										{#if opts.some((o) => o.lastCall)}<p>Late at night, a way that misses the last connection waits for the morning trains.</p>{/if}
+										{#if c.kind === 'fragile'}<p>Fragile crates may crack at each change; fewer changes, better porters and priority loading crack fewer.</p>{/if}
+									</details>
 									{#if opts[choice]}
 										<RouteLadder legs={opts[choice].legs} />
 									{/if}
@@ -1721,6 +1737,62 @@
 	.opt .meta {
 		grid-column: 2 / -1;
 		color: var(--ink-2);
+	}
+	.opt .meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px 10px;
+	}
+	.gauge {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+	}
+	.gauge .track {
+		width: 3.2em;
+		height: 6px;
+		border-radius: 3px;
+		background: color-mix(in srgb, var(--ink) 14%, transparent);
+		overflow: hidden;
+	}
+	.gauge .track span {
+		display: block;
+		height: 100%;
+		background: currentColor;
+	}
+	.gauge em {
+		font-style: normal;
+		font-weight: 600;
+	}
+	.gauge.r0 {
+		color: var(--signal);
+	}
+	.gauge.r1 {
+		color: var(--caution);
+	}
+	.gauge.r2 {
+		color: var(--oxblood);
+	}
+	.trains {
+		display: inline-flex;
+		gap: 2px;
+	}
+	.trains i {
+		width: 7px;
+		height: 10px;
+		border-radius: 2px;
+		background: var(--ink-2);
+	}
+	.meta .bad {
+		color: var(--oxblood);
+		font-weight: 600;
+	}
+	.meta .warnish {
+		color: var(--caution);
+	}
+	.meta .good {
+		color: var(--signal);
 	}
 	.risk.r0 {
 		color: var(--signal);

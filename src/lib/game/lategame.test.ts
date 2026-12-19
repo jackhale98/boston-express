@@ -91,13 +91,13 @@ describe('route options are real trade-offs', () => {
 		expect(cheapFast.length / multi.length).toBeLessThan(0.1);
 	});
 
-	it('says the trade-off in plain words', () => {
+	it('says only what the minutes and tariff don’t', () => {
 		const o = samples.find((x) => x.length > 2)!;
-		const cheap = [...o].sort((x, y) => x.tariff - y.tariff)[0];
+		const slow = [...o].sort((x, y) => y.minutes - x.minutes)[0];
 		const fast = [...o].sort((x, y) => x.minutes - y.minutes)[0];
-		expect(tradeoffWords(cheap, o, fast.minutes + 2)).toMatch(/slower than the fastest/);
-		expect(tradeoffWords(cheap, o, fast.minutes + 2)).toMatch(/full pay/);
-		expect(tradeoffWords(fast, o, fast.minutes + 30)).toMatch(/more than the cheapest/);
+		expect(tradeoffWords(slow, fast.minutes + 1)).toBe('Too slow for full pay');
+		expect(tradeoffWords(fast, fast.minutes * 4)).toBe('Early enough for the bonus');
+		expect(tradeoffWords(fast, fast.minutes + 1)).toBe('');
 	});
 });
 

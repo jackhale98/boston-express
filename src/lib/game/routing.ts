@@ -839,22 +839,15 @@ export function makeOption(
  * One plain sentence comparing an option with the others: what it saves, what it costs, and whether
  * it can still make the full-pay window.
  */
-export function tradeoffWords(o: RouteOption, all: RouteOption[], windowMin: number): string {
-	const parts: string[] = [];
-	const fastest = all.reduce((a, b) => (b.minutes < a.minutes ? b : a), all[0]);
-	const cheapest = all.reduce((a, b) => (b.tariff < a.tariff ? b : a), all[0]);
-	if (all.length > 1) {
-		if (o !== fastest && o.minutes > fastest.minutes) parts.push(`about ${Math.round(o.minutes - fastest.minutes)} min slower than the fastest`);
-		if (o !== cheapest && o.tariff > cheapest.tariff) parts.push(`$${o.tariff - cheapest.tariff} more than the cheapest`);
-		if (o === cheapest && o !== fastest && fastest.tariff > o.tariff) parts.push(`saves $${fastest.tariff - o.tariff}`);
-	}
+/**
+ * What the minutes and tariff beside an option don't already say: only whether it's too slow for full pay, or
+ * early enough for the bonus. Empty otherwise. (The measured chance of missing full pay follows on the card.)
+ */
+export function tradeoffWords(o: RouteOption, windowMin: number): string {
 	const spare = Math.round(windowMin - o.minutes);
-	// The chance of missing full pay, measured, follows on the card: no rule of thumb here to contradict it.
-	if (spare < 0) parts.push('too slow for full pay');
-	else if (spare >= windowMin * (1 - EARLY.within)) parts.push(`about ${spare} min to spare, early enough for the bonus`);
-	else parts.push(`about ${spare} min to spare`);
-	const s = parts.join(', ');
-	return s.charAt(0).toUpperCase() + s.slice(1);
+	if (spare < 0) return 'Too slow for full pay';
+	if (spare >= windowMin * (1 - EARLY.within)) return 'Early enough for the bonus';
+	return '';
 }
 
 /** Keep options that no other option beats on every count and that differ from each other in two ways. */
