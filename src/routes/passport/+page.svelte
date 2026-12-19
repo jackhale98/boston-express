@@ -283,10 +283,12 @@
 				<h3 class="area">{a.area} <span class="num small muted">{a.ids.filter((id) => passport.stamps[id]).length}/{a.ids.length}</span></h3>
 				<div class="grid">
 					{#each a.ids as id (id)}
-						<button class="cell" onclick={() => (peek = id)} aria-label="{net.stations[id]?.name}, {a.area}{passport.stamps[id] ? ', stamped' : ', not stamped yet'}">
-							<StationStamp {id} name={net.stations[id]?.name ?? id} color={inkFor(id)} date={passport.stamps[id]?.firstAt ?? null} area={a.area} ghost={!passport.stamps[id]} size={112} />
+						<!-- Named by what it shows (the station and its lines), with whether it's stamped for screen readers. -->
+						<button class="cell" onclick={() => (peek = id)}>
+							<span aria-hidden="true"><StationStamp {id} name={net.stations[id]?.name ?? id} color={inkFor(id)} date={passport.stamps[id]?.firstAt ?? null} area={a.area} ghost={!passport.stamps[id]} size={112} /></span>
 							<span class="cap small">{net.stations[id]?.name}</span>
 							<span class="chips">{#each railChips(id) as r (r)}<Chip id={r} link={false} />{/each}</span>
+							<span class="sr-only">, {a.area}{passport.stamps[id] ? ', stamped' : ', not stamped yet'}</span>
 						</button>
 					{/each}
 				</div>
@@ -305,17 +307,20 @@
 		<h3>{book.r.name}</h3>
 		<div class="grid">
 			{#each book.ids as id (id)}
-				<button class="cell" onclick={() => (peek = id)} aria-label="{net.stations[id]?.name}{passport.stamps[id] ? ', stamped' : ', not stamped yet'}">
-					<StationStamp
-						{id}
-						name={net.stations[id]?.name ?? id}
-						color={book.r.color}
-						date={passport.stamps[id]?.firstAt ?? null}
-						line={book.r.name}
-						ghost={!passport.stamps[id]}
-						size={112}
-					/>
+				<button class="cell" onclick={() => (peek = id)}>
+					<span aria-hidden="true"
+						><StationStamp
+							{id}
+							name={net.stations[id]?.name ?? id}
+							color={book.r.color}
+							date={passport.stamps[id]?.firstAt ?? null}
+							line={book.r.name}
+							ghost={!passport.stamps[id]}
+							size={112}
+						/></span
+					>
 					<span class="cap small">{net.stations[id]?.name}</span>
+					<span class="sr-only">{passport.stamps[id] ? ', stamped' : ', not stamped yet'}</span>
 				</button>
 			{/each}
 		</div>

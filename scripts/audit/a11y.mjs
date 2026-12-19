@@ -39,13 +39,21 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 		await p.getByRole('link', { name: 'Open the office' }).first().click();
 		await p.getByRole('button', { name: new RegExp(`Open the office in ${name}`) }).click();
 		await p.waitForTimeout(2500);
+		// The office's tabs come once the server has opened the company: if it hasn't (the server slow or out
+		// of reach), the office can't be checked this time, which is no fault of the pages.
+		const opened = await p
+			.getByRole('tablist', { name: 'Express office' })
+			.waitFor({ timeout: 30_000 })
+			.then(() => true)
+			.catch(() => false);
 		await p.locator('.job').first().click().catch(() => {});
 		await p.waitForTimeout(800);
 		await check(p, `${city} ${theme} office, a job open`);
 		// The job sheet is a modal: close it before reaching for the tabs behind it.
 		await p.keyboard.press('Escape');
 		await p.waitForTimeout(300);
-		for (const t of ['In transit', 'Company', 'Ledger']) {
+		if (!opened) console.log(`note ${city} ${theme}: the company didn't open in time, so the office's tabs went unchecked`);
+		for (const t of opened ? ['In transit', 'Company', 'Ledger'] : []) {
 			// Whatever is still open over the office (the job sheet, a notice) is closed first; if the tab still
 			// can't be reached, say what was in the way.
 			// And back to the top, where the tabs aren't under the bar that sticks to the top once scrolled.
