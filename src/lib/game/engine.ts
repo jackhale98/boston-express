@@ -9,7 +9,7 @@ export { timeFactor, basePay, repBonus, payAt, medalBonus, hasBranch, branchesIn
 export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
 export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';
-export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, vehicleServes, crowdPct, porterShare, windowFor, forCompany } from './engine/movement.ts';
+export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, vehicleServes, crowdPct, trainSpace, porterShare, windowFor, forCompany } from './engine/movement.ts';
 export { progressOf, foldLedger, totalsOf, LEDGER_KEEP_DAYS, linesFor, milestoneStats, objectivesFor, objectiveMet, weekProfit } from './engine/progress.ts';
 export { GameError, settle } from './engine/reducer.ts';
 export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';

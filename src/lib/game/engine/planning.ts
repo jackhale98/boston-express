@@ -3,11 +3,11 @@ import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, combine, conditions, modesFor, tierIn } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule, zoneOf, zoneOfCity } from '../../schedule.ts';
-import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
+import { PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { missChance } from '../delays.ts';
 import { lastCall } from './clock.ts';
-import { changeMinutes, forCompany, graphFor, weatherOf, windowFor } from './movement.ts';
-import { capacity, handlingMinutes, NO_UPGRADES, PRIORITY_LOAD } from './tuning.ts';
+import { changeMinutes, forCompany, graphFor, trainSpace, weatherOf, windowFor } from './movement.ts';
+import { handlingMinutes, NO_UPGRADES } from './tuning.ts';
 import { basePay } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
@@ -299,27 +299,21 @@ function closedOnTheWay(opts: RouteOption[], handling: number, now: number): Set
 	return out;
 }
 
-/** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
-/** Crates that go aboard one train of a leg for this company and service (priority loading brings extra hands). */
-/** `capacityMul`: the hour's crowding (rush hour), which priority loading is spared. */
-export function trainSpace(s: Pick<GameState, 'upgrades' | 'charterLine'>, l: Pick<Leg, 'routeId' | 'mode'>, service?: Service, capacityMul = 1): number {
-	const cap = (capacity(s.upgrades.porters) + (s.charterLine === l.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[l.mode];
-	return Math.max(1, Math.floor(cap * (service === 'priority' ? PRIORITY_LOAD : capacityMul)));
-}
-
 /**
  * A load bigger than one train takes: the job is done when the last of it arrives, a train behind for each
  * trainload after the first on the leg where the load is split most. Counted into each way's minutes, so
- * the estimate (and the time to spare) is for the whole load.
+ * the estimate (and the time to spare) is for the whole load. What goes aboard a train is the engine's own
+ * rule (trainSpace), with the hour's crowding: at rush hour less fits.
  */
 function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number): RouteOption[] {
 	if (!crates) return opts;
+	const crowd = combine(conditions(ctx.now, [], ctx.city.timezone)).capacityMul;
 	for (const o of opts) {
 		let extra = 0;
 		let most = 1;
 		for (const l of o.legs) {
 			if (l.routeId === WALK) continue;
-			const loads = Math.ceil(crates / trainSpace(s, l, o.service));
+			const loads = Math.ceil(crates / trainSpace(s, l, o.service, crowd));
 			if (loads <= 1) continue;
 			most = Math.max(most, loads);
 			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now, zoneOf(l.routeId)), ctx.now) || WAIT[l.mode] * 2;
