@@ -90,6 +90,13 @@ describe('merging stamps', () => {
 		expect(out.book['place-fake']).toBeUndefined();
 	});
 
+	it("never drops a stamp the company already holds, even if its station leaves the network", () => {
+		const have = { stamps: ['place-gone'], book: { 'place-gone': stamp('place-gone') } };
+		const out = mergeStamps(have, { stamps: ['place-gone2'], book: { 'place-gone2': stamp('place-gone2') } }, known);
+		expect(out.stamps).toEqual(['place-gone']);
+		expect(Object.keys(out.book)).toEqual(['place-gone']);
+	});
+
 	it("keeps the company's own stamps while their city's network loads, but takes nothing new unchecked", () => {
 		const loading = () => null;
 		const out = mergeStamps({ stamps: ['nyc:101'], book: { 'nyc:101': stamp('nyc:101') } }, { stamps: ['nyc:103'], book: { 'nyc:103': stamp('nyc:103') } }, loading);

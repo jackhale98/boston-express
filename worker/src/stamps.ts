@@ -51,8 +51,9 @@ function cleanStamp(id: string, raw: unknown): Stamp | null {
 }
 
 /**
- * A book in the app's shape. `strict` (what a device sent) keeps only stations known to take a stamp; otherwise
- * (the company's own book) only stations known not to are dropped, so a network still loading loses nothing.
+ * A book in the app's shape. `strict` (what a device sent) keeps only stations known to take a stamp. The company's
+ * own book was checked when each stamp arrived, so it keeps every well-formed entry: a station the MBTA renames or
+ * drops from a network rebuild must never cost a player a stamp they earned.
  */
 export function cleanBook(raw: unknown, stampable: Stampable, strict: boolean): Book {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -62,7 +63,7 @@ export function cleanBook(raw: unknown, stampable: Stampable, strict: boolean): 
 	const out: Book = {};
 	for (const [id, s] of entries) {
 		const ok = stampable(id);
-		if (strict ? ok !== true : ok === false) continue;
+		if (strict && ok !== true) continue;
 		const clean = cleanStamp(id, s);
 		if (clean) out[id] = clean;
 	}
@@ -91,7 +92,7 @@ export function capBook(book: Book): Book {
 export function mergeStamps(have: { stamps?: unknown; book?: unknown } | null, sent: { stamps?: unknown; book?: unknown }, stampable: Stampable): { stamps: string[]; book: Book } {
 	const book = capBook(mergeBooks(cleanBook(have?.book, stampable, false), cleanBook(sent.book, stampable, true)));
 	const ids = (x: unknown, strict: boolean) =>
-		(Array.isArray(x) ? x.slice(0, MAX_STAMPS) : []).filter((id): id is string => typeof id === 'string' && (strict ? stampable(id) === true : stampable(id) !== false));
+		(Array.isArray(x) ? x.slice(0, MAX_STAMPS) : []).filter((id): id is string => typeof id === 'string' && id.length <= 64 && (!strict || stampable(id) === true));
 	const stamps = [...new Set([...ids(have?.stamps, false), ...ids(sent.stamps, true), ...Object.keys(book)])].slice(0, MAX_STAMPS);
 	return { book, stamps };
 }

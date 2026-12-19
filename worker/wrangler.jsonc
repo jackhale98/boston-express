@@ -51,6 +51,7 @@
 					"database_id": "6f9d0214-f5e9-4342-a3c6-f150fea416ce"
 				}
 			],
+			"ratelimits": [{ "name": "MBTA_PROXY_LIMIT", "namespace_id": "4171", "simple": { "limit": 120, "period": 60 } }],
 			"triggers": { "crons": [] },
 			"vars": {
 				"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:4173",

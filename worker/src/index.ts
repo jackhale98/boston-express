@@ -10,7 +10,7 @@ export { Dispatcher } from './dispatcher';
 
 const LIVE_MAX_AGE_S = 5;
 const liveCache = new Map<string, { body: string; until: number }>(); // per city, per isolate, a few seconds
-/** The most a request may carry: a save is about 150 KB. */
+/** The most a request may carry. Saves measured December 2026: about 0.7 KB gzipped on average, 19 KB at most (roughly 150 KB as JSON). */
 const MAX_BODY = 1_000_000;
 const redeems = new Map<string, { n: number; reset: number }>();
 
