@@ -3,7 +3,7 @@
 // Boston buses: MBTA bus reliability, 2026-09.
 // Boston Commuter Rail: MBTA reliability, 2026-10.
 // Boston ferries: MBTA on-time trips, 2025-08 to 2026-03.
-// New York railroads: MTA on-time trains, 2026-08 to 2026-10.
+// New York railroads: MTA on-time trains, 2026-09 to 2026-11.
 // New York: MTA riders more than five minutes late, 2026-09 to 2026-11.
 export const RELIABILITY: Record<string, number> = {
 	"1": 0.74,
@@ -76,14 +76,14 @@ export const RELIABILITY: Record<string, number> = {
 	"nyc:B": 0.8,
 	"nyc:C": 0.85,
 	"nyc:CR-LI1": 0.94,
-	"nyc:CR-LI10": 0.92,
+	"nyc:CR-LI10": 0.91,
 	"nyc:CR-LI12": 0.95,
 	"nyc:CR-LI13": 0.95,
-	"nyc:CR-LI2": 0.97,
-	"nyc:CR-LI3": 0.94,
-	"nyc:CR-LI4": 0.94,
-	"nyc:CR-LI5": 0.92,
-	"nyc:CR-LI6": 0.95,
+	"nyc:CR-LI2": 0.96,
+	"nyc:CR-LI3": 0.92,
+	"nyc:CR-LI4": 0.93,
+	"nyc:CR-LI5": 0.91,
+	"nyc:CR-LI6": 0.94,
 	"nyc:CR-LI7": 0.97,
 	"nyc:CR-LI8": 0.98,
 	"nyc:CR-LI9": 0.96,
