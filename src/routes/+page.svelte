@@ -44,7 +44,11 @@
 		windowFor,
 		missChanceOf,
 		branchesIn,
-		type Allowance
+		type Allowance,
+		goodDays,
+		logbookFor,
+		probationOf,
+		PROBATION_DAYS
 	} from '#lib/game/engine.ts';
 	import { chanceWords } from '#lib/game/delays.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
@@ -96,7 +100,7 @@
 	const tier = $derived(s ? Math.max(0, tierIn(s, city)) : 0);
 	// The home city: improvements, Dispatcher rules and mail routes belong to the whole company and follow its ladder.
 	const home = $derived(homeOf(s ?? {}));
-	const homeTier = $derived(s?.tier ?? 0);
+	const homeTier = $derived(s ? tierIn(s, home) : 0);
 	const others = $derived(Object.values(CITIES).filter((c) => c.id !== home.id));
 	const officesOpen = $derived(unlocked(home, homeTier, 'offices'));
 	const nextOffice = $derived(s ? officeCost(Object.keys(s.offices).length) : 0);
@@ -172,7 +176,7 @@
 	// Planned again when the alerts change, since a suspension can double a trip.
 	const tripMemo = new Map<string, { minutes: number; tariff: number } | null>();
 	function rateOf(c: Contract): number | null {
-		const key = `${c.id}|${network.net?.fetchedAt ?? 0}|${live.alerts.map((a) => a.id).join(',')}|${s?.upgrades.porters}|${s?.tier}`;
+		const key = `${c.id}|${network.net?.fetchedAt ?? 0}|${live.alerts.map((a) => a.id).join(',')}|${s?.upgrades.porters}|${s?.charters.join(',')}`;
 		let trip = tripMemo.get(key);
 		if (trip === undefined) {
 			if (tripMemo.size > 400) tripMemo.clear();
@@ -486,6 +490,10 @@
 	const extra = $derived(s ? perks(s) : null);
 	const prog = $derived(s ? progressOf(s, city.id) : null);
 	const nextTier = $derived(city.ladder[tier + 1]);
+	const good = $derived(s ? goodDays(s, city.id) : 0);
+	/** A kind on probation already has a job on its way in this city: no second one yet. */
+	const probationBusy = (k: CargoKind) =>
+		!!s && !!probationOf(s, city.id, k) && s.shipments.some((x) => x.status === 'active' && !x.carry && x.contract.kind === k && (x.city ?? s!.city) === city.id);
 	const needWords: Record<string, string> = {
 		deliveries: 'deliveries',
 		onTime: 'on time',
@@ -871,6 +879,10 @@
 								{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 								{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
 								{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
+								{#if probationOf(s, city.id, c.kind)}
+									{@const p = probationOf(s, city.id, c.kind)!}
+									<p class="small">On probation: one at a time · {p[0]} of {PROBATION_DAYS} good days.{probationBusy(c.kind) ? ` One is on its way already.` : ''}</p>
+								{/if}
 
 								{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
 								{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
@@ -932,7 +944,7 @@
 									{#if opts[choice]}
 										<RouteLadder legs={opts[choice].legs} />
 									{/if}
-									<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff}>
+									<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
 										Take it for ${opts[choice]?.tariff ?? 0} tariff
 									</button>
 								{/if}
@@ -993,7 +1005,36 @@
 										<span class="small num">{have}/{v}</span>
 									</div>
 								{/each}
+								{#if t.days}
+									{@const have = Math.min(good, t.days)}
+									<div class="need" aria-label="{have} of {t.days} good days">
+										<span class="small">good days</span>
+										<span class="bar" aria-hidden="true"><span style:width="{(100 * have) / t.days}%"></span></span>
+										<span class="small num">{have} of {t.days}</span>
+									</div>
+								{/if}
 							</div>
+							{#if t.days}<p class="small muted lb-note">A good day is a service day with at least one delivery on time here. They needn’t run in a row.</p>{/if}
+							{#if t.logbook?.length}
+								<!-- The Commission's logbook: each entry met in person or at the desk. -->
+								<h3 class="small lb-head">The Commission’s logbook</h3>
+								<ul class="logbook">
+									{#each logbookFor(s, city, i) as e (e.id)}
+										<li class:done={e.done}>
+											<span class="lb-mark" aria-hidden="true"></span>
+											<span class="lb-text">
+												<span class="lb-top"><b class="small">{e.name}</b><span class="small num">{e.done ? 'entered' : `${e.have} of ${e.need} ${e.unit}`}</span></span>
+												{#if !e.done}
+													{#if e.each}<span class="small">{e.each}:</span>{/if}
+													{#if e.field}<span class="small">In person: {e.field}.</span>{/if}
+													<span class="small">{e.field ? 'Or at the desk' : 'At the desk'}: {e.desk}.</span>
+													{#if e.best}<span class="small muted">Furthest so far: {routeById(network.net!, e.best.route)?.name ?? e.best.route}, {e.best.days} of {e.best.of} days.</span>{/if}
+												{/if}
+											</span>
+										</li>
+									{/each}
+								</ul>
+							{/if}
 						{/if}
 					</li>
 				{/each}
@@ -1015,7 +1056,7 @@
 					<div class="upgrade">
 						<div>
 							<h3>{c.name}</h3>
-							<p class="small muted">{there ? `${c.ladder[there.tier].name} charter, opened ${dateWords(there.openedAt)}` : `An office costs $${nextOffice.toLocaleString('en-US')}.`}</p>
+							<p class="small muted">{there ? `${c.ladder[tierIn(s, c)].name} charter, opened ${dateWords(there.openedAt)}` : `An office costs $${nextOffice.toLocaleString('en-US')}.`}</p>
 						</div>
 						{#if there}
 							{#if view.id !== c.id}<button class="btn small" onclick={() => goToCity(c.id)}>Go to {c.name}</button>{/if}
@@ -1810,7 +1851,7 @@
 		margin: 0;
 		counter-reset: t;
 	}
-	.tiers li {
+	.tiers > li {
 		display: flex;
 		flex-direction: column;
 		padding: 8px 0 8px 14px;
@@ -1818,11 +1859,11 @@
 		margin-bottom: 4px;
 		color: var(--ink-2);
 	}
-	.tiers li.done {
+	.tiers > li.done {
 		border-left-color: var(--signal);
 		color: var(--ink);
 	}
-	.tiers li.next {
+	.tiers > li.next {
 		border-left-color: var(--brass);
 		color: var(--ink);
 	}
@@ -1882,6 +1923,48 @@
 	}
 	.tiers li.next .t-mark {
 		border-color: var(--brass);
+	}
+	.lb-note {
+		margin: 4px 0 0;
+	}
+	.lb-head {
+		margin: 10px 0 4px;
+		font-weight: 600;
+	}
+	.logbook {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 6px;
+	}
+	.logbook li {
+		display: flex;
+		gap: 8px;
+		align-items: flex-start;
+	}
+	.lb-text {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+	}
+	.lb-top {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	/* An empty box, ticked when the entry is made. */
+	.lb-mark {
+		width: 10px;
+		height: 10px;
+		margin-top: 4px;
+		border: 2px solid var(--brass);
+		flex: none;
+	}
+	.logbook li.done .lb-mark {
+		background: var(--signal);
+		border-color: var(--signal);
 	}
 	.needs {
 		display: grid;

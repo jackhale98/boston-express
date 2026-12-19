@@ -380,7 +380,10 @@ export function logbookFor(s: Pick<GameState, 'standing'>, city: CityPack, tierI
 			const done = !!st?.done?.includes(id);
 			const words = entryWords(e, city);
 			if (e.lines) {
-				const best = Object.entries(t?.l ?? {}).sort((a, b) => b[1].length - a[1].length)[0];
+				// The line furthest along of those not yet met.
+				const best = Object.entries(t?.l ?? {})
+					.filter(([r]) => !lineMet(e, t!, r))
+					.sort((a, b) => b[1].length - a[1].length)[0];
 				return {
 					id,
 					name: e.name,
