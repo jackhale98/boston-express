@@ -120,7 +120,7 @@ Effort: S = hours, M = a day or two, L = a week or more. The order puts trust an
 7. Make medals reachable, by extending canvassing or job reach to the outer Commuter Rail stations.
 
 ### Phase 5: transit pages (S to M; the game comes first)
-Agreed: the transit genre is saturated, so this is limited to what also serves the game.
+The game is the product, and the transit pages sit beside it. Nothing that exists is removed: the Board, Timetable, station, line and train pages, the Almanac and the Passport all stay. Features that reuse data the app already has are kept, in order of cost.
 1. Transit pages work without starting a company, and deep links open directly.
 2. Station and train pages:
    - Commuter Rail track, train number and minutes late;
@@ -128,9 +128,11 @@ Agreed: the transit genre is saturated, so this is limited to what also serves t
    - bus crowding;
    - the next morning's first trains;
    - honest offline messages ("timetable only", not "no departures").
-3. **"Will I make it?" odds** on connections, shown where the game already has a route. It's the same number as the shipment estimate.
-4. Deferred: a separate Trip screen, "My stops" and saved-trip alerts.
-5. Don't build:
+3. **The Almanac planner uses the game's planner.** It then covers every mode and respects alerts, replacement buses and last trains, which fixes Harvard → Logan routing through a suspended Blue Line. Add **"Will I make it?" odds** on each connection. It's the same number as the shipment estimate.
+4. **"My stops"**, seeded from passport stamps, and nearby stations. Both are cheap: the stamps and station locations are already on the phone.
+5. **Saved-trip alerts** over the existing push setup, after the server fetches predictions (Phase 3.1).
+6. A separate Trip screen only if the Almanac planner proves too buried.
+7. Don't build:
    - address-to-address routing (hand off to Google or Apple Maps);
    - fares or ticketing;
    - a home-made predictions engine;
