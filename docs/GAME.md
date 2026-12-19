@@ -36,7 +36,7 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 ## The loop
 
 1. **Take a job.** A board of contracts is posted every service day (the day turns over at 3 am Boston time). It is seeded by the date, so every company sees the same board. That is the hook for a fair daily leaderboard (`daySummary`, `weekSummary`). Each job names goods, crates, a client, a pickup and a delivery station, and a full-pay window based on the fastest route.
-2. **Pick the route.** The planner (`src/lib/game/routing.ts`) offers up to three options that each win on something: time, cost or risk. No option is offered if another beats it on all three (tested). Each route comes in three service levels:
+2. **Pick the route.** The planner (`src/lib/game/routing.ts`) offers up to three options that each win on something: time, cost or risk. No option is offered if another beats it on all three (tested). Its tags are given once the minutes are final (a load that takes more than one train, the last trains): "Fastest" is the quickest door to door, and "Safest" the least likely to miss full pay by the job card's own gauge (`missChanceOf` in `engine/planning.ts`, which the card calls too), named only where the options differ on it. Each route comes in three service levels:
    - **Economy**, 0.55× the tariff: waits a handling spell before boarding and at every change.
    - **Standard.**
    - **Priority loading**, 1.6× plus $3: changes trains in a minute and gets on packed trains.

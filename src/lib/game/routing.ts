@@ -860,22 +860,33 @@ export function choose(cands: RouteOption[]): RouteOption[] {
 		Number(Math.abs(a.minutes - b.minutes) >= 3) + Number(Math.abs(a.tariff - b.tariff) >= 2) + Number(Math.abs(a.risk - b.risk) >= 0.03) >= 2;
 	const out: RouteOption[] = [];
 	for (const c of front) if (out.every((x) => distinct(x, c)) && out.length < 4) out.push(c);
+	return labelOptions(out);
+}
 
-	if (out.length) {
-		const fastest = Math.min(...out.map((r) => r.minutes));
-		const cheapest = Math.min(...out.map((r) => r.tariff));
-		const safest = Math.min(...out.map((r) => r.risk));
-		const fewest = Math.min(...out.map((r) => r.transfers));
-		for (const r of out) {
-			const tags: string[] = [];
-			if (r.minutes === fastest) tags.push('Fastest');
-			if (r.tariff === cheapest) tags.push('Cheapest');
-			if (r.risk === safest) tags.push('Safest');
-			if (r.transfers === fewest && out.length > 1 && new Set(out.map((x) => x.transfers)).size > 1) tags.push('fewest changes');
-			const svc = SERVICE[r.service ?? 'standard'].name;
-			const t = tags.join(', ').toLowerCase();
-			r.label = t ? `${svc}: ${t}` : svc;
-		}
-	}
+/**
+ * Name what each option on a shortlist wins on: fastest, cheapest, safest, fewest changes. Run once the
+ * minutes are final (loads that take more than one train, the last trains), so a tag never lands on a slower
+ * way. Safest goes by `miss` where given (the job card's chance of missing full pay, one per option, the same
+ * figure its gauge shows), else by `risk`; it is only named where the options differ on it.
+ */
+export function labelOptions(out: RouteOption[], miss?: number[]): RouteOption[] {
+	if (!out.length) return out;
+	// As the gauge shows it: whole percents.
+	const safety = out.map((r, i) => (miss ? Math.round(miss[i] * 100) : r.risk));
+	const fastest = Math.min(...out.map((r) => r.minutes));
+	const cheapest = Math.min(...out.map((r) => r.tariff));
+	const safest = Math.min(...safety);
+	const spread = Math.max(...safety) > safest || !miss;
+	const fewest = Math.min(...out.map((r) => r.transfers));
+	out.forEach((r, i) => {
+		const tags: string[] = [];
+		if (r.minutes === fastest) tags.push('Fastest');
+		if (r.tariff === cheapest) tags.push('Cheapest');
+		if (spread && safety[i] === safest) tags.push('Safest');
+		if (r.transfers === fewest && out.length > 1 && new Set(out.map((x) => x.transfers)).size > 1) tags.push('fewest changes');
+		const svc = SERVICE[r.service ?? 'standard'].name;
+		const t = tags.join(', ').toLowerCase();
+		r.label = t ? `${svc}: ${t}` : svc;
+	});
 	return out;
 }

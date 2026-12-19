@@ -1,12 +1,13 @@
 // Route options for the screens that plan a job.
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
-import { type CargoKind, modesFor, tierIn } from '../meta.ts';
+import { type CargoKind, combine, conditions, modesFor, tierIn } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule } from '../../schedule.ts';
-import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
+import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
+import { missChance } from '../delays.ts';
 import { lastCall } from './clock.ts';
-import { changeMinutes, forCompany, graphFor, weatherOf } from './movement.ts';
-import { capacity, handlingMinutes, PRIORITY_LOAD } from './tuning.ts';
+import { changeMinutes, forCompany, graphFor, weatherOf, windowFor } from './movement.ts';
+import { capacity, handlingMinutes, NO_UPGRADES, PRIORITY_LOAD } from './tuning.ts';
 import { basePay } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
@@ -56,14 +57,17 @@ export function routeOptionsFor(
 			const around = options(ctx.net, g, from, to, { ...o, avoidRoutes: new Set([...avoidRoutes, ...closed]) });
 			if (around.length) opts = shortlist([...opts, ...around]);
 		}
-		return withLastCall(withLoads(s, ctx, opts, crates), ctx.now, ctx.city, o.handlingMinutes);
+		return tagged(withLastCall(withLoads(s, ctx, opts, crates), ctx.now, ctx.city, o.handlingMinutes), all);
 	}
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
 	const first = options(ctx.net, g, from, via, { ...o, all: false });
 	const second = options(ctx.net, g, via, to, { ...o, all: false, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
-	return withLastCall(withLoads(s, ctx, shortlist(combos), crates), ctx.now, ctx.city, o.handlingMinutes);
+	return tagged(withLastCall(withLoads(s, ctx, shortlist(combos), crates), ctx.now, ctx.city, o.handlingMinutes), all);
 }
+
+/** A shortlist's tags once its minutes and risks are final (every way found, for the server's check, has none). */
+const tagged = (opts: RouteOption[], all: boolean) => (all ? opts : labelOptions(opts));
 
 /** What today's trouble rules out: lines or stretches not running, and stations where cargo can't be handled. */
 function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKind) {
@@ -154,8 +158,53 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 	return withLastCall(withLoads(s, ctx, [opt], c.crates), ctx.now, ctx.city, handling)[0];
 }
 
+/**
+ * A job's ways, as its card offers them. "Safest" names the way least likely to miss full pay by the card's own
+ * gauge (missChanceOf, with the window and allowance the job gets), so the tag and the gauge agree.
+ */
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
-	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all, jobPay(s, ctx, c), c.crates);
+	const opts = waysFor(s, ctx, c, alerts, all);
+	if (all || opts.length < 2) return opts;
+	const conds = conditions(ctx.now, alerts);
+	const job = forCompany(s, ctx, c);
+	const extra = disruptionAllowance(s, ctx, c, alerts)?.minutes ?? 0;
+	return labelOptions(
+		opts,
+		opts.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates))
+	);
+}
+/** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */
+const waysFor = (s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) =>
+	routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all, jobPay(s, ctx, c), c.crates);
+
+/**
+ * The job card's gauge: the chance a way misses full pay with `spare` minutes in hand, from how the lines
+ * really run (delays.ts), for this company's porters and the way's service, today's snow and delays, and a load
+ * that may need more than one train (crowds shrink what goes aboard unless it's priority). Past tonight's
+ * last connection it waits for the morning, which alone decides it.
+ */
+export function missChanceOf(
+	s: Pick<GameState, 'upgrades' | 'charterLine'> | null,
+	now: number,
+	o: Pick<RouteOption, 'legs' | 'minutes' | 'service' | 'lastCall'>,
+	spare: number,
+	alerts: AlertView[] = [],
+	crates?: number
+): number {
+	const co = s ?? { upgrades: NO_UPGRADES, charterLine: null };
+	const handling = handlingMinutes(co.upgrades.porters);
+	const conds = conditions(now, alerts);
+	const capacityMul = combine(conds).capacityMul;
+	const p = missChance(o, spare, {
+		at: now,
+		handling: o.service === 'priority' ? Math.min(handling, PRIORITY_HANDLING) : handling,
+		economy: o.service === 'economy',
+		priority: o.service === 'priority',
+		snow: conds.some((x) => x.id === 'snow'),
+		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
+		...(crates ? { crates, space: (l: Leg) => trainSpace(co, l, o.service, capacityMul) } : {})
+	});
+	return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
 }
 
 /** A job's full pay before the company's own bonuses: what priority loading is priced by. */
@@ -192,8 +241,8 @@ export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts:
 	let lines: string[] = [];
 	const blocking = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && BLOCKING.has(a.effect));
 	if (blocking.length) {
-		const today = optionsForContract(s, ctx, c, blocking);
-		const usual = optionsForContract(s, ctx, c, []);
+		const today = waysFor(s, ctx, c, blocking);
+		const usual = waysFor(s, ctx, c, []);
 		if (today.length && usual.length) {
 			const quickest = (o: RouteOption[]) => o.reduce((a, b) => (b.minutes < a.minutes ? b : a));
 			const was = quickest(usual);
@@ -251,9 +300,10 @@ function closedOnTheWay(opts: RouteOption[], handling: number, now: number): Set
 
 /** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
 /** Crates that go aboard one train of a leg for this company and service (priority loading brings extra hands). */
-export function trainSpace(s: GameState, l: Pick<Leg, 'routeId' | 'mode'>, service?: Service): number {
+/** `capacityMul`: the hour's crowding (rush hour), which priority loading is spared. */
+export function trainSpace(s: Pick<GameState, 'upgrades' | 'charterLine'>, l: Pick<Leg, 'routeId' | 'mode'>, service?: Service, capacityMul = 1): number {
 	const cap = (capacity(s.upgrades.porters) + (s.charterLine === l.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[l.mode];
-	return Math.max(1, Math.floor(cap * (service === 'priority' ? PRIORITY_LOAD : 1)));
+	return Math.max(1, Math.floor(cap * (service === 'priority' ? PRIORITY_LOAD : capacityMul)));
 }
 
 /**
@@ -353,7 +403,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 			const closed = a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE';
 			const lift = end === c.from && c.kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE';
 			if (!closed && !lift) continue;
-			const option = optionsForContract(s, ctx, c, alerts.filter((x) => x !== a))[0];
+			const option = waysFor(s, ctx, c, alerts.filter((x) => x !== a))[0];
 			return {
 				text: closed
 					? `${st(end)} is closed today, so nothing can be loaded or unloaded there.`
@@ -366,7 +416,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 
 	// Something to buy: carts between nearby stations come with Wagons.
 	if (!s.upgrades.wagons) {
-		const option = optionsForContract(withWagons(s), ctx, c, alerts)[0];
+		const option = waysFor(withWagons(s), ctx, c, alerts)[0];
 		if (option) {
 			const legs = carts(option);
 			const leg = legs.length ? option.legs[legs[0]] : undefined;
@@ -382,8 +432,8 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 
 	// Something to earn: a charter that adds boats, buses or trains this job needs.
 	for (let t = tier + 1; t < ctx.city.ladder.length; t++) {
-		const plain = optionsForContract(atTier(t), ctx, c, alerts)[0];
-		const option = plain ?? optionsForContract(withWagons(atTier(t)), ctx, c, alerts)[0];
+		const plain = waysFor(atTier(t), ctx, c, alerts)[0];
+		const option = plain ?? waysFor(withWagons(atTier(t)), ctx, c, alerts)[0];
 		if (!option) continue;
 		const have = new Set(modesFor(ctx.city, tier));
 		const legs = option.legs.flatMap((l, i) => (l.mode !== 'walk' && !have.has(l.mode as never) ? [i] : []));
@@ -399,7 +449,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 	}
 
 	// Trouble on the way: a suspension, a shuttle or a closed station in the middle.
-	const option = optionsForContract(s, ctx, c, [])[0];
+	const option = waysFor(s, ctx, c, [])[0];
 	if (option) {
 		const used = new Set(option.legs.map((l) => l.routeId));
 		const a = live.find((x) => x.routes.some((r) => used.has(r)) && ['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE'].includes(x.effect));
