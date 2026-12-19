@@ -79,7 +79,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - Afterwards, the ledger and log let the player expand a finished shipment and replay its story.
    - Kept for the finished shipments the save already keeps.
 3. ⬜ **Ready for more metros** (London and beyond):
-   - an inventory of city-specific assumptions (under way);
+   - an inventory of city-specific assumptions: done, `audit/08-new-city.md`. The Worker is the only part that breaks: a third city silently falls back to Boston;
    - then `docs/NEW-CITY.md` as the checklist;
    - then refactors, so that a new metro is mostly a city pack, a live-feed adapter and a data build, with currency and time zone per pack.
 
