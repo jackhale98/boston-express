@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearSchedules, type Schedule } from '../schedule';
 import { BOSTON } from './city/boston';
-import { type Contract, type Ctx, type VehicleView, basePay, missChanceOf, newGame, optionsForContract, payAt, quotedPay, routeOptionsFor, settle, trainSpace } from './engine';
+import { type Contract, type Ctx, type VehicleView, basePay, missChanceOf, newGame, optionsForContract, payAt, projection, quotedPay, routeOptionsFor, settle, trainSpace } from './engine';
 import { fixtureNet } from './fixtures';
 import { conditions, combine, trustBonus } from './meta';
 import { buildGraph, plan } from './routing';
@@ -120,5 +120,66 @@ describe('the board’s pay', () => {
 		// The old board figure (base pay, the plain on-time bonus and trust) showed about a quarter less.
 		const old = Math.round(basePay(c) * 1.2 * (1 + trustBonus(7)));
 		expect(quoted / old).toBeGreaterThan(1.2);
+	});
+});
+
+describe('the projection in transit', () => {
+	// Sunday at noon line A comes every 15 minutes: about 9 minutes' wait, then 8 minutes to A5.
+	const sunday = Date.parse('2026-12-20T12:00:00-05:00');
+	const MIN = 60_000;
+	function taken() {
+		const { net, graph } = timed();
+		const x = (now: number): Ctx => ({ city: BOSTON, net, graph, now });
+		const s0 = { ...newGame(sunday), cash: 500 };
+		const c = { ...job(4, '2026-12-20'), windowMin: 60 };
+		const opt = routeOptionsFor(s0, x(sunday), 'a1', 'a5').find((o) => o.service === 'standard')!;
+		return { s: settle(s0, { type: 'accept', contract: c, option: opt }, x(sunday)), x };
+	}
+	/** When the last crate is projected to arrive, minutes after the job was taken. */
+	const arrival = (s: ReturnType<typeof taken>['s'], now: number, vehicles: Record<string, VehicleView> = {}) => (now - sunday) / MIN + projection(s, s.shipments[0], now, vehicles).etaMin;
+
+	it('moves the arrival later by about half a minute a minute on the platform, never more than one', () => {
+		const { s } = taken();
+		const at0 = arrival(s, sunday);
+		expect(at0).toBe(17);
+		let was = at0;
+		for (let m = 1; m <= 24; m++) {
+			const a = arrival(s, sunday + m * MIN);
+			// A minute's rounding either way.
+			expect(a - was, `${m} min`).toBeLessThanOrEqual(2);
+			was = a;
+		}
+		// Eight minutes on the platform, still inside the usual wait: about four minutes later, not eight.
+		expect(arrival(s, sunday + 8 * MIN) - at0).toBeLessThanOrEqual(5);
+	});
+
+	it('lands back where it was promised when the train comes on time', () => {
+		const { s, x } = taken();
+		const at0 = arrival(s, sunday);
+		const before = arrival(s, sunday + 9 * MIN);
+		const aboard = settle(s, { type: 'tick', vehicles: [veh('t', 'A', 'a1')], alerts: [] }, x(sunday + 9 * MIN));
+		expect(aboard.shipments[0].lots[0].state).toBe('riding');
+		const after = arrival(aboard, sunday + 9 * MIN, { t: veh('t', 'A', 'a1') });
+		expect(Math.abs(after - at0)).toBeLessThanOrEqual(1);
+		// The drop on boarding is the half of the wait still in doubt, not all of it.
+		expect(before - after).toBeLessThanOrEqual(5);
+		// Riding on time, stop by stop every two minutes, it holds there.
+		const stops = ['a1', 'a2', 'a3', 'a4'];
+		for (let k = 1; k <= 14; k++) {
+			const t = sunday + 9 * MIN + k * 30_000;
+			const i = Math.min(3, Math.floor(k / 4));
+			const v = k % 4 === 0 ? veh('t', 'A', stops[i]) : veh('t', 'A', stops[i + 1] ?? 'a5', { status: 'IN_TRANSIT_TO', prevStop: stops[i] });
+			expect(Math.abs(arrival(aboard, t, { t: v }) - at0), `${k / 2} min aboard`).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('doesn’t call a job late for an ordinary wait on the platform', () => {
+		const { s, x } = taken();
+		// Three minutes to spare when taken.
+		let t = structuredClone(s);
+		t.shipments[0].window = 20;
+		for (let m = 1; m <= 6; m++) t = settle(t, { type: 'tick', vehicles: [], alerts: [] }, x(sunday + m * MIN));
+		expect(t.log.some((e) => e.code === 'running-late')).toBe(false);
+		expect(t.shipments[0].track).not.toBe('late');
 	});
 });

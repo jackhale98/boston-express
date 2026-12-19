@@ -122,11 +122,21 @@ export function waitFor(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' | 't
 }
 
 /**
+ * The rest of a wait for a frequent train that has already lasted `waited` minutes, where `w` is the wait expected
+ * from the start (waitFor). Cargo reaching the platform at a random moment waits anywhere from nothing to twice
+ * that, evenly, so the rest still to wait is E[W − waited | W > waited] = w − waited / 2: the expected arrival
+ * moves later by half a minute for each minute waited, not a whole one, and is back where it started when the
+ * train comes on time. A train that much overdue keeps a tenth of the wait in hand.
+ */
+export const waitLeft = (w: number, waited: number) => (waited > 0 ? Math.max(w - waited / 2, w * 0.1) : w);
+
+/**
  * A leg's wait and ride from a moment. Railroads and boats run to the clock: the wait is until the next
  * scheduled train that can carry it and the ride is that train's own time. Everything else comes every few
- * minutes: the wait is from how often it comes then, and the ride the run time for that part of the week.
+ * minutes: the wait is from how often it comes then (less what the cargo has already `waited` on the
+ * platform, waitLeft), and the ride the run time for that part of the week.
  */
-export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
+export function legTiming(l: Leg, at?: number, waited = 0): { wait: number; ride: number } {
 	if (at !== undefined && l.routeId !== WALK) {
 		let best: { dep: number; arr: number; id: string } | null = null;
 		for (const id of legRouteIds(l)) {
@@ -138,7 +148,7 @@ export function legTiming(l: Leg, at?: number): { wait: number; ride: number } {
 		const r = serviceNow(l, at);
 		if (r && !r.open) return { wait: (r.resumes - at) / 60_000 + waitFor(l, r.resumes), ride: rideFor(l, r.resumes) };
 	}
-	return { wait: waitFor(l, at), ride: rideFor(l, at) };
+	return { wait: waitLeft(waitFor(l, at), waited), ride: rideFor(l, at) };
 }
 
 /**
