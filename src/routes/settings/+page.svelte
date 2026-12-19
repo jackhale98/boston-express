@@ -260,6 +260,8 @@
 					<p class="code num" aria-live="polite">{link.code}</p>
 					<p class="muted">Enter it in Settings on the other device before {new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.</p>
 				{/if}
+			{:else}
+				<p class="muted">To save a passkey or link another device, keep the company running on the Dispatcher (above).</p>
 			{/if}
 
 			<h3>Use a company from another device</h3>

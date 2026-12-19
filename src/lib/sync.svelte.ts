@@ -23,9 +23,13 @@ const RULES = ((import.meta.env.VITE_RULES as string | undefined) ?? '').trim();
 
 export const sync = $state({ on: false, at: 0, error: '', waiting: 0 });
 
+/**
+ * Whether the company runs on the Dispatcher: yes wherever there is one, the game's own rules and live jobs
+ * being the server's, unless the player has said to stop on this device.
+ */
 export function syncWanted(): boolean {
 	try {
-		return Boolean(SERVER_URL) && localStorage.getItem(SYNC_KEY) === '1';
+		return Boolean(SERVER_URL) && localStorage.getItem(SYNC_KEY) !== '0';
 	} catch {
 		return false;
 	}
@@ -218,7 +222,7 @@ export async function enableSync(): Promise<void> {
 }
 
 export function disableSync(): void {
-	localStorage.removeItem(SYNC_KEY);
+	localStorage.setItem(SYNC_KEY, '0');
 	sync.on = false;
 	game.serverDriven = false;
 	box = { ...box, pending: [] };
