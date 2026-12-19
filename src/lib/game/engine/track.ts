@@ -57,7 +57,10 @@ export function projection(
 		const legs = lot.legs.slice(lot.leg);
 		const cur = legs[0];
 		let m = 0;
-		if (lot.state === 'riding') {
+		// A hand delivery the player hasn't said which train it's on: taken as on the platform since the pickup,
+		// waiting for its first train, not as already aboard one.
+		const onFoot = lot.state === 'riding' && lot.vehicleId === 'messenger';
+		if (lot.state === 'riding' && !onFoot) {
 			const p = s.upgrades.telegraph >= 1 ? predicted[lot.id] : undefined;
 			if (p) {
 				m += Math.max(0, (p - now) / 60_000);
@@ -83,7 +86,7 @@ export function projection(
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 			// On the platform since it was ready: the rest of the wait for its train, not a fresh one every tick.
-			const waited = lot.state === 'waiting' ? Math.max(0, (now - lot.readyAt) / 60_000) : 0;
+			const waited = onFoot ? Math.max(0, (now - (lot.boardedAt ?? now)) / 60_000) : lot.state === 'waiting' ? Math.max(0, (now - lot.readyAt) / 60_000) : 0;
 			const t = legTiming(cur, now + m * 60_000, waited);
 			m += t.wait + t.ride;
 		}
@@ -214,7 +217,13 @@ export function recordMargin(sh: Shipment, now: number, p: Pick<Projection, 'sta
 }
 
 export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Record<string, VehicleView>, alerts: AlertView[]) {
-	if (sh.status !== 'active' || sh.carry) return;
+	if (sh.status !== 'active') return;
+	// A hand delivery keeps its spare-time history like any job once it's picked up; the player is riding with
+	// it, so no notices about it.
+	if (sh.carry) {
+		if (sh.carry.stage === 'riding') recordMargin(sh, ctx.now, projection(s, sh, ctx.now, vehicles));
+		return;
+	}
 	const p = projection(s, sh, ctx.now, vehicles);
 	const was = sh.track;
 	sh.track = p.status;

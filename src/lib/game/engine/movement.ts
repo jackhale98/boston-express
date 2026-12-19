@@ -774,6 +774,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 		maybeComplete(s, ctx, sh);
 		checkTrack(s, ctx, sh, byIdRecord, alerts);
 	}
+	// Hand deliveries move with the player, not the feed: only their spare time is noted (track.ts).
+	for (const sh of s.shipments) if (sh.status === 'active' && sh.carry && inCity(s, sh, ctx)) checkTrack(s, ctx, sh, byIdRecord, alerts);
 	s.lastTick = ctx.now;
 }
 

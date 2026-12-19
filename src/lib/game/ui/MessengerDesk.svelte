@@ -91,7 +91,7 @@
 	 */
 	async function checkInAtStart(c: Contract): Promise<string> {
 		const start = c.from;
-		const later = `Taken. Check in at ${name(start)} when you get there: the clock starts then.`;
+		const later = `Taken. Check in at ${name(start)} within ${START_WITHIN_MIN} min to start.`;
 		const sh = game.state?.shipments.find((x) => x.contract.id === c.id && x.status === 'active');
 		if (!sh || !net) return later;
 		let ok = !!here && here.station === start && Date.now() - here.at < HERE_FOR_MS;
@@ -105,7 +105,7 @@
 		if (!ok) return later;
 		if (!game.dispatch({ type: 'check-in', shipmentId: sh.id, station: start })) return game.message || later;
 		passport.stamp(start);
-		return `Taken, and checked in at ${name(start)}: the clock is running.`;
+		return `Checked in at ${name(start)}. Clock running.`;
 	}
 
 	async function take(c: Contract) {
@@ -126,14 +126,10 @@
 <details class="desk">
 	<summary>
 		<span class="lead">Riding the trains yourself?</span>
-		<span class="small muted">Carry something along and race the clock.</span>
+		<span class="small muted">Carry it yourself, beat the clock.</span>
 	</summary>
-	<p class="small">
-		At the station? Tap “I’m here” and say where you’re going. Taking a job checks you in where you stand, and the clock starts. Check in at the
-		last station to hand it over. Taking one somewhere else, you have {START_WITHIN_MIN} min to check in at the start.
-	</p>
 		<div class="pick">
-			<button class="btn here" onclick={findMe} disabled={finding}>{finding ? 'Finding you…' : 'I’m here: start from this station'}</button>
+			<button class="btn here" onclick={findMe} disabled={finding}>{finding ? 'Finding you…' : '📍 I’m here'}</button>
 			{#if near.length > 1}
 				<div class="near" role="radiogroup" aria-label="Which station">
 					{#each near as id (id)}<button role="radio" aria-checked={from === id} onclick={() => setHere(id)}>{name(id)}</button>{/each}

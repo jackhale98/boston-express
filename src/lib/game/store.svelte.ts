@@ -302,9 +302,10 @@ class Game {
 	}
 
 	projection(sh: Shipment): Projection | null {
-		// A messenger job is followed once the player has said which train they're on; until then, nothing to project.
+		// A messenger job is projected once picked up: on the train the player names, or by the timetable from
+		// the platform until they do (track.ts). Before the pickup there is no clock to project.
 		if (!this.state) return null;
-		if (sh.carry && (sh.carry.stage !== 'riding' || sh.lots.every((l) => !l.vehicleId || l.vehicleId === 'messenger'))) return null;
+		if (sh.carry && sh.carry.stage !== 'riding') return null;
 		return projection(this.state, sh, Date.now(), live.vehicles, this.predicted);
 	}
 
