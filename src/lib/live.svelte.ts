@@ -3,8 +3,9 @@
 import type { Alert, DataPrint, FerryService, LiveSnapshot, Vehicle } from './feed';
 import { network } from './network.svelte';
 import { city } from './city.svelte';
-import { fetchLive, fetchStats, SERVER_URL } from './dispatcher.svelte';
+import { fetchLive, fetchStats, SERVER_URL, serverNow } from './dispatcher.svelte';
 import { useDelayStats, type DelayStats } from './game/delays';
+import { bostonClock } from './game/meta';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 
 export type { Alert, Carriage, FerryService, Vehicle } from './feed';
@@ -36,6 +37,22 @@ export function serviceAlerts(alerts: Alert[], routeId?: string): Alert[] {
 	});
 }
 
+/**
+ * How old trains or alerts may be and still say how the lines are running now. The Dispatcher looks every
+ * fifteen seconds by day; overnight (2:30 to 4:45 am) only every two minutes, so it is given longer then.
+ */
+export const FRESH_MS = 2 * 60_000;
+const OVERNIGHT_FRESH_MS = 5 * 60_000;
+function freshFor(now: number): number {
+	const c = bostonClock(now);
+	const m = c.hour * 60 + c.minute;
+	return m >= 150 && m < 285 ? OVERNIGHT_FRESH_MS : FRESH_MS;
+}
+/** Seen within the last couple of minutes (at: the server's clock; now: the server's clock as this device reckons it). */
+export function isFresh(at: number, now: number): boolean {
+	return at > 0 && now - at < freshFor(now);
+}
+
 class Live {
 	vehicles = $state<Record<string, Vehicle>>({});
 	alerts = $state<Alert[]>([]);
@@ -48,8 +65,13 @@ class Live {
 	/** Which network and timetable files the Dispatcher plans with. */
 	data = $state<DataPrint | null>(null);
 	error = $state('');
+	/** The Dispatcher has answered (or failed to) at least once since the app opened or the city changed. */
+	checked = $state(false);
+	/** The server's time as this device reckons it, moved on every few seconds so freshness reads keep up. */
+	clock = $state(Date.now());
 	running = false;
 	private timer: ReturnType<typeof setTimeout> | null = null;
+	private ticker: ReturnType<typeof setInterval> | null = null;
 	private listeners = new Set<() => void>();
 	private failures = 0;
 
@@ -59,15 +81,31 @@ class Live {
 		return () => this.listeners.delete(fn);
 	}
 
+	/**
+	 * Trains seen recently enough to say what is running now. Missing, old or offline data never reads as
+	 * "running normally": screens say there's no live data instead.
+	 */
+	get fresh(): boolean {
+		return isFresh(this.updatedAt, this.clock);
+	}
+	/** The same for alerts, which the Dispatcher reads about once a minute. */
+	get alertsFresh(): boolean {
+		return isFresh(this.alertsAt, this.clock);
+	}
+
 	start() {
 		if (this.running) return;
 		this.running = true;
+		this.clock = serverNow();
+		this.ticker = setInterval(() => (this.clock = serverNow()), 5000);
 		this.poll();
 		document.addEventListener('visibilitychange', this.onVisibility);
 	}
 	stop() {
 		this.running = false;
 		if (this.timer) clearTimeout(this.timer);
+		if (this.ticker) clearInterval(this.ticker);
+		this.ticker = null;
 		document.removeEventListener('visibilitychange', this.onVisibility);
 	}
 	private onVisibility = () => {
@@ -89,6 +127,7 @@ class Live {
 			this.failures++;
 			wait = Math.min(60_000, 10_000 * this.failures);
 		}
+		this.checked = true;
 		if (this.running && !document.hidden) this.timer = setTimeout(() => this.poll(), wait);
 	}
 
@@ -102,6 +141,7 @@ class Live {
 		this.offers = null;
 		this.data = null;
 		this.error = '';
+		this.checked = false;
 		if (this.running && !document.hidden) this.poll();
 	}
 
@@ -142,6 +182,7 @@ class Live {
 		this.offers = snap.offers ?? null;
 		this.data = snap.data ?? null;
 		this.updatedAt = snap.at;
+		this.clock = serverNow();
 		// The Dispatcher moved to newer network or timetable files: load the same ones.
 		if (snap.data) network.follow(snap.data);
 		this.loadStats(id);

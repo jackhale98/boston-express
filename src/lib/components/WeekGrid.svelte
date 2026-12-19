@@ -38,6 +38,8 @@
 </script>
 
 <figure bind:clientWidth={width}>
+	<!-- Squares too small to tap aren't drawn: zoomed in, the grid scrolls sideways instead. -->
+	<div class="pan">
 	<svg width={W} height={H} viewBox="0 0 {W} {H}" role="img" aria-label={label}>
 		{#each HOURS as h, i (h)}
 			{#if i % 3 === 0}<text x={LEFT + i * (CELL + GAP) + CELL / 2} y="13" text-anchor="middle" class="ax">{hourLabel(h)}</text>{/if}
@@ -63,6 +65,7 @@
 			{/each}
 		{/each}
 	</svg>
+	</div>
 	<p class="readout small" aria-live="polite">{readout}</p>
 	<ul class="key small" aria-label="Key">
 		{#each STEPS as s (s.label)}
@@ -94,6 +97,9 @@
 <style>
 	figure {
 		margin: 0;
+	}
+	.pan {
+		overflow-x: auto;
 	}
 	svg {
 		display: block;

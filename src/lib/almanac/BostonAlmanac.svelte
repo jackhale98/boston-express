@@ -1012,8 +1012,10 @@
 	.entry + .entry {
 		border-top: 1px solid var(--rule);
 	}
+	/* A long label wraps (zoomed in, on a narrow phone) rather than running off the side. */
 	.entry dt {
-		flex: none;
+		flex: 0 1 auto;
+		min-width: 0;
 	}
 	.leader {
 		flex: 1 1 12px;
@@ -1092,15 +1094,18 @@
 		position: sticky;
 		top: 0;
 		z-index: 10;
-		display: grid;
-		grid-template-columns: repeat(5, 1fr);
+		/* One row across a phone; zoomed in, the tabs wrap onto a second row rather than run off the side. */
+		display: flex;
+		flex-wrap: wrap;
 		margin: 12px -16px 8px;
 		background: var(--paper);
 		border-top: 2px solid var(--ink);
 		border-bottom: 2px solid var(--ink);
 	}
 	.sections button {
-		padding: 12px 2px 10px;
+		flex: 1 1 0;
+		min-width: max-content;
+		padding: 12px 6px 10px;
 		border: 0;
 		border-bottom: 4px solid transparent;
 		background: transparent;

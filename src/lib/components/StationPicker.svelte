@@ -10,6 +10,7 @@
 <script lang="ts">
 	// A station field: tap it, then type part of a name or narrow the list to one line.
 	import { tick } from 'svelte';
+	import { stationMatch } from '#lib/stationNames.ts';
 
 	let {
 		value = $bindable(),
@@ -33,17 +34,18 @@
 	let search = $state<HTMLInputElement>();
 	const uid = Math.random().toString(36).slice(2, 8);
 
-	const fold = (s: string) =>
-		s
-			.toLowerCase()
-			.normalize('NFD')
-			.replace(/[\u0300-\u036f]/g, '')
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim();
-	const shown = $derived.by(() => {
-		const q = fold(query);
-		return stations.filter((id) => (!line || linesOf(id).includes(line)) && (!q || fold(name(id)).split(' ').some((w, i, ws) => ws.slice(i).join(' ').startsWith(q))));
+	/** Each station that answers the search, with the other name it was found by (Long Wharf for Aquarium), if any. */
+	const found = $derived.by(() => {
+		const out = new Map<string, string>();
+		for (const id of stations) {
+			if (line && !linesOf(id).includes(line)) continue;
+			const n = name(id);
+			const hit = stationMatch(id, n, query);
+			if (hit) out.set(id, hit === n ? '' : hit);
+		}
+		return out;
 	});
+	const shown = $derived([...found.keys()]);
 	const byId = $derived(new Map(lines.map((l) => [l.id, l])));
 
 	async function toggle() {
@@ -91,7 +93,7 @@
 				{#each shown as id (id)}
 					<li role="option" aria-selected={id === value}>
 						<button onclick={() => pick(id)}>
-							<span>{name(id)}</span>
+							<span>{name(id)}{#if found.get(id)}<span class="aka small muted">, for {found.get(id)}</span>{/if}</span>
 							<span class="marks" aria-hidden="true">
 								{#each linesOf(id) as l (l)}{#if byId.get(l)}<span class="mark" style:background={byId.get(l)!.color}></span>{/if}{/each}
 							</span>
@@ -108,6 +110,7 @@
 <style>
 	.picker {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 4px;
 		min-width: 0;
 	}
@@ -222,6 +225,9 @@
 	}
 	.list [aria-selected='true'] button {
 		font-weight: 700;
+	}
+	.aka {
+		font-style: italic;
 	}
 	.none {
 		padding: 8px 4px;

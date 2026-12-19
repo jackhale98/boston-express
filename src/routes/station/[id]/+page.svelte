@@ -5,7 +5,9 @@
 	import { get, indexIncluded, relId, type Doc } from '#lib/api.svelte.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import HourBars from '#lib/components/HourBars.svelte';
-	import { elevatorOutages, live } from '#lib/live.svelte.ts';
+	import { elevatorOutages, live, serviceAlerts } from '#lib/live.svelte.ts';
+	import { clockWords } from '#lib/feed.ts';
+	import { routeSchedule, timetableAt, useSchedule } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
@@ -41,11 +43,14 @@
 		scheduled: boolean;
 	}
 	let deps = $state<Dep[]>([]);
+	/** Live departures couldn't be had (offline, or the MBTA not answering): the timetable on the phone stands in. */
 	let depError = $state('');
 	/** The station whose departures are on screen: until the first answer comes, the list says it's looking. */
 	let depsFor = $state('');
-	/** Scheduled departures per hour today, by line (one direction each). */
+	/** Scheduled departures per hour today, by line, both directions. */
 	let hoursByRoute = $state<Map<string, number[]> | null>(null);
+	/** The day's timetable by hour couldn't be fetched. */
+	let hoursFailed = $state(false);
 	/** The line the page is narrowed to; every line when null. Busy stations list a lot. */
 	let only = $state<string | null>(null);
 	$effect(() => {
@@ -77,17 +82,24 @@
 		depsFor = stop;
 	}
 
+	/**
+	 * The stops to ask the MBTA about for a station: bus stops at the kerb outside and ferry piers nearby
+	 * (Long Wharf at Aquarium) are folded into it, so they're asked about too.
+	 */
+	function stopsOf(stop: string): string {
+		const kerb = Object.entries(net.childToParent)
+			.filter(([c, p]) => p === stop && c !== stop && !c.startsWith('place-'))
+			.map(([c]) => c)
+			.slice(0, 40);
+		return [stop, ...kerb].join(',');
+	}
+
 	async function loadDeps(stop: string) {
 		if (!city.mbta) return loadServerDeps(stop);
 		try {
-			// Bus stops at the kerb outside are folded into the station: ask about them too. Only lines we
-			// follow, and only departures: a bus ending its run here arrives but doesn't leave.
-			const kerb = Object.entries(net.childToParent)
-				.filter(([c, p]) => p === stop && c !== stop && !c.startsWith('place-'))
-				.map(([c]) => c)
-				.slice(0, 40);
-			const stops = [stop, ...kerb].join(',');
-			const routes = station.routes.join(',');
+			// Only lines we follow, and only departures: a bus ending its run here arrives but doesn't leave.
+			const stops = stopsOf(stop);
+			const routes = net.stations[stop].routes.join(',');
 			const now = Date.now();
 			// Live predictions show as soon as they come; the timetable fills in behind them.
 			const predP = get('/predictions', {
@@ -156,26 +168,37 @@
 	}
 	async function loadSchedule(stop: string) {
 		hoursByRoute = null;
+		hoursFailed = false;
 		// The day's timetable by hour comes from the MBTA; other cities don't have it here yet.
 		if (!city.mbta) return;
 		try {
+			// Every stop folded into the station (ferry piers too), both directions, and only the lines we follow:
+			// a terminus counts the trains leaving it, and Braintree doesn't count buses the app doesn't show.
+			const followed = new Set(net.stations[stop].routes);
 			const doc = await get('/schedules', {
-				'filter[stop]': stop,
+				'filter[stop]': stopsOf(stop),
+				'filter[route]': [...followed].join(','),
 				'filter[date]': serviceDay(Date.now()),
-				'filter[direction_id]': '0',
 				'fields[schedule]': 'departure_time'
 			});
 			const by = new Map<string, number[]>();
+			const trips = new Set<string>();
 			for (const s of doc.data) {
 				const t = s.attributes.departure_time as string | null;
 				const r = relId(s, 'route');
-				if (!t || !r) continue;
+				if (!t || !r || !followed.has(r)) continue;
+				// A trip calling at two of the station's stops leaves it once.
+				const trip = relId(s, 'trip');
+				if (trip && trips.has(trip)) continue;
+				if (trip) trips.add(trip);
 				const counts = by.get(r) ?? by.set(r, new Array(24).fill(0)).get(r)!;
 				counts[Number(t.slice(11, 13))]++;
 			}
-			hoursByRoute = by;
+			if (stop === id) hoursByRoute = by;
 		} catch {
+			if (stop !== id) return;
 			hoursByRoute = new Map();
+			hoursFailed = true;
 		}
 	}
 
@@ -196,9 +219,39 @@
 	});
 	/** The station's lines, for the filter: only worth showing when there's more than one. */
 	const lineChoices = $derived(station ? station.routes.map((r) => routeById(net, r)).filter((r) => !!r) : []);
+	let scheduleReady = false;
+	const dayOf = (t: number) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+	/**
+	 * With no live departures to be had, the timetable kept on the phone: railroads and boats train by train,
+	 * the lines that come every few minutes as how often.
+	 */
+	const fallback = $derived.by(() => {
+		if (!depError || !station) return null;
+		if (!scheduleReady && net.schedule && !station.routes.some((r) => routeSchedule(r))) useSchedule(net.schedule, net.childToParent);
+		scheduleReady = true;
+		const timed: Dep[] = [];
+		const every: { key: string; routeId: string; headsign: string; text: string }[] = [];
+		for (const r of station.routes) {
+			if (only && r !== only) continue;
+			for (const row of timetableAt(r, id, now - 60_000, now + 3 * 3600_000)) {
+				const headsign = net.stations[row.to]?.name ?? row.to;
+				if (row.every === null) {
+					for (const at of row.deps) timed.push({ trip: `${r}|${row.dir}|${at}`, routeId: r, direction: row.dir, headsign, at, status: null, scheduled: true });
+				} else if (row.every) {
+					const lastSoon = row.last && row.last - now < 90 * 60_000 ? `, last at ${clockWords(row.last)}` : '';
+					every.push({ key: `${r}|${row.dir}|${row.to}`, routeId: r, headsign, text: `every ${row.every} min${lastSoon}` });
+				} else if (row.resumes) {
+					const soon = row.resumes - now < 24 * 3600_000;
+					const tomorrow = soon && dayOf(row.resumes) !== dayOf(now) ? ' tomorrow' : '';
+					every.push({ key: `${r}|${row.dir}|${row.to}`, routeId: r, headsign, text: soon ? `first at ${clockWords(row.resumes)}${tomorrow}` : 'not running today' });
+				}
+			}
+		}
+		return { timed: timed.sort((a, b) => a.at - b.at), every };
+	});
 	const groups = $derived.by(() => {
 		const m = new Map<string, Dep[]>();
-		for (const d of deps) {
+		for (const d of fallback ? fallback.timed : deps) {
 			if (only && d.routeId !== only) continue;
 			const k = `${d.routeId}|${d.direction}|${d.headsign}`;
 			if (!m.has(k)) m.set(k, []);
@@ -215,17 +268,55 @@
 			})
 			.sort((a, b) => a.list[0].at - b.list[0].at);
 	});
-	const alerts = $derived(live.alerts.filter((a) => a.stops.includes(id) && a.effect !== 'ELEVATOR_CLOSURE'));
+	/** Effects about one station (a closed stop, a staircase out): on another station's page they're noise. */
+	const ELSEWHERE = new Set(['STATION_CLOSURE', 'STOP_CLOSURE', 'STATION_ISSUE']);
+	/**
+	 * The station's own alerts first, then those for the lines that call here (a Red Line delay belongs at Park
+	 * Street too). A closure or a staircase out at another station on the line is that station's business, not this one's.
+	 */
+	const alerts = $derived.by(() => {
+		// The MBTA sometimes repeats an alert word for word under two ids: once is enough.
+		const heads = new Set<string>();
+		const own = live.alerts.filter((a) => {
+			if (!a.stops.includes(id) || a.effect === 'ELEVATOR_CLOSURE' || heads.has(a.header)) return false;
+			heads.add(a.header);
+			return true;
+		});
+		const ids = new Set(own.map((a) => a.id));
+		const lines = (only ? [only] : (station?.routes ?? []))
+			.flatMap((r) => serviceAlerts(live.alerts, r))
+			.filter((a) => !(ELSEWHERE.has(a.effect) && a.stops.length && !a.stops.includes(id)));
+		for (const a of lines) {
+			if (ids.has(a.id) || heads.has(a.header)) continue;
+			ids.add(a.id);
+			heads.add(a.header);
+			own.push(a);
+		}
+		return own;
+	});
+	/** Alerts and elevators are only as good as the last word from the Dispatcher. */
+	const alertsFresh = $derived(live.alertsFresh);
+	const alertsAsOf = $derived(live.alertsAt ? clockWords(live.alertsAt) : '');
+	/** Nothing has come at all since the app opened, and the Dispatcher has been asked: they can't be checked. */
+	const alertsUnknown = $derived(!live.alertsAt && live.checked);
 	const lifts = $derived(elevatorOutages(live.alerts, id));
 	const stamp = $derived(passport.stamps[id]);
-	const dir0 = $derived(station ? routeById(net, station.routes[0])?.directionDestinations[0] : '');
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 15_000);
 	onDestroy(() => clearInterval(tick));
 	const mins = (t: number) => Math.max(0, Math.round((t - now) / 60_000));
 	const clock = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(' AM', ' am').replace(' PM', ' pm');
-	/** Live: minutes away. From the timetable: soon ones in minutes, later ones by the clock. */
-	const when = (d: Dep) => (d.status ? d.status : mins(d.at) === 0 ? 'now' : mins(d.at) <= 45 ? `${mins(d.at)} min` : clock(d.at));
+	/**
+	 * Soon ones in minutes, later ones by the clock. Always the time: what the MBTA says about a train ("Stopped
+	 * 6 stops away", "Delayed") goes underneath, never in its place.
+	 */
+	const when = (d: Dep) => (mins(d.at) === 0 ? 'now' : mins(d.at) <= 45 ? `${mins(d.at)} min` : clock(d.at));
+	/** The first word from the MBTA about a row's trains, said of the train it's about. */
+	function statusOf(list: Dep[]): string {
+		const d = list.find((x) => x.status);
+		if (!d) return '';
+		return d === list[0] ? d.status! : `${when(d)}: ${d.status}`;
+	}
 	const anySched = $derived(groups.some((g) => g.list.some((d) => d.scheduled)));
 </script>
 
@@ -258,46 +349,81 @@
 		{/if}
 
 		<h2>Departures</h2>
-		{#if depError}
-			<p class="muted">Departures are unavailable right now ({depError}).</p>
-		{:else if depsFor !== id}
+		{#if fallback}
+			<p class="nodata" role="status" title={depError}>
+				<b>Timetable only.</b>
+				{typeof navigator !== 'undefined' && !navigator.onLine ? 'You’re offline, so' : 'Live departures can’t be had right now, so'} these are the timetable’s times, kept on this phone.
+			</p>
+		{/if}
+		{#if depsFor !== id && !fallback}
 			<p class="muted">Looking up departures…</p>
-		{:else if groups.length === 0}
-			<p class="muted">{only ? `No ${routeById(net, only)?.name ?? 'trains'} leave from here in the next three hours.` : 'Nothing leaves from here in the next three hours.'}</p>
+		{:else if groups.length === 0 && !fallback?.every.length}
+			<p class="muted">{only ? `No ${routeById(net, only)?.name ?? 'trains'} leave from here in the next three hours` : 'Nothing leaves from here in the next three hours'}{fallback ? ' by the timetable on this phone.' : '.'}</p>
 		{:else}
 			<table class="deps">
 				<tbody>
+					{#each fallback?.every ?? [] as g (g.key)}
+						<tr>
+							<td><Chip id={g.routeId} /></td>
+							<td>{g.headsign}</td>
+							<td class="times sched">{g.text}</td>
+						</tr>
+					{/each}
 					{#each groups as g (g.key)}
+						{@const note = statusOf(g.list)}
 						<tr>
 							<td><Chip id={g.routeId} /></td>
 							<td>{g.headsign}</td>
 							<td class="num times">
 								{#each g.list as d, i (d.trip)}{i ? ', ' : ''}<span class:sched={d.scheduled} title={d.scheduled ? 'From the timetable' : 'Live prediction'}>{when(d)}</span>{/each}
+								{#if note}<span class="status">{note}</span>{/if}
 							</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
-			{#if anySched}<p class="small muted">Times in italics are from the timetable; the rest are live.</p>{/if}
+			{#if fallback}<p class="small muted">Every time here is the timetable’s; trains may be running late or not at all.</p>
+			{:else if anySched}<p class="small muted">Times in italics are from the timetable; the rest are live.</p>{/if}
 		{/if}
 
 		<h2>Accessibility</h2>
-		{#if lifts.length}
+		{#if !alertsFresh && alertsUnknown}
+			<p class="muted">Elevator outages can’t be checked without live data.</p>
+		{:else if lifts.length}
 			<ul>{#each lifts as a (a.id)}<li>{a.header}</li>{/each}</ul>
-		{:else}
+			{#if !alertsFresh && alertsAsOf}<p class="small muted">As reported at {alertsAsOf}; there’s been no word since.</p>{/if}
+		{:else if !alertsFresh && alertsAsOf}
+			<p class="muted">No elevator outages were reported here as of {alertsAsOf}; there’s been no word since.</p>
+		{:else if alertsFresh}
 			<p class="muted">No elevator outages reported here.</p>
+		{:else}
+			<p class="muted">Checking the elevators…</p>
 		{/if}
 
-		{#if alerts.length}
+		{#if alerts.length || (!alertsFresh && alertsUnknown)}
 			<h2>Alerts</h2>
-			<ul>{#each alerts as a (a.id)}<li>{a.header}</li>{/each}</ul>
+			{#if !alertsFresh && alertsUnknown}
+				<p class="muted">Alerts can’t be checked without live data.</p>
+			{:else}
+				<ul class="alerts">
+					{#each alerts as a (a.id)}
+						<li>
+							{#if !a.stops.includes(id)}<span class="chips">{#each a.routes.filter((r) => station.routes.includes(r)).slice(0, 3) as r (r)}<Chip id={r} />{/each}</span>{/if}
+							<span>{a.header}</span>
+						</li>
+					{/each}
+				</ul>
+				{#if !alertsFresh && alertsAsOf}<p class="small muted">As they stood at {alertsAsOf}; there’s been no word since.</p>{/if}
+			{/if}
 		{/if}
 
 		{#if city.mbta}
 		<h2>Service by hour</h2>
-		<p class="small muted">Scheduled departures per hour today, counting one direction of {only ? `the ${routeById(net, only)?.name ?? 'line'}` : 'every line here'}{station.routes.length === 1 ? ` (toward ${dir0})` : ''}. Measured waits from history come with the Almanac.</p>
+		<p class="small muted">Scheduled departures per hour today, both directions, on {only ? `the ${routeById(net, only)?.name ?? 'line'}` : 'every line here'}. Measured waits from history come with the Almanac.</p>
 		{#if perHour === null}
 			<p class="muted">Loading the schedule…</p>
+		{:else if hoursFailed}
+			<p class="muted">The day’s timetable by hour needs a connection; the departures above come from the timetable on this phone.</p>
 		{:else if perHour.length === 0 || perHour.every((n) => n === 0)}
 			<p class="muted">No scheduled departures found for today.</p>
 		{:else}
@@ -366,5 +492,61 @@
 	}
 	.where {
 		margin: -6px 0 10px;
+	}
+	/* Zoomed in, the times go under the destination instead of squeezing it to a letter a line. */
+	@media (max-width: 340px) {
+		.deps tr {
+			display: grid;
+			grid-template-columns: 2.6em minmax(0, 1fr);
+			border-bottom: 1px solid var(--rule);
+		}
+		.deps td {
+			border-bottom: 0;
+		}
+		.deps td:nth-child(3) {
+			width: auto;
+			grid-column: 2;
+			padding-top: 0;
+			text-align: left;
+		}
+	}
+	/* What the MBTA says about the next train, under its time: secondary, never in its place. */
+	.status {
+		display: block;
+		font-family: var(--body);
+		font-weight: 400;
+		font-size: 0.85rem;
+		line-height: 1.25;
+		color: var(--ink-2);
+	}
+	.nodata {
+		margin: 0 0 10px;
+		padding: 10px 12px;
+		border: 2px solid var(--ink);
+		border-radius: 3px;
+		background: var(--paper-2);
+	}
+	.alerts {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+	.alerts li {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 10px;
+		align-items: baseline;
+		padding: 8px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.alerts li > span:last-child {
+		flex: 1 1 10em;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.alerts .chips {
+		display: inline-flex;
+		gap: 3px;
+		flex: none;
 	}
 </style>

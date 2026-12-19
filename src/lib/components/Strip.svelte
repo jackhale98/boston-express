@@ -336,6 +336,25 @@
 	.cargo .label {
 		font-weight: 600;
 	}
+	/* Zoomed in, the station names need the room: narrower lanes, and the car numbers (listed under the strip,
+	   and on each train's own page) give way to the lamps and their arrows. */
+	@media (max-width: 340px) {
+		.strip {
+			--lane: 30px;
+		}
+		.label {
+			display: none;
+		}
+		.name {
+			flex: 0 1 auto;
+			min-width: 3.5em;
+		}
+		.flag {
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+	}
 	.key {
 		list-style: none;
 		margin: 10px 0 0;

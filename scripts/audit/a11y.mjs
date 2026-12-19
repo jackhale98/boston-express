@@ -1,6 +1,5 @@
 // Accessibility check with axe-core across the app's pages, both themes, both cities, and the office's tabs
-// with a job open. Fails on any serious or critical finding. The viewport's no-zoom is a choice (the app
-// should feel like an app), so that one rule is off.
+// with a job open. Fails on any serious or critical finding, the viewport's zoom included: pinch zoom stays on.
 //
 //   BASE=http://localhost:4173 node scripts/audit/a11y.mjs
 import { chromium } from 'playwright';
@@ -17,7 +16,7 @@ let failed = false;
 const check = async (p, label) => {
 	await p.addScriptTag({ content: axe });
 	const found = await p.evaluate(async () =>
-		(await axe.run(document, { resultTypes: ['violations'], rules: { 'meta-viewport': { enabled: false } } })).violations.map((v) => ({
+		(await axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => ({
 			id: v.id,
 			impact: v.impact,
 			where: v.nodes.slice(0, 3).map((n) => `${n.target.join(' ')}: ${(n.failureSummary ?? '').split('\n')[1]?.trim()}`)
