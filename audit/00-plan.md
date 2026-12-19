@@ -28,6 +28,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 | ✅ Pass-through hardened | 0.3 | `0c0e4fe` | `worker/src/proxy.ts`: allowlisted parameters, canonical cache key, 120 requests a minute per IP (ratelimit namespaces 4170 production, 4171 staging). **If the app's MBTA calls change, update `PARAMS` in `proxy.ts`** |
 | ✅ Ticket book and stamps checked and capped | 0.4 | `be0b523`, `ec9b06e` | Only new stamps from a device are checked; stamps a company already holds are never dropped |
 | ✅ Docs match the code | 0.6 | `abe1faa`, `ec9b06e` | README, DATA.md, GAME.md, schema comments |
+| ✅ Estimates, tariffs, windows and service levels analysed | 3.4 | `audit/07-estimates-tariffs.md` | Tariffs are flat $/km while pay grows about 1.9×. Windows come from the timetable minimum. 13 mismatches between the card, gauge and engine. The proposed `quote()` model, at a 0.25 tariff share, turns a late-game careful-play margin of +1.9% into +8.3% and full pay on the fastest route into 74–92% everywhere. It costs 16–19% of profit per job, so it needs the upgrade retune |
 | ✅ Server tests 16 → 42 | — | — | A real Dispatcher harness in `worker/test/support/`. Verified on staging: no tick errors; a junk parameter gets 400 |
 
 ### In progress
@@ -35,12 +36,20 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 |---|---|---|
 | 🔄 Engine fixes: F1 vanished trains, F2 catch-up, route tags after load time, city scoping (milestone, reputation, branch price), New York office price $50k/$80k (provisional), clock time zone per city, New York alert classes | 1.1–1.6, 4.6 | Engine workstream (worktree) |
 | 🔄 UI fixes: "No live data" state, station pages (line alerts, time plus status, service by hour, honest offline text), Long Wharf search, pinch zoom, music off by default | 0.5, 1.5, 1.7 | UI workstream (worktree) |
-| 🔄 Estimates, tariffs, windows and service levels: analysis and proposed model | 3.4 | Analysis agent → `audit/07-estimates-tariffs.md` |
 | ⏳ Daytime check (Commuter Rail, ferries, buses, daytime data use) | — | Scheduled 12:30 pm Boston, 19 Dec, on a cheaper model → `audit/06-daytime.md` |
 
 ### Next, in order
 1. ⬜ Merge the engine and UI workstreams, run every suite, check them on staging.
-2. ⏳ Review `07-estimates-tariffs.md` with the owner, then build the model: one `quote()`, "clears about $X", rush-hour estimate (F3), tariffs and windows, service levels, upgrade prices. Tune in the simulator against the owner's ledger.
+2. ⏳ Build the estimates model, in `07`'s order:
+   - (a) the fixes that need no balance decision: M1 economy wait order, M2 rush capacity (F3), M3 the gauge-only "left behind", double-counted pace, M6 one risk model for "Safest", M7 the board's pay figure, M9 the in-transit projection;
+   - (b) the Dispatcher's gap-histogram coverage;
+   - (c) `quote.ts`, swapping callers one at a time;
+   - (d) value tariffs and service rules behind a flag;
+   - (e) the window rule;
+   - (f) expected pay on the card;
+   - (g) nightly calibration.
+
+   Owner decisions are needed before (d) and (e).
 3. ⬜ Phase 0 leftovers: push suppression while the app is open; the cheap scale fixes (batched saves, idle eviction, `/live` at 15 s with an ETag and alerts split out, pull back-off).
 4. ⬜ Phase 3.1: the server fetches `TripUpdates.pb`.
 5. ⬜ Phases 2, 4 and 5 as planned.
@@ -49,7 +58,12 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 - Merge the branch to `main` (this deploys the site and the Dispatcher).
 - Delete the test companies on the live server: about 103 from CI, plus one from the UI audit created at 06:32 UTC, 19 Dec. The owner's own company is the one created 17 Dec (rev ~2,800).
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
-- Open questions in section 3.
+- Open questions in section 3, plus `07`'s:
+  - tariff share 0.25 or 0.30, and accepting the 16–19% profit drop alongside the upgrade retune;
+  - whether reputation and trust should raise tariffs;
+  - windows from the timetable quote or the live one;
+  - delay cover bundled with Priority or sold separately;
+  - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
 - A company with offices in two cities shares one `lastTick`. If one city's feed is stale while the other settles, the stale city's gap isn't replayed.
