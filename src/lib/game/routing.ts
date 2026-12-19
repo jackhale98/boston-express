@@ -605,8 +605,8 @@ export const TARIFF = {
 	boarding: { subway: 1, light: 0.5, commuter: 9, ferry: 3, bus: 0.5, walk: 3 } as Record<Mode, number>,
 	/** A small fee per change of train: the porters' time, not the main cost. */
 	transfer: 1,
-	/** Everything above, times this: set so shipping is a real share of what a job pays (about a sixth). */
-	scale: Number(globalThis.process?.env?.TARIFF_SCALE ?? 2)
+	/** Everything above, times this: a quarter dearer than at first, so shipping is a real share of what a job pays (the simulator found double too harsh early on). */
+	scale: Number(globalThis.process?.env?.TARIFF_SCALE ?? 1.25)
 };
 const legKm = (net: Network, l: Leg) => {
 	let km = 0;
