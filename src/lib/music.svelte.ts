@@ -2,7 +2,8 @@
 // docs/music-source/README.md). Each screen has its version; changing screens starts the new one at the same
 // point in the loop and crossfades, so the tune carries on. Off until the player turns it on in Settings (a
 // phone on a train shouldn't start playing, or spend data on music, unasked), silent with the phone's ringer
-// switch (an "ambient" audio session), and stopped whenever the app is out of sight.
+// switch (an "ambient" audio session), and stopped whenever the app is out of sight. The top bar's note button
+// and Settings both turn it on and off, through music.set(), and both read music.on.
 //
 // Nothing is downloaded while it's off. The files are fetched only when first played and kept by the service worker; decoded, each takes about
 // 44 MB of memory, so versions not heard for a couple of minutes are let go.
@@ -46,10 +47,13 @@ class Music {
 	private want: Version = 'office';
 	private unlocked = false;
 	private ext = 'm4a';
+	/** Whether the player has the music on (musicOn(), kept reactive for the top bar and Settings). */
+	on = $state(false);
 
 	/** Set up once: wait for the first tap (phones allow sound only after one), and go quiet when hidden. */
 	init() {
 		if (typeof window === 'undefined') return;
+		this.on = musicOn();
 		try {
 			// Plays alongside a podcast rather than stopping it, and honours the ringer switch on iPhone.
 			const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
@@ -91,6 +95,7 @@ class Music {
 		} catch {
 			/* ignore */
 		}
+		this.on = on;
 		if (on) this.unlocked = true;
 		void this.sync();
 	}

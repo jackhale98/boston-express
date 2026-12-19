@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { SOUND_KEY, soundOn } from '#lib/components/Fanfare.svelte';
-	import { music, musicOn } from '#lib/music.svelte.ts';
+	import { music } from '#lib/music.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import {
@@ -171,11 +171,9 @@
 			/* ignore */
 		}
 	}
-	let tune = $state(musicOn());
-	function setTune(on: boolean) {
-		tune = on;
-		music.set(on);
-	}
+	// The same switch as the top bar's note button.
+	const tune = $derived(music.on);
+	const setTune = (on: boolean) => music.set(on);
 	let confirmReset = $state(false);
 	/** Where a new company is founded: the city on screen unless the player picks another. */
 	let newHome = $state(city.id);
@@ -211,7 +209,7 @@
 			<button role="radio" aria-checked={sound} onclick={() => setSound(true)}>Ring the bell</button>
 			<button role="radio" aria-checked={!sound} onclick={() => setSound(false)}>Quiet</button>
 		</div>
-		<p>Music is off unless you turn it on. Then it plays softly while the app is open, a different version on each kind of page. It stays silent when your ringer is off, and each version downloads once, about 1.5 MB; nothing is downloaded while the music is off.</p>
+		<p>Music is off unless you turn it on, here or with the note button in the top bar. Then it plays softly while the app is open, a different version on each kind of page. It stays silent when your ringer is off, and each version downloads once, about 1.5 MB; nothing is downloaded while the music is off.</p>
 		<div class="seg" role="radiogroup" aria-label="Music">
 			<button role="radio" aria-checked={tune} onclick={() => setTune(true)}>Play the music</button>
 			<button role="radio" aria-checked={!tune} onclick={() => setTune(false)}>No music</button>

@@ -138,8 +138,17 @@
 	<span class="status" class:stale={offline || (age !== null && age > 60)} title={offline ? 'No connection: nothing on screen is live' : age !== null && age > 120 && night ? 'The trains have stopped for the night' : 'Time since the last live update'}>
 		<!-- Lit only while live data is coming in: never offline, never on old data. -->
 		<span class="dot" class:on={!offline && age !== null && age < 60}></span>
-		{#if offline}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && night}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}
+		<span class="said">{#if offline}Offline{:else if age === null}Connecting{:else if age < 15}Live{:else if age > 120 && night}Night{:else if age < 60}{age}s ago{:else if age < 3600}{Math.round(age / 60)} min ago{:else}{Math.round(age / 3600)} h ago{/if}</span>
 	</span>
+	<!-- Music is off until chosen; the note says it's there, and a tap turns it on or off (music.svelte.ts). -->
+	<button class="tune" type="button" aria-pressed={music.on} aria-label="Music" title={music.on ? 'Music on: tap to turn it off' : 'Music off: tap to play it'} onclick={() => music.set(!music.on)}>
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<path d="M9 17.5V5.2l10-2.2v12.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+			<ellipse cx="6.6" cy="17.6" rx="2.9" ry="2.3" fill="currentColor" />
+			<ellipse cx="16.6" cy="15.4" rx="2.9" ry="2.3" fill="currentColor" />
+			{#if !music.on}<path d="M3.5 3.5l17 17" stroke="var(--slate)" stroke-width="4.4" stroke-linecap="round" /><path d="M3.5 3.5l17 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" />{/if}
+		</svg>
+	</button>
 	<a class="cog" href="#/settings" aria-label="Settings">
 		<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
 			<g fill="currentColor">
@@ -284,6 +293,23 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 	}
+	.tune {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 44px;
+		margin: 0 -8px 0 -4px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--lamp);
+		opacity: 0.75;
+		cursor: pointer;
+	}
+	.tune[aria-pressed='true'] {
+		opacity: 1;
+	}
 	.cog {
 		display: flex;
 		align-items: center;
@@ -351,6 +377,17 @@
 	}
 	/* Zoomed in (or a very narrow screen), five labels no longer fit across: two rows, in the same height. */
 	@media (max-width: 340px) {
+		/* The top bar keeps the city, the dot, the music and the cog; the dot's words are still read out. */
+		.mast {
+			gap: 8px;
+		}
+		.said {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip: rect(0 0 0 0);
+		}
 		.tabs {
 			grid-template-columns: repeat(3, 1fr);
 		}
