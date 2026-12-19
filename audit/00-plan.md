@@ -29,17 +29,18 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 | ✅ Ticket book and stamps checked and capped | 0.4 | `be0b523`, `ec9b06e` | Only new stamps from a device are checked; stamps a company already holds are never dropped |
 | ✅ Docs match the code | 0.6 | `abe1faa`, `ec9b06e` | README, DATA.md, GAME.md, schema comments |
 | ✅ Estimates, tariffs, windows and service levels analysed | 3.4 | `audit/07-estimates-tariffs.md` | Tariffs are flat $/km while pay grows about 1.9×. Windows come from the timetable minimum. 13 mismatches between the card, gauge and engine. The proposed `quote()` model, at a 0.25 tariff share, turns a late-game careful-play margin of +1.9% into +8.3% and full pay on the fastest route into 74–92% everywhere. It costs 16–19% of profit per job, so it needs the upgrade retune |
+| ✅ Engine fixes | 1.1–1.6, 4.6 | `bf4773b`…`a75a91d`, merged `b92653f` | F1: a train that leaves the feed delivers only on evidence (seen at the end, or the last hop of a trip ending there, after 3 min). Otherwise the cargo is put off at its last known stop, or waits while the line's feed is down. F2: catch-up follows trains still in the feed and holds cargo on lines suspended now. Route tags are re-read after load time. Milestones, reputation and branch prices are scoped per city (engine 11 migration). A New York office costs $50k, the next $80k (provisional). Every clock reads the city's own time zone. New York's alerts are classed as Boston's are. Root tests 1,285 → 1,322 |
+| ✅ Engine follow-ups | — | (this commit) | The office page's next-branch price counts only this city's branches; New York's crowding estimate uses New York's clock |
 | ✅ Server tests 16 → 42 | — | — | A real Dispatcher harness in `worker/test/support/`. Verified on staging: no tick errors; a junk parameter gets 400 |
 
 ### In progress
 | Item | Plan ref | Owner |
 |---|---|---|
-| 🔄 Engine fixes: F1 vanished trains, F2 catch-up, route tags after load time, city scoping (milestone, reputation, branch price), New York office price $50k/$80k (provisional), clock time zone per city, New York alert classes | 1.1–1.6, 4.6 | Engine workstream (worktree) |
 | 🔄 UI fixes: "No live data" state, station pages (line alerts, time plus status, service by hour, honest offline text), Long Wharf search, pinch zoom, music off by default | 0.5, 1.5, 1.7 | UI workstream (worktree) |
 | ⏳ Daytime check (Commuter Rail, ferries, buses, daytime data use) | — | Scheduled 12:30 pm Boston, 19 Dec, on a cheaper model → `audit/06-daytime.md` |
 
 ### Next, in order
-1. ⬜ Merge the engine and UI workstreams, run every suite, check them on staging.
+1. 🔄 Merge the UI workstream (the engine one is merged), run every suite, check them on staging.
 2. ⏳ Build the estimates model, in `07`'s order:
    - (a) the fixes that need no balance decision: M1 economy wait order, M2 rush capacity (F3), M3 the gauge-only "left behind", double-counted pace, M6 one risk model for "Safest", M7 the board's pay figure, M9 the in-transit projection;
    - (b) the Dispatcher's gap-histogram coverage;
@@ -60,12 +61,12 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
   - tariff share 0.25 or 0.30, and accepting the 16–19% profit drop alongside the upgrade retune;
-  - whether reputation and trust should raise tariffs;
-  - windows from the timetable quote or the live one;
   - delay cover bundled with Priority or sold separately;
   - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
+- Still assume Eastern time (harmless while both cities are Eastern; fix before a city in another zone): the worker's `trips.ts` service day, `src/lib/feed.ts` (`scheduleClock`, `clockWords`), and the Almanac.
+- F7: when cargo is put off short, `offShort` replans without avoiding lines under an alert.
 - A company with offices in two cities shares one `lastTick`. If one city's feed is stale while the other settles, the stale city's gap isn't replayed.
 - The staging Dispatcher shares the production MBTA key (light use: one tick a minute).
 - Token budget: use cheaper models for test runs, measurements and mechanical edits. Keep the strongest model for engine logic, design and code review.
@@ -224,6 +225,8 @@ The game is the product, and the transit pages sit beside it. Nothing that exist
 - Gating: days played is acceptable, done as the logbook, distinct good days and probation (Phase 4.1).
 - New York gets every fix now, plus a much higher office price as a stopgap.
 - Upgrade prices get retuned, together with the estimates and tariffs model.
+- **Tariffs are priced from the job alone**: route, load, service level and time of day. Company bonuses (reputation, trust, stamps) raise pay but never the tariff, so doing well never costs more to ship.
+- **Deadlines come from the timetable when the job is posted.** They work like a client's contract term: every company sees the same window on the same day's board. The card shows the live estimate beside it, for example "Live: arrives 3:28–3:36 · Deadline 3:40", so the deadline never looks like a false promise, and live delays bring the tension. One exception: a disruption already announced when a job is accepted widens that job's window by a small allowance, since the client knew about it too.
 
 **Still open:**
 1. Priority: half refund as an interim step, or wait for the priced cover? It depends on `07-estimates-tariffs.md`.

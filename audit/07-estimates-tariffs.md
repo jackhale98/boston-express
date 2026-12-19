@@ -527,8 +527,8 @@ Order (each step ships on its own):
 ## 9. Open questions
 
 1. **Tariff level.** 0.25 or 0.3 of on-time pay? Is a 15–20% income drop acceptable, with upgrades re-priced to match?
-2. **Should reputation and trust raise tariffs?** V including them keeps the share flat. V from base × on-time bonus only would let bonuses keep lifting margins: the share drifts from 25% to about 18% late, and choices soften again.
-3. **Windows from the scheduled quote** (live timing is the player's edge) **or the live quote** (live trouble is compensated)? I recommend scheduled for the first train and live for trouble already in force.
+2. ✅ *Decided 19 Dec: no.* Tariffs are priced from the job alone. The cost is that the share drifts from 25% to about 18% late in the game. The late-game pressure has to come from the upgrade retune and the windows, not the tariff. Original question: **Should reputation and trust raise tariffs?** V including them keeps the share flat. V from base × on-time bonus only would let bonuses keep lifting margins: the share drifts from 25% to about 18% late, and choices soften again.
+3. ✅ *Decided 19 Dec: scheduled, set when the job is posted, with the live estimate shown beside the deadline. Disruptions already announced at accept get a small allowance.* Original question: **Windows from the scheduled quote** (live timing is the player's edge) **or the live quote** (live trouble is compensated)? I recommend scheduled for the first train and live for trouble already in force.
 4. **Delay cover:** bundle it with priority (as simulated), or offer it on any service as a separate purchase? Separate is more flexible but adds a fourth decision.
 5. **Commuter Rail in town:** should it get a "fast lane" role (no cut-off for standard, a held connection for priority) so it is sometimes right inside the city? Today it never is.
 6. **Data:** can you export your company's log (loaded and delivered timestamps) for the two days? That alone tells whether the quick deliveries were train-in-sight selection or a general wait bias (section 4). It also sets λ for the calibration loop.

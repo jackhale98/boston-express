@@ -43,6 +43,7 @@
 		porterShare,
 		windowFor,
 		missChanceOf,
+		branchesIn,
 		type Allowance
 	} from '#lib/game/engine.ts';
 	import { chanceWords } from '#lib/game/delays.ts';
@@ -531,7 +532,7 @@
 		};
 	});
 	const dateWords = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' });
-	const nextBranch = $derived(s ? branchCost(s.branches.length) : 0);
+	const nextBranch = $derived(s ? branchCost(branchesIn(s, city.id).length) : 0);
 	const canBranchAt = $derived(!!(s && at && unlocked(city, tier, 'branches') && !s.branches.some((b) => b.station === at)));
 	// Lines the company can charter: in Boston, Commuter Rail, buses and boats come with their charters.
 	const lines = $derived(net.routes.filter((r) => (lineModesFor(city, tier) as string[]).includes(r.mode)));

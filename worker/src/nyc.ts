@@ -22,7 +22,7 @@ import {
 import type { Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
-import { bostonClock } from '../../src/lib/game/meta';
+import { bostonClock, cityPack } from '../../src/lib/game/meta';
 import { DATA_EVERY, loadCity } from './citydata';
 import type { DataPrint } from '../../src/lib/feed';
 
@@ -218,7 +218,7 @@ export class NewYork implements CityLive {
 	 */
 	private estimateCrowding(vehicles: Record<string, Vehicle>, now: number) {
 		if (!this.crowding) return;
-		const { hour, weekday } = bostonClock(now);
+		const { hour, weekday } = bostonClock(now, cityPack('nyc').timezone);
 		const factor = weekday === 0 || weekday === 6 ? this.crowding.weekendFactor : 1;
 		for (const v of Object.values(vehicles)) {
 			if (/^nyc:(CR-|NF-|SF-)/.test(v.routeId) || v.carriages.length) continue;
