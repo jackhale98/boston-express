@@ -5,7 +5,7 @@ import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../n
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
 import { bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
-import { EARLY, ECONOMY_WAIT, PRIORITY_MIN, PRIORITY_SHARE } from './engine/tuning.ts';
+import { EARLY, ECONOMY_WAIT, PRIORITY_MIN, PRIORITY_SHARE, TARIFF_CRATES } from './engine/tuning.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -588,6 +588,8 @@ export interface TariffOptions {
 	charterLevel?: number;
 	/** The job's full pay: priority loading is priced as a share of it (what its guarantee covers). */
 	pay?: number;
+	/** The load: tariffs are for TARIFF_CRATES crates, and a bigger one pays in proportion. */
+	crates?: number;
 }
 
 /**
@@ -739,7 +741,7 @@ export function makeOption(
 	let risk = riskFor(legs, o.alerts, o.weather);
 	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);
 	if (service === 'priority') risk = Math.max(0.02, risk * 0.75);
-	const base = tariffFor(net, legs, o);
+	const base = tariffFor(net, legs, o) * Math.max(1, (o.crates ?? 0) / TARIFF_CRATES);
 	const standard = Math.max(1, Math.round(base));
 	// Priority loading: a share of the job's pay on top of the standard tariff (or, with no job to price it
 	// by, the old rate), all of it paid back if the delivery misses full pay.

@@ -140,7 +140,7 @@
 		}
 	});
 	const payOf = (c: Contract) => Math.round(basePay(c, city, tier) * 1.2 * (1 + trustBonus(c.client ? (s?.clients[c.client]?.trust ?? 0) : 0)));
-	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch);
+	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch || c.consignment);
 	// The lines each job would most likely ride, for the row's coloured dashes: planned once per job.
 	const linesMemo = new Map<string, string[]>();
 	/** A stretch several branches share reads as all of them, D/E, since any of their trains will do. */
@@ -223,6 +223,7 @@
 		if (c.event?.type === 'season') return c.event.reason;
 		if (c.event) return 'Live job';
 		if (c.branch) return 'Your branch';
+		if (c.consignment) return 'Big consignment';
 		return null;
 	}
 	const frameOf = (c: Contract) =>

@@ -130,3 +130,11 @@ export const PRIORITY_LOAD = 2;
 export const PRIORITY_SHARE = 0.1;
 /** The least priority loading adds to the tariff. */
 export const PRIORITY_MIN = 3;
+/** Tariffs are for this many crates; a bigger load pays in proportion. */
+export const TARIFF_CRATES = 10;
+/**
+ * Big consignments on the daily board: how many a day, how much bigger than the kind's largest order, the
+ * crates one ordinary trainload is reckoned at for their windows, the minutes allowed for each further
+ * trainload, and the share of the usual rate a crate pays.
+ */
+export const CONSIGNMENT = { perDay: 2, size: [2, 3] as [number, number], cap: 48, load: 8, perLoad: 9, rate: 0.85, kinds: ['parcels', 'heavy', 'bulk'] as const };

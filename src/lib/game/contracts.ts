@@ -3,6 +3,7 @@
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, RUSH, WINDOW, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { CONSIGNMENT } from './engine/tuning.ts';
 import { bostonClock, cityPack, kindTier, type CargoKind } from './meta.ts';
 import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
@@ -195,6 +196,36 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 		if (m !== 1) c.bonus = Math.round((c.bonus ?? 1) * m * 100) / 100;
 	}
 	for (const season of seasons) out.push(...seasonJobs(net, g, day, season, city));
+	out.push(...consignments(net, g, day, city));
+	return out;
+}
+
+/**
+ * The day's big consignments, from their own seed: orders two to three times a kind's largest, so several
+ * trains carry them. Their windows allow for the trains after the first, so the cheap, unhurried way can
+ * make them; a crate pays a little less, and the tariff grows with the load.
+ */
+function consignments(net: Network, g: Graph, day: string, city: Network['stations'][string][]): Contract[] {
+	const r = rng(hash(`${day}|consignments`));
+	const out: Contract[] = [];
+	for (let k = 1; k <= CONSIGNMENT.perDay && city.length > 1; k++) {
+		for (let tries = 0; tries < 40; tries++) {
+			const a = pick(r, city).id,
+				b = pick(r, city).id;
+			const km = a === b ? 0 : kmBetween(net, a, b);
+			if (km < 3 || km > 10) continue;
+			const kind = pick(r, [...CONSIGNMENT.kinds]);
+			const c = make(net, g, r, `${day}#big${k}`, day, kind, a, b, { consignment: true });
+			if (!c || out.some((x) => x.from === a && x.to === b)) continue;
+			const spec = CARGO[kind];
+			c.crates = Math.min(CONSIGNMENT.cap, Math.round(spec.crates[1] * (CONSIGNMENT.size[0] + r() * (CONSIGNMENT.size[1] - CONSIGNMENT.size[0]))));
+			const extraLoads = Math.ceil(c.crates / CONSIGNMENT.load) - 1;
+			c.windowMin = Math.round(c.bestMin * spec.window * WINDOW.mul + WINDOW.add + extraLoads * CONSIGNMENT.perLoad);
+			c.rate = Math.round(spec.rate * CONSIGNMENT.rate * 100) / 100;
+			out.push(c);
+			break;
+		}
+	}
 	return out;
 }
 

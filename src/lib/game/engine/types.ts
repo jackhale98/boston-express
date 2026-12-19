@@ -35,6 +35,8 @@ export interface Contract {
 	branch?: string;
 	/** A rush job: it can only be taken between these two times (epoch ms). */
 	open?: [number, number];
+	/** A big consignment: several trainloads, on a window with room for them, at a little less a crate. */
+	consignment?: boolean;
 	/** One load of a long contract: the booking's id. */
 	booking?: string;
 	/** A messenger job: the player carries it on their own trip, checking in at both ends (messenger.ts). */

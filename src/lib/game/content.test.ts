@@ -8,6 +8,7 @@ import {
 	migrate,
 	newGame,
 	objectivesFor,
+	optionsForContract,
 	projection,
 	routeOptionsFor,
 	settle,
@@ -20,6 +21,7 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNet } from './fixtures';
+import { TARIFF_CRATES } from './engine/tuning';
 import { levelTier, tierIndex, tierReached, } from './meta';
 import { buildGraph, options, WALK } from './routing';
 
@@ -292,6 +294,22 @@ describe('board and saves', () => {
 		expect(a).toEqual(dailyBoard(net, graph, '2026-12-15'));
 		expect(a.length).toBeGreaterThan(5);
 		for (const c of a) expect(CARGO[c.kind]).toBeTruthy();
+	});
+
+	it('posts big consignments: several trainloads, a window with room for them, a tariff that grows with the load', () => {
+		const big = dailyBoard(net, graph, '2026-12-15').filter((c) => c.consignment);
+		expect(big.length).toBeGreaterThan(0);
+		for (const c of big) {
+			expect(c.crates).toBeGreaterThan(CARGO[c.kind].crates[1]);
+			expect(c.crates).toBeGreaterThan(capacity(0));
+			// More time than an ordinary job of the kind on the same run.
+			expect(c.windowMin).toBeGreaterThan(Math.round(c.bestMin * CARGO[c.kind].window) + 3);
+		}
+		const c = big[0];
+		const s = newGame(T0);
+		s.tier = 9;
+		const opts = (crates: number) => optionsForContract(s, { ...ctx(), now: T0 }, { ...c, crates }).find((o) => o.service === 'standard')!;
+		expect(opts(4 * TARIFF_CRATES).tariff).toBeGreaterThan(opts(TARIFF_CRATES).tariff * 3);
 	});
 
 	it('brings an old save forward without losing cash or ledger', () => {
