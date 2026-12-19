@@ -48,6 +48,8 @@ export function projection(
 	const handling = changeMinutes(s, sh) + (sh.service === 'economy' ? ECONOMY_WAIT : 0);
 	let eta = 0;
 	let live = false;
+	// Cargo aboard a train with changes still to make: the rest of its way, from when it can board the next.
+	const onward: { legs: Lot['legs']; at: number }[] = [];
 	for (const lot of sh.lots) {
 		if (lot.state === 'delivered') continue;
 		const legs = lot.legs.slice(lot.leg);
@@ -69,6 +71,7 @@ export function projection(
 				if (i >= 0 && hops > 0) m += (ride * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5))) / hops;
 				else m += Math.max(0, ride - (now - (lot.boardedAt ?? now)) / 60_000);
 			}
+			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling) * 60_000 });
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 			const t = legTiming(cur, now + m * 60_000);
@@ -118,18 +121,21 @@ export function projection(
 			spare = sh.window - total;
 			pay = payAt(s, sh, total).pay;
 		}
-	} else if (!sh.stranded && waiting.length) {
-		if (timed) {
-			let worst: number | undefined;
-			for (const l of waiting) {
-				const call = lastTrains(l.legs.slice(l.leg), handling, l.state === 'handling' ? Math.max(now, l.readyAt) : now);
-				if (call && call.minutesLeft < (worst ?? Infinity)) {
-					worst = call.minutesLeft;
-					endAt = call.lastAt;
-				}
+	} else if (!sh.stranded && (waiting.length || onward.length)) {
+		// The tightest connection with tonight's last trains, for cargo waiting to board and for cargo aboard
+		// a train that still has to change (its next line may stop before it gets there).
+		let worst: number | undefined;
+		const check = (legs: Lot['legs'], at: number) => {
+			const call = lastTrains(legs, handling, at);
+			if (call && call.minutesLeft < (worst ?? Infinity)) {
+				worst = call.minutesLeft;
+				endAt = call.lastAt;
 			}
-			if (worst !== undefined) endSpareMin = Math.round(worst);
-		} else {
+		};
+		if (timed) for (const l of waiting) check(l.legs.slice(l.leg), l.state === 'handling' ? Math.max(now, l.readyAt) : now);
+		for (const o of onward) check(o.legs, o.at);
+		if (worst !== undefined) endSpareMin = Math.round(worst);
+		else if (!timed && waiting.length) {
 			const call = lastCall(now, eta, city);
 			if (call) endSpareMin = Math.round(call.minutesLeft - eta);
 		}
@@ -172,7 +178,7 @@ export function trackWords(p: Projection): string {
 		case 'lastcall':
 			return (p.endSpareMin ?? 0) >= 0
 				? `Racing the last trains: about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
-				: `Racing the last trains: at this pace it misses them by about ${Math.abs(p.endSpareMin ?? 0)} min and waits until morning`;
+				: `Misses tonight’s last connection${(p.endSpareMin ?? 0) < 0 ? ` by about ${Math.abs(p.endSpareMin ?? 0)} min` : ''} and waits for the morning’s first${p.spareMin < 0 ? `: about ${Math.abs(p.spareMin)} min over, paying about $${p.pay}` : ''}`;
 		case 'late':
 			return `Running late, about ${Math.abs(p.spareMin)} min over: pay drops to about $${p.pay}`;
 		case 'close':
@@ -209,7 +215,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 		const how =
 			(p.endSpareMin ?? 0) >= 0
 				? `about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
-				: `at this pace it misses the last trains by about ${Math.abs(p.endSpareMin ?? 0)} min`;
+				: `at this pace it misses tonight’s last connection${(p.endSpareMin ?? 0) < 0 ? ` by about ${Math.abs(p.endSpareMin ?? 0)} min` : ''} and waits for the morning`;
 		log(s, ctx, 'last-call', `Racing the last trains with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)}: ${how}.`, sh.id);
 		return;
 	}
