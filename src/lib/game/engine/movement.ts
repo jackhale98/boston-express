@@ -3,14 +3,14 @@ import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
 import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
 import { routeSchedule } from '../../schedule.ts';
-import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, legTiming, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
-import { activeMinutes, afterNight, dayOf } from './clock.ts';
+import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, hopCut, legTiming, shuttleMinutes, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, tariffFor } from '../routing.ts';
+import { activeMinutes, afterNight, dayOf, hash } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
 import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
-import { BASE_HANDLING, CARGO, capacity, ECONOMY_WAIT, handlingMinutes, hoistMinutes, PORTER_SHARE, PRIORITY_LOAD, walkRadius } from './tuning.ts';
+import { BASE_HANDLING, CARGO, capacity, crackChance, ECONOMY_WAIT, handlingMinutes, hoistMinutes, PORTER_SHARE, PRIORITY_LOAD, walkRadius } from './tuning.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -32,16 +32,23 @@ export function graphFor(s: GameState, ctx: Ctx): Graph {
 	const r = walkRadius(s.upgrades.wagons);
 	const modes = modesFor(ctx.city, tierIn(s, ctx.city));
 	const off = modes.includes('ferry') ? [...(ctx.offRoutes ?? [])].sort() : [];
+	// Replacement buses, for companies on the street (Street routes) or with wagons to follow them.
+	const shuttles = mayShuttle(s, ctx) ? (ctx.shuttles ?? []) : [];
 	// The city's starting services are what ctx.graph was built with.
-	if (!r && modes.length === ctx.city.baseModes.length && modes.every((m) => ctx.city.baseModes.includes(m))) return ctx.graph;
-	const key = `${r}|${modes.join()}|${off.join()}`;
+	if (!r && !shuttles.length && modes.length === ctx.city.baseModes.length && modes.every((m) => ctx.city.baseModes.includes(m))) return ctx.graph;
+	const key = `${r}|${modes.join()}|${off.join()}|${shuttles.map((x) => `${x.stops.join('>')}:${x.hops.join(',')}:${x.headway}`).join(';')}`;
 	let m = graphCache.get(ctx.net);
 	if (!m) graphCache.set(ctx.net, (m = new Map()));
 	if (!m.has(key)) {
 		if (m.size > 24) m.clear();
-		m.set(key, buildGraph(ctx.net, { walkRadiusM: r, modes, offRoutes: off }));
+		m.set(key, buildGraph(ctx.net, { walkRadiusM: r, modes, offRoutes: off, shuttles }));
 	}
 	return m.get(key)!;
+}
+
+/** Can this company send cargo by the replacement buses? With the Street routes charter, or wagons to follow them. */
+export function mayShuttle(s: GameState, ctx: Ctx): boolean {
+	return s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
 }
 
 /** Does this shipment move in the city being played? */
@@ -92,7 +99,10 @@ export function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
 		if (a.lifecycle === 'UPCOMING') continue;
 		if (!a.routes.some((r) => legAccepts(leg).some((x) => x.routeId === r))) continue;
 		if (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') {
-			if (!a.stops.length || a.stops.some((s) => leg.stops.includes(s))) return a;
+			if (!a.stops.length) return a;
+			// Any hop into the stopped stretch; trains from outside still run as far as its ends.
+			const o = { avoidStops: new Map([['*', new Set(a.stops)]]), avoidEnds: a.ends?.length ? new Map([['*', new Set(a.ends)]]) : undefined };
+			if (leg.stops.some((x, i) => i > 0 && hopCut(o, '*', leg.stops[i - 1], x))) return a;
 		} else if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') {
 			if (a.stops.includes(leg.from) || a.stops.includes(leg.to)) return a;
 		} else if (a.effect === 'CANCELLATION' && leg.mode === 'ferry' && !a.trips?.length && !a.stops.length) {
@@ -178,13 +188,20 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	if (sh.service === 'economy') handling += ECONOMY_WAIT; // waits its turn at the freight door
 	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
 	lot.readyAt = when + handling * 60_000;
-	if (sh.contract.kind === 'fragile' && lot.legs[lot.leg].routeId !== WALK) {
-		sh.cracks = (sh.cracks ?? 0) + 1;
-		log(s, ctx, 'cracked', `A crate of ${sh.contract.goods} cracked changing trains at ${name(ctx, lot.at)}.`, sh.id);
+	// Fragile goods may crack at a change onto another train or the replacement buses (a cart is gentle). The
+	// roll is fixed by the shipment, the load and the change, so the server and the app agree on it.
+	const next = lot.legs[lot.leg];
+	if (sh.contract.kind === 'fragile' && (next.routeId !== WALK || next.shuttle) && (sh.cracked ?? 0) < sh.contract.crates) {
+		if (roll(`${sh.contract.id}|${lot.id}|${lot.leg}|${lot.at}`) < crackChance(s.upgrades.porters, sh.service)) {
+			sh.cracked = (sh.cracked ?? 0) + 1;
+			log(s, ctx, 'cracked', `A crate of ${sh.contract.goods} cracked changing at ${name(ctx, lot.at)}.`, sh.id);
+		}
 	}
 	if (sh.contract.via && leg.to === sh.contract.via) log(s, ctx, 'first-drop', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
 }
 export let elevatorOutCache = new Set<string>();
+/** A fixed draw in [0, 1) from a string: the same on the server and in the app. */
+const roll = (key: string) => (hash(key) % 100_000) / 100_000;
 
 /**
  * Cargo put off a train before its stop (it turned back short, or ran through): unloaded where the train is,
@@ -472,7 +489,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	const unload = (id: string, crates: number) => loaded.set(id, Math.max(0, (loaded.get(id) ?? 0) - crates));
 	const conds = combine(conditions(ctx.now, alerts));
 	const rulesOn = unlocked(ctx.city, tierIn(s, ctx.city), 'rules');
-	const shuttles = s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
+	const shuttles = mayShuttle(s, ctx);
 
 	for (const sh of s.shipments) {
 		// Each city's trains move only that city's cargo.
@@ -487,22 +504,32 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				if (leg.routeId === WALK) {
 					lot.state = 'riding';
 					lot.vehicleId = 'cart';
-					lot.vehicleLabel = 'cart';
+					lot.vehicleLabel = leg.shuttle ? 'shuttle bus' : 'cart';
 					lot.boardedAt = ctx.now;
 					lot.rideMinutes = leg.minutes;
-					log(s, ctx, 'carted', `Porters wheel ${lot.crates} crates from ${name(ctx, lot.at)} to ${name(ctx, leg.to)}.`, sh.id);
+					log(
+						s,
+						ctx,
+						'carted',
+						leg.shuttle
+							? `${lot.crates} crates ride the replacement buses from ${name(ctx, lot.at)} to ${name(ctx, leg.to)}.`
+							: `Porters wheel ${lot.crates} crates from ${name(ctx, lot.at)} to ${name(ctx, leg.to)}.`,
+						sh.id
+					);
 					continue;
 				}
 				const block = legBlocked(leg, alerts);
+				// Where the replacement buses call at both ends, they carry it, at their own timetabled pace.
+				const byBus = shuttles ? shuttleMinutes(block?.shuttle, leg.from, leg.to) : null;
 				if (block) {
-					if (block.effect === 'SHUTTLE' && shuttles) {
+					if (shuttles && (byBus !== null || block.effect === 'SHUTTLE')) {
 						// Wagons take the street; with the Street routes charter the shuttle buses carry it.
-						const bus = s.upgrades.wagons === 0;
+						const bus = s.upgrades.wagons === 0 || byBus !== null;
 						lot.state = 'riding';
 						lot.vehicleId = 'cart';
 						lot.vehicleLabel = bus ? 'shuttle bus' : 'wagon';
 						lot.boardedAt = ctx.now;
-						lot.rideMinutes = Math.round(leg.minutes * (bus ? 1.8 : 1.6) + (bus ? 8 : 5));
+						lot.rideMinutes = byBus ?? Math.round(leg.minutes * (bus ? 1.8 : 1.6) + (bus ? 8 : 5));
 						log(
 							s,
 							ctx,

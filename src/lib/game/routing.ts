@@ -1,6 +1,7 @@
 // Route planning over the real network. Pure functions: no Svelte, no network calls,
 // so the browser, the Cloudflare Dispatcher and the balance simulator all run the same code.
 import { haversineKm } from '../geo.ts';
+import type { ShuttleRun } from '../feed.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
@@ -19,6 +20,8 @@ export interface Edge {
 	minutes: number;
 	/** Which way the line's trains run on this hop (the pattern's direction); 0 for carts and passages. */
 	dir?: number;
+	/** A ride on the replacement buses where the trains are stopped (planned like a cart: timed, no train to catch). */
+	shuttle?: boolean;
 }
 export type Graph = Record<string, Edge[]>;
 
@@ -36,6 +39,8 @@ export interface Leg {
 	to: string;
 	stops: string[]; // inclusive
 	minutes: number; // riding minutes estimate
+	/** On the replacement buses, not a porter's cart (routeId is WALK either way). */
+	shuttle?: boolean;
 	accept: Accept[];
 	/** Headsigns of same-line trains that do not serve this leg (e.g. Ashmont trains for a Braintree leg). */
 	reject: string[];
@@ -259,6 +264,8 @@ export interface GraphOptions {
 	modes?: NetMode[];
 	/** Routes left out entirely: boats with no sailing left today, say. */
 	offRoutes?: Iterable<string>;
+	/** Replacement buses to ride where the trains are stopped (for companies that may use them). */
+	shuttles?: ShuttleRun[];
 }
 
 export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
@@ -289,7 +296,45 @@ export function buildGraph(net: Network, o: GraphOptions = {}): Graph {
 	}
 	addPassages(net, g);
 	if (o.walkRadiusM) addWalkLinks(net, g, o.walkRadiusM);
+	if (o.shuttles?.length) addShuttles(net, g, o.shuttles);
 	return g;
+}
+
+/**
+ * Replacement buses, as direct rides between every pair of stations a bus calls at in order: the timetable's
+ * minutes between them, plus the usual share of the gap between buses for the wait. Timed like a cart, since
+ * the buses don't report where they are.
+ */
+export function addShuttles(net: Network, g: Graph, runs: ShuttleRun[]) {
+	for (const r of runs) {
+		for (let i = 0; i < r.stops.length - 1; i++) {
+			let ride = 0;
+			for (let j = i + 1; j < r.stops.length; j++) {
+				ride += r.hops[j - 1] ?? 0;
+				const a = r.stops[i],
+					b = r.stops[j];
+				if (!net.stations[a] || !net.stations[b]) continue;
+				const minutes = Math.round(ride + WAIT_SHARE * r.headway);
+				const list = (g[a] ??= []);
+				const had = list.find((e) => e.shuttle && e.to === b);
+				if (had) had.minutes = Math.min(had.minutes, minutes);
+				else list.push({ to: b, routeId: WALK, mode: 'walk', minutes, shuttle: true });
+			}
+		}
+	}
+}
+
+/** Minutes by replacement bus from one station to another, the wait included; null where no run serves both in that order. */
+export function shuttleMinutes(runs: ShuttleRun[] | undefined, from: string, to: string): number | null {
+	let best: number | null = null;
+	for (const r of runs ?? []) {
+		const i = r.stops.indexOf(from),
+			j = r.stops.indexOf(to);
+		if (i < 0 || j <= i) continue;
+		const m = Math.round(r.hops.slice(i, j).reduce((x, y) => x + y, 0) + WAIT_SHARE * r.headway);
+		if (best === null || m < best) best = m;
+	}
+	return best;
 }
 
 /**
@@ -301,6 +346,12 @@ export const PASSAGES: [string, string, number, string][] = [['place-pktrm', 'pl
 export const passagesOf = (net?: Network): [string, string, number, string][] => [...PASSAGES, ...(net?.passages ?? [])];
 export function passageBetween(a: string, b: string, net?: Network): string | null {
 	return passagesOf(net).find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[3] ?? null;
+}
+/** What carries a leg that isn't on a train: "Replacement bus", "Hand truck through …" or "Porter’s cart". */
+export function cartWords(l: Pick<Leg, 'from' | 'to' | 'shuttle'>, net?: Network): string {
+	if (l.shuttle) return 'Replacement bus';
+	const p = passageBetween(l.from, l.to, net);
+	return p ? `Hand truck through ${p}` : 'Porter’s cart';
 }
 function addPassages(net: Network, g: Graph) {
 	for (const [a, b, minutes] of passagesOf(net)) {
@@ -364,6 +415,8 @@ export interface PlanOptions {
 	avoidRoutes?: Set<string>;
 	/** Per-route stations a suspension or shuttle covers: no train runs into or out of them on that route. */
 	avoidStops?: Map<string, Set<string>>;
+	/** Of those, the ones at either end of a stopped stretch: trains still run to them from outside it. */
+	avoidEnds?: Map<string, Set<string>>;
 	noHandling?: Set<string>; // stations where cargo cannot be loaded or unloaded
 	handlingMinutes?: number;
 	penalty?: Map<string, number>; // per-route cost multiplier, used to find alternatives
@@ -376,6 +429,18 @@ export interface PlanOptions {
 /** What the weather is doing to the network: snow slows buses most and makes every leg less sure. */
 export interface Weather {
 	snow?: boolean;
+}
+
+/**
+ * Is the hop from a to b on this route stopped? Any hop touching a stopped station is, except one between an
+ * end of the stopped stretch and a station outside it: the trains from the open side still run that far.
+ */
+export function hopCut(o: Pick<PlanOptions, 'avoidStops' | 'avoidEnds'>, routeId: string, a: string, b: string): boolean {
+	const cut = o.avoidStops?.get(routeId);
+	if (!cut || (!cut.has(a) && !cut.has(b))) return false;
+	const ends = o.avoidEnds?.get(routeId);
+	if (!ends) return true;
+	return (cut.has(a) && !ends.has(a)) || (cut.has(b) && !ends.has(b)) || (cut.has(a) && cut.has(b));
 }
 
 interface Node {
@@ -451,8 +516,7 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 		}
 		for (const e of g[n.station] ?? []) {
 			if (o.avoidRoutes?.has(e.routeId)) continue;
-			const cut = o.avoidStops?.get(e.routeId);
-			if (cut && (cut.has(n.station) || cut.has(e.to))) continue;
+			if (hopCut(o, e.routeId, n.station, e.to)) continue;
 			const dir = e.dir ?? 0;
 			const changing = n.route !== e.routeId || (e.routeId !== WALK && n.dir !== dir);
 			if (changing && o.noHandling?.has(n.station)) continue;
@@ -478,17 +542,17 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 		edges.unshift({ from: p.node.station, e: p.edge! });
 		cur = p.node;
 	}
-	const runs: { routeId: string; mode: Mode; dir: number; stops: string[]; hops: number[] }[] = [];
+	const runs: { routeId: string; mode: Mode; dir: number; stops: string[]; hops: number[]; shuttle?: boolean }[] = [];
 	for (const { from: f, e } of edges) {
 		const last = runs[runs.length - 1];
 		if (last && last.routeId === e.routeId && e.routeId !== WALK && last.dir === (e.dir ?? 0)) {
 			last.stops.push(e.to);
 			last.hops.push(e.minutes);
 		} else {
-			runs.push({ routeId: e.routeId, mode: e.mode, dir: e.dir ?? 0, stops: [f, e.to], hops: [e.minutes] });
+			runs.push({ routeId: e.routeId, mode: e.mode, dir: e.dir ?? 0, stops: [f, e.to], hops: [e.minutes], ...(e.shuttle ? { shuttle: true } : {}) });
 		}
 	}
-	return runs.flatMap((r) => legsOf(net, r.routeId, r.mode, r.stops, r.hops));
+	return runs.flatMap((r) => legsOf(net, r.routeId, r.mode, r.stops, r.hops, r.shuttle));
 }
 
 /**
@@ -496,9 +560,10 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
  * cargo all the way, otherwise split where the trains that can do the first part stop going its way (the
  * cargo changes there). Hop minutes are the graph's, one per pair of stops.
  */
-function legsOf(net: Network, routeId: string, mode: Mode, stops: string[], hops: number[]): Leg[] {
+function legsOf(net: Network, routeId: string, mode: Mode, stops: string[], hops: number[], shuttle?: boolean): Leg[] {
 	const leg = (a: number, b: number): Leg => {
 		const l: Leg = { routeId, mode, from: stops[a], to: stops[b], stops: stops.slice(a, b + 1), minutes: Math.round(hops.slice(a, b).reduce((x, y) => x + y, 0)), accept: [], reject: [] };
+		if (shuttle) l.shuttle = true;
 		if (routeId !== WALK) {
 			l.accept = acceptsFor(net, l.from, l.to, l.mode);
 			l.reject = rejectsFor(net, l.accept);
@@ -545,7 +610,6 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 		// Loaded at the start of every leg: never where cargo can't be handled.
 		if (o.noHandling?.has(x.from)) return null;
 		// The stops along this line from one end of the leg to the other, one way: trains run one direction.
-		const cut = o.avoidStops?.get(x.routeId);
 		let back = new Map<string, string>();
 		let mins = new Map<string, number>();
 		let mode: Mode | null = null;
@@ -558,7 +622,7 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 				const at = queue.shift()!;
 				for (const e of g[at] ?? []) {
 					if (e.routeId !== x.routeId || (e.dir ?? 0) !== d || back.has(e.to)) continue;
-					if (cut && (cut.has(at) || cut.has(e.to))) continue;
+					if (hopCut(o, x.routeId, at, e.to)) continue;
 					mode = e.mode;
 					back.set(e.to, at);
 					mins.set(e.to, mins.get(at)! + e.minutes);
@@ -571,6 +635,13 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 		const stops = [x.to];
 		while (stops[0] !== x.from) stops.unshift(back.get(stops[0])!);
 		const leg: Leg = { routeId: x.routeId, mode, from: x.from, to: x.to, stops, minutes: Math.round(mins.get(x.to)!), accept: [], reject: [] };
+		// A ride on the replacement buses where one runs straight there: the bus's time, not a cart's.
+		const bus = x.routeId === WALK ? (g[x.from] ?? []).find((e) => e.shuttle && e.to === x.to) : undefined;
+		if (bus && (stops.length !== 2 || bus.minutes <= leg.minutes)) {
+			leg.stops = [x.from, x.to];
+			leg.minutes = bus.minutes;
+			leg.shuttle = true;
+		}
 		if (leg.routeId !== WALK) {
 			leg.accept = acceptsFor(net, leg.from, leg.to, leg.mode);
 			leg.reject = rejectsFor(net, leg.accept);
@@ -620,12 +691,13 @@ const legKm = (net: Network, l: Leg) => {
 export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): number {
 	let t = 0;
 	for (const l of legs) {
-		const mode = l.routeId === 'Mattapan' ? 'light' : l.mode;
+		// The replacement buses are priced as buses.
+		const mode = l.shuttle ? 'bus' : l.routeId === 'Mattapan' ? 'light' : l.mode;
 		let perKm = TARIFF.perKm[mode];
 		if (l.routeId === 'Mattapan') perKm *= 0.7;
 		// More dependable lines charge a little more for the same distance.
 		const dependable = l.mode === 'walk' ? 1 : 0.7 + 0.35 * legReliability(l);
-		let leg = TARIFF.boarding[l.mode] + perKm * legKm(net, l) * dependable;
+		let leg = TARIFF.boarding[l.shuttle ? 'bus' : l.mode] + perKm * legKm(net, l) * dependable;
 		if (o.charterLine && l.routeId === o.charterLine) leg *= 1 - 0.06 * (o.charterLevel ?? 0);
 		t += leg;
 	}

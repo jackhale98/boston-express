@@ -9,15 +9,20 @@ import {
 	ferriesOff,
 	ferryService,
 	normalizeAlerts,
+	normalizeShuttles,
 	normalizeTimetable,
 	normalizeVehicles,
 	serviceDayOf,
+	shuttledRoutes,
+	shuttleParams,
+	shuttlesOf,
 	timetabledRoutes,
 	timetableParams,
 	timetableVehicles,
 	vehicleParams,
 	type Alert,
 	type LiveSnapshot,
+	type ShuttleRun,
 	type Timetable,
 	type Vehicle
 } from '../../src/lib/feed';
@@ -112,6 +117,10 @@ export class Dispatcher extends DurableObject<Env> {
 	/** Today's ferry sailings, fetched once a service day; boats without live positions run from it. */
 	private timetable: Timetable | null = null;
 	private timetableTriedAt = 0;
+	/** Each line's replacement-bus routes (looked up once a service day), and the buses' runs per stopped rail route. */
+	private shuttleRoutes = new Map<string, string[]>();
+	private shuttleRuns = new Map<string, { at: number; runs: ShuttleRun[] }>();
+	private shuttleDay = '';
 	private alerts: Alert[] = [];
 	private at = 0;
 	private alertsAt = 0;
@@ -290,6 +299,7 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 		}
 		await this.ensureTimetable(net, now, key);
+		await this.ensureShuttles(net, now, key);
 		const live = Object.values(this.vehicles);
 		const boats = timetableVehicles(this.timetable, net, now, live, this.alerts);
 		for (const b of boats) this.vehicles[b.id] = b;
@@ -341,6 +351,56 @@ export class Dispatcher extends DurableObject<Env> {
 			this.put('timetable', JSON.stringify(this.timetable));
 		} catch (e) {
 			console.warn('ferry timetable refresh failed', e);
+		}
+	}
+
+	/**
+	 * Where an alert stops a rail line, the MBTA usually runs replacement buses and schedules them as their own
+	 * routes ("Shuttle-..."), tied to the line. Look those up and fetch their next hour and a half, every quarter
+	 * hour while the alert lasts, and hang the runs on the alert: the app and the engine then know which stations
+	 * the buses really serve and how long they take. The MBTA doesn't report these buses' positions, so the
+	 * timetable is what there is.
+	 */
+	private async ensureShuttles(net: Network, now: number, key: string) {
+		const stopped = shuttledRoutes(this.alerts, net);
+		const day = serviceDayOf(now);
+		if (this.shuttleDay !== day) {
+			this.shuttleDay = day;
+			this.shuttleRoutes.clear();
+		}
+		for (const r of [...this.shuttleRuns.keys()]) if (!stopped.includes(r)) this.shuttleRuns.delete(r);
+		for (const r of stopped.slice(0, 8)) {
+			const had = this.shuttleRuns.get(r);
+			if (had && now - had.at < 15 * 60_000) continue;
+			// Tried now, whatever happens: a failing lookup waits its quarter hour like a good one.
+			this.shuttleRuns.set(r, { at: now, runs: had?.runs ?? [] });
+			try {
+				let buses = this.shuttleRoutes.get(r);
+				if (!buses) {
+					const route = (await mbtaGet(`/routes/${encodeURIComponent(r)}`, { include: 'line', 'fields[route]': 'type' }, key)) as unknown as {
+						data: { relationships?: { line?: { data?: { id: string } | null } } };
+					};
+					const line = route.data?.relationships?.line?.data?.id;
+					buses = [];
+					if (line) {
+						const doc = await mbtaGet(`/lines/${encodeURIComponent(line)}`, { include: 'routes', 'fields[route]': 'description' }, key);
+						buses = (doc.included ?? []).filter((x) => x.type === 'route' && /replacement/i.test(x.attributes?.description ?? '')).map((x) => x.id);
+					}
+					this.shuttleRoutes.set(r, buses);
+				}
+				const runs = buses.length ? normalizeShuttles(await mbtaGet('/schedules', shuttleParams(buses, now), key), net) : [];
+				this.shuttleRuns.set(r, { at: now, runs });
+			} catch (e) {
+				console.warn('shuttle timetable refresh failed', r, e);
+			}
+		}
+		// Each stopping alert carries the runs that serve its stations.
+		for (const a of this.alerts) {
+			delete a.shuttle;
+			if (a.lifecycle === 'UPCOMING' || (a.effect !== 'SUSPENSION' && a.effect !== 'SHUTTLE')) continue;
+			const runs = a.routes.flatMap((r) => this.shuttleRuns.get(r)?.runs ?? []).filter((x) => !a.stops.length || x.stops.some((st) => a.stops.includes(st)));
+			const one = shuttlesOf([{ lifecycle: 'NEW', shuttle: runs }]);
+			if (one.length) a.shuttle = one;
 		}
 	}
 
@@ -691,7 +751,7 @@ export class Dispatcher extends DurableObject<Env> {
 			return { city: cityPack('nyc'), net: this.nyc.net, graph: this.nyc.graph, now, stamps: new Set(stamps) };
 		}
 		if (!this.net || !this.graph) throw new HttpError(503, 'The Dispatcher is still loading the network');
-		return { city: cityPack(this.net.city), net: this.net, graph: this.graph, now, stamps: new Set(stamps), offRoutes: ferriesOff(this.net, ferryService(this.timetable), now) };
+		return { city: cityPack(this.net.city), net: this.net, graph: this.graph, now, stamps: new Set(stamps), offRoutes: ferriesOff(this.net, ferryService(this.timetable), now), shuttles: shuttlesOf(this.alerts) };
 	}
 
 	/** A city's trains and alerts right now, and what was on offer there. */

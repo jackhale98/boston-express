@@ -37,7 +37,7 @@ import {
 	type RouteOption,
 	type Shipment
 } from './engine.ts';
-import { ferriesOff } from '../feed';
+import { ferriesOff, shuttlesOf } from '../feed';
 import { conditions, tierIn, unlocked, weekOf } from './meta.ts';
 import { buildGraph, type Graph } from './routing.ts';
 
@@ -91,7 +91,7 @@ class Game {
 			this.graphFor = net;
 		}
 		const now = serverNow();
-		return { city: city.pack, net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now) };
+		return { city: city.pack, net, graph: this.graph, now, stamps: new Set(Object.keys(passport.stamps)), offRoutes: ferriesOff(net, live.ferries, now), shuttles: shuttlesOf(live.alerts) };
 	}
 
 	async init() {

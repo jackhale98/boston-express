@@ -42,6 +42,23 @@ export interface Alert {
 	updatedAt: number;
 	/** Individual trips named by the alert (a cancelled sailing, say). */
 	trips?: string[];
+	/**
+	 * Of `stops`, those at the ends of a stopped stretch: the alert stops only boarding or only alighting there,
+	 * because trains from the open side still run in and turn back.
+	 */
+	ends?: string[];
+	/**
+	 * The replacement buses running in place of the trains, from the MBTA's own shuttle timetable: the stations
+	 * they call at, in order, and how long they take. Added by the Dispatcher; absent where none are scheduled.
+	 */
+	shuttle?: ShuttleRun[];
+}
+
+/** One way a replacement bus runs: stations in order, minutes between each pair, and how often it comes. */
+export interface ShuttleRun {
+	stops: string[];
+	hops: number[];
+	headway: number;
 }
 
 /** The subset of the network the normalisers need. `Network` from network.svelte.ts satisfies it. */
@@ -195,11 +212,14 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet, now = Date.now()): A
 		const stops = new Set<string>();
 		let facility = false;
 		const trips = new Set<string>();
+		const ends = new Set<string>();
+		const stopping = a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE';
 		for (const e of a.informed_entity ?? []) {
 			if (e.route && routeIds.has(e.route)) routes.add(e.route);
 			if (e.trip && e.route && routeIds.has(e.route)) trips.add(e.trip);
 			const p = e.stop ? parentOfStop(net, e.stop) : null;
 			if (p) stops.add(p);
+			if (p && stopping && Array.isArray(e.activities) && (!e.activities.includes('BOARD') || !e.activities.includes('EXIT'))) ends.add(p);
 			if (e.facility) facility = true;
 		}
 		if (!routes.size && !stops.size) continue;
@@ -215,7 +235,8 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet, now = Date.now()): A
 			stops: [...stops],
 			facility,
 			updatedAt: Date.parse(a.updated_at),
-			...(trips.size ? { trips: [...trips] } : {})
+			...(trips.size ? { trips: [...trips] } : {}),
+			...(ends.size ? { ends: [...ends] } : {})
 		});
 	}
 	out.sort((a, b) => b.severity - a.severity);
@@ -240,6 +261,136 @@ export interface LiveSnapshot {
 export interface DataPrint {
 	network: string;
 	schedule: string;
+}
+
+// ---------- replacement buses ----------
+
+/** Rail routes stopped by an alert in force now: where replacement buses may be running. */
+export function shuttledRoutes(alerts: Alert[], net: FeedNet): string[] {
+	const rail = new Set(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light' || r.mode === 'commuter').map((r) => r.id));
+	const out = new Set<string>();
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING' || (a.effect !== 'SUSPENSION' && a.effect !== 'SHUTTLE')) continue;
+		for (const r of a.routes) if (rail.has(r)) out.add(r);
+	}
+	return [...out].sort();
+}
+
+/** The clock in Boston as the MBTA's schedule filter writes it: past midnight counts on from 24:00 until the service day turns. */
+function scheduleClock(t: number): string {
+	const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(t));
+	let h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
+	const m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+	if (h < 4) h += 24;
+	return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** The next hour and a half of replacement-bus calls on these routes, with where each stop is. */
+export function shuttleParams(routeIds: string[], now: number): Record<string, string> {
+	const from = scheduleClock(now - 20 * 60_000);
+	const to = scheduleClock(now + 90 * 60_000);
+	return {
+		'filter[route]': routeIds.join(','),
+		'filter[date]': serviceDayOf(now),
+		'filter[min_time]': from,
+		// Past the end of the service day the clock starts again from 04:00: stop at the day's end instead.
+		'filter[max_time]': to < from ? '27:59' : to,
+		include: 'stop',
+		'fields[stop]': 'latitude,longitude'
+	};
+}
+
+const median = (xs: number[]) => {
+	const v = [...xs].sort((a, b) => a - b);
+	return v.length ? v[Math.floor(v.length / 2)] : 0;
+};
+
+/**
+ * Replacement-bus timetable rows as runs between the network's stations. The buses stop at the kerb, so each
+ * stop is matched to its station, or else to the nearest rail station within a few hundred metres (Haymarket
+ * for the stop on Surface Road); stops near none are passed by. Each distinct calling pattern is one run, with
+ * the typical minutes between its stations and the typical gap between buses.
+ */
+export function normalizeShuttles(doc: FeedDoc, net: FeedNet): ShuttleRun[] {
+	const where = new Map<string, { lat: number; lon: number }>();
+	for (const r of doc.included ?? []) if (r.type === 'stop') where.set(r.id, { lat: r.attributes.latitude, lon: r.attributes.longitude });
+	const rail = new Set(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light' || r.mode === 'commuter').map((r) => r.id));
+	const railStations = Object.entries(net.stations).filter(([, s]) => s.routes.some((r) => rail.has(r)));
+	const snapped = new Map<string, string | null>();
+	const stationOf = (stop: string): string | null => {
+		if (snapped.has(stop)) return snapped.get(stop)!;
+		let id = parentOfStop(net, stop);
+		if (!id || !net.stations[id]) {
+			id = null;
+			const p = where.get(stop);
+			if (p) {
+				let best = 0.45; // km
+				for (const [sid, s] of railStations) {
+					const d = haversine(p.lat, p.lon, s.lat, s.lon);
+					if (d < best) {
+						best = d;
+						id = sid;
+					}
+				}
+			}
+		}
+		snapped.set(stop, id);
+		return id;
+	};
+	const trips = new Map<string, { seq: number; stop: string; t: number }[]>();
+	for (const s of doc.data) {
+		const trip = rel(s, 'trip');
+		const stop = rel(s, 'stop');
+		const a = s.attributes;
+		const t = Date.parse(a.departure_time ?? a.arrival_time);
+		const station = stop ? stationOf(stop) : null;
+		if (!trip || !station || !Number.isFinite(t)) continue;
+		const list = trips.get(trip) ?? [];
+		list.push({ seq: a.stop_sequence ?? list.length, stop: station, t });
+		trips.set(trip, list);
+	}
+	const patterns = new Map<string, { stops: string[]; hops: number[][]; starts: number[] }>();
+	for (const rows of trips.values()) {
+		rows.sort((a, b) => a.seq - b.seq);
+		const calls: { stop: string; t: number }[] = [];
+		for (const r of rows) if (calls[calls.length - 1]?.stop !== r.stop) calls.push(r);
+		if (calls.length < 2) continue;
+		const key = calls.map((c) => c.stop).join('>');
+		const p = patterns.get(key) ?? { stops: calls.map((c) => c.stop), hops: calls.slice(1).map(() => []), starts: [] };
+		calls.slice(1).forEach((c, i) => {
+			const m = (c.t - calls[i].t) / 60_000;
+			if (m >= 0 && m < 90) p.hops[i].push(m);
+		});
+		p.starts.push(calls[0].t);
+		patterns.set(key, p);
+	}
+	const out: ShuttleRun[] = [];
+	for (const p of patterns.values()) {
+		// A trip or two caught at the edge of the window isn't a service to plan on.
+		if (p.starts.length < 2 || p.hops.some((h) => !h.length)) continue;
+		const starts = [...new Set(p.starts)].sort((a, b) => a - b);
+		const gaps = starts.slice(1).map((t, i) => (t - starts[i]) / 60_000);
+		out.push({ stops: p.stops, hops: p.hops.map((h) => Math.max(1, Math.round(median(h)))), headway: Math.max(2, Math.round(median(gaps) || 15)) });
+	}
+	return out.sort((a, b) => a.stops.join().localeCompare(b.stops.join()));
+}
+
+/** Every replacement-bus run named by alerts in force now, each once. */
+export function shuttlesOf(alerts: { lifecycle: string; shuttle?: ShuttleRun[] }[]): ShuttleRun[] {
+	const seen = new Map<string, ShuttleRun>();
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		for (const r of a.shuttle ?? []) seen.set(r.stops.join('>'), r);
+	}
+	return [...seen.values()];
+}
+
+function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
+	const R = 6371;
+	const dLat = ((lat2 - lat1) * Math.PI) / 180;
+	const dLon = ((lon2 - lon1) * Math.PI) / 180;
+	const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+	return 2 * R * Math.asin(Math.sqrt(a));
 }
 
 // ---------- timetabled boats ----------

@@ -130,6 +130,9 @@
 	{:else}
 		<p class="pays small muted"><span class="num">${sh.tariff}</span> tariff already paid.</p>
 	{/if}
+	{#if sh.cracked}
+		<p class="small cracked">{sh.cracked === 1 ? 'One crate' : `${sh.cracked} crates`} of {sh.contract.crates} cracked on the way, and won’t be paid for.</p>
+	{/if}
 
 	{#if sh.carry && carryAt}
 		<div class="carry-box">
@@ -279,6 +282,10 @@
 		border-left-color: var(--slate);
 	}
 	.waybill.late,
+	.cracked {
+		color: var(--caution);
+		margin-top: 0.15rem;
+	}
 	.waybill.stranded {
 		border-left-color: var(--oxblood);
 	}

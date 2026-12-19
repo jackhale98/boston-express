@@ -4,7 +4,7 @@
 	// starts level with the stop where the cargo changes, so a change is a straight line across. Lines
 	// alternate between two columns, which is what fits on a phone.
 	import type { Leg } from '#lib/game/routing.ts';
-	import { WALK, passageBetween } from '#lib/game/routing.ts';
+	import { WALK, cartWords } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 
@@ -122,9 +122,8 @@
 			if (lastEnd) {
 				const w = pendingWalk as Leg | null;
 				const same = lastEnd.station === g.from || name(lastEnd.station) === name(g.from);
-				const passage = w ? passageBetween(w.from, w.to, net) : null;
 				const caption = w
-					? `${passage ? `Hand truck through ${passage}` : 'Porter’s cart'}, ${Math.max(1, Math.round(w.minutes))} min`
+					? `${cartWords(w, net)}, ${Math.max(1, Math.round(w.minutes))} min`
 					: 'Change trains';
 				// Column one's stop is named on the wire when it's a different station from column two's.
 				const leftStation = col === 0 ? g.from : lastEnd.station;
@@ -191,7 +190,7 @@
 	{#if layout.lead}
 		{@const w = layout.lead}
 		<p class="walk small" class:blocked={legBlocked(0)}>
-			{passageBetween(w.from, w.to, net) ? `Hand truck through ${passageBetween(w.from, w.to, net)}` : 'Porter’s cart'} from {name(w.from)}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(0)}<span class="tag">{blocked?.tag}</span>{/if}
+			{cartWords(w, net)} from {name(w.from)}{#if w.shuttle} to {name(w.to)}{/if}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(0)}<span class="tag">{blocked?.tag}</span>{/if}
 		</p>
 	{/if}
 	<div class="ladder" class:single={!layout.cells.some((c) => c.col === 1)} style:grid-template-rows="repeat({layout.rows}, auto)" role="group" aria-label="Route, stop by stop">
@@ -254,7 +253,7 @@
 	{#if layout.tail}
 		{@const w = layout.tail}
 		<p class="walk small" class:blocked={legBlocked(legs.length - 1)}>
-			Then {passageBetween(w.from, w.to, net) ? `by hand truck through ${passageBetween(w.from, w.to, net)}` : 'by porter’s cart'} to {name(w.to)}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(legs.length - 1)}<span class="tag">{blocked?.tag}</span>{/if}
+			Then {w.shuttle ? 'by replacement bus' : cartWords(w, net).replace(/^Hand truck/, 'by hand truck').replace(/^Porter’s cart/, 'by porter’s cart')} to {name(w.to)}, {Math.max(1, Math.round(w.minutes))} min{#if legBlocked(legs.length - 1)}<span class="tag">{blocked?.tag}</span>{/if}
 		</p>
 	{/if}
 {/if}

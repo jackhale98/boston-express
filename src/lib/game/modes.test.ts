@@ -17,6 +17,8 @@ import {
 	type VehicleView
 } from './engine';
 import { fixtureNetModes } from './fixtures';
+import { legBlocked } from './engine/movement';
+import { normalizeAlerts, normalizeShuttles, shuttlesOf } from '../feed';
 import { kindTier, tierIndex, } from './meta';
 import { buildGraph, choose, makeOption, plan, riskFor } from './routing';
 
@@ -257,5 +259,102 @@ describe('saves from before boats and buses', () => {
 		const old = { ...newGame(T0), v: 4, tier: 4 } as any; // Mail routes, in the old ladder
 		const s = settle(old, { type: 'catchup' }, ctx());
 		expect(s.tier).toBe(tierIndex(BOSTON, 'mail'));
+	});
+});
+
+describe('replacement buses', () => {
+	// Trains stopped between A2 and A4; the MBTA's shuttle timetable has buses A2, A4, A5 (passing A3 by).
+	const run = { stops: ['a2', 'a4', 'a5'], hops: [6, 4], headway: 6 };
+	const alert = { id: 'sus', effect: 'SUSPENSION', severity: 7, routes: ['A'], stops: ['a2', 'a3', 'a4'], short: 'No trains', lifecycle: 'NEW', shuttle: [run] };
+	const c = (now = T0) => ctx(now, { shuttles: shuttlesOf([alert]) });
+	const job: Contract = { id: 'j#1', day: '2026-12-15', kind: 'parcels', goods: 'parcels', crates: 4, from: 'a2', to: 'a4', km: 1, bestMin: 6, windowMin: 30, rate: 1.6 };
+
+	it('carry cargo for companies on the street, at the timetable’s pace', () => {
+		const s = game(tierIndex(BOSTON, 'street'));
+		const opts = routeOptionsFor(s, c(), 'a2', 'a4', [alert]);
+		const bus = opts.find((o) => o.legs.length === 1 && o.legs[0].shuttle);
+		expect(bus).toBeTruthy();
+		expect(bus!.legs[0].minutes).toBe(Math.round(6 + 0.6 * 6));
+		// Not to A3: no bus calls there.
+		expect(routeOptionsFor(s, c(), 'a2', 'a3', [alert]).some((o) => o.legs.some((l) => l.shuttle))).toBe(false);
+	});
+
+	it('are not open to a company without the Street routes charter or wagons', () => {
+		const s = game(0);
+		expect(routeOptionsFor(s, c(), 'a2', 'a4', [alert]).some((o) => o.legs.some((l) => l.shuttle))).toBe(false);
+	});
+
+	it('take the cargo there and log it as a bus ride', () => {
+		let s = game(tierIndex(BOSTON, 'street'));
+		const opt = routeOptionsFor(s, c(), 'a2', 'a4', [alert]).find((o) => o.service === 'standard' && o.legs[0].shuttle)!;
+		s = settle(s, { type: 'accept', contract: job, option: opt, alerts: [alert] }, c());
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [alert] }, c(min(5)));
+		const lot = s.shipments[0].lots[0];
+		expect(lot.vehicleLabel).toBe('shuttle bus');
+		expect(s.log.some((m) => /replacement buses/.test(m.text))).toBe(true);
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [alert] }, c(min(5 + (lot.rideMinutes ?? 0) + 1)));
+		expect(s.shipments[0].status).toBe('delivered');
+	});
+
+	it('carry a train leg the suspension caught, where they call at both ends', () => {
+		let s = game(tierIndex(BOSTON, 'street'));
+		const opt = routeOptionsFor(s, ctx(), 'a2', 'a4').find((o) => o.service === 'standard' && o.legs[0].routeId === 'A')!;
+		s = settle(s, { type: 'accept', contract: job, option: opt }, ctx());
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [alert] }, c(min(5)));
+		expect(s.shipments[0].lots[0].vehicleLabel).toBe('shuttle bus');
+		expect(s.shipments[0].lots[0].rideMinutes).toBe(Math.round(6 + 0.6 * 6));
+	});
+});
+
+describe('shuttle timetables from the MBTA', () => {
+	it('match kerbside stops to the stations they serve and time the runs', () => {
+		const at = (h: number, m: number) => `2026-12-18T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-05:00`;
+		const row = (trip: string, seq: number, stop: string, t: string) => ({
+			id: `${trip}-${seq}`,
+			type: 'schedule',
+			attributes: { departure_time: t, stop_sequence: seq },
+			relationships: { trip: { data: { id: trip, type: 'trip' } }, stop: { data: { id: stop, type: 'stop' } } }
+		});
+		const trips = [0, 4, 8].flatMap((k, i) => [
+			row(`t${i}`, 1, 'kerb-a2', at(22, 30 + k)),
+			row(`t${i}`, 2, 'kerb-far', at(22, 33 + k)),
+			row(`t${i}`, 3, 'kerb-a4', at(22, 36 + k)),
+			row(`t${i}`, 4, 'kerb-a5', at(22, 40 + k))
+		]);
+		const stop = (id: string, lat: number, lon: number) => ({ id, type: 'stop', attributes: { latitude: lat, longitude: lon } });
+		const doc = { data: trips, included: [stop('kerb-a2', 42.3601, -71.0901), stop('kerb-far', 42.4, -71.2), stop('kerb-a4', 42.3598, -71.0702), stop('kerb-a5', 42.3602, -71.0598)] };
+		expect(normalizeShuttles(doc, net)).toEqual([{ stops: ['a2', 'a4', 'a5'], hops: [6, 4], headway: 4 }]);
+	});
+});
+
+describe('the ends of a stopped stretch', () => {
+	const alert = { id: 'sus', effect: 'SUSPENSION', severity: 7, routes: ['A'], stops: ['a2', 'a3', 'a4'], ends: ['a2', 'a4'], short: 'No trains', lifecycle: 'NEW' };
+	it('are still reached by trains from the open side', () => {
+		const s = game(0);
+		const to = (b: string) => routeOptionsFor(s, ctx(), 'a1', b, [alert]).filter((o) => o.legs.every((l) => l.routeId === 'A'));
+		expect(to('a2').length).toBeGreaterThan(0);
+		expect(to('a3')).toHaveLength(0);
+		expect(legBlocked(to('a2')[0].legs[0], [alert])).toBeNull();
+		expect(legBlocked({ ...to('a2')[0].legs[0], to: 'a3', stops: ['a1', 'a2', 'a3'] }, [alert])).toBe(alert);
+	});
+
+	it('are read from what the alert stops at each station', () => {
+		const ent = (stop: string, activities: string[]) => ({ route: 'A', stop, activities });
+		const doc = {
+			data: [
+				{
+					id: '1',
+					type: 'alert',
+					attributes: {
+						effect: 'SUSPENSION',
+						header: 'No trains',
+						lifecycle: 'NEW',
+						updated_at: '2026-12-18T00:00:00Z',
+						informed_entity: [ent('a2', ['BOARD', 'RIDE']), ent('a3', ['BOARD', 'EXIT', 'RIDE']), ent('a4', ['EXIT', 'RIDE'])]
+					}
+				}
+			]
+		};
+		expect(normalizeAlerts(doc, net)[0].ends).toEqual(['a2', 'a4']);
 	});
 });

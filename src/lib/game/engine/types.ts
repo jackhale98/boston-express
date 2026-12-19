@@ -1,5 +1,6 @@
 // Shapes of the game: state, shipments, contracts, events and the live feed.
 import type { Network } from '../../network.svelte';
+import type { ShuttleRun } from '../../feed.ts';
 import type { Branch } from '../company.ts';
 import type { CargoKind, CityPack, UpgradeKey } from '../meta.ts';
 import type { Graph, Leg, RouteOption, Service } from '../routing.ts';
@@ -128,7 +129,9 @@ export interface Shipment {
 	/** Economy, standard or priority loading, chosen when the job was taken. */
 	service?: Service;
 	track?: Track; // last on-track status, so a slip to late is announced once
-	cracks?: number; // fragile goods: transfers survived
+	cracks?: number; // fragile goods under the old rule: changes made, each costing a little
+	/** Fragile goods: crates that cracked at changes, each by chance (tuning.crackChance). */
+	cracked?: number;
 	/** A messenger job: waiting for the player at the first station, or riding with them. */
 	carry?: { stage: 'pickup' | 'riding'; startedAt?: number; deadline: number };
 	/** Minutes to spare over the trip, one point a minute: [minutes since it was taken, minutes to spare]. */
@@ -288,6 +291,10 @@ export interface AlertView {
 	lifecycle: string;
 	header?: string;
 	trips?: string[];
+	/** Stations at the ends of a stopped stretch, still served from outside it (feed.Alert.ends). */
+	ends?: string[];
+	/** The replacement buses running in place of the trains (feed.Alert.shuttle). */
+	shuttle?: ShuttleRun[];
 }
 
 export interface Ctx {
@@ -300,6 +307,8 @@ export interface Ctx {
 	stamps?: Set<string>;
 	/** Routes not to plan on right now: ferries with no sailing left today (see feed.ferriesOff). */
 	offRoutes?: string[];
+	/** Replacement buses running where alerts stop the trains, from the MBTA's shuttle timetable (feed.shuttlesOf). */
+	shuttles?: ShuttleRun[];
 	/** The server's record of what was on offer. When set, jobs and routes the app sends are checked against it. */
 	authority?: Authority;
 }

@@ -84,7 +84,15 @@ export const payFloor = (insurance: number) => 0.25 + 0.15 * insurance;
 export const refundShare = (insurance: number) => Math.min(0.9, 0.3 * insurance);
 export const walkRadius = (wagons: number) => (wagons ? 250 + 100 * wagons : 0);
 export const hoistMinutes = (hoist: number) => Math.max(2, 11 - 3 * hoist);
+/** Pay lost per change under the old rule (every change cracked a little): only shipments taken before chance came in. */
 export const crackShare = (porters: number) => Math.max(0.04, 0.12 - 0.015 * porters);
+/**
+ * The chance a crate of fragile goods cracks at a change of train: better porters handle it more gently,
+ * priority loading has their first and steadiest hands, and economy waits about the platform among the crowd.
+ * A cracked crate is lost from the pay, one crate's share of it.
+ */
+export const crackChance = (porters: number, service?: string) =>
+	Math.min(0.6, Math.max(0.06, 0.3 - 0.04 * porters) * (service === 'priority' ? 0.5 : service === 'economy' ? 1.3 : 1));
 /** Each level compounds 25% on the last, times the level number, so late levels are a real goal. */
 export const upgradeCost = (k: UpgradeKey, lvl: number) => Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl));
 /** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */

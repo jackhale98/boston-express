@@ -199,22 +199,34 @@ describe('new mechanics', () => {
 		expect(s.shipments[0].status).toBe('delivered');
 	});
 
-	it('fragile goods crack at each change of train', () => {
-		const run = (kind: 'fragile' | 'parcels') => {
+	it('fragile goods may crack at a change of train, by a fixed chance', () => {
+		const run = (kind: 'fragile' | 'parcels', id: string, service?: 'priority') => {
 			let s = richGame(1);
-			const opt = standard(options(net, graph, 'a1', 'b5', { transferPenalty: 0 }));
+			let opt = standard(options(net, graph, 'a1', 'b5', { transferPenalty: 0 }));
+			if (service) opt = options(net, graph, 'a1', 'b5', { transferPenalty: 0 }).find((o) => o.service === service && o.transfers === 1)!;
 			expect(opt.transfers).toBe(1);
-			s = settle(s, { type: 'accept', contract: contract({ kind, to: 'b5' }), option: opt }, ctx(T0));
+			s = settle(s, { type: 'accept', contract: contract({ kind, to: 'b5', id, crates: 4 }), option: opt }, ctx(T0));
 			s = settle(s, { type: 'tick', vehicles: [veh('t1', 'A', 'a1')], alerts: [] }, ctx(min(1)));
 			s = settle(s, { type: 'tick', vehicles: [veh('t1', 'A', 'a3')], alerts: [] }, ctx(min(5)));
 			s = settle(s, { type: 'tick', vehicles: [veh('t2', 'B', 'a3')], alerts: [] }, ctx(min(11)));
 			s = settle(s, { type: 'tick', vehicles: [veh('t2', 'B', 'b5')], alerts: [] }, ctx(min(15)));
 			return s;
 		};
-		const f = run('fragile');
-		expect(f.shipments[0].cracks).toBe(1);
-		expect(f.log.some((m) => /cracked/.test(m.text))).toBe(true);
-		expect(run('parcels').shipments[0].cracks ?? 0).toBe(0);
+		const ids = Array.from({ length: 120 }, (_, i) => `job${i}`);
+		const standardRuns = ids.map((id) => run('fragile', id));
+		const cracked = standardRuns.filter((s) => (s.shipments[0].cracked ?? 0) > 0);
+		// About three in ten at one change with no porters, and never the same answer twice for the same job.
+		expect(cracked.length / ids.length).toBeGreaterThan(0.18);
+		expect(cracked.length / ids.length).toBeLessThan(0.42);
+		expect(run('fragile', cracked[0].shipments[0].contract.id).shipments[0].cracked).toBe(1);
+		expect(cracked[0].log.some((m) => /cracked/.test(m.text))).toBe(true);
+		// A cracked crate of four costs a quarter of the pay.
+		const whole = standardRuns.find((s) => !s.shipments[0].cracked)!;
+		expect(cracked[0].shipments[0].payout! / whole.shipments[0].payout!).toBeCloseTo(0.75, 1);
+		// Priority loading's careful hands crack fewer.
+		const careful = ids.map((id) => run('fragile', id, 'priority')).filter((s) => (s.shipments[0].cracked ?? 0) > 0);
+		expect(careful.length).toBeLessThan(cracked.length);
+		expect(ids.some((id) => (run('parcels', id).shipments[0].cracked ?? 0) > 0)).toBe(false);
 	});
 
 	it('the crowding rule waits for an emptier train', () => {

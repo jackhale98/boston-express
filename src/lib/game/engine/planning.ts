@@ -24,7 +24,7 @@ export function routeOptionsFor(
 	pay?: number,
 	crates?: number
 ): RouteOption[] {
-	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, kind);
+	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, kind);
 	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
 	// with no hoist) has no route: offering one would only strand it at the door.
 	if (noHandling.has(from)) return [];
@@ -32,6 +32,7 @@ export function routeOptionsFor(
 	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean; pay?: number; crates?: number } = {
 		avoidRoutes,
 		avoidStops,
+		avoidEnds,
 		noHandling,
 		handlingMinutes: handlingMinutes(s.upgrades.porters),
 		// Timed by the timetable of the hour it leaves: an evening trip waits longer than a rush-hour one.
@@ -68,17 +69,34 @@ export function routeOptionsFor(
 function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKind) {
 	const avoidRoutes = new Set<string>();
 	const avoidStops = new Map<string, Set<string>>();
+	// Stations at the ends of a stopped stretch, which trains still reach from outside it; and those inside some stretch.
+	const ends = new Map<string, Set<string>>();
+	const inner = new Map<string, Set<string>>();
+	const add = (m: Map<string, Set<string>>, r: string, x: string) => (m.get(r) ?? m.set(r, new Set()).get(r)!).add(x);
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2) continue;
 		if (!['SUSPENSION', 'SHUTTLE', 'DETOUR'].includes(a.effect)) continue;
-		if (a.effect === 'SHUTTLE' && (s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus'))) continue; // wagons or shuttle buses bridge the gap
+		// Wagons or shuttle buses bridge the gap. Where the MBTA's shuttle timetable is known, the trains are
+		// planned around and the buses' own runs (graphFor) take their place; otherwise a shuttled stretch is
+		// planned as if the trains ran and timed as a bus ride when the cargo gets there.
+		if (a.effect === 'SHUTTLE' && !a.shuttle?.length && (s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus'))) continue;
 		if (a.effect === 'DETOUR') {
 			// Detoured buses skip some stops; other lines run as usual.
 			for (const r of a.routes) if (ctx.net.routes.find((x) => x.id === r)?.mode === 'bus') a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
 			continue;
 		}
 		if (!a.stops.length) a.routes.forEach((r) => avoidRoutes.add(r));
-		else for (const r of a.routes) a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
+		else
+			for (const r of a.routes)
+				for (const x of a.stops) {
+					add(avoidStops, r, x);
+					add(a.ends?.includes(x) ? ends : inner, r, x);
+				}
+	}
+	const avoidEnds = new Map<string, Set<string>>();
+	for (const [r, xs] of ends) {
+		const kept = [...xs].filter((x) => !inner.get(r)?.has(x));
+		if (kept.length) avoidEnds.set(r, new Set(kept));
 	}
 	const noHandling = new Set<string>();
 	for (const a of alerts) {
@@ -87,7 +105,7 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
 		if (kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 	}
 	for (const b of s.branches ?? []) noHandling.delete(b.station); // your own clerks carry it up the stairs
-	return { avoidRoutes, avoidStops, noHandling };
+	return { avoidRoutes, avoidStops, avoidEnds, noHandling };
 }
 
 /**
@@ -96,10 +114,10 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
  * clear a minute.
  */
 export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], o2: { midday?: boolean } = {}): { minutes: number; tariff: number } | null {
-	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, c.kind);
+	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, c.kind);
 	if (noHandling.has(c.from)) return null;
 	const g = graphFor(s, ctx);
-	const o = { avoidRoutes, avoidStops, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) };
+	const o = { avoidRoutes, avoidStops, avoidEnds, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) };
 	const a = plan(ctx.net, g, c.from, c.via ?? c.to, o);
 	const b = c.via ? plan(ctx.net, g, c.via, c.to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== c.via)) }) : [];
 	if (!a || !b) return null;
@@ -115,9 +133,9 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<RouteOption, 'legs' | 'service'>, alerts: AlertView[] = []): RouteOption | null {
 	const service = sent.service ?? 'standard';
 	if (!['standard', 'economy', 'priority'].includes(service) || !Array.isArray(sent.legs)) return null;
-	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, c.kind);
+	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, c.kind);
 	if (c.via) noHandling.delete(c.via);
-	const legs = relayLegs(ctx.net, graphFor(s, ctx), sent.legs, { avoidRoutes, avoidStops, noHandling });
+	const legs = relayLegs(ctx.net, graphFor(s, ctx), sent.legs, { avoidRoutes, avoidStops, avoidEnds, noHandling });
 	if (!legs || legs[0].from !== c.from || legs[legs.length - 1].to !== c.to) return null;
 	if (c.via && !legs.slice(1).some((l) => l.from === c.via)) return null;
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);

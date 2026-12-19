@@ -906,7 +906,7 @@
 												<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
 												<span class="legs">
 													{#each o.legs as l, j (j)}
-														{#if l.routeId === WALK}<span class="cart small">cart</span>{:else}<Chip id={l.routeId} link={false} text={sharedChip(l)} />{/if}
+														{#if l.routeId === WALK}<span class="cart small">{l.shuttle ? 'shuttle' : 'cart'}</span>{:else}<Chip id={l.routeId} link={false} text={sharedChip(l)} />{/if}
 													{/each}
 												</span>
 												<span class="num">~{o.minutes} min</span>
