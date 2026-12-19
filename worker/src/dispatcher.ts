@@ -33,7 +33,8 @@ import { CITIES, cityPack } from '../../src/lib/game/meta';
 
 const cityKnown = (id: string) => Object.hasOwn(CITIES, id);
 import { NewYork } from './nyc';
-import { mergeBooks, type Book } from '../../src/lib/book';
+import type { Book } from '../../src/lib/book';
+import { mergeStamps, stampableStations } from './stamps';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
@@ -49,6 +50,8 @@ const NIGHT_START = 150; // 2:30 am, minutes after midnight, Boston: slow pollin
 const NIGHT_END = 285; // 4:45 am
 const CHECKPOINT_MS = 5 * 60_000;
 const SNAPSHOT_PERSIST_MS = 60_000;
+/** Settle a city's companies only on trains seen this recently (see feedFresh). */
+const FEED_STALE_MS = 2 * 60_000;
 const PLAYER_EVENT_TYPES: ReadonlySet<string> = PLAYER_EVENTS;
 /** Actions taken in one request; a device with more sends the rest next time. */
 const MAX_EVENTS = 100;
@@ -235,23 +238,47 @@ export class Dispatcher extends DurableObject<Env> {
 		return now + this.tickMs();
 	}
 
+	/**
+	 * One tick. Each stage runs on its own: Boston failing to refresh (the MBTA down, a 429) mustn't stop New York,
+	 * settlement, the sweep or the stats, and none of those may stop the next alarm. lastError names the stages
+	 * that failed this tick ("boston: MBTA 429 for /vehicles"), empty when all went well.
+	 */
 	async alarm(): Promise<void> {
 		const now = Date.now();
 		this.lastRun = now;
+		const failed: string[] = [];
+		const stage = async (name: string, run: () => Promise<unknown>) => {
+			try {
+				await run();
+			} catch (e) {
+				console.error(`dispatcher tick: ${name} failed`, e);
+				failed.push(`${name}: ${String((e as Error)?.message ?? e).slice(0, 80)}`);
+			}
+		};
 		try {
-			await this.refresh(now);
-			await this.nyc.refresh(now);
-			await this.recordNycTrips(now);
-			await this.settlePlayers(now);
-			await this.sweep(now);
-			await this.foldStats(now);
-			this.lastError = '';
-		} catch (e) {
-			console.error('dispatcher tick failed', e);
-			this.lastError = String((e as Error)?.message ?? e).slice(0, 200);
+			await stage('boston', () => this.refresh(now));
+			await stage('nyc', () => this.nyc.refresh(now));
+			await stage('nyc trips', () => this.recordNycTrips(now));
+			await stage('settle', () => this.settlePlayers(now));
+			await stage('sweep', () => this.sweep(now));
+			await stage('stats', () => this.foldStats(now));
 		} finally {
+			this.lastError = failed.join('; ').slice(0, 200);
 			await this.ctx.storage.setAlarm(this.nextAlarm(now));
 		}
+	}
+
+	/**
+	 * Whether a city's trains are recent enough to settle companies on. A tick whose refresh failed leaves the last
+	 * snapshot in place; settling on it for a minute or two is harmless (trains report every few seconds to half a
+	 * minute anyway, and settlement catches up from lastTick). Beyond FEED_STALE_MS, cargo would be judged against
+	 * trains that may have long since moved or vanished, so that city waits: its companies' clocks stay where they
+	 * were and the next good tick settles the whole gap. Overnight the alarm comes every two minutes, so a single
+	 * failed night tick skips too, which is the safe side. Only that city waits; the others settle as usual.
+	 */
+	private feedFresh(city: string, now: number): boolean {
+		const at = city === 'nyc' ? this.nyc.at : this.at;
+		return at > 0 && now - at <= FEED_STALE_MS;
 	}
 
 	// ---------- MBTA ----------
@@ -713,11 +740,20 @@ export class Dispatcher extends DurableObject<Env> {
 		return this.env.RULES ?? '';
 	}
 
-	/** Stamps from every device count: union of ids, and of the books. */
+	/**
+	 * Stamps from every device count: union of ids, and of the books. Only real stations that take a stamp, in the
+	 * app's shape, and capped (stamps.ts): a stamp pays 10% more, and the book rides in every save.
+	 */
 	private stampsFrom(doc: PlayerDoc | null, body: { stamps?: unknown; book?: unknown }) {
-		const book = mergeBooks(doc?.book, body.book && typeof body.book === 'object' ? (body.book as Book) : {});
-		const ids = new Set([...(doc?.stamps ?? []), ...(Array.isArray(body.stamps) ? body.stamps.filter((x) => typeof x === 'string') : []), ...Object.keys(book)]);
-		return { book, stamps: [...ids] };
+		return mergeStamps(doc, body ?? {}, (id) => this.stampable(id));
+	}
+
+	/** Whether a station takes a stamp, in its city's network ("nyc:..." is New York's); null while that network loads. */
+	private stampable(id: string): boolean | null {
+		const city = /^([a-z]+):/.exec(id)?.[1] ?? 'boston';
+		if (!cityKnown(city)) return false;
+		const net = city === 'nyc' ? this.nyc.net : city === 'boston' ? this.net : null;
+		return net ? stampableStations(net).has(id) : null;
 	}
 
 	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
@@ -854,7 +890,11 @@ export class Dispatcher extends DurableObject<Env> {
 		const vapid = { publicKey: this.env.VAPID_PUBLIC_KEY!, privateKey: this.env.VAPID_PRIVATE_KEY!, subject: this.env.VAPID_SUBJECT };
 		for (const device of results ?? []) {
 			for (const m of messages) {
-				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag });
+				// A push service that doesn't answer (timed out, unreachable) counts as a failure for that device only.
+				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag }).catch((e) => ({
+					status: 0,
+					reason: String((e as Error)?.message ?? e).slice(0, 200)
+				}));
 				this.push.lastAt = Date.now();
 				this.push.lastStatus = r.status;
 				if (r.status >= 200 && r.status < 300) {
@@ -865,7 +905,7 @@ export class Dispatcher extends DurableObject<Env> {
 					this.push.lastError = `${r.status} ${r.reason}`.slice(0, 200);
 					console.warn('push refused', r.status, r.reason);
 				}
-				out.push({ status: r.status, error: r.status >= 300 ? r.reason : undefined });
+				out.push({ status: r.status, error: r.status >= 300 || r.status === 0 ? r.reason : undefined });
 				if (r.status === 404 || r.status === 410) {
 					await this.env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(device.id).run();
 					break;
@@ -904,13 +944,25 @@ export class Dispatcher extends DurableObject<Env> {
 		if (!this.net) return;
 		if (!this.activeLoaded) {
 			const { results } = await this.env.DB.prepare('SELECT player_id FROM saves WHERE active = 1').all<{ player_id: string }>();
-			for (const r of results ?? []) await this.loadPlayer(r.player_id);
+			// One damaged save mustn't keep every other company from loading (and this from ever finishing).
+			for (const r of results ?? []) {
+				try {
+					await this.loadPlayer(r.player_id);
+				} catch (e) {
+					console.error('could not load company', r.player_id, e);
+				}
+			}
 			this.activeLoaded = true;
 		}
 		for (const id of [...this.players.keys()]) {
-			const fresh = await this.withPlayer(id, () => this.settleOne(id, now));
-			// Notifications go out after the company is free again, so a slow push service doesn't hold up its player.
-			if (fresh.length) await this.notify(id, fresh);
+			// Each company on its own: one that fails (a bad save, a failed write) is tried again next tick, and the rest carry on.
+			try {
+				const fresh = await this.withPlayer(id, () => this.settleOne(id, now));
+				// Notifications go out after the company is free again, so a slow push service doesn't hold up its player.
+				if (fresh.length) await this.notify(id, fresh);
+			} catch (e) {
+				console.error('settle failed for', id, e);
+			}
 		}
 	}
 
@@ -927,7 +979,7 @@ export class Dispatcher extends DurableObject<Env> {
 			try {
 				for (const city of cities) {
 					const feed = this.feedOf(city);
-					if (!feed.ready) continue;
+					if (!feed.ready || !this.feedFresh(city, now)) continue;
 					after = settle(after, { type: 'tick', vehicles: feed.vehicles, alerts: feed.alerts }, this.ctxFor(doc.stamps, now, city));
 				}
 			} catch (e) {

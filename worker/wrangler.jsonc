@@ -19,6 +19,9 @@
 			"database_id": "f2262af7-1194-4061-ab1e-e7f7808e75ed"
 		}
 	],
+	// Per-address rate limit on the /mbta/* pass-through (src/proxy.ts), per Cloudflare location. namespace_id is any
+	// integer unique within the Cloudflare account. Not inherited by named environments: the code allows all without it.
+	"ratelimits": [{ "name": "MBTA_PROXY_LIMIT", "namespace_id": "4170", "simple": { "limit": 120, "period": 60 } }],
 	// Watchdog only: the Dispatcher's own alarm does the real work every TICK_SECONDS.
 	"triggers": { "crons": ["*/5 * * * *"] },
 	"vars": {

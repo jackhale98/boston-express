@@ -14,6 +14,8 @@ export interface Env {
 	VAPID_PRIVATE_KEY?: string;
 	/** The commit this deploy was built from, shown on /health. */
 	BUILD?: string;
+	/** Per-address rate limit on the /mbta/* pass-through (wrangler.jsonc "ratelimits"); absent in tests and local runs. */
+	MBTA_PROXY_LIMIT?: RateLimit;
 	/** Fingerprint of the game's rules (src/lib/game and what it reads), set at deploy; the app checks it matches its own. */
 	RULES?: string;
 }
