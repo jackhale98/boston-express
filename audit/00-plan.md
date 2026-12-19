@@ -57,6 +57,32 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 4. ⬜ Phase 3.1: the server fetches `TripUpdates.pb`.
 5. ⬜ Phases 2, 4 and 5 as planned.
 
+### Queued (owner-approved, 19 Dec), after the balance step
+1. ⬜ **Per-city improvements.**
+   - Porters, depot, wagons, freight hoist, cold storage and line charters are held per city, and each city's charters unlock that city's levels.
+   - The Telegraph office and Insurance stay company-wide.
+   - Cash is shared, so the first city's profits pay for the next. A second city's levels cost more, by a multiplier set in the simulator with the upgrade retune.
+   - Symmetric: home city versus office city, never Boston versus New York, so a company founded in New York climbs again in Boston.
+   - Existing offices keep the levels their charters there allow.
+2. ⬜ **The trip's story.**
+   - Each shipment records what happened to it on the way, compactly and deterministically, from the engine (phone and server alike), each with its station and time:
+     - loaded;
+     - boarded (which train, how crowded);
+     - changed;
+     - left behind or split;
+     - held by an alert;
+     - rerouted;
+     - turned back or put off short;
+     - a missed connection;
+     - delivered early, on time or late.
+   - The route graphic shows these as marks at their stations while the cargo travels.
+   - Afterwards, the ledger and log let the player expand a finished shipment and replay its story.
+   - Kept for the finished shipments the save already keeps.
+3. ⬜ **Ready for more metros** (London and beyond):
+   - an inventory of city-specific assumptions (under way);
+   - then `docs/NEW-CITY.md` as the checklist;
+   - then refactors, so that a new metro is mostly a city pack, a live-feed adapter and a data build, with currency and time zone per pack.
+
 ### Needs the owner
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
