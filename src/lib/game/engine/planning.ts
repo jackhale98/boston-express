@@ -7,6 +7,7 @@ import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legR
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
 import { handlingMinutes } from './tuning.ts';
+import { basePay } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
 // ---------- planning helpers used by the UI ----------
@@ -19,14 +20,15 @@ export function routeOptionsFor(
 	alerts: AlertView[] = [],
 	kind?: CargoKind,
 	via?: string,
-	all = false
+	all = false,
+	pay?: number
 ): RouteOption[] {
 	const { avoidRoutes, avoidStops, noHandling } = constraints(s, ctx, alerts, kind);
 	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
 	// with no hoist) has no route: offering one would only strand it at the door.
 	if (noHandling.has(from)) return [];
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
-	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean } = {
+	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean; pay?: number } = {
 		avoidRoutes,
 		avoidStops,
 		noHandling,
@@ -37,7 +39,8 @@ export function routeOptionsFor(
 		charterLevel: s.upgrades.charters,
 		alerts: riskAlerts,
 		weather: weatherOf(ctx.now, alerts),
-		all
+		all,
+		pay
 	};
 	const shortlist = (x: RouteOption[]) => (all ? x : choose(x));
 	const g = graphFor(s, ctx);
@@ -124,14 +127,18 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 		charterLevel: s.upgrades.charters,
 		alerts: riskAlerts,
 		weather: weatherOf(ctx.now, alerts),
-		service
+		service,
+		pay: jobPay(s, ctx, c)
 	});
 	return withLastCall([opt], ctx.now, ctx.city, handling)[0];
 }
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
-	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all);
+	return routeOptionsFor(s, ctx, c.from, c.to, alerts, c.kind, c.via, all, jobPay(s, ctx, c));
 }
+
+/** A job's full pay before the company's own bonuses: what priority loading is priced by. */
+export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(c, ctx.city, Math.max(0, tierIn(s, ctx.city)));
 
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */
 const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE']);

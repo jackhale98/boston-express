@@ -146,14 +146,16 @@ function diag(s: GameState) {
 		console.log(`  diag ${k}: ${g.n} jobs, ${Math.round((100 * g.late) / g.n)}% late; actual minus promised: median ${Math.round(o[o.length >> 1])}, 90th ${Math.round(o[Math.floor(o.length * 0.9)])}`);
 	}
 }
-type Strategy = 'fastest' | 'cheapest' | 'safest' | 'value' | 'standard' | 'careful';
+type Strategy = 'fastest' | 'cheapest' | 'safest' | 'value' | 'standard' | 'careful' | 'economy' | 'priority';
 const PRIORITY: Record<Strategy, UpgradeKey[]> = {
 	fastest: ['porters', 'depot', 'telegraph', 'wagons', 'charters', 'cold', 'hoist', 'insurance'],
 	cheapest: ['depot', 'porters', 'charters', 'insurance', 'wagons', 'telegraph', 'cold', 'hoist'],
 	safest: ['insurance', 'porters', 'depot', 'wagons', 'hoist', 'telegraph', 'cold', 'charters'],
 	value: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
 	standard: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
-	careful: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters']
+	careful: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
+	economy: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
+	priority: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters']
 };
 function pickOption(st: Strategy, opts: RouteOption[], c: Contract, state?: GameState): RouteOption {
 	const by = (f: (o: RouteOption) => number) => [...opts].sort((a, b) => f(a) - f(b))[0];
@@ -161,9 +163,12 @@ function pickOption(st: Strategy, opts: RouteOption[], c: Contract, state?: Game
 	if (st === 'cheapest') return by((o) => o.tariff);
 	if (st === 'safest') return by((o) => o.risk);
 	if (st === 'careful') return carefulPick(opts, c, state).o;
-	if (st === 'standard') {
+	// Restricted players: one service every time, on the way the standard player would take.
+	if (st === 'standard' || st === 'economy' || st === 'priority') {
 		const std = opts.filter((o) => o.service === 'standard');
-		return [...(std.length ? std : opts)].sort((a, b) => a.minutes - b.minutes)[0];
+		const way = [...(std.length ? std : opts)].sort((a, b) => a.minutes - b.minutes)[0];
+		const same = (o: RouteOption) => o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|') === way.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|');
+		return opts.find((o) => o.service === st && same(o)) ?? way;
 	}
 	return by((o) => -(basePay(c, CITY) * (o.minutes <= c.windowMin ? 1.2 : 0.7) * (1 - o.risk * 0.6) - o.tariff));
 }

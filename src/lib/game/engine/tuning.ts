@@ -124,3 +124,9 @@ export const LATE = { drop: 0.15 };
 export const BASE_HANDLING = 3;
 /** Economy cargo waits its turn at the freight door this long before it first boards and at every change, however quick the porters. */
 export const ECONOMY_WAIT = 3;
+/** Priority loading brings extra hands: this many times the porters' load goes aboard each train. */
+export const PRIORITY_LOAD = 2;
+/** Priority loading costs this share of the job's full pay on top of the standard tariff, refunded if the delivery misses full pay. */
+export const PRIORITY_SHARE = 0.1;
+/** The least priority loading adds to the tariff. */
+export const PRIORITY_MIN = 3;

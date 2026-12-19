@@ -21,7 +21,8 @@ import {
 	type GameState,
 	type VehicleView
 } from './engine';
-import { hoistMinutes, payFloor, refundShare } from './engine/tuning';
+import { hoistMinutes, payFloor, PRIORITY_MIN, PRIORITY_SHARE, refundShare } from './engine/tuning';
+import { maybeComplete } from './engine/movement';
 import { tierIndex, trustBonus } from './meta';
 import { buildGraph } from './routing';
 
@@ -220,15 +221,39 @@ describe('packed trains and service levels', () => {
 		expect(s.shipments[0].lots[0].state).toBe('riding');
 	});
 
-	it('economy costs 0.55 of the tariff and waits at the freight door first; priority 1.6 plus $3', () => {
+	it('economy costs 0.55 of the tariff and waits at the freight door first; priority adds a tenth of the pay, paid back if late', () => {
 		const opts = optionsForContract(company(), ctx(), job('parcels'));
 		const of = (svc: string) => opts.find((o) => o.service === svc && o.legs.map((l) => l.routeId).join() === 'A,B')!;
 		const std = of('standard');
 		expect(of('economy').tariff).toBe(Math.round(std.tariff * 0.55));
-		expect(of('priority').tariff).toBe(Math.round(std.tariff * 1.6 + 3));
+		const surcharge = Math.max(PRIORITY_MIN, Math.round(basePay(job('parcels')) * PRIORITY_SHARE));
+		expect(of('priority')).toMatchObject({ tariff: std.tariff + surcharge, surcharge });
 		const s = take(company(), job('parcels'), { service: 'economy' });
 		// It waits its turn however quick the porters are.
 		expect(s.shipments[0].lots[0]).toMatchObject({ state: 'handling', readyAt: T0 + ECONOMY_WAIT * MIN });
+	});
+});
+
+describe('priority loading', () => {
+	it('puts twice the porters\' load aboard one train', () => {
+		const big = job('parcels', { crates: 2 * capacity(0) });
+		const std = tick(take(company(), big), T0 + MIN, [veh('a1', 'A', 's1')]);
+		expect(std.shipments[0].lots.length).toBe(2);
+		const pri = tick(take(company(), big, { service: 'priority' }), T0 + MIN, [veh('a1', 'A', 's1')]);
+		expect(pri.shipments[0].lots.length).toBe(1);
+		expect(pri.shipments[0].lots[0]).toMatchObject({ state: 'riding', crates: 2 * capacity(0) });
+	});
+
+	it('pays its surcharge back when the delivery misses full pay, and not when it makes it', () => {
+		for (const late of [false, true]) {
+			const s = take(company(), job('parcels'), { service: 'priority' });
+			const sh = s.shipments[0];
+			expect(sh.guarantee).toBeGreaterThan(0);
+			for (const l of sh.lots) Object.assign(l, { state: 'delivered', deliveredAt: sh.acceptedAt + (late ? sh.window * 3 : sh.window / 2) * MIN });
+			const cash = s.cash;
+			maybeComplete(s, ctx(), sh);
+			expect(s.cash - cash - sh.payout!).toBe(late ? sh.guarantee : 0);
+		}
 	});
 });
 

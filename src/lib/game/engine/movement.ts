@@ -10,7 +10,7 @@ import { hasBranch, payAt } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
-import { BASE_HANDLING, CARGO, capacity, ECONOMY_WAIT, handlingMinutes, hoistMinutes, PORTER_SHARE, walkRadius } from './tuning.ts';
+import { BASE_HANDLING, CARGO, capacity, ECONOMY_WAIT, handlingMinutes, hoistMinutes, PORTER_SHARE, PRIORITY_LOAD, walkRadius } from './tuning.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -222,6 +222,9 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	sh.deliveredAt = when;
 	sh.onTime = onTime;
 	s.cash += pay;
+	// Priority loading's guarantee: late, and its surcharge comes back.
+	const refund = !onTime && sh.guarantee ? sh.guarantee : 0;
+	s.cash += refund;
 	for (const r of routes) {
 		if (r === WALK) continue;
 		s.rep[r] = Math.max(0, (s.rep[r] ?? 0) + (onTime ? 1 : minutes > 2 * sh.window ? -1 : 0));
@@ -238,7 +241,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 		day: sh.contract.day,
 		kind: sh.contract.kind,
 		payout: pay,
-		tariff: sh.tariff,
+		tariff: sh.tariff - refund,
 		minutes: Math.round(minutes),
 		onTime,
 		routes,
@@ -260,7 +263,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 		s,
 		ctx,
 		onTime ? 'delivered' : 'delivered-late',
-		`${cap(sh.contract.goods)} delivered to ${name(ctx, sh.contract.to)}${who} in ${Math.round(minutes)} min${est}. Paid $${pay}${onTime ? ', on time' : ', late'}.`,
+		`${cap(sh.contract.goods)} delivered to ${name(ctx, sh.contract.to)}${who} in ${Math.round(minutes)} min${est}. Paid $${pay}${onTime ? ', on time' : ', late'}${refund ? `, and the $${refund} priority surcharge back` : ''}.`,
 		sh.id
 	);
 }
@@ -311,6 +314,7 @@ export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: Route
 		contract: c,
 		acceptedAt: ctx.now,
 		tariff,
+		...(option.service === 'priority' && option.surcharge ? { guarantee: Math.min(tariff, option.surcharge) } : {}),
 		window: Math.round(window),
 		payMul: c.kind === 'mainline' || c.kind === 'mail' ? Math.min(m.payMul, 1.2) : m.payMul,
 		service: option.service ?? 'standard',
@@ -473,9 +477,10 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						if (bad.length && reroute(s, ctx, sh, new Set(), new Set(bad), true)) continue;
 					}
 				}
-				// Priority loading gets the porters' first call: crowds and rush hour don't shrink its space.
+				// Priority loading gets the porters' first call and extra hands: crowds and rush hour don't shrink its
+				// space, and twice the usual load goes aboard each train.
 				const priority = sh.service === 'priority';
-				const cap = Math.max(1, Math.floor((capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[leg.mode]));
+				const cap = Math.max(1, Math.floor((capacity(s.upgrades.porters) + (s.charterLine === leg.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[leg.mode] * (priority ? PRIORITY_LOAD : 1)));
 				// How full this train is, from its own cars where they report (or, in New York, the MTA's measured
 				// ridership for the hour); only a train that says nothing gets the rush-hour rule of thumb.
 				const space = (x: VehicleView) => Math.max(1, Math.floor(cap * (priority ? 1 : crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul)));

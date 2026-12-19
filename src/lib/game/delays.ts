@@ -202,8 +202,14 @@ export interface ChanceOptions {
 	snow?: boolean;
 	/** Lines with delays reported now: they count as running a quarter slow. */
 	delayed?: Set<string>;
+	/** The crates, and how many go aboard one train of a leg: a load bigger than that waits for the next for the rest. */
+	crates?: number;
+	space?: (l: Leg) => number;
 	samples?: number;
 }
+
+/** How many trains it takes to carry a load on a leg, by what goes aboard one. */
+export const trainloads = (crates: number, space: number) => Math.max(1, Math.ceil(crates / Math.max(1, space)));
 
 /**
  * The chance a route runs more than `spare` minutes over its estimate (so misses full pay), by playing it
@@ -239,6 +245,12 @@ export function missChance(o: Pick<RouteOption, 'legs' | 'minutes'>, spare: numb
 				wait = r() * g * h;
 				// At rush hour a packed train can leave cargo behind for the next one.
 				if (!c.priority && isRush(band) && r() < LEFT_BEHIND) wait += g * h;
+			}
+			// A load too big for one train: the last of it goes on a later one, a full spacing (or more) behind.
+			const loads = c.crates && c.space ? trainloads(c.crates, c.space(l)) : 1;
+			for (let k = 1; k < loads; k++) {
+				const gaps = h !== null && h < 30 ? histFor(id, dir, 'gap', band) : null;
+				wait += (h ?? 10) * (gaps ? draw(gaps, GAP_EDGES, r) : 1);
 			}
 			const runs = histFor(id, dir, 'run', band);
 			// The estimate already runs at the line's usual measured pace: draw around that, not on top of it.

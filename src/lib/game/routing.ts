@@ -5,7 +5,7 @@ import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../n
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
 import { bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule } from '../schedule.ts';
-import { EARLY, ECONOMY_WAIT } from './engine/tuning.ts';
+import { EARLY, ECONOMY_WAIT, PRIORITY_MIN, PRIORITY_SHARE } from './engine/tuning.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -67,6 +67,8 @@ export interface RouteOption {
 	/** Late at night: the route finishes close to, or after, the last trains. */
 	/** Near the last trains: 'miss' waits for the morning; 'close' has only minutesLeft in hand at the tightest connection. */
 	lastCall?: { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number };
+	/** Priority loading: what it adds to the standard tariff, paid back if the delivery misses full pay. */
+	surcharge?: number;
 }
 
 /** Expected wait for the next train, boat or bus, minutes. Boats sail about hourly; frequent buses come often but bunch. */
@@ -584,6 +586,8 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 export interface TariffOptions {
 	charterLine?: string | null;
 	charterLevel?: number;
+	/** The job's full pay: priority loading is priced as a share of it (what its guarantee covers). */
+	pay?: number;
 }
 
 /**
@@ -736,11 +740,17 @@ export function makeOption(
 	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);
 	if (service === 'priority') risk = Math.max(0.02, risk * 0.75);
 	const base = tariffFor(net, legs, o);
+	const standard = Math.max(1, Math.round(base));
+	// Priority loading: a share of the job's pay on top of the standard tariff (or, with no job to price it
+	// by, the old rate), all of it paid back if the delivery misses full pay.
+	const surcharge =
+		service !== 'priority' ? 0 : o.pay !== undefined ? Math.max(PRIORITY_MIN, Math.round(o.pay * PRIORITY_SHARE)) : Math.round(base * SERVICE.priority.tariffMul + SERVICE.priority.extra) - standard;
 	return {
 		service,
 		legs,
 		minutes,
-		tariff: Math.max(1, Math.round(base * SERVICE[service].tariffMul + SERVICE[service].extra)),
+		tariff: service === 'priority' ? standard + surcharge : Math.max(1, Math.round(base * SERVICE[service].tariffMul + SERVICE[service].extra)),
+		...(surcharge ? { surcharge } : {}),
 		transfers: legs.length - 1,
 		risk,
 		label: ''

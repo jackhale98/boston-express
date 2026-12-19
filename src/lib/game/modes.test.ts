@@ -97,7 +97,8 @@ describe('bus legs', () => {
 
 	it('take only a few crates per bus', () => {
 		let s = game(tierIndex(BOSTON, 'street'));
-		const opt = standard(routeOptionsFor(s, ctx(), 'nub', 'a3'));
+		// Standard loading: priority's extra hands would put twice as much aboard.
+		const opt = { ...standard(routeOptionsFor(s, ctx(), 'nub', 'a3')), service: 'standard' as const };
 		s = settle(s, { type: 'accept', contract: job({ kind: 'street', crates: 8 }), option: opt }, ctx());
 		s = settle(s, { type: 'tick', vehicles: [veh('y1', '28', 'nub')], alerts: [] }, ctx(min(1)));
 		const lots = s.shipments[0].lots;

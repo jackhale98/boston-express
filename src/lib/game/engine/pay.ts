@@ -45,7 +45,8 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const rush = /#rush\d+$/.test(sh.contract.id) ? perks(s).rush : 0;
 	const city = cityPack(sh.city ?? s.city);
 	let pay = basePay(sh.contract, city, tierIn(s, city)) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals + rush) * sh.payMul * cracks;
-	if (!onTime && s.upgrades.insurance) pay += sh.tariff * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
+	// Insurance covers the tariff priority's guarantee doesn't already pay back.
+	if (!onTime && s.upgrades.insurance) pay += (sh.tariff - (sh.guarantee ?? 0)) * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
 }
 

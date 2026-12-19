@@ -114,6 +114,8 @@ export interface Shipment {
 	contract: Contract;
 	acceptedAt: number;
 	tariff: number;
+	/** Priority loading's surcharge, paid back if the delivery misses full pay. */
+	guarantee?: number;
 	window: number; // full-pay window after upgrades and conditions
 	/** Minutes added to the window for trouble already on the lines when it was taken. */
 	allowance?: number;
