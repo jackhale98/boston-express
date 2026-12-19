@@ -48,11 +48,16 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 		for (const t of ['In transit', 'Company', 'Ledger']) {
 			// Whatever is still open over the office (the job sheet, a notice) is closed first; if the tab still
 			// can't be reached, say what was in the way.
-			await p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+			// And back to the top, where the tabs aren't under the bar that sticks to the top once scrolled.
+			await p.evaluate(() => {
+				document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+				document.querySelectorAll('.scroll').forEach((el) => el.scrollTo(0, 0));
+				window.scrollTo(0, 0);
+			});
 			await p.getByRole('tab', { name: new RegExp(t) }).click({ timeout: 10_000 }).catch(async (e) => {
 				const open = await p.evaluate(() => [...document.querySelectorAll('dialog[open], [role=dialog]')].map((d) => `${d.tagName} ${d.className} ${(d.textContent ?? '').slice(0, 60).replace(/\s+/g, ' ')}`));
 				await p.screenshot({ path: `audit-shots/a11y-${city}-${theme}-${t.replace(/\s+/g, '-')}.png` }).catch(() => {});
-				throw new Error(`${city} ${theme}: couldn't reach the ${t} tab (open: ${open.join(' | ') || 'nothing'}): ${e.message.split('\n')[0]}`);
+				throw new Error(`${city} ${theme}: couldn't reach the ${t} tab (open: ${open.join(' | ') || 'nothing'}): ${e.message.split('\n').slice(0, 8).join(' / ')}`);
 			});
 			await p.waitForTimeout(600);
 			await check(p, `${city} ${theme} office, ${t}`);
