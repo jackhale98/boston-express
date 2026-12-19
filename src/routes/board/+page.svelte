@@ -115,15 +115,15 @@
 		<p class="nodata" role="status">
 			<b>No live data.</b>
 			{#if offline && !navigator.onLine}
-				You’re offline{since ? `; the last trains came in at ${since}` : ''}, so the lines below can’t say how they’re running.
+				You’re offline{since ? `; the last trains came in at ${since}` : ''}, so the Board can’t say how the lines are running.
 			{:else if offline}
-				The live feed isn’t answering{since ? `; the last trains came in at ${since}` : ''}, so the lines below can’t say how they’re running.
+				The live feed isn’t answering{since ? `; the last trains came in at ${since}` : ''}, so the Board can’t say how the lines are running.
 			{:else if live.fresh && live.alertsAt}
-				No alerts have come through since {clockWords(live.alertsAt)}, so the lines below can’t say how they’re running.
+				No alerts have come through since {clockWords(live.alertsAt)}, so the Board can’t say how the lines are running.
 			{:else if since}
-				Nothing new from the trains since {since}, so the lines below can’t say how they’re running.
+				Nothing new from the trains since {since}, so the Board can’t say how the lines are running.
 			{:else}
-				The live feed has no trains to give, so the lines below can’t say how they’re running.
+				The live feed has no trains to give, so the Board can’t say how the lines are running.
 			{/if}
 			{#if boats.length && live.ferries}Ferry times come from the timetable.{/if}
 		</p>
