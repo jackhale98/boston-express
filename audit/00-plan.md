@@ -12,7 +12,7 @@ Limits on the evidence:
 
 ## 0. Status (kept up to date)
 
-Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has reached standclear.org or the live Dispatcher. Last updated 19 Dec 2026.
+Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`69d735f`)**: standclear.org and the live Dispatcher both run it, with no tick errors. Later work stays on the branch until the next merge. Last updated 19 Dec 2026.
 
 **Legend:** ✅ done on the branch · 🔄 in progress · ⏳ waiting on something · ⬜ not started
 
@@ -56,8 +56,6 @@ Branch: `claude/busy-dijkstra-6hr45z`. Nothing is on `main` yet, so nothing has 
 5. ⬜ Phases 2, 4 and 5 as planned.
 
 ### Needs the owner
-- Merge the branch to `main` (this deploys the site and the Dispatcher).
-- Delete the test companies on the live server: about 103 from CI, plus one from the UI audit created at 06:32 UTC, 19 Dec. The owner's own company is the one created 17 Dec (rev ~2,800).
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
   - tariff share 0.25 or 0.30, and accepting the 16–19% profit drop alongside the upgrade retune;
@@ -239,7 +237,7 @@ The game is the product, and the transit pages sit beside it. Nothing that exist
 1. Priority: half refund as an interim step, or wait for the priced cover? It depends on `07-estimates-tariffs.md`.
 2. Scale: how many players do you expect, and what is your MBTA key's rate limit?
 3. Privacy and retention: account deletion, and how long to keep passkey companies.
-4. Test-company cleanup on the live server: delete them? (This writes to production.)
+4. ✅ Test companies: left to the daily sweep (companies tried for under a day and idle for two weeks are deleted), as the owner chose.
 
 ## 4. Suggested first sprint
 
