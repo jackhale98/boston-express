@@ -1140,10 +1140,10 @@
 			<h2>Clients</h2>
 			<!-- Each client's trust as a ten-step meter: the steps where it starts paying more are marked. -->
 			<ul class="client-list">
-				{#each [...city.clients].sort((a, b) => (s.clients[b.id]?.trust ?? -1) - (s.clients[a.id]?.trust ?? -1)) as c (c.id)}
+				{#each city.clients.filter((c) => s.clients[c.id]).sort((a, b) => s.clients[b.id].trust - s.clients[a.id].trust) as c (c.id)}
 					{@const rec = s.clients[c.id]}
 					{@const t = rec?.trust ?? 0}
-					<li class:unmet={!rec}>
+					<li>
 						<CargoIcon kind={c.kinds[0] as CargoKind} size={24} />
 						<div class="c-who">
 							<b>{c.name}</b>
@@ -1162,6 +1162,13 @@
 					</li>
 				{/each}
 			</ul>
+			{@const unmet = city.clients.filter((c) => !s.clients[c.id])}
+			{#if unmet.length}
+				<p class="unmet-row">
+					<span class="small muted">{unmet.length === city.clients.length ? 'Clients to meet' : `${unmet.length} more to meet`}</span>
+					{#each unmet as c (c.id)}<span class="unmet-icon" title="{c.name}, {c.trade}"><CargoIcon kind={c.kinds[0] as CargoKind} size={22} /></span>{/each}
+				</p>
+			{/if}
 			<p class="small muted c-key">On time builds trust, late costs it. From the third step a client pays 10% more, from the sixth 20% and gives more time.</p>
 		{:else}
 			<h2>Today’s objectives</h2>
@@ -1738,8 +1745,16 @@
 		padding: 8px 0;
 		border-bottom: 1px solid var(--rule);
 	}
-	.client-list li.unmet {
-		opacity: 0.45;
+	.unmet-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		margin: 8px 0 0;
+	}
+	.unmet-icon {
+		opacity: 0.4;
+		line-height: 0;
 	}
 	.c-who {
 		display: flex;
