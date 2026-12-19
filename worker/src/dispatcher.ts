@@ -33,7 +33,8 @@ import { CITIES, cityPack } from '../../src/lib/game/meta';
 
 const cityKnown = (id: string) => Object.hasOwn(CITIES, id);
 import { NewYork } from './nyc';
-import { mergeBooks, type Book } from '../../src/lib/book';
+import type { Book } from '../../src/lib/book';
+import { mergeStamps, stampableStations } from './stamps';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
 import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
@@ -739,11 +740,20 @@ export class Dispatcher extends DurableObject<Env> {
 		return this.env.RULES ?? '';
 	}
 
-	/** Stamps from every device count: union of ids, and of the books. */
+	/**
+	 * Stamps from every device count: union of ids, and of the books. Only real stations that take a stamp, in the
+	 * app's shape, and capped (stamps.ts): a stamp pays 10% more, and the book rides in every save.
+	 */
 	private stampsFrom(doc: PlayerDoc | null, body: { stamps?: unknown; book?: unknown }) {
-		const book = mergeBooks(doc?.book, body.book && typeof body.book === 'object' ? (body.book as Book) : {});
-		const ids = new Set([...(doc?.stamps ?? []), ...(Array.isArray(body.stamps) ? body.stamps.filter((x) => typeof x === 'string') : []), ...Object.keys(book)]);
-		return { book, stamps: [...ids] };
+		return mergeStamps(doc, body ?? {}, (id) => this.stampable(id));
+	}
+
+	/** Whether a station takes a stamp, in its city's network ("nyc:..." is New York's); null while that network loads. */
+	private stampable(id: string): boolean | null {
+		const city = /^([a-z]+):/.exec(id)?.[1] ?? 'boston';
+		if (!cityKnown(city)) return false;
+		const net = city === 'nyc' ? this.nyc.net : city === 'boston' ? this.net : null;
+		return net ? stampableStations(net).has(id) : null;
 	}
 
 	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
