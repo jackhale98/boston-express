@@ -38,9 +38,12 @@ jobs:
         with:
           node-version: 22
       - name: Fetch the MTA subway GTFS
+        # The supplemented feed: the usual timetable plus most planned service changes for the next seven days,
+        # so the real dates the timetable keeps train by train carry the weekend's work. The regular feed if not.
         run: |
           mkdir -p .gtfs/nyc
-          curl -fsSL --retry 3 -o .gtfs/nyc.zip https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip \
+          curl -fsSL --retry 3 -o .gtfs/nyc.zip https://rrgtfsfeeds.s3.amazonaws.com/gtfs_supplemented.zip \
+            || curl -fsSL --retry 3 -o .gtfs/nyc.zip https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip \
             || curl -fsSL --retry 3 -o .gtfs/nyc.zip http://web.mta.info/developers/data/nyct/subway/google_transit.zip
           unzip -o -q .gtfs/nyc.zip -d .gtfs/nyc
           ls -la .gtfs/nyc
