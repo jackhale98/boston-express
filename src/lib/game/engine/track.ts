@@ -29,6 +29,8 @@ export interface Projection {
 	endSpareMin?: number;
 	/** Tonight's end of service, in words. */
 	endWords?: string;
+	/** The leg whose last train will have gone by the time the cargo gets to it (an index into that lot's legs), and when its next one leaves. */
+	missed?: { lot: string; leg: number; resumesAt: number };
 }
 
 
@@ -49,7 +51,7 @@ export function projection(
 	let eta = 0;
 	let live = false;
 	// Cargo aboard a train with changes still to make: the rest of its way, from when it can board the next.
-	const onward: { legs: Lot['legs']; at: number }[] = [];
+	const onward: { legs: Lot['legs']; at: number; lot: string; from: number }[] = [];
 	for (const lot of sh.lots) {
 		if (lot.state === 'delivered') continue;
 		const legs = lot.legs.slice(lot.leg);
@@ -71,7 +73,7 @@ export function projection(
 				if (i >= 0 && hops > 0) m += (ride * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5))) / hops;
 				else m += Math.max(0, ride - (now - (lot.boardedAt ?? now)) / 60_000);
 			}
-			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling) * 60_000 });
+			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling) * 60_000, lot: lot.id, from: lot.leg + 1 });
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 			const t = legTiming(cur, now + m * 60_000);
@@ -108,6 +110,7 @@ export function projection(
 	const stopped = nexts.filter((x): x is { open: false; resumes: number } => !!x && !x.open);
 	const night = waiting.length > 0 && (timed ? stopped.length > 0 : serviceOver(now, city) || lastGone);
 	let resumesAt: number | undefined;
+	let missed: Projection['missed'];
 	let endSpareMin: number | undefined;
 	let endAt: number | undefined;
 	if (night) {
@@ -125,15 +128,16 @@ export function projection(
 		// The tightest connection with tonight's last trains, for cargo waiting to board and for cargo aboard
 		// a train that still has to change (its next line may stop before it gets there).
 		let worst: number | undefined;
-		const check = (legs: Lot['legs'], at: number) => {
+		const check = (legs: Lot['legs'], at: number, lot: string, from: number) => {
 			const call = lastTrains(legs, handling, at);
 			if (call && call.minutesLeft < (worst ?? Infinity)) {
 				worst = call.minutesLeft;
 				endAt = call.lastAt;
 			}
+			if (call?.status === 'miss' && call.leg !== undefined && call.resumes && !missed) missed = { lot, leg: from + call.leg, resumesAt: call.resumes };
 		};
-		if (timed) for (const l of waiting) check(l.legs.slice(l.leg), l.state === 'handling' ? Math.max(now, l.readyAt) : now);
-		for (const o of onward) check(o.legs, o.at);
+		if (timed) for (const l of waiting) check(l.legs.slice(l.leg), l.state === 'handling' ? Math.max(now, l.readyAt) : now, l.id, l.leg);
+		for (const o of onward) check(o.legs, o.at, o.lot, o.from);
 		if (worst !== undefined) endSpareMin = Math.round(worst);
 		else if (!timed && waiting.length) {
 			const call = lastCall(now, eta, city);
@@ -162,7 +166,8 @@ export function projection(
 		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
 		live,
 		...(resumesAt ? { resumesAt } : {}),
-		...(endSpareMin !== undefined ? { endSpareMin, endWords: endAt ? clockWords(endAt) : endOfServiceWords(now) } : {})
+		...(endSpareMin !== undefined ? { endSpareMin, endWords: endAt ? clockWords(endAt) : endOfServiceWords(now) } : {}),
+		...(missed ? { missed } : {})
 	};
 }
 
@@ -178,7 +183,7 @@ export function trackWords(p: Projection): string {
 		case 'lastcall':
 			return (p.endSpareMin ?? 0) >= 0
 				? `Racing the last trains: about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
-				: `Misses tonight’s last connection${(p.endSpareMin ?? 0) < 0 ? ` by about ${Math.abs(p.endSpareMin ?? 0)} min` : ''} and waits for the morning’s first${p.spareMin < 0 ? `: about ${Math.abs(p.spareMin)} min over, paying about $${p.pay}` : ''}`;
+				: `Misses tonight’s last connection`;
 		case 'late':
 			return `Running late, about ${Math.abs(p.spareMin)} min over: pay drops to about $${p.pay}`;
 		case 'close':

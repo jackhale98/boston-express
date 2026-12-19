@@ -168,7 +168,7 @@ export function serviceNow(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' |
  * after its line's last train (it then waits for the morning), and how close does the tightest come?
  * Null when every connection has more than three hours in hand, or the timetable doesn't know the lines.
  */
-export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number } | null {
+export function lastTrains(legs: Leg[], handling: number, at: number): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
 	let m = 0;
 	let left = Infinity;
 	let lastAt: number | undefined;
@@ -181,7 +181,7 @@ export function lastTrains(legs: Leg[], handling: number, at: number): { status:
 		const lt = legTiming(l, t);
 		if (r) {
 			known = true;
-			if (!r.open) return { status: 'miss', minutesLeft: Math.round(Math.min(left, 0)), ...(lastAt ? { lastAt } : {}) };
+			if (!r.open) return { status: 'miss', minutesLeft: Math.round(Math.min(left, 0)), ...(lastAt ? { lastAt } : {}), leg: i, resumes: r.resumes };
 			// In hand here: from boarding (the next train it can take, a railroad's actual next one) to the last.
 			const spare = (r.last - t) / 60_000 - lt.wait;
 			if (spare < left) {
