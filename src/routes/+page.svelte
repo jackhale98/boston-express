@@ -140,8 +140,20 @@
 			/* storage blocked */
 		}
 	});
-	// By the company's own quickest way where that beats the board's (engine forCompany): pay and window both.
-	const payOf = (c: Contract) => Math.round(basePay(game.forCompany(c), city, tier) * 1.2 * (1 + trustBonus(c.client ? (s?.clients[c.client]?.trust ?? 0) : 0)));
+	// What a job pays on time, as the engine will pay it (quotedPay: the company's own quicker way, reputation,
+	// trust, the Telegraph's bonus, medals, branches, stamps, rush). Worked out again each minute, when the alerts
+	// change and when something happens to the company (a delivery moves its reputation and trust).
+	const payMemo = new Map<string, number>();
+	function payOf(c: Contract): number {
+		const key = `${c.id}|${network.net?.fetchedAt ?? 0}|${live.alerts.map((a) => a.id).join(',')}|${Math.floor(now / 60_000)}|${s?.logSeq ?? 0}|${s?.tier}|${JSON.stringify(s?.upgrades ?? {})}`;
+		let pay = payMemo.get(key);
+		if (pay === undefined) {
+			if (payMemo.size > 400) payMemo.clear();
+			pay = game.quotedPay(c) ?? Math.round(basePay(game.forCompany(c), city, tier) * 1.2 * (1 + trustBonus(c.client ? (s?.clients[c.client]?.trust ?? 0) : 0)));
+			payMemo.set(key, pay);
+		}
+		return pay;
+	}
 	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch || c.consignment);
 	// The lines each job would most likely ride, for the row's coloured dashes: planned once per job.
 	const linesMemo = new Map<string, string[]>();

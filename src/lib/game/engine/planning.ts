@@ -209,7 +209,11 @@ export function missChanceOf(
 	return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
 }
 
-/** A job's full pay before the company's own bonuses: what priority loading is priced by. */
+/**
+ * A job's full pay before the company's own bonuses: what priority loading is priced by. Kept on this bare figure on
+ * purpose, though the board shows what is really paid (quotedPay, about a quarter more for a late company): pricing
+ * priority on that would make it dearer, a change of balance, not of honesty.
+ */
 export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(forCompany(s, ctx, c), ctx.city, Math.max(0, tierIn(s, ctx.city)));
 
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */

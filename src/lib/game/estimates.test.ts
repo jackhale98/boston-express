@@ -3,9 +3,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearSchedules, type Schedule } from '../schedule';
 import { BOSTON } from './city/boston';
-import { type Contract, type Ctx, type VehicleView, missChanceOf, newGame, routeOptionsFor, settle, trainSpace } from './engine';
+import { type Contract, type Ctx, type VehicleView, basePay, missChanceOf, newGame, optionsForContract, payAt, quotedPay, routeOptionsFor, settle, trainSpace } from './engine';
 import { fixtureNet } from './fixtures';
-import { conditions, combine } from './meta';
+import { conditions, combine, trustBonus } from './meta';
 import { buildGraph, plan } from './routing';
 
 const net = fixtureNet();
@@ -99,5 +99,26 @@ describe('the gauge', () => {
 			const pri = missChanceOf(s, rush, { legs, minutes: 10, service: 'priority' }, spare, [], 4);
 			expect(std).toBe(pri);
 		}
+	});
+});
+
+describe('the board’s pay', () => {
+	it('is what payAt pays on time, with reputation, trust, the Telegraph, stamps and rush hour', () => {
+		const rush = wednesday('08:00');
+		const s0 = { ...newGame(rush), cash: 500 };
+		s0.rep = { A: 10 };
+		s0.clients = { transcript: { trust: 7, delivered: 9 } };
+		s0.upgrades = { ...s0.upgrades, telegraph: 3 };
+		const c: Contract = { ...job(4), client: 'transcript' };
+		const x: Ctx = { ...ctx(rush), stamps: new Set(['a5']) };
+		const quoted = quotedPay(s0, x, c);
+		const opt = optionsForContract(s0, x, c).find((o) => o.service === 'standard')!;
+		const s = settle(s0, { type: 'accept', contract: c, option: opt }, x);
+		const sh = s.shipments[0];
+		expect(sh.payMul).toBeCloseTo(1.15);
+		expect(quoted).toBe(payAt(s, sh, sh.window, x.stamps).pay);
+		// The old board figure (base pay, the plain on-time bonus and trust) showed about a quarter less.
+		const old = Math.round(basePay(c) * 1.2 * (1 + trustBonus(7)));
+		expect(quoted / old).toBeGreaterThan(1.2);
 	});
 });

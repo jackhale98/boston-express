@@ -21,6 +21,7 @@ import {
 	disruptionAllowance,
 	type Allowance,
 	quickTrip,
+	quotedPay,
 	noRoute,
 	type NoRoute,
 	projection,
@@ -279,6 +280,13 @@ class Game {
 		const c = this.ctx();
 		if (!c || !this.state) return null;
 		return noRoute(this.state, c, contract, live.alerts);
+	}
+
+	/** What a job pays if taken now and delivered on time, as the engine will pay it (quotedPay); null before the network is in. */
+	quotedPay(contract: Contract): number | null {
+		const c = this.ctx();
+		if (!c || !this.state) return null;
+		return quotedPay(this.state, c, contract, { alerts: live.alerts });
 	}
 
 	/** A job as this company sees it: by its own quickest way, if quicker than the board's (engine forCompany). */

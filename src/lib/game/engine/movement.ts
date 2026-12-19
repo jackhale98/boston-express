@@ -6,7 +6,7 @@ import { routeSchedule } from '../../schedule.ts';
 import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, hopCut, legTiming, shuttleMinutes, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, rideFor, tariffFor } from '../routing.ts';
 import { activeMinutes, afterNight, dayOf, hash } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
-import { hasBranch, payAt } from './pay.ts';
+import { hasBranch, payAt, payMulFor } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
@@ -449,7 +449,6 @@ export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 
 export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
 	const c = forCompany(s, ctx, job);
-	const m = combine(conds);
 	const window = windowFor(s, c, option, conds);
 	const id = `S${++s.seq}`;
 	s.shipments.unshift({
@@ -461,7 +460,7 @@ export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: Rou
 		tariff,
 		...(option.service === 'priority' && option.surcharge ? { guarantee: Math.min(tariff, option.surcharge) } : {}),
 		window: Math.round(window),
-		payMul: c.kind === 'mainline' || c.kind === 'mail' ? Math.min(m.payMul, 1.2) : m.payMul,
+		payMul: payMulFor(c, conds),
 		service: option.service ?? 'standard',
 		status: 'active',
 		// Economy cargo waits its turn at the freight door before it first boards.
