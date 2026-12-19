@@ -4,7 +4,7 @@ import type { Network } from '../../network.svelte';
 import { type CargoKind, combine, conditions, modesFor, tierIn, withTier } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule, zoneOf, zoneOfCity } from '../../schedule.ts';
 import { type Leg, type PlanOptions, type RouteOption, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceHandling, serviceNow, waitFor, type Weather, choose, estimateMinutes, labelOptions, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
-import { missChance } from '../delays.ts';
+import { missChance, tripSamples, type ChanceOptions } from '../delays.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, forCompany, graphFor, trainSpace, weatherOf, windowFor } from './movement.ts';
 import { classRates, handlingMinutes, NO_UPGRADES } from './tuning.ts';
@@ -208,11 +208,24 @@ export function missChanceOf(
 	crates?: number,
 	zone?: string
 ): number {
+	const p = missChance(o, spare, gaugeOptions(s, now, o, alerts, crates, zone));
+	return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
+}
+
+/** What the gauge plays a way out with: this company's porters and space, the way's service, today's snow and delays. */
+export function gaugeOptions(
+	s: Pick<GameState, 'upgrades' | 'charterLine'> | null,
+	now: number,
+	o: Pick<RouteOption, 'service'>,
+	alerts: AlertView[] = [],
+	crates?: number,
+	zone?: string
+): ChanceOptions {
 	const co = s ?? { upgrades: NO_UPGRADES, charterLine: null };
 	const handling = handlingMinutes(co.upgrades.porters);
 	const conds = conditions(now, alerts, zone);
 	const capacityMul = combine(conds).capacityMul;
-	const p = missChance(o, spare, {
+	return {
 		at: now,
 		handling: serviceHandling(handling, o.service),
 		economy: o.service === 'economy',
@@ -220,8 +233,24 @@ export function missChanceOf(
 		snow: conds.some((x) => x.id === 'snow'),
 		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
 		...(crates ? { crates, space: (l: Leg) => trainSpace(co, l, o.service, capacityMul) } : {})
-	});
-	return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
+	};
+}
+
+/**
+ * The gauge's play-outs of a way from `now` (door-to-door minutes, sorted): the job card's "arrives" range and
+ * the balance harness read them. Seeded by the way, so a look gives the same range as the last.
+ */
+export function tripsOf(
+	s: Pick<GameState, 'upgrades' | 'charterLine'> | null,
+	now: number,
+	o: Pick<RouteOption, 'legs' | 'service'>,
+	alerts: AlertView[] = [],
+	crates?: number,
+	zone?: string,
+	samples = 120
+): number[] {
+	const seed = o.legs.reduce((h, l) => (h * 31 + l.from.length * 7 + l.to.length + l.routeId.length) | 0, 29);
+	return tripSamples(o, { ...gaugeOptions(s, now, o, alerts, crates, zone), samples }, seed);
 }
 
 /**
