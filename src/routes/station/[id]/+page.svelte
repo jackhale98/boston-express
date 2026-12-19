@@ -249,14 +249,12 @@
 		{/if}
 
 		{#if lineChoices.length > 1}
-			<div class="chips" role="radiogroup" aria-label="Show one line">
-				<button role="radio" aria-checked={only === null} onclick={() => (only = null)}>All lines</button>
-				{#each lineChoices as r (r.id)}
-					<button role="radio" aria-checked={only === r.id} onclick={() => (only = only === r.id ? null : r.id)} title={r.name}>
-						<span class="mark" style:background={r.color}></span>{r.short || r.name}
-					</button>
-				{/each}
-			</div>
+			<p class="pick">
+				<select aria-label="Show one line" value={only ?? ''} onchange={(e) => (only = (e.currentTarget as HTMLSelectElement).value || null)}>
+					<option value="">All lines</option>
+					{#each lineChoices as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+				</select>
+			</p>
 		{/if}
 
 		<h2>Departures</h2>
@@ -315,8 +313,17 @@
 	}
 	.lines {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 4px;
 		margin-bottom: 6px;
+	}
+	.pick {
+		margin: 14px 0 0;
+	}
+	.pick select {
+		width: 100%;
+		max-width: 22rem;
+		min-height: 40px;
 	}
 	.stamped {
 		display: inline-block;
@@ -328,39 +335,16 @@
 		padding: 2px 8px;
 		transform: rotate(-2deg);
 	}
-	.chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		margin: 14px 0 0;
-	}
-	.chips button {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		min-height: 36px;
-		padding: 2px 12px;
-		border: 1px solid var(--ink);
-		border-radius: 18px;
-		background: transparent;
-		color: var(--ink);
-		font-family: var(--display);
-		font-weight: 700;
-		cursor: pointer;
-	}
-	.chips button[aria-checked='true'] {
-		background: var(--ink);
-		color: var(--paper);
-	}
-	.mark {
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-		border: 1px solid var(--paper);
-	}
 	.deps {
 		width: 100%;
 		border-collapse: collapse;
+		table-layout: fixed;
+	}
+	.deps td:nth-child(2) {
+		overflow-wrap: anywhere;
+	}
+	.deps td:nth-child(3) {
+		width: 45%;
 	}
 	.deps td {
 		padding: 8px 6px;

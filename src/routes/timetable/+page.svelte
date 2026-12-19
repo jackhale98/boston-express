@@ -127,9 +127,12 @@
 	}
 	li a {
 		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.chips {
 		display: flex;
+		flex-shrink: 0;
 		gap: 3px;
 	}
 	.stamp {
