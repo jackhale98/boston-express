@@ -32,6 +32,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 | ✅ Engine fixes | 1.1–1.6, 4.6 | `bf4773b`…`a75a91d`, merged `b92653f` | F1: a train that leaves the feed delivers only on evidence (seen at the end, or the last hop of a trip ending there, after 3 min). Otherwise the cargo is put off at its last known stop, or waits while the line's feed is down. F2: catch-up follows trains still in the feed and holds cargo on lines suspended now. Route tags are re-read after load time. Milestones, reputation and branch prices are scoped per city (engine 11 migration). A New York office costs $50k, the next $80k (provisional). Every clock reads the city's own time zone. New York's alerts are classed as Boston's are. Root tests 1,285 → 1,322 |
 | ✅ Engine follow-ups | — | (this commit) | The office page's next-branch price counts only this city's branches; New York's crowding estimate uses New York's clock |
 | ✅ UI fixes | 0.5, 1.5, 1.7 | `a9da4da`…`21e191b`, merged `4fab0e5` | **Board:** shows "No live data" (with the reason and since when) when offline, when the Dispatcher is down, or when data is over 2 min old (5 min overnight), instead of "Running normally"; the masthead dot is lit only while data arrives. **Station pages:** line-wide alerts with line chips; the time always shows, with the MBTA status underneath; service by hour counts both directions and the folded stops (Long Wharf, Hingham, Braintree now right); offline it lists departures from the timetable on the phone. **Search:** Long Wharf, Central Wharf, Lovejoy Wharf and Logan aliases. **Pinch zoom** back, and no sideways scrolling at 200%. **Music** off unless chosen. The station page's service-by-hour call changed but fits `proxy.ts` `PARAMS` as is. Root tests 1,326 |
+| ✅ Estimate fixes with no balance change | 3.4 (07 step 1) | `64ae17f`…`9882404` | The changes:<br>• M1: Economy's wait comes before the train lookup (South Station→Framingham at 9 pm: card 53 → 110 min, as the engine does it).<br>• M2: one train-space rule for the engine, card and gauge.<br>• M3: no phantom "left behind".<br>• M5: pace isn't counted twice.<br>• M6: the shortlist and "Safest" come from the gauge, and ways over 95% are dropped (5 of 39 at 5:30 pm before, 0 after).<br>• M7: the board shows real pay (+55% for a late company at rush).<br>• M9: the projection remembers waiting, so fewer false "running late" pushes.<br>• M13: docs fixed.<br>• A 2.6× speed-up in local-time lookups.<br>No amounts changed. The simulator's bots earn 2–15% more only because the shortlist is better. Root tests 1,338 |
 | ✅ Server tests 16 → 42 | — | — | A real Dispatcher harness in `worker/test/support/`. Verified on staging: no tick errors; a junk parameter gets 400 |
 
 ### In progress
@@ -61,6 +62,12 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
   - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
+- Estimate follow-ups:
+  - on lines with no timetable, a load needing extra trains is timed differently on the card (`withLoads`: 2× the mode's wait per extra load) and the gauge (`h ?? 10`);
+  - a load split at boarding keeps its `readyAt`, so the projection treats the part left behind as overdue (needs a save field);
+  - board pay isn't refreshed straight after a new stamp;
+  - catch-up still charges a full fresh wait to lots waiting when the player left;
+  - the sim's "safest" bot still ranks by `risk`.
 - UI leftovers:
   - the Board map still draws trains at their last positions when data is stale;
   - the last-known alerts aren't kept across a reload;
