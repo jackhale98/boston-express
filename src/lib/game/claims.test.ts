@@ -244,6 +244,16 @@ describe('priority loading', () => {
 		expect(pri.shipments[0].lots[0]).toMatchObject({ state: 'riding', crates: 2 * capacity(0) });
 	});
 
+	it('counts the trains a big load needs into each way\'s time, fewer for priority', () => {
+		const opts = optionsForContract(company(), ctx(), job('parcels', { crates: 3 * capacity(0) }));
+		const of = (svc: string) => opts.find((o) => o.service === svc && o.legs.map((l) => l.routeId).join() === 'A,B')!;
+		expect(of('standard').trainloads).toBe(3);
+		expect(of('priority').trainloads).toBe(2);
+		expect(of('standard').minutes).toBeGreaterThan(of('priority').minutes);
+		// A load that fits one train: no extra trains, and no mention of them.
+		expect(optionsForContract(company(), ctx(), job('parcels', { crates: 4 }))[0].trainloads).toBeUndefined();
+	});
+
 	it('pays its surcharge back when the delivery misses full pay, and not when it makes it', () => {
 		for (const late of [false, true]) {
 			const s = take(company(), job('parcels'), { service: 'priority' });

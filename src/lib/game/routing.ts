@@ -69,6 +69,8 @@ export interface RouteOption {
 	lastCall?: { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number };
 	/** Priority loading: what it adds to the standard tariff, paid back if the delivery misses full pay. */
 	surcharge?: number;
+	/** Trains the whole load needs on its busiest leg, where more than one (the minutes count them all). */
+	trainloads?: number;
 }
 
 /** Expected wait for the next train, boat or bus, minutes. Boats sail about hourly; frequent buses come often but bunch. */

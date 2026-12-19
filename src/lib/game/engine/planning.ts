@@ -2,11 +2,11 @@
 import { haversineKm } from '../../geo.ts';
 import type { Network } from '../../network.svelte';
 import { type CargoKind, modesFor, tierIn } from '../meta.ts';
-import { bandAt, BANDS, routeSchedule } from '../../schedule.ts';
-import { PRIORITY_HANDLING, type PlanOptions, type RouteOption, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
+import { bandAt, BANDS, headway, routeSchedule } from '../../schedule.ts';
+import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, graphFor, weatherOf } from './movement.ts';
-import { handlingMinutes } from './tuning.ts';
+import { capacity, handlingMinutes, PRIORITY_LOAD } from './tuning.ts';
 import { basePay } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
@@ -55,13 +55,13 @@ export function routeOptionsFor(
 			const around = options(ctx.net, g, from, to, { ...o, avoidRoutes: new Set([...avoidRoutes, ...closed]) });
 			if (around.length) opts = shortlist([...opts, ...around]);
 		}
-		return withLastCall(opts, ctx.now, ctx.city, o.handlingMinutes);
+		return withLastCall(withLoads(s, ctx, opts, crates), ctx.now, ctx.city, o.handlingMinutes);
 	}
 	// Two-stop jobs: combine the ways to the first drop with the ways on from it.
 	const first = options(ctx.net, g, from, via, { ...o, all: false });
 	const second = options(ctx.net, g, via, to, { ...o, all: false, noHandling: new Set([...noHandling].filter((x) => x !== via)) });
 	const combos = first.flatMap((a) => second.map((b) => makeOption(ctx.net, [...a.legs, ...b.legs], { ...o })));
-	return withLastCall(shortlist(combos), ctx.now, ctx.city, o.handlingMinutes);
+	return withLastCall(withLoads(s, ctx, shortlist(combos), crates), ctx.now, ctx.city, o.handlingMinutes);
 }
 
 /** What today's trouble rules out: lines or stretches not running, and stations where cargo can't be handled. */
@@ -133,7 +133,7 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 		pay: jobPay(s, ctx, c),
 		crates: c.crates
 	});
-	return withLastCall([opt], ctx.now, ctx.city, handling)[0];
+	return withLastCall(withLoads(s, ctx, [opt], c.crates), ctx.now, ctx.city, handling)[0];
 }
 
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
@@ -232,6 +232,38 @@ function closedOnTheWay(opts: RouteOption[], handling: number, now: number): Set
 }
 
 /** Late in the evening, a route that runs past the last trains carries that risk, plainly. */
+/** Crates that go aboard one train of a leg for this company and service (priority loading brings extra hands). */
+export function trainSpace(s: GameState, l: Pick<Leg, 'routeId' | 'mode'>, service?: Service): number {
+	const cap = (capacity(s.upgrades.porters) + (s.charterLine === l.routeId ? 3 * s.upgrades.charters : 0)) * CAPACITY_MUL[l.mode];
+	return Math.max(1, Math.floor(cap * (service === 'priority' ? PRIORITY_LOAD : 1)));
+}
+
+/**
+ * A load bigger than one train takes: the job is done when the last of it arrives, a train behind for each
+ * trainload after the first on the leg where the load is split most. Counted into each way's minutes, so
+ * the estimate (and the time to spare) is for the whole load.
+ */
+function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number): RouteOption[] {
+	if (!crates) return opts;
+	for (const o of opts) {
+		let extra = 0;
+		let most = 1;
+		for (const l of o.legs) {
+			if (l.routeId === WALK) continue;
+			const loads = Math.ceil(crates / trainSpace(s, l, o.service));
+			if (loads <= 1) continue;
+			most = Math.max(most, loads);
+			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now)) || WAIT[l.mode] * 2;
+			extra = Math.max(extra, (loads - 1) * h);
+		}
+		if (most > 1) {
+			o.minutes = Math.round(o.minutes + extra);
+			o.trainloads = most;
+		}
+	}
+	return opts;
+}
+
 export function withLastCall(opts: RouteOption[], now: number, city?: { allNight?: boolean }, handling = 3): RouteOption[] {
 	for (const o of opts) {
 		// Each line's real last train where the timetable is in; otherwise the city's usual end of service.

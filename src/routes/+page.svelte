@@ -45,7 +45,7 @@
 		handlingMinutes,
 		type Allowance
 	} from '#lib/game/engine.ts';
-	import { chanceWords, missChance, trainloads } from '#lib/game/delays.ts';
+	import { chanceWords, missChance } from '#lib/game/delays.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
 	import { bostonClock, CITIES, clientById, combine, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
@@ -463,8 +463,6 @@
 		const cap = (capacity(s?.upgrades.porters ?? 0) + (s?.charterLine === l.routeId ? 3 * (s?.upgrades.charters ?? 0) : 0)) * CAPACITY_MUL[l.mode];
 		return Math.max(1, Math.floor(cap * (service === 'priority' ? PRIORITY_LOAD : combine(conds).capacityMul)));
 	}
-	/** How many trains the whole load needs on the busiest leg of a way. */
-	const loadsOf = (o: Way, c: Contract) => Math.max(1, ...o.legs.filter((l) => l.routeId !== WALK).map((l) => trainloads(c.crates, spaceOn(l, o.service))));
 	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run. */
 	function chanceOf(o: Way, spare: number, c?: Contract): number {
 		const handling = handlingMinutes(s?.upgrades.porters ?? 0);
@@ -914,7 +912,7 @@
 												<span class="num">${o.tariff}</span>
 												<span class="small meta"
 													><b>{o.label}.</b> {tradeoffWords(o, opts, windowOn(c, o) + (allowed?.minutes ?? 0))}.
-													{#if loadsOf(o, c) > 1}Needs {loadsOf(o, c)} trains for all {c.crates} crates.{/if}
+													{#if (o.trainloads ?? 1) > 1}{o.trainloads} trains for all {c.crates} crates, counted in the time.{/if}
 													{#if o.surcharge}Surcharge ${o.surcharge}, paid back if it misses full pay.{/if}
 													<span class="risk r{missOf(o, c).level}">{missOf(o, c).text}</span>.
 													{#if o.lastCall}
