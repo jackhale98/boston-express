@@ -3,7 +3,7 @@
 	// and checks in at both ends (engine/messenger.ts). Kept small on the board: one line until opened.
 	import StationPicker, { type PickerLine } from '#lib/components/StationPicker.svelte';
 	import { network } from '#lib/network.svelte.ts';
-	import { stampRoutes } from '#lib/passport.svelte.ts';
+	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
 	import { game } from '../store.svelte';
 	import { cargoTitle, carrying, messengerJobs, START_WITHIN_MIN } from '../engine/messenger';
 	import type { Contract } from '../engine';
@@ -14,7 +14,7 @@
 		lines,
 		payOf,
 		ontaken
-	}: { name: (id: string) => string; lines: PickerLine[]; payOf: (c: Contract) => number; ontaken: () => void } = $props();
+	}: { name: (id: string) => string; lines: PickerLine[]; payOf: (c: Contract) => number; ontaken: (said: string) => void } = $props();
 
 	const KEY = 'bx.ride';
 	const saved = (() => {
@@ -53,7 +53,62 @@
 	const busy = $derived(game.state ? carrying(game.state) : undefined);
 	let error = $state('');
 
-	function take(c: Contract) {
+	// "I'm here": the start is the station the phone finds the player at. Close stations (Park Street and
+	// Downtown Crossing) can both be in reach: then the player picks. Remembered for a few minutes, so taking a
+	// job straight after checks them in without asking the phone again.
+	const HERE_FOR_MS = 5 * 60_000;
+	let here = $state<{ station: string; at: number } | null>(null);
+	let near = $state<string[]>([]);
+	let finding = $state(false);
+	async function findMe() {
+		if (!net) return;
+		finding = true;
+		error = '';
+		near = [];
+		try {
+			const r = await passport.locate(net);
+			if (!r.station) {
+				const d = r.distanceKm < 1 ? `${Math.round(r.distanceKm * 100) * 10} m` : `${r.distanceKm.toFixed(1)} km`;
+				error = r.nearest ? `Your phone puts you about ${d} from ${name(r.nearest)}. Try again at the entrance or on the platform.` : 'No station is in reach.';
+				return;
+			}
+			if (r.near.length > 1) near = r.near;
+			setHere(r.station);
+		} catch (e) {
+			error = (e as GeolocationPositionError).code === 1 ? 'Location permission was declined.' : 'Your location is unavailable right now. Try again in a moment.';
+		} finally {
+			finding = false;
+		}
+	}
+	function setHere(id: string) {
+		from = id;
+		here = { station: id, at: Date.now() };
+	}
+
+	/**
+	 * Check in at the start of a job just taken: at once if the phone found the player there a moment ago,
+	 * otherwise by asking it now. Says what happened, for the note the board shows.
+	 */
+	async function checkInAtStart(c: Contract): Promise<string> {
+		const start = c.from;
+		const later = `Taken. Check in at ${name(start)} when you get there: the clock starts then.`;
+		const sh = game.state?.shipments.find((x) => x.contract.id === c.id && x.status === 'active');
+		if (!sh || !net) return later;
+		let ok = !!here && here.station === start && Date.now() - here.at < HERE_FOR_MS;
+		if (!ok) {
+			try {
+				ok = (await passport.reach(net, start)).ok;
+			} catch {
+				ok = false;
+			}
+		}
+		if (!ok) return later;
+		if (!game.dispatch({ type: 'check-in', shipmentId: sh.id, station: start })) return game.message || later;
+		passport.stamp(start);
+		return `Taken, and checked in at ${name(start)}: the clock is running.`;
+	}
+
+	async function take(c: Contract) {
 		error = '';
 		const o = game.options(c)[0];
 		if (!o) {
@@ -61,7 +116,8 @@
 			return;
 		}
 		// A refusal pops up above the tabs (Refusal.svelte).
-		if (game.accept(c, o)) ontaken();
+		if (!game.accept(c, o)) return;
+		ontaken(await checkInAtStart(c));
 	}
 </script>
 
@@ -73,10 +129,16 @@
 		<span class="small muted">Carry something along and race the clock.</span>
 	</summary>
 	<p class="small">
-		Say where you’re starting and where you’re going. Take a job, check in at the first station to pick it up, and the clock starts. Check in at the
-		last station to hand it over. You have {START_WITHIN_MIN} min to pick it up.
+		At the station? Tap “I’m here” and say where you’re going. Taking a job checks you in where you stand, and the clock starts. Check in at the
+		last station to hand it over. Taking one somewhere else, you have {START_WITHIN_MIN} min to check in at the start.
 	</p>
 		<div class="pick">
+			<button class="btn here" onclick={findMe} disabled={finding}>{finding ? 'Finding you…' : 'I’m here: start from this station'}</button>
+			{#if near.length > 1}
+				<div class="near" role="radiogroup" aria-label="Which station">
+					{#each near as id (id)}<button role="radio" aria-checked={from === id} onclick={() => setHere(id)}>{name(id)}</button>{/each}
+				</div>
+			{/if}
 			<StationPicker label="From" bind:value={from} {stations} {lines} linesOf={(id) => net?.stations[id]?.routes ?? []} {name} />
 			<StationPicker label="To" bind:value={to} {stations} {lines} linesOf={(id) => net?.stations[id]?.routes ?? []} {name} />
 		</div>
@@ -125,6 +187,21 @@
 		display: grid;
 		gap: 8px;
 		margin: 8px 0;
+	}
+	.near {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.near button {
+		font: inherit;
+		padding: 4px 10px;
+		border: 1px solid var(--ink);
+		background: var(--paper);
+	}
+	.near button[aria-checked='true'] {
+		background: var(--ink);
+		color: var(--paper);
 	}
 	.carry {
 		list-style: none;

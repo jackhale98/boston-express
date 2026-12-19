@@ -725,8 +725,8 @@
 				</div>
 			{/if}
 			{#if office}
-				<MessengerDesk {name} lines={pickerLines} {payOf} ontaken={() => {
-					tookNote = { id: '', text: 'Taken. Check in at the first station to pick it up.' };
+				<MessengerDesk {name} lines={pickerLines} {payOf} ontaken={(said) => {
+					tookNote = { id: '', text: said };
 					clearTimeout(tookTimer);
 					tookTimer = setTimeout(() => (tookNote = null), 6000);
 				}} />

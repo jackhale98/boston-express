@@ -37,8 +37,10 @@
 	/** Each station that answers the search, with the other name it was found by (Long Wharf for Aquarium), if any. */
 	const found = $derived.by(() => {
 		const out = new Map<string, string>();
+		// While typing, the search covers every line: the line chips step aside so the results show at once.
+		const byLine = query.trim() ? null : line;
 		for (const id of stations) {
-			if (line && !linesOf(id).includes(line)) continue;
+			if (byLine && !linesOf(id).includes(byLine)) continue;
 			const n = name(id);
 			const hit = stationMatch(id, n, query);
 			if (hit) out.set(id, hit === n ? '' : hit);
@@ -81,14 +83,16 @@
 	{#if open}
 		<div class="panel">
 			<input bind:this={search} bind:value={query} type="search" placeholder="Search stations" aria-label="Search stations" onkeydown={onkey} />
-			<div class="chips" role="radiogroup" aria-label="Line">
-				<button role="radio" aria-checked={line === null} onclick={() => (line = null)}>All lines</button>
-				{#each lines as l (l.id)}
-					<button role="radio" aria-checked={line === l.id} onclick={() => (line = line === l.id ? null : l.id)} title={l.name}>
-						<span class="mark" style:background={l.color}></span>{l.short}
-					</button>
-				{/each}
-			</div>
+			{#if !query.trim()}
+				<div class="chips" role="radiogroup" aria-label="Line">
+					<button role="radio" aria-checked={line === null} onclick={() => (line = null)}>All lines</button>
+					{#each lines as l (l.id)}
+						<button role="radio" aria-checked={line === l.id} onclick={() => (line = line === l.id ? null : l.id)} title={l.name}>
+							<span class="mark" style:background={l.color}></span>{l.short}
+						</button>
+					{/each}
+				</div>
+			{/if}
 			<ul id="list-{uid}" class="list" role="listbox" aria-label="Stations">
 				{#each shown as id (id)}
 					<li role="option" aria-selected={id === value}>
