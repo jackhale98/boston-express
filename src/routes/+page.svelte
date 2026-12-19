@@ -16,6 +16,7 @@
 	import { cargoTitle } from '#lib/game/engine/messenger.ts';
 	import CargoIcon from '#lib/game/ui/CargoIcon.svelte';
 	import type { CargoKind } from '#lib/game/meta.ts';
+	import type { Shipment } from '#lib/game/engine/types.ts';
 	import {
 		basePay,
 		CARGO,
@@ -401,6 +402,10 @@
 	let openId = $state<string | null>(null);
 	let sheet = $state<HTMLDialogElement>();
 	const opened = $derived(active.find((x) => x.id === openId) ?? null);
+	// The card keeps the last shipment while the sheet closes: a check-in that delivers it drops it from `active`, and the card's
+	// own deriveds run once more before the {#if} takes it down (that read a null and broke the page).
+	let lastOpened: Shipment | null = null;
+	const cardSh = $derived.by(() => (opened ? (lastOpened = opened) : lastOpened));
 	// The legs of the lot still travelling (or the last one delivered), each a stretch of its real line.
 	const openedLot = $derived(opened ? (opened.lots.find((l) => l.state !== 'delivered') ?? opened.lots[0]) : null);
 	let ledgerEl = $state<HTMLElement>();
@@ -684,7 +689,7 @@
 						<button class="btn small" onclick={() => (openId = null)}>Close</button>
 					</div>
 					<ShipmentCard
-						sh={opened}
+						sh={cardSh ?? opened}
 						{now}
 						onfollow={(f) => {
 							openId = null;
