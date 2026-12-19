@@ -4,6 +4,7 @@
 	import { passport } from '#lib/passport.svelte.ts';
 	import { cityPack } from '#lib/game/meta.ts';
 	import { pageTopOf, scrollPageTo } from '#lib/scroller.ts';
+	import { stationMatch } from '#lib/stationNames.ts';
 
 	const net = $derived(network.net!);
 	let q = $state('');
@@ -18,6 +19,7 @@
 	const modeOf = $derived(new Map(net.routes.map((r) => [r.id, r.mode])));
 	const order = $derived(new Map(net.routes.map((r, i) => [r.id, i])));
 	const has = (s: { routes: string[] }, ...modes: string[]) => s.routes.some((r) => modes.includes(modeOf.get(r) ?? ''));
+	// A search finds a station by its own name or one riders know it by (Long Wharf is filed under Aquarium).
 	const list = $derived(
 		Object.values(net.stations)
 			.filter((s) => {
@@ -26,8 +28,10 @@
 				if (mode === 'ferry' && !has(s, 'ferry')) return false;
 				if (mode === 'bus' && !has(s, 'bus')) return false;
 				if (!GROUPS.includes(mode) && !s.routes.includes(mode)) return false;
-				return !q || s.name.toLowerCase().includes(q.toLowerCase());
+				return true;
 			})
+			.map((s) => ({ ...s, hit: stationMatch(s.id, s.name, q) }))
+			.filter((s) => s.hit)
 			.sort((a, b) => a.name.localeCompare(b.name))
 	);
 	/** Rail first, then boats, then buses: a busy terminal's chips lead with its trains. */
@@ -68,7 +72,7 @@
 		</select>
 	</div>
 	<p class="small muted count">
-		<span>{list.length} stations</span>
+		<span>{list.length} {list.length === 1 ? 'station' : 'stations'}</span>
 		{#if picked}
 			<a href="#/line/{picked.id}">The {picked.name} page</a>
 		{:else}
@@ -78,7 +82,7 @@
 	<ul>
 		{#each list as s (s.id)}
 			<li>
-				<a href="#/station/{s.id}">{s.name}</a>{#if s.area}<span class="area small muted">{s.area}</span>{/if}
+				<a href="#/station/{s.id}">{s.name}</a>{#if s.hit !== s.name}<span class="area small muted aka">for {s.hit}</span>{/if}{#if s.area}<span class="area small muted">{s.area}</span>{/if}
 				{#if passport.stamps[s.id]}<span class="stamp" title="In your passport">stamped</span>{/if}
 				<span class="chips">{#each chipsFor(s.routes) as r (r)}<Chip id={r} link={false} />{/each}</span>
 			</li>
@@ -161,5 +165,8 @@
 	}
 	.area {
 		margin-left: 8px;
+	}
+	.aka {
+		font-style: italic;
 	}
 </style>
