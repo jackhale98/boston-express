@@ -678,7 +678,8 @@ export interface TariffOptions {
 /**
  * Freight tariff charged up front, priced by speed rather than by changes: each kilometre costs more
  * on faster, more reliable service. Heavy rail is quick and dear, the Green Line streetcars cheaper
- * and slower, the Mattapan trolley cheapest; Commuter Rail is fastest per kilometre and dearest.
+ * and slower, the Mattapan trolley cheapest. Commuter Rail charges a big fee to board and little a
+ * kilometre: dearer than heavy rail on a short trip, cheaper beyond about 16 km.
  */
 export const TARIFF = {
 	// Boats and buses are the cheap ways about: slow, and the bus is the least dependable of all.
