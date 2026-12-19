@@ -22,9 +22,38 @@
 	// Watchdog only: the Dispatcher's own alarm does the real work every TICK_SECONDS.
 	"triggers": { "crons": ["*/5 * * * *"] },
 	"vars": {
-		"ALLOWED_ORIGINS": "https://standclear.org,https://www.standclear.org,https://stand-clear.fonur.workers.dev,http://localhost:5173,http://localhost:4173",
+		// Production only: local builds and the CI audit use the staging Dispatcher (env.staging below).
+		"ALLOWED_ORIGINS": "https://standclear.org,https://www.standclear.org,https://stand-clear.fonur.workers.dev",
 		"TICK_SECONDS": "15",
 		"VAPID_SUBJECT": "https://github.com/jackhale98/boston-express"
-	}
+	},
 	// Secrets (set by .github/workflows/worker.yml): MBTA_API_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
+
+	// The staging Dispatcher ("boston-express-staging"), deployed by .github/workflows/worker-staging.yml from
+	// any branch but main. Its own Durable Object, its own D1 database and no watchdog cron; it ticks once a
+	// minute to keep its cost and its share of the MBTA key small. Local builds and the CI audit talk to it,
+	// so test companies never reach production. Bindings and vars are not inherited, so each is listed here.
+	"env": {
+		"staging": {
+			"durable_objects": {
+				"bindings": [{ "name": "DISPATCHER", "class_name": "Dispatcher" }]
+			},
+			"exports": {
+				"Dispatcher": { "type": "durable-object", "storage": "sqlite" }
+			},
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "boston-express-staging",
+					"database_id": "6f9d0214-f5e9-4342-a3c6-f150fea416ce"
+				}
+			],
+			"triggers": { "crons": [] },
+			"vars": {
+				"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:4173",
+				"TICK_SECONDS": "60",
+				"VAPID_SUBJECT": "https://github.com/jackhale98/boston-express"
+			}
+		}
+	}
 }

@@ -49,7 +49,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium webkit
+      # Built against the staging Dispatcher: the audit starts companies, and they must never land in production.
       - run: npm run build
+        env:
+          VITE_SERVER_URL: https://boston-express-staging.fonur.workers.dev
       - name: Check every line page
         run: |
           npx vite preview --port 4173 &
