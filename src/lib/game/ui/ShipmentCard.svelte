@@ -6,6 +6,7 @@
 	import { passport } from '../../passport.svelte';
 	import { cargoTitle } from '../engine/messenger';
 	import { WALK } from '../routing';
+	import { haversineKm } from '../../geo';
 	import { game } from '../store.svelte';
 	import { activeMinutes, CARGO, projection, SERVICE, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
@@ -64,8 +65,22 @@
 		const out: { id: string; label: string; routeId: string; text: string; rank: number; at?: string }[] = [];
 		const seen = new Set<string>();
 		// Where a train is, as a rider sees it: at a platform, or between two stations.
-		const where = (v: (typeof live.vehicles)[string]) =>
-			v.status === 'STOPPED_AT' || !v.prevStop || v.prevStop === v.stop ? `at ${name(v.stop!)}` : `${name(v.prevStop)} to ${name(v.stop!)}`;
+		// A train held just past a platform still reports itself on its way to the next one, so one within a
+		// platform's length of a station is said to be at it. A report that has gone quiet says how old it is.
+		const near = (id: string | null, v: (typeof live.vehicles)[string]) => {
+			const st = id ? net.stations[id] : null;
+			return !!st && haversineKm(st.lat, st.lon, v.lat, v.lon) < 0.3;
+		};
+		const nearestStation = (v: (typeof live.vehicles)[string]) => {
+			for (const [id, st] of Object.entries(net.stations)) if (st.routes.includes(v.routeId) && haversineKm(st.lat, st.lon, v.lat, v.lon) < 0.3) return id;
+			return null;
+		};
+		const where = (v: (typeof live.vehicles)[string]) => {
+			const age = Math.round((Date.now() - v.updatedAt) / 60_000);
+			const close = v.status === 'STOPPED_AT' || near(v.stop, v) ? v.stop : near(v.prevStop, v) ? v.prevStop : nearestStation(v);
+			const place = close ? `at ${name(close)}` : v.prevStop && v.prevStop !== v.stop ? `${name(v.prevStop)} to ${name(v.stop!)}` : `on its way to ${name(v.stop!)}`;
+			return age >= 3 ? `${place}, heard ${age} min ago` : place;
+		};
 		const text = (v: (typeof live.vehicles)[string]) => `${net.routes.find((r) => r.id === v.routeId)?.name ?? v.routeId}${v.headsign ? ` to ${v.headsign}` : ''}, ${where(v)}`;
 		const vehicles = Object.values(live.vehicles);
 		// Trains on the planned way, going the right way, from where the job is now on.
