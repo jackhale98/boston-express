@@ -257,6 +257,7 @@ The game is the product, and the transit pages sit beside it. Nothing that exist
   - There is no per-job delay cover (this drops `07`'s priced cover). The Insurance upgrade stays the safety net for every service, repriced in the upgrade retune.
   - The simulator must show always choosing Priority about 5% below careful play.
 - **Order of the balance work:** estimate fixes, then gates, then tariffs and service rules behind a switch, then simulator runs, then the upgrade retune. The last two ship together.
+- **Timed logbook entries stay** ("The morning rush", "The late shift"), as the owner chose, since each takes only a couple of visits at that hour. In the simulator, casual players and commuters who never play at those hours stall until they do; one look a week at the right hour fixes it. Hand deliveries count as good days and towards ending probation. They're checked by the game, not by the server; accepted for now.
 - **Music:** a note button in the top bar. Turned on with a tap, it plays with the iPhone's ringer off; music left on from an earlier visit starts in ambient mode.
 
 **Still open:**
