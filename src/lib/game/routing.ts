@@ -829,9 +829,10 @@ export function routeIndex(net: Network, legs: Leg[], jobKm: number, o: { at?: n
 	return cost / (1 + CLASS_RATE.perJobKm * Math.max(0, jobKm));
 }
 
-/** Second balance: the class rate for a way at a service level: a share of the job's value, by the route index. */
+/** Second balance: the class rate for a way at a service level: a share of the job's value, by the route index (capped). */
 export function classTariff(net: Network, legs: Leg[], o: TariffOptions & { at?: number; service?: Service }): number {
-	const idx = routeIndex(net, legs, o.km ?? 0, o);
+	// A roundabout way across a short job can index very high: standard never asks more than maxShare of the value.
+	const idx = Math.min(routeIndex(net, legs, o.km ?? 0, o), CLASS_RATE.maxShare / CLASS_RATE.share);
 	return Math.max(1, Math.round(CLASS_RATE.share * (o.value ?? 0) * idx * (CLASS_RATE.service[o.service ?? 'standard'] ?? 1)));
 }
 

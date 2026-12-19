@@ -52,7 +52,9 @@ export const CLASS_RATE = {
 	} as Record<string, { board: number; perKm: number; peak: number }>,
 	change: 0.3,
 	perJobKm: 1.15,
-	reroute: 0.5
+	reroute: 0.5,
+	/** The most a standard class rate takes of the job's value, however roundabout the way. */
+	maxShare: 0.45
 };
 
 /** BALANCE 2: economy won't board a train fuller than `pct` where its cars say; where they don't, it passes up this share of the trains (by a fixed draw per train), at rush and off-peak. Railroads and boats go by the cut-off instead. */
@@ -80,7 +82,13 @@ export const WINDOW_Q = {
 	coldSpare: 0.25,
 	trustSpare: 1.2,
 	/** The reference company's porters. */
-	porters: 2
+	porters: 2,
+	/**
+	 * The spare over the middle time is stretched this much: the published records the deadline is drawn from run
+	 * tighter than the measured trains. In the balance harness, on the measured trains, the reference company made
+	 * 55% of its jobs in time at 1 and about 70% at 2.25.
+	 */
+	stretch: 2.25
 };
 
 // ---------- tuning ----------

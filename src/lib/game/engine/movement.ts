@@ -571,7 +571,10 @@ export function postedWindow(
 		{ at, handling: handlingMinutes(WINDOW_Q.porters), service: 'standard', crates: c.crates, space: (l) => trainSpace(ref, l, 'standard', crowd), measured: false, spread: spreadMin, samples: 240 },
 		hash(`deadline|${c.id}`)
 	);
-	return { windowMin: Math.round(quantile(xs, q)), refMin: Math.round(quantile(xs, 0.5)) };
+	// The published records run tighter than the lines really do (the measured histograms spread wider), so the
+	// spare over the middle time is stretched to land near the quantile on the trains as they run.
+	const mid = quantile(xs, 0.5);
+	return { windowMin: Math.round(mid + (quantile(xs, q) - mid) * WINDOW_Q.stretch), refMin: Math.round(mid) };
 }
 
 /** Kinds whose deadlines are tight or generous under the second balance, by name. */

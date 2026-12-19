@@ -144,7 +144,8 @@ function localAt(day: string, hour: number, zone: string): number {
 
 /**
  * Second balance: a job's deadline as posted (postedWindow), for cargo turning up at any moment while it can be
- * taken: a rush job's hour, a job's own hours, or late morning to early afternoon for the rest of the board.
+ * taken: a rush job's hour, a job's own hours, or the service day from 7 am to 9 pm for the rest of the board,
+ * so a deadline covers the slow evening timetable as well as the midday one.
  */
 function deadline(net: Network, legs: Leg[], c: Contract): { windowMin: number; refMin: number } {
 	const zone = zoneOfCity(net.city);
@@ -152,8 +153,11 @@ function deadline(net: Network, legs: Leg[], c: Contract): { windowMin: number; 
 		? [c.open[0], RUSH.openMin]
 		: c.hours
 			? [localAt(c.day, c.hours[0], zone), (c.hours[1] - c.hours[0]) * 60]
-			: [localAt(c.day, 11.5, zone), 120];
-	return postedWindow(legs, c, at, spread, zone);
+			: [localAt(c.day, 7, zone), 14 * 60];
+	const posted = postedWindow(legs, c, at, spread, zone);
+	// A line the timetable has closed over the day (a planned shutdown) would post a deadline days away: keep the
+	// first balance's instead, and leave the way round the closure to the company.
+	return posted.windowMin > 3 * c.windowMin ? { windowMin: c.windowMin, refMin: c.bestMin } : posted;
 }
 
 /**
