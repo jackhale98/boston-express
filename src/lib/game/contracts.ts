@@ -2,11 +2,11 @@
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
-import { CARGO, RUSH, WINDOW, kmBetween, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
-import { CONSIGNMENT } from './engine/tuning.ts';
+import { CARGO, RUSH, WINDOW, kmBetween, postedWindow, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { classRates, CONSIGNMENT } from './engine/tuning.ts';
 import { bostonClock, cityPack, kindTier, tierIn, type CargoKind, type HoldsCharters } from './meta.ts';
 import { DEFAULT_ZONE, zoneOfCity } from '../schedule.ts';
-import { buildGraph, estimateMinutes, plan, type Graph } from './routing.ts';
+import { buildGraph, estimateMinutes, plan, type Graph, type Leg } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { type Season, seasonsOn } from './seasons.ts';
 
@@ -113,7 +113,7 @@ function make(
 	const best = estimateMinutes(legs, 3);
 	const spec = CARGO[kind];
 	const modes = kind === 'street' || kind === 'harbor' ? { legs: legs.map((l) => l.mode as string) } : {};
-	return {
+	const c = {
 		...modes,
 		id,
 		day,
@@ -129,6 +129,35 @@ function make(
 		client: clientFor(net, r, kind),
 		...extra
 	};
+	// Second balance: the deadline as posted, the same for every company (rescues keep theirs: they are priced
+	// around the trouble already). The pay still goes by the best time.
+	if (classRates() && !extra.rescue) Object.assign(c, deadline(net, legs, c));
+	return c;
+}
+
+/** A moment of a service day by the city's clock: `hour` (11.5 is 11:30 am) local time on `day`. */
+function localAt(day: string, hour: number, zone: string): number {
+	const t = Date.parse(`${day}T16:00:00Z`);
+	const k = bostonClock(t, zone);
+	return t + Math.round((hour - (k.hour + k.minute / 60)) * 60) * 60_000;
+}
+
+/**
+ * Second balance: a job's deadline as posted (postedWindow), for cargo turning up at any moment while it can be
+ * taken: a rush job's hour, a job's own hours, or the service day from 7 am to 9 pm for the rest of the board,
+ * so a deadline covers the slow evening timetable as well as the midday one.
+ */
+function deadline(net: Network, legs: Leg[], c: Contract): { windowMin: number; refMin: number } {
+	const zone = zoneOfCity(net.city);
+	const [at, spread] = c.open
+		? [c.open[0], RUSH.openMin]
+		: c.hours
+			? [localAt(c.day, c.hours[0], zone), (c.hours[1] - c.hours[0]) * 60]
+			: [localAt(c.day, 7, zone), 14 * 60];
+	const posted = postedWindow(legs, c, at, spread, zone);
+	// A line the timetable has closed over the day (a planned shutdown) would post a deadline days away: keep the
+	// first balance's instead, and leave the way round the closure to the company.
+	return posted.windowMin > 3 * c.windowMin ? { windowMin: c.windowMin, refMin: c.bestMin } : posted;
 }
 
 /**
@@ -222,6 +251,9 @@ function consignments(net: Network, g: Graph, day: string, city: Network['statio
 			c.crates = Math.min(CONSIGNMENT.cap, Math.round(spec.crates[1] * (CONSIGNMENT.size[0] + r() * (CONSIGNMENT.size[1] - CONSIGNMENT.size[0]))));
 			const extraLoads = Math.ceil(c.crates / CONSIGNMENT.load) - 1;
 			c.windowMin = Math.round(c.bestMin * spec.window * WINDOW.mul + WINDOW.add + extraLoads * CONSIGNMENT.perLoad);
+			// Second balance: posted for the whole load, the reference company's trains after the first included.
+			const legs = classRates() ? plan(net, g, a, b) : null;
+			if (legs) Object.assign(c, deadline(net, legs, c));
 			c.rate = Math.round(spec.rate * CONSIGNMENT.rate * 100) / 100;
 			out.push(c);
 			break;
@@ -328,8 +360,8 @@ export function rushJob(net: Network, g: Graph, day: string, k: number): Contrac
 		const c = make(net, g, r, `${day}#rush${k}`, day, 'parcels', a, b, { bonus: RUSH.pay, open: [at, at + RUSH.openMin * 60_000] });
 		if (!c) continue;
 		const { legs: _, ...job } = c;
-		// Full pay only for a quick run: little slack beyond the best time.
-		return { ...job, windowMin: Math.round(job.bestMin * RUSH.window + 4) };
+		// Full pay only for a quick run: little slack beyond the best time. (Second balance: posted, on the tight quantile.)
+		return classRates() ? job : { ...job, windowMin: Math.round(job.bestMin * RUSH.window + 4) };
 	}
 	return null;
 }
@@ -364,7 +396,11 @@ export function starterContract(net: Network, g: Graph, day: string): Contract |
 		const j = i + 3 + Math.floor(r() * 2);
 		if (i < 0 || j >= p.stops.length) continue;
 		const c = make(net, g, r, `${day}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'trial parcels', crates: 4, rate: 6 });
-		if (c) return { ...c, windowMin: Math.round(c.bestMin * 1.5 + 6), client: 'beacon' };
+		if (c) {
+			// The first job keeps its generous window under either balance.
+			const { refMin: _, ...first } = c;
+			return { ...first, windowMin: Math.round(c.bestMin * 1.5 + 6), client: 'beacon' };
+		}
 	}
 	return null;
 }
@@ -680,6 +716,7 @@ export function bookingOffers(net: Network, g: Graph, week: string): BookingOffe
 				crates: c.crates,
 				bestMin: c.bestMin,
 				windowMin: c.windowMin,
+				...(c.refMin !== undefined ? { refMin: c.refMin } : {}),
 				rate: c.rate,
 				days,
 				bonus: Math.round((each * loads * 0.6) / 5) * 5

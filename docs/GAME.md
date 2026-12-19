@@ -60,6 +60,61 @@ Tariffs are priced by distance and the speed of the service, not by the number o
 
 The cheap option is genuinely slower and often misses full pay. The fast option costs more up front.
 
+## The second balance (pending)
+
+**Pending: built, tested and off.** `BALANCE.rules` in `engine/tuning.ts` is 1, and everything above is what plays. Set to 2, the rules below replace the tariffs, the service levels, the deadlines and the upgrade prices, on the phone, the Dispatcher and the simulator alike (`RULES=2` for `scripts/sim/run.ts`). It is audit 07's model with the owner's decisions of 19 Dec.
+
+**Tariffs are class rates** (`classTariff` in `routing.ts`). A job has a value, V: its base pay at the on-time rate every company gets (×1.2), before any of the company's own bonuses (reputation, trust, the Telegraph, stamps, medals, branches). The time of day counts only through the route's rush-hour price. The tariff is 25% of V times the route's index, times the service: economy 0.5, standard 1, priority 1.2 (`CLASS_RATE`).
+
+- **The route index:** each leg costs its mode's charge to board plus its charge per km ridden, a little more for a dependable line, more on the trains at rush hour. Each change adds 0.3. The sum is divided by 1 + 1.15 × the job's distance in km, so a direct trip indexes near 1 and a roundabout or railroad trip higher.
+
+| Mode | Board | Per km | Rush hour |
+| --- | --- | --- | --- |
+| Subway | 0.8 | 1.0 | ×1.2 |
+| Green Line | 0.5 | 0.7 | ×1.2 |
+| Mattapan trolley | 0.4 | 0.45 | — |
+| Commuter Rail, LIRR, Metro-North | 3.0 | 1.1 | ×1.2 |
+| Ferry, NYC Ferry | 1.5 | 0.35 | — |
+| Staten Island Ferry | 0.5 | 0.2 | — |
+| Bus, Silver Line, shuttle | 0.3 | 0.45 | — |
+| Porter's cart | 0.6 | 1.5 | — |
+
+- No 10-crate floor: a class rate goes by the job's value, which already counts its crates.
+- A standard class rate never asks more than 45% of V, however roundabout the way (`CLASS_RATE.maxShare`).
+- A chartered line takes 6% a level off its legs. A reroute costs half the new legs' class rate. Mail goes by the same rule, its value from its rate.
+- The card calls it a class rate: same trip, dearer cargo, dearer rate.
+
+**Services:**
+
+- **Economy:** half the standard rate. It waits its turn at the freight door as before, lets any train fuller than 60% go by (where the cars don't say, half the trains at rush hour and a tenth off-peak, the same trains for everyone), and must be on a railroad or boat platform 12 minutes before it leaves (`ECONOMY_CROWD`, `ECONOMY_CUTOFF`). The card's minutes, the gauge and the engine use the same rules.
+- **Standard.**
+- **Priority:** 1.2 times the standard rate. It sells certainty: changes in half the porters' time (at least half a minute), a railroad or boat held for it up to 3 minutes (`PRIORITY_HOLD`), boards packed trains, with twice the space. Its surcharge comes back only if it is late and trouble that began after it was taken touched its way: the alerts in force on the way at acceptance are recorded (`Shipment.known`), and a later one on a leg marks it (`fresh`). No other cover per job; Insurance remains the safety net.
+
+**Deadlines are posted** (`postedWindow` in `engine/movement.ts`). A job's full-pay window is set from the timetable when the board is made, the same for every company: a reference company (porters at level 2, standard service) is played out from the timetable and the lines' published records, with the cargo turning up at any moment while the job can be taken (the service day from 7 am to 9 pm, a job's own hours, a rush job's hour). The window is the middle time plus the spare to a quantile, stretched 2.25 times because the published records run tighter than the measured trains (`WINDOW_Q`):
+
+- Tight, at the 65th percentile: VIP, perishables, newspapers, programmes and rush jobs.
+- Normal, at the 75th: the rest.
+- Generous, at the 85th: bulk, mainline, harbor, mail and big consignments.
+
+Upgrades help by making the company faster than the reference. Cold storage widens a perishable or VIP job's spare by a quarter a level, and a client's trust of 6 by a fifth. Trouble announced when a job is taken still widens it a little (`disruptionAllowance`); the hour of day no longer does, since the posted deadline already counts the day's timetable, and the porters' share is gone. A line the timetable closes for the day (a planned shutdown) keeps the first balance's deadline. The pay still goes by the best time. The card shows when the chosen way would get in if taken now, beside the deadline: "Live: arrives 3:28–3:36 · Deadline 3:40".
+
+**Upgrade prices** come from a table (`UPGRADE_PRICES`): a level costs about 1 + 0.1 × the charter's place on the ladder days of what a company earns at the charter that opens it, the first of a pair a little less. The first charter's levels keep their old prices, so the first upgrade still lands in the first sitting. All levels: about $100k, against $23k now.
+
+| Upgrade | Level prices |
+| --- | --- |
+| Porters | $72, $180, $1,600, $1,950, $4,950, $6,050 |
+| Depot | $132, $330, $1,600, $1,950, $5,500 |
+| Telegraph office | $96, $240, $1,600, $1,950, $5,500 |
+| Insurance | $108, $270, $1,800 |
+| Wagons | $840, $1,000, $3,100, $3,800 |
+| Freight hoist | $840, $1,000, $3,450 |
+| Cold storage | $3,100, $3,800, $4,600, $5,650 |
+| Charters | $4,950, $6,050, $6,600, $8,050, $7,700 |
+
+**Saves:** engine 13. Nothing is rewritten: a shipment on the move keeps its tariff, deadline and guarantee, and one taken before the switch keeps the old refund (on any late delivery).
+
+**The pin:** `src/lib/game/balance.test.ts` plays two Boston moments with the switch on (careful play beats every fixed one, the fastest standard way makes 70–95% of its deadlines, always-priority earns less than careful, the 45% cap). The worker workflows run it.
+
 ## Trouble on the network
 
 - **Suspensions and shuttle buses** block a leg; cargo waiting for them is held until rerouted (Dispatcher rules can reroute automatically).

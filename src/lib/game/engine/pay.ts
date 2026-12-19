@@ -4,7 +4,7 @@ import { perks } from './career.ts';
 import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { type Leg, plan, WALK } from '../routing.ts';
 import { forCompany, graphFor } from './movement.ts';
-import { CARGO, crackShare, EARLY, LATE, onTimeBonus, payFloor, refundShare } from './tuning.ts';
+import { CARGO, crackShare, EARLY, LATE, NO_UPGRADES, onTimeBonus, payFloor, refundShare } from './tuning.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
 // ---------- pay ----------
@@ -23,6 +23,26 @@ export function basePay(c: Contract, city?: CityPack, tier = 0): number {
 	const rescue = c.rescue ? (city && unlocked(city, tier, 'rescue') ? 2.2 : 1.8) : 1;
 	const drop = c.via ? 1.25 : 1;
 	return ((c.rate * c.crates * Math.max(10, c.bestMin)) / 9) * rescue * drop * (c.bonus ?? 1);
+}
+
+/**
+ * Second balance: a job's value, which its class rate is a share of (CLASS_RATE): its base pay on time at the
+ * on-time bonus every company gets, before anything a company earns for itself (the Telegraph's bonus,
+ * reputation, trust, stamps, medals, branches, a rescue division, a career's perks) and before the hour's pay.
+ * So doing well never makes shipping dearer, and the hour counts only through the route index's rush price.
+ */
+export function jobValue(c: Contract): number {
+	return basePay(c) * (1 + onTimeBonus(NO_UPGRADES.telegraph));
+}
+
+/**
+ * The part of a shipment's tariff that comes back to it whatever Insurance does: priority's surcharge. Under the
+ * first balance (and for shipments taken then, which carry no `known`) on any late delivery; under the second only
+ * when trouble that began after the job was taken touched its way (`fresh`).
+ */
+export function priorityBack(sh: Pick<Shipment, 'guarantee' | 'known' | 'fresh'>, onTime: boolean): number {
+	if (onTime || !sh.guarantee) return 0;
+	return !sh.known || sh.fresh ? sh.guarantee : 0;
 }
 
 export function repBonus(state: GameState, routes: string[]): number {
@@ -47,7 +67,7 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const city = cityPack(sh.city ?? s.city);
 	let pay = basePay(sh.contract, city, tierIn(s, city)) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals + rush) * sh.payMul * cracks;
 	// Insurance covers the tariff priority's guarantee doesn't already pay back.
-	if (!onTime && s.upgrades.insurance) pay += (sh.tariff - (sh.guarantee ?? 0)) * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
+	if (!onTime && s.upgrades.insurance) pay += (sh.tariff - priorityBack(sh, onTime)) * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
 }
 

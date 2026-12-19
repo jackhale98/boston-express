@@ -5,8 +5,20 @@ import type { ShuttleRun } from '../feed.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
-import { bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule, zoneOf, zoneOfCity } from '../schedule.ts';
-import { EARLY, ECONOMY_WAIT, PRIORITY_MIN, PRIORITY_SHARE, TARIFF_CRATES } from './engine/tuning.ts';
+import { BANDS, bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule, zoneOf, zoneOfCity } from '../schedule.ts';
+import {
+	CLASS_RATE,
+	classRates,
+	EARLY,
+	ECONOMY_CROWD,
+	ECONOMY_CUTOFF,
+	ECONOMY_WAIT,
+	PRIORITY_HOLD,
+	PRIORITY_MIN,
+	PRIORITY_SHARE,
+	priorityChange,
+	TARIFF_CRATES
+} from './engine/tuning.ts';
 export { legMinutes };
 
 /** Network modes (rail, ferry, bus) plus 'walk': a porter's cart or wagon between two nearby stations. */
@@ -58,6 +70,62 @@ export const SERVICE: Record<Service, { name: string; tariffMul: number; extra: 
 	priority: { name: 'Priority loading', tariffMul: 1.6, extra: 3 }
 };
 export const PRIORITY_HANDLING = 1;
+
+/**
+ * Minutes per change for cargo of this service, from the porters' own (`handling`). Priority loading has their
+ * first call: under the first balance a change in a minute at most; under the second (BALANCE 2) half the
+ * porters' time, never under half a minute.
+ */
+export const serviceHandling = (handling: number, service?: Service) =>
+	service !== 'priority' ? handling : classRates() ? priorityChange(handling) : Math.min(handling, PRIORITY_HANDLING);
+
+/** A leg that runs to the clock: Commuter Rail (in New York, the LIRR and Metro-North) and the boats. */
+export const isTimedLeg = (l: Pick<Leg, 'mode' | 'routeId'>) => l.routeId !== WALK && (l.mode === 'commuter' || l.mode === 'ferry');
+
+/**
+ * Minutes cargo of this service spends at the freight door before it looks for a leg's train: economy waits its
+ * turn (ECONOMY_WAIT) and, under the second balance, must then be on a railroad's or boat's platform a cut-off's
+ * time before it leaves (ECONOMY_CUTOFF), so it can only take a train that far off. The engine holds it this long
+ * (readyAt); the card, the gauge and the projection count the same.
+ */
+export function doorMinutes(l: Pick<Leg, 'mode' | 'routeId'>, service?: Service): number {
+	if (service !== 'economy') return 0;
+	return ECONOMY_WAIT + (classRates() && isTimedLeg(l) ? ECONOMY_CUTOFF : 0);
+}
+
+/** Is it rush hour on this line's timetable at a moment? */
+export const rushOn = (routeId: string, at: number) => /rush/.test(BANDS[bandAt(at, zoneOf(routeId))]?.id ?? '');
+
+/**
+ * Under the second balance, the share of a line's trains economy freight passes up as too full, where nothing
+ * says how full they are: about half at rush, a few off-peak. Never a railroad or boat (they have the cut-off).
+ */
+export function economySkips(l: Pick<Leg, 'mode' | 'routeId'>, at?: number): number {
+	if (!classRates() || l.routeId === WALK || isTimedLeg(l)) return 0;
+	return at !== undefined && rushOn(l.routeId, at) ? ECONOMY_CROWD.rush : ECONOMY_CROWD.offPeak;
+}
+
+/**
+ * A leg's wait and ride for cargo of a given service, once it is at the platform (after doorMinutes). Under the
+ * second balance:
+ * - priority freight has its railroad or boat held: a train that left up to PRIORITY_HOLD minutes before still
+ *   takes it, at once;
+ * - economy passes up the trains too full for it (economySkips): each one it lets go costs a gap between trains.
+ */
+export function boardTiming(l: Leg, at: number | undefined, service?: Service, waited = 0): { wait: number; ride: number } {
+	const t = legTiming(l, at, waited);
+	if (!classRates() || l.routeId === WALK) return t;
+	if (service === 'priority' && at !== undefined) {
+		const held = nextScheduled(l, at - PRIORITY_HOLD * 60_000);
+		if (held && held.dep <= at) return { wait: 0, ride: scheduledRide(held) };
+	}
+	if (service === 'economy') {
+		const p = economySkips(l, at);
+		// A train passed up, then the next: on average p / (1 - p) gaps more, a gap being the wait over WAIT_SHARE.
+		if (p > 0) return { ...t, wait: t.wait + (p / (1 - p)) * (waitFor(l, at) / WAIT_SHARE) };
+	}
+	return t;
+}
 
 export interface RouteOption {
 	service?: Service;
@@ -138,18 +206,26 @@ export const waitLeft = (w: number, waited: number) => (waited > 0 ? Math.max(w 
  */
 export function legTiming(l: Leg, at?: number, waited = 0): { wait: number; ride: number } {
 	if (at !== undefined && l.routeId !== WALK) {
-		let best: { dep: number; arr: number; id: string } | null = null;
-		for (const id of legRouteIds(l)) {
-			const t = nextTrain(id, l.from, l.to, at);
-			if (t && (!best || t.dep < best.dep)) best = { ...t, id };
-		}
-		if (best) return { wait: (best.dep - at) / 60_000, ride: ((best.arr - best.dep) / 60_000) * measured(best.id, bandAt(best.dep, zoneOf(best.id))) };
+		const best = nextScheduled(l, at);
+		if (best) return { wait: (best.dep - at) / 60_000, ride: scheduledRide(best) };
 		// After the last train of the night, it waits for the first of the morning.
 		const r = serviceNow(l, at);
 		if (r && !r.open) return { wait: (r.resumes - at) / 60_000 + waitFor(l, r.resumes), ride: rideFor(l, r.resumes) };
 	}
 	return { wait: waitLeft(waitFor(l, at), waited), ride: rideFor(l, at) };
 }
+
+/** The next scheduled train (a railroad's or boat's) that can carry a leg, leaving at or after a moment. */
+function nextScheduled(l: Leg, at: number): { dep: number; arr: number; id: string } | null {
+	let best: { dep: number; arr: number; id: string } | null = null;
+	for (const id of legRouteIds(l)) {
+		const t = nextTrain(id, l.from, l.to, at);
+		if (t && (!best || t.dep < best.dep)) best = { ...t, id };
+	}
+	return best;
+}
+/** A scheduled train's ride, at its line's measured pace. */
+const scheduledRide = (t: { dep: number; arr: number; id: string }) => ((t.arr - t.dep) / 60_000) * measured(t.id, bandAt(t.dep, zoneOf(t.id)));
 
 /**
  * Whether any route that can carry a leg is running at a moment, by the timetable: the latest last train
@@ -176,7 +252,13 @@ export function serviceNow(l: Pick<Leg, 'routeId' | 'mode' | 'accept' | 'from' |
  * after its line's last train (it then waits for the morning), and how close does the tightest come?
  * Null when every connection has more than three hours in hand, or the timetable doesn't know the lines.
  */
-export function lastTrains(legs: Leg[], handling: number, at: number, economy = false): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
+export function lastTrains(
+	legs: Leg[],
+	handling: number,
+	at: number,
+	service?: Service,
+	firstDoor = true
+): { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; leg?: number; resumes?: number } | null {
 	let m = 0;
 	let left = Infinity;
 	let lastAt: number | undefined;
@@ -184,11 +266,11 @@ export function lastTrains(legs: Leg[], handling: number, at: number, economy = 
 	for (let i = 0; i < legs.length; i++) {
 		const l = legs[i];
 		if (i > 0) m += handling;
-		// Economy waits its turn at the door before each leg (estimateMinutes).
-		if (economy) m += ECONOMY_WAIT;
+		// Economy waits its turn at the door before each leg (estimateMinutes); `firstDoor` false: it already has for the first.
+		if (i > 0 || firstDoor) m += doorMinutes(l, service);
 		const t = at + m * 60_000;
 		const r = serviceNow(l, t);
-		const lt = legTiming(l, t);
+		const lt = boardTiming(l, t, service);
 		if (r) {
 			known = true;
 			if (!r.open) return { status: 'miss', minutesLeft: Math.round(Math.min(left, 0)), ...(lastAt ? { lastAt } : {}), leg: i, resumes: r.resumes };
@@ -673,6 +755,10 @@ export interface TariffOptions {
 	pay?: number;
 	/** The load: tariffs are for TARIFF_CRATES crates, and a bigger one pays in proportion. */
 	crates?: number;
+	/** Second balance: the job's value (jobValue: its base pay on time, before the company's own bonuses), which the class rate is a share of. */
+	value?: number;
+	/** Second balance: the job's own distance, km as the crow flies, which the route index is reckoned against. */
+	km?: number;
 }
 
 /**
@@ -716,18 +802,55 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 	return Math.max(1, Math.round(t * TARIFF.scale));
 }
 
+/** The class-rate coefficients for a leg's way of travelling (CLASS_RATE.modes). */
+function rateClass(l: Leg) {
+	const m = CLASS_RATE.modes;
+	if (l.shuttle) return m.bus;
+	if (l.routeId === WALK) return m.cart;
+	if (l.routeId === 'Mattapan') return m.mattapan;
+	if (/^nyc:SF-/.test(l.routeId)) return m.islandFerry;
+	return m[l.mode] ?? m.subway;
+}
+
+/**
+ * Second balance: how dear a way is to ship by, against a direct trip of the job's distance (CLASS_RATE). Each leg
+ * costs its mode's charge to board and its charge per km ridden (a dependable line a little more), more on the
+ * trains at rush hour; each change costs a little more. A chartered line takes 6% a level off its legs.
+ */
+export function routeIndex(net: Network, legs: Leg[], jobKm: number, o: { at?: number; charterLine?: string | null; charterLevel?: number } = {}): number {
+	let cost = CLASS_RATE.change * Math.max(0, legs.length - 1);
+	for (const l of legs) {
+		const k = rateClass(l);
+		const dependable = l.routeId === WALK ? 1 : 0.8 + 0.25 * legReliability(l);
+		let leg = (k.board + k.perKm * legKm(net, l) * dependable) * (o.at !== undefined && l.routeId !== WALK && !l.shuttle && rushOn(l.routeId, o.at) ? k.peak : 1);
+		if (o.charterLine && l.routeId === o.charterLine) leg *= 1 - 0.06 * (o.charterLevel ?? 0);
+		cost += leg;
+	}
+	return cost / (1 + CLASS_RATE.perJobKm * Math.max(0, jobKm));
+}
+
+/** Second balance: the class rate for a way at a service level: a share of the job's value, by the route index (capped). */
+export function classTariff(net: Network, legs: Leg[], o: TariffOptions & { at?: number; service?: Service }): number {
+	// A roundabout way across a short job can index very high: standard never asks more than maxShare of the value.
+	const idx = Math.min(routeIndex(net, legs, o.km ?? 0, o), CLASS_RATE.maxShare / CLASS_RATE.share);
+	return Math.max(1, Math.round(CLASS_RATE.share * (o.value ?? 0) * idx * (CLASS_RATE.service[o.service ?? 'standard'] ?? 1)));
+}
+
 /**
  * Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none).
  * Economy cargo waits its turn at the freight door before each leg, as the engine holds it, and only then looks
- * for its train: on a railroad or a boat that can mean the one after.
+ * for its train: on a railroad or a boat that can mean the one after (doorMinutes). Under the second balance its
+ * service's own rules count too (boardTiming): trains economy passes up, a railroad held for priority.
  */
-export function estimateMinutes(legs: Leg[], handling: number, at?: number, economy = false): number {
+export function estimateMinutes(legs: Leg[], handling: number, at?: number, svc?: Service | boolean): number {
+	// `true`: economy (as callers before the services had their own rules said it).
+	const service = svc === true ? 'economy' : svc || undefined;
 	const when = (m: number) => (at === undefined ? undefined : at + m * 60_000);
 	let m = 0;
 	legs.forEach((l, i) => {
 		if (i > 0) m += handling;
-		if (economy) m += ECONOMY_WAIT;
-		const t = legTiming(l, when(m));
+		m += doorMinutes(l, service);
+		const t = boardTiming(l, when(m), service);
 		m += t.wait + t.ride;
 	});
 	return Math.round(m);
@@ -825,13 +948,20 @@ export function makeOption(
 	o: TariffOptions & { handlingMinutes?: number; alerts?: RiskAlert[]; service?: Service; weather?: Weather; at?: number } = {}
 ): RouteOption {
 	const service = o.service ?? 'standard';
-	const handling = service === 'priority' ? Math.min(PRIORITY_HANDLING, o.handlingMinutes ?? 4) : (o.handlingMinutes ?? 4);
+	const handling = serviceHandling(o.handlingMinutes ?? 4, service);
 	const rail = legs.filter((l) => l.routeId !== WALK);
-	let minutes = estimateMinutes(legs, handling, o.at, service === 'economy');
+	let minutes = estimateMinutes(legs, handling, o.at, service);
 	if (o.weather?.snow) minutes += Math.round(legs.reduce((m, l) => m + l.minutes * SNOW_SLOW[l.mode], 0));
 	let risk = riskFor(legs, o.alerts, o.weather);
 	if (service === 'economy') risk = Math.min(0.95, risk + 0.03 * rail.length);
 	if (service === 'priority') risk = Math.max(0.02, risk * 0.75);
+	if (classRates() && o.value !== undefined) {
+		// The class rate: priced from the job's value, the way and the hour, for every service alike. Priority's
+		// surcharge over standard comes back only for trouble that began after the job was taken (movement.ts).
+		const tariff = classTariff(net, legs, { ...o, service });
+		const surcharge = service === 'priority' ? Math.max(0, tariff - classTariff(net, legs, { ...o, service: 'standard' })) : 0;
+		return { service, legs, minutes, tariff, ...(surcharge ? { surcharge } : {}), transfers: legs.length - 1, risk, label: '' };
+	}
 	const base = tariffFor(net, legs, o) * Math.max(1, (o.crates ?? 0) / TARIFF_CRATES);
 	const standard = Math.max(1, Math.round(base));
 	// Priority loading: a share of the job's pay on top of the standard tariff (or, with no job to price it

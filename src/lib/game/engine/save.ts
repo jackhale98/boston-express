@@ -8,7 +8,7 @@ import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 12;
+export const ENGINE_VERSION = 13;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -176,7 +176,13 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 		backfill(s);
 		if (s.standing) st.notes.push('Your good days and logbook so far are credited from the ledger.');
 		return s;
-	}
+	},
+	// Version 13: the second balance (class rates, posted deadlines, Priority's refund only for new trouble). Its
+	// fields are all optional and nothing is rewritten: a shipment on the move keeps its tariff, deadline and
+	// guarantee, and with no record of the trouble known at acceptance (Shipment.known) its Priority refund
+	// stays the old one, on any late delivery. A contract or booking without the reference company's middle
+	// time (refMin) measures its spare from the best time.
+	12: (s) => s
 };
 
 /** Bring an older save up to date without losing anything the player earned. */

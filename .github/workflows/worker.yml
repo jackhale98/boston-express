@@ -42,6 +42,9 @@ jobs:
         working-directory: worker
       - run: npm test
         working-directory: worker
+      # The second balance's pin (audit 07): careful play beats the fixed ones, the plain way usually makes its
+      # deadline, and priority isn't a default. A few seconds, on real Boston boards.
+      - run: npx vitest run src/lib/game/balance.test.ts
       - name: Write secrets file
         working-directory: worker
         env:

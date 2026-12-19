@@ -44,6 +44,10 @@
 		porterShare,
 		windowFor,
 		missChanceOf,
+		tripsOf,
+		classRates,
+		ECONOMY_CROWD,
+		ECONOMY_CUTOFF,
 		branchesIn,
 		type Allowance,
 		goodDays,
@@ -51,7 +55,8 @@
 		probationOf,
 		PROBATION_DAYS
 	} from '#lib/game/engine.ts';
-	import { chanceWords } from '#lib/game/delays.ts';
+	import { chanceWords, quantile } from '#lib/game/delays.ts';
+	import { clockWords as clockIn } from '#lib/game/engine/clock.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
 	import PasskeyNudge from '#lib/components/PasskeyNudge.svelte';
 	import { bostonClock, CITIES, clientById, featureTier, homeOf, kindTier, lineModesFor, modesFor, tierIn, trustBonus, unlocked, upgradeTier, levelTier } from '#lib/game/meta.ts';
@@ -482,6 +487,24 @@
 		}
 		return w;
 	}
+	/**
+	 * Second balance: when this way would get in if taken now, from the gauge's own play-outs (the middle 60% of
+	 * them), beside the deadline it would have. Worked out once a minute per way.
+	 */
+	const arrivals = new Map<string, string>();
+	function arrivesOf(o: Way, c: Contract, win: number): string {
+		const at = Math.floor(serverNow() / 60_000) * 60_000;
+		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${win}|${at}`;
+		let w = arrivals.get(k);
+		if (!w) {
+			if (arrivals.size > 100) arrivals.clear();
+			const xs = tripsOf(s, at, o, live.alerts, c.crates, city.timezone);
+			const t = (m: number) => clockIn(at + Math.round(m) * 60_000, city.timezone);
+			const [a, b] = [t(quantile(xs, 0.2)), t(quantile(xs, 0.8))];
+			arrivals.set(k, (w = `Live: arrives ${a === b ? a : `${a}–${b}`} · Deadline ${t(win)}`));
+		}
+		return w;
+	}
 	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run (the engine's gauge, which the "Safest" tag follows too). */
 	function chanceOf(o: Way, spare: number, c?: Contract): number {
 		return missChanceOf(s, serverNow(), o, spare, live.alerts, c?.crates, city.timezone);
@@ -889,6 +912,7 @@
 								{#if opts[choice]}
 									{@const spare = Math.round(win - opts[choice].minutes)}
 									<div class="spare-bar" role="img" aria-label={spare >= 0 ? `${spare} min to spare` : `${-spare} min over`}><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
+									{#if classRates()}<p class="small num">{arrivesOf(opts[choice], c, win)}</p>{/if}
 								{/if}
 								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
 								{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
@@ -938,7 +962,7 @@
 															>{#each Array(Math.min(6, o.trainloads ?? 1)) as _, i (i)}<i></i>{/each}</span
 														>
 													{/if}
-													{#if o.surcharge}<span class="num">${o.surcharge} back if late</span>{/if}
+													{#if o.surcharge}<span class="num">${o.surcharge} back if {classRates() ? 'new trouble makes it late' : 'late'}</span>{/if}
 													{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
 													{#if o.lastCall}
 														<span class={o.lastCall.status === 'miss' ? 'bad' : 'warnish'}
@@ -953,7 +977,11 @@
 										<summary>What these mean</summary>
 										<p>The bar by each way is its chance of missing full pay, from how the trains have really run. The bar above the ways shows how much of the full-pay window the chosen one uses.</p>
 										{#if opts.some((o) => (o.trainloads ?? 1) > 1)}<p>Each block is a train: a load too big for one goes on the next, and the time counts them all.</p>{/if}
-										{#if opts.some((o) => o.surcharge)}<p>Priority loading's surcharge comes back if the delivery misses full pay.</p>{/if}
+										{#if classRates()}
+											<p>The tariff is a class rate: a share of what the job pays, by how dear the way is to ship by. Railroads and boats cost more to board, buses less, and a roundabout way more than a direct one.</p>
+											<p>Economy costs half, but lets trains fuller than {ECONOMY_CROWD.pct}% go by and must be on a railroad or boat platform {ECONOMY_CUTOFF} minutes before it leaves. Priority costs a fifth more: railroads and boats are held for it, it boards packed trains and changes trains in half the time.</p>
+											{#if opts.some((o) => o.surcharge)}<p>Priority's surcharge comes back if it misses full pay through trouble that began after you took the job.</p>{/if}
+										{:else if opts.some((o) => o.surcharge)}<p>Priority loading's surcharge comes back if the delivery misses full pay.</p>{/if}
 										{#if opts.some((o) => tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0)))}<p>Too slow means it arrives after the full-pay window; early bonus means it arrives well inside it, for extra pay.</p>{/if}
 										{#if opts.some((o) => o.lastCall)}<p>Late at night, a way that misses the last connection waits for the morning trains.</p>{/if}
 										{#if c.kind === 'fragile'}<p>Fragile crates may crack at each change; fewer changes, better porters and priority loading crack fewer.</p>{/if}
@@ -962,7 +990,7 @@
 										<RouteLadder legs={opts[choice].legs} />
 									{/if}
 									<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
-										Take it for ${opts[choice]?.tariff ?? 0} tariff
+										Take it for ${opts[choice]?.tariff ?? 0} {classRates() ? 'class rate' : 'tariff'}
 									</button>
 								{/if}
 							</div>

@@ -3,18 +3,18 @@
 // The code lives in ./engine/, one file per concern; this file is the public face, so imports stay put.
 
 export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, LedgerEntry, Upgrades, Rules, MailRoute, BookingOffer, Booking, GameState, VehicleView, AlertView, Ctx, GameEvent, Standing, Tally } from './engine/types.ts';
-export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread, WINDOW, PORTER_SHARE, EARLY, LATE, BASE_HANDLING, ECONOMY_WAIT } from './engine/tuning.ts';
+export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread, WINDOW, PORTER_SHARE, EARLY, LATE, BASE_HANDLING, ECONOMY_WAIT, BALANCE, classRates, CLASS_RATE, UPGRADE_PRICES, ECONOMY_CROWD, ECONOMY_CUTOFF } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
-export { timeFactor, basePay, repBonus, payAt, payMulFor, quotedPay, medalBonus, hasBranch, branchesIn, branchCity } from './engine/pay.ts';
+export { timeFactor, basePay, jobValue, priorityBack, repBonus, payAt, payMulFor, quotedPay, medalBonus, hasBranch, branchesIn, branchCity } from './engine/pay.ts';
 export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
 export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';
-export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, vehicleServes, crowdPct, trainSpace, porterShare, windowFor, forCompany } from './engine/movement.ts';
+export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, vehicleServes, crowdPct, trainSpace, porterShare, windowFor, forCompany, postedWindow, passesUp, alertsOnWay } from './engine/movement.ts';
 export { progressOf, foldLedger, totalsOf, LEDGER_KEEP_DAYS, linesFor, milestoneStats, objectivesFor, objectiveMet, weekProfit } from './engine/progress.ts';
 export { GameError, settle } from './engine/reducer.ts';
 export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';
 export type { Authority } from './engine/verify.ts';
-export { routeOptionsFor, optionsForContract, missChanceOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
+export { routeOptionsFor, optionsForContract, missChanceOf, gaugeOptions, tripsOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';
 export type { Track, Projection, LotWhere } from './engine/track.ts';
 export type { CargoKind, UpgradeKey } from './meta.ts';

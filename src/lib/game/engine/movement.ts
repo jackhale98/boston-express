@@ -1,24 +1,66 @@
 // Cargo on the move: boarding, changing trains, delivering, rerouting and each tick.
 import type { Network } from '../../network.svelte';
 import { BRANCH_HANDLING_MIN } from '../company.ts';
-import { type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
+import { type CargoKind, type Condition, bostonClock, cityPack, clientById, combine, conditions, modesFor, tierIn, unlocked } from '../meta.ts';
 import { routeSchedule } from '../../schedule.ts';
-import { CAPACITY_MUL, type Graph, type Leg, PRIORITY_HANDLING, type RouteOption, type Service, WALK, hopCut, legTiming, shuttleMinutes, serviceNow, type Weather, buildGraph, estimateMinutes, isBoatRoute, makeOption, plan, rideFor, tariffFor } from '../routing.ts';
+import {
+	CAPACITY_MUL,
+	type Graph,
+	type Leg,
+	type RouteOption,
+	type Service,
+	WALK,
+	classTariff,
+	doorMinutes,
+	economySkips,
+	hopCut,
+	isTimedLeg,
+	legTiming,
+	serviceHandling,
+	shuttleMinutes,
+	serviceNow,
+	type Weather,
+	buildGraph,
+	estimateMinutes,
+	isBoatRoute,
+	makeOption,
+	plan,
+	rideFor,
+	tariffFor
+} from '../routing.ts';
+import { quantile, tripSamples } from '../delays.ts';
 import { activeMinutes, afterNight, dayOf, hash } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
-import { hasBranch, payAt, payMulFor } from './pay.ts';
+import { hasBranch, jobValue, payAt, payMulFor, priorityBack } from './pay.ts';
 import { kmBetween } from './planning.ts';
 import { cap, log, name, routeName, vehicleWords } from './text.ts';
 import { checkTrack } from './track.ts';
-import { BASE_HANDLING, CARGO, capacity, crackChance, ECONOMY_WAIT, handlingMinutes, hoistMinutes, LOGBOOK, PORTER_SHARE, PRIORITY_LOAD, PROBATION_DAYS, walkRadius } from './tuning.ts';
+import {
+	BASE_HANDLING,
+	CARGO,
+	CLASS_RATE,
+	capacity,
+	classRates,
+	crackChance,
+	ECONOMY_CROWD,
+	handlingMinutes,
+	hoistMinutes,
+	LOGBOOK,
+	NO_UPGRADES,
+	PORTER_SHARE,
+	PRIORITY_HOLD,
+	PRIORITY_LOAD,
+	PROBATION_DAYS,
+	walkRadius,
+	WINDOW_Q
+} from './tuning.ts';
 import { recordDelivery } from './standing.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
 /** Minutes to change trains for this shipment: priority loading and your own branch are quickest. */
 export function changeMinutes(s: GameState, sh: { service?: Service }, station?: string): number {
-	let m = handlingMinutes(s.upgrades.porters);
-	if (sh.service === 'priority') m = Math.min(m, PRIORITY_HANDLING);
+	let m = serviceHandling(handlingMinutes(s.upgrades.porters), sh.service);
 	if (station && hasBranch(s, station)) m = Math.min(m, BRANCH_HANDLING_MIN);
 	return m;
 }
@@ -142,17 +184,38 @@ export function troubleOn(leg: Leg, alerts: AlertView[]): AlertView | null {
 export function markTrouble(s: GameState, ctx: Ctx, alerts: AlertView[]) {
 	if (!alerts.length) return;
 	for (const sh of s.shipments) {
-		if (sh.status !== 'active' || sh.trouble || sh.contract.kind === 'mail' || !inCity(s, sh, ctx)) continue;
-		for (const lot of sh.lots) {
-			if (lot.state === 'delivered') continue;
-			const leg = lot.legs[lot.leg];
-			const lift = sh.contract.kind === 'heavy' && lot.state !== 'riding' && elevatorOut(lot.at, alerts);
-			if (lift || (leg && troubleOn(leg, alerts))) {
-				sh.trouble = true;
-				break;
-			}
+		if (sh.status !== 'active' || sh.contract.kind === 'mail' || !inCity(s, sh, ctx)) continue;
+		if (!sh.trouble && troubled(sh, alerts)) sh.trouble = true;
+		// Priority's surcharge comes back for trouble that began after it was taken: an alert not in force on its way then.
+		if (sh.known && !sh.fresh) {
+			const later = alerts.filter((a) => !sh.known!.includes(a.id));
+			if (later.length && troubled(sh, later)) sh.fresh = true;
 		}
 	}
+}
+
+/** Is any of a shipment's cargo waiting for, or riding, a leg with trouble on it, or heavy freight at a broken elevator? */
+function troubled(sh: Shipment, alerts: AlertView[]): boolean {
+	for (const lot of sh.lots) {
+		if (lot.state === 'delivered') continue;
+		const leg = lot.legs[lot.leg];
+		const lift = sh.contract.kind === 'heavy' && lot.state !== 'riding' && elevatorOut(lot.at, alerts);
+		if (lift || (leg && troubleOn(leg, alerts))) return true;
+	}
+	return false;
+}
+
+/**
+ * The alerts in force on a way as it is taken (their ids): any that touch one of its legs (troubleOn), and for
+ * heavy freight a broken elevator where it loads or changes. What priority's `known` records.
+ */
+export function alertsOnWay(legs: Leg[], alerts: AlertView[], heavy = false): string[] {
+	const ids = new Set<string>();
+	for (const a of alerts) {
+		if (a.lifecycle === 'UPCOMING') continue;
+		if (legs.some((l) => troubleOn(l, [a])) || (heavy && a.effect === 'ELEVATOR_CLOSURE' && legs.some((l) => a.stops.includes(l.from)))) ids.add(a.id);
+	}
+	return [...ids];
 }
 
 export function elevatorOut(station: string, alerts: AlertView[]): boolean {
@@ -209,17 +272,31 @@ export function reached(v: VehicleView, leg: Leg, to: string, seen?: string[]): 
  * has just pulled out (positions come every 15 seconds and a stop can be shorter) only if the cargo was
  * ready before it left: a package can miss its train.
  */
-export function boardable(v: VehicleView, leg: Leg, at: string, readyAt?: number): boolean {
+export function boardable(v: VehicleView, leg: Leg, at: string, readyAt?: number, holdMs = 0): boolean {
 	if (!vehicleServes(v, leg)) return false;
 	if (v.stop === at && v.status === 'STOPPED_AT') return true;
 	if (v.prevStop === at && v.stop !== at) {
 		const pat = vehicleServes(v, leg)!;
 		const i = pat.stops.indexOf(at);
 		if (i < 0 || pat.stops[i + 1] !== v.stop) return false;
-		// Feeds from before departures were noted (and timetable boats) keep the old leniency.
-		return v.leftAt === undefined || readyAt === undefined || readyAt <= v.leftAt;
+		// Feeds from before departures were noted (and timetable boats) keep the old leniency. A train held for the
+		// cargo (`holdMs`: priority on a railroad or boat) waits that much longer for it.
+		return v.leftAt === undefined || readyAt === undefined || readyAt - holdMs <= v.leftAt;
 	}
 	return false;
+}
+
+/**
+ * Second balance: does economy freight pass this train up as too full? Where its cars say how full, above
+ * ECONOMY_CROWD.pct; where they don't, a fixed draw per train and station (the same on the server and in the
+ * app) passes up about half the trains at rush and a few off-peak (economySkips). Railroads and boats never: economy
+ * has their cut-off instead.
+ */
+export function passesUp(v: VehicleView, leg: Leg, at: string, now: number): boolean {
+	if (!classRates() || isTimedLeg(leg)) return false;
+	const pct = crowdPct(v);
+	if (pct !== null) return pct > ECONOMY_CROWD.pct;
+	return roll(`economy|${v.id}|${v.tripId ?? ''}|${at}`) < economySkips(leg, now);
 }
 
 /** A train missing from the feed this long, after it was watched going, has really gone (not a dropped update or two). */
@@ -317,7 +394,8 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	lot.leg++;
 	lot.state = 'handling';
 	let handling = changeMinutes(s, sh, lot.at);
-	if (sh.service === 'economy') handling += ECONOMY_WAIT; // waits its turn at the freight door
+	// Economy waits its turn at the freight door (and must make a railroad's or boat's cut-off).
+	handling += doorMinutes(lot.legs[lot.leg], sh.service);
 	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
 	lot.readyAt = when + handling * 60_000;
 	// Fragile goods may crack at a change onto another train or the replacement buses (a cart is gentle). The
@@ -373,8 +451,8 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	sh.deliveredAt = when;
 	sh.onTime = onTime;
 	s.cash += pay;
-	// Priority loading's guarantee: late, and its surcharge comes back.
-	const refund = !onTime && sh.guarantee ? sh.guarantee : 0;
+	// Priority loading's guarantee: late, and its surcharge comes back (under the second balance, only for fresh trouble).
+	const refund = priorityBack(sh, onTime);
 	s.cash += refund;
 	for (const r of routes) {
 		if (r === WALK) continue;
@@ -428,7 +506,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
  * freight door; heavy freight loaded by the hoist where the elevator is out takes the hoist's minutes.
  */
 function firstHandling(s: GameState, c: Contract, option: RouteOption, now: number, alerts: AlertView[]): { state: 'waiting' | 'handling'; readyAt: number } {
-	let minutes = option.service === 'economy' ? ECONOMY_WAIT : 0;
+	let minutes = doorMinutes(option.legs[0], option.service);
 	if (c.kind === 'heavy' && s.upgrades.hoist > 0 && !hasBranch(s, c.from) && elevatorOut(c.from, alerts)) minutes += hoistMinutes(s.upgrades.hoist);
 	return minutes > 0 ? { state: 'handling', readyAt: now + minutes * 60_000 } : { state: 'waiting', readyAt: now };
 }
@@ -440,6 +518,8 @@ function firstHandling(s: GameState, c: Contract, option: RouteOption, now: numb
  * young company isn't late by design.
  */
 export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>): number {
+	// Under the second balance the deadline is the client's, set when posted: quicker porters are the company's own edge.
+	if (classRates()) return 0;
 	const quicker = BASE_HANDLING - handlingMinutes(s.upgrades.porters);
 	const changes = Math.max(0, option.legs.filter((l) => l.routeId !== WALK).length - 1);
 	return changes * (quicker > 0 ? quicker * PORTER_SHARE.share : quicker);
@@ -452,11 +532,53 @@ export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>): nu
  */
 export function windowFor(s: GameState, c: Contract, option: Pick<RouteOption, 'legs'>, conds: Condition[]): number {
 	const m = combine(conds);
+	if (classRates()) {
+		// The posted deadline, the same for everyone; cold storage and a trusting client widen only its spare over
+		// the reference company's middle time (WINDOW_Q). Snow lengthens the whole.
+		const ref = Math.min(c.refMin ?? c.bestMin, c.windowMin);
+		let spare = c.windowMin - ref;
+		if (c.kind === 'perishables' || c.kind === 'vip') spare *= 1 + WINDOW_Q.coldSpare * s.upgrades.cold;
+		if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) spare *= WINDOW_Q.trustSpare;
+		return (ref + spare) * m.windowMul;
+	}
 	let window = c.windowMin * m.windowMul;
 	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * s.upgrades.cold;
 	if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) window *= 1.1;
 	return window - porterShare(s, option);
 }
+
+/**
+ * Second balance: a job's deadline as posted, the same for every company: the quantile (WINDOW_Q) of its
+ * door-to-door minutes for the reference company (porters at level 2, standard service), by the timetable and
+ * the lines' published records only (never the measured histograms the app may have loaded), with the cargo
+ * turning up at any moment over `spreadMin` minutes from `at` and a load that may need more than one train.
+ * Also the reference's middle time, which cold storage and trust widen the spare over. Seeded by the job.
+ */
+export function postedWindow(
+	legs: Leg[],
+	c: Pick<Contract, 'id' | 'kind' | 'crates' | 'open' | 'consignment'>,
+	at: number,
+	spreadMin: number,
+	zone?: string
+): { windowMin: number; refMin: number } {
+	const tight = !!c.open || WINDOW_Q.tightKinds.includes(c.kind);
+	const generous = !!c.consignment || WINDOW_Q.generousKinds.includes(c.kind);
+	const q = tight ? WINDOW_Q.tight : generous ? WINDOW_Q.generous : WINDOW_Q.normal;
+	const ref = { upgrades: { ...NO_UPGRADES, porters: WINDOW_Q.porters }, charterLine: null };
+	const crowd = combine(conditions(at, [], zone)).capacityMul;
+	const xs = tripSamples(
+		{ legs },
+		{ at, handling: handlingMinutes(WINDOW_Q.porters), service: 'standard', crates: c.crates, space: (l) => trainSpace(ref, l, 'standard', crowd), measured: false, spread: spreadMin, samples: 240 },
+		hash(`deadline|${c.id}`)
+	);
+	// The published records run tighter than the lines really do (the measured histograms spread wider), so the
+	// spare over the middle time is stretched to land near the quantile on the trains as they run.
+	const mid = quantile(xs, 0.5);
+	return { windowMin: Math.round(mid + (quantile(xs, q) - mid) * WINDOW_Q.stretch), refMin: Math.round(mid) };
+}
+
+/** Kinds whose deadlines are tight or generous under the second balance, by name. */
+export const deadlineKind = (k: CargoKind) => (WINDOW_Q.tightKinds.includes(k) ? 'tight' : WINDOW_Q.generousKinds.includes(k) ? 'generous' : 'normal');
 
 // The company's own quickest time for a run, per graph (what the company can ride): planned once each.
 const bestCache = new WeakMap<Graph, Map<string, number | null>>();
@@ -487,7 +609,8 @@ export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 	}
 	if (best === null || best >= c.bestMin - 1) return c;
 	const saved = c.bestMin - best;
-	return { ...c, bestMin: best, windowMin: Math.max(best + 3, Math.round(c.windowMin - saved * CARGO[c.kind].window)) };
+	// Under the second balance the deadline stays as posted: a quicker way is the company's own edge.
+	return { ...c, bestMin: best, windowMin: classRates() ? c.windowMin : Math.max(best + 3, Math.round(c.windowMin - saved * CARGO[c.kind].window)) };
 }
 
 export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
@@ -502,6 +625,8 @@ export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: Rou
 		acceptedAt: ctx.now,
 		tariff,
 		...(option.service === 'priority' && option.surcharge ? { guarantee: Math.min(tariff, option.surcharge) } : {}),
+		// Second balance: the alerts already on its way, so only trouble that begins later brings priority's surcharge back.
+		...(option.service === 'priority' && option.surcharge && classRates() ? { known: alertsOnWay(option.legs, alerts, c.kind === 'heavy') } : {}),
 		window: Math.round(window),
 		payMul: payMulFor(c, conds),
 		service: option.service ?? 'standard',
@@ -596,7 +721,11 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 			if (!legs) legs = cartAround(s, ctx, lot.at, target, new Set(), new Set([...nh, lot.at]), onward);
 		}
 		if (!legs) continue;
-		extra += Math.round(tariffFor(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters }) * 0.5);
+		const charter = { charterLine: s.charterLine, charterLevel: s.upgrades.charters };
+		// Half the new legs' tariff: under the second balance, half their class rate for the job.
+		extra += classRates()
+			? Math.round(CLASS_RATE.reroute * classTariff(ctx.net, legs, { ...charter, value: jobValue(sh.contract), km: sh.contract.km, at: ctx.now }))
+			: Math.round(tariffFor(ctx.net, legs, charter) * 0.5);
 		lot.legs = legs;
 		lot.leg = 0;
 		changed++;
@@ -699,12 +828,15 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				// How full this train is, from its own cars where they report (or, in New York, the MTA's measured
 				// ridership for the hour); only a train that says nothing gets the rush-hour rule of thumb.
 				const space = (x: VehicleView) => trainSpace(s, leg, sh.service, crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul);
+				// Second balance: a railroad or boat waits a few minutes for priority freight.
+				const hold = priority && classRates() && isTimedLeg(leg) ? PRIORITY_HOLD * 60_000 : 0;
 				const v = vehicles.find((x) => {
-					if (!boardable(x, leg, lot.at, lot.readyAt)) return false;
+					if (!boardable(x, leg, lot.at, lot.readyAt, hold)) return false;
 					if (!priority && rulesOn && s.rules.crowdLimit !== null) {
 						const p = crowdPct(x);
 						if (p !== null && p > s.rules.crowdLimit) return false;
 					}
+					if (sh.service === 'economy' && passesUp(x, leg, lot.at, ctx.now)) return false;
 					return (loaded.get(x.id) ?? 0) < space(x);
 				});
 				if (!v) continue;
@@ -795,7 +927,6 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 			// No mail while its first line is shut for the night, by the timetable (New York's subway never is).
 			const open = serviceNow(legs[0], at);
 			if (open ? !open.open : !ctx.city.allNight && bostonClock(at, ctx.city.timezone).hour >= 1 && bostonClock(at, ctx.city.timezone).hour < 6) continue;
-			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts, at });
 			// The run's window from the timetable of its hour, on the changes the windows assume, like every job's.
 			const best = estimateMinutes(legs, BASE_HANDLING, at);
 			const run = ++m.runs;
@@ -813,6 +944,9 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 				rate: m.rate,
 				client: 'post'
 			};
+			// Second balance: the run's deadline as any job's is posted (from when it leaves), and its class rate.
+			if (classRates()) Object.assign(c, postedWindow(legs, c, at, 0, ctx.city.timezone));
+			const opt = makeOption(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters, alerts, at, value: jobValue(c), km: c.km });
 			s.cash -= opt.tariff;
 			const id = startShipment(s, { ...ctx, now: at }, c, opt, opt.tariff, []);
 			log(s, ctx, 'mail-run', `Mail run ${run} leaves ${name(ctx, m.from)} for ${name(ctx, m.to)}.`, id);

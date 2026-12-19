@@ -1,13 +1,13 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
-import { WALK, estimateMinutes, lastTrains, legTiming, rideFor, serviceNow } from '../routing.ts';
+import { type Leg, WALK, boardTiming, doorMinutes, estimateMinutes, lastTrains, rideFor, serviceNow } from '../routing.ts';
 import { lastTrainsMinute, NIGHT_END, activeMinutes, bostonMinute, clockWords, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
 import { cap, log, name, routeName } from './text.ts';
-import { ECONOMY_WAIT, etaSpread, handlingMinutes } from './tuning.ts';
+import { etaSpread, handlingMinutes } from './tuning.ts';
 import type { AlertView, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 
 // ---------- on track or not ----------
@@ -47,7 +47,9 @@ export function projection(
 	vehicles: Record<string, VehicleView> = {},
 	predicted: Record<string, number> = {}
 ): Projection {
-	const handling = changeMinutes(s, sh) + (sh.service === 'economy' ? ECONOMY_WAIT : 0);
+	const change = changeMinutes(s, sh);
+	// At a change before a leg: the porters' time and, for economy, its turn at the door (and any cut-off).
+	const handling = (l: Leg) => change + doorMinutes(l, sh.service);
 	let eta = 0;
 	let live = false;
 	// Cargo aboard a train with changes still to make: the rest of its way, from when it can board the next.
@@ -82,18 +84,18 @@ export function projection(
 					m += Math.min(byPlace + hop, Math.max(byPlace - hop, left));
 				} else m += left;
 			}
-			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling) * 60_000, lot: lot.id, from: lot.leg + 1 });
+			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling(legs[1])) * 60_000, lot: lot.id, from: lot.leg + 1 });
 		} else {
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 			// On the platform since it was ready: the rest of the wait for its train, not a fresh one every tick.
 			const waited = onFoot ? Math.max(0, (now - (lot.boardedAt ?? now)) / 60_000) : lot.state === 'waiting' ? Math.max(0, (now - lot.readyAt) / 60_000) : 0;
-			const t = legTiming(cur, now + m * 60_000, waited);
+			const t = boardTiming(cur, now + m * 60_000, sh.service, waited);
 			m += t.wait + t.ride;
 		}
 		// The rest by the timetable of the hour each leg starts (a railroad's by its next train).
 		for (const l of legs.slice(1)) {
-			m += handling;
-			const t = legTiming(l, now + m * 60_000);
+			m += handling(l);
+			const t = boardTiming(l, now + m * 60_000, sh.service);
 			m += t.wait + t.ride;
 		}
 		eta = Math.max(eta, m);
@@ -140,7 +142,7 @@ export function projection(
 		// a train that still has to change (its next line may stop before it gets there).
 		let worst: number | undefined;
 		const check = (legs: Lot['legs'], at: number, lot: string, from: number) => {
-			const call = lastTrains(legs, handling, at);
+			const call = lastTrains(legs, change, at, sh.service, false);
 			if (call && call.minutesLeft < (worst ?? Infinity)) {
 				worst = call.minutesLeft;
 				endAt = call.lastAt;
