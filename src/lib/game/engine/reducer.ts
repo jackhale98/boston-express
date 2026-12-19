@@ -88,7 +88,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'reroute': {
 			const sh = s.shipments.find((x) => x.id === ev.shipmentId);
 			if (!sh || sh.status !== 'active') break;
-			if (!reroute(s, ctx, sh, new Set(ev.avoidRoutes), new Set())) throw new GameError('No other way round right now. Wait it out.');
+			// Held up: any way that gets it moving. Only running late: a quicker way, or none.
+			if (!reroute(s, ctx, sh, new Set(ev.avoidRoutes), new Set(), false, !sh.stranded))
+				throw new GameError(sh.stranded ? 'No other way round right now. Wait it out.' : 'No quicker way from here: it’s best left on the way it’s going.');
 			break;
 		}
 		case 'buy': {

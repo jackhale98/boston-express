@@ -7,7 +7,7 @@
 	import { cargoTitle } from '../engine/messenger';
 	import { WALK } from '../routing';
 	import { game } from '../store.svelte';
-	import { activeMinutes, CARGO, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, CARGO, projection, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 
@@ -33,13 +33,18 @@
 	let rerouteNote = $state('');
 	// The price of another way, worked out before the player commits: half the new route's tariff.
 	const canReroute = $derived(!!sh.stranded || (p?.status === 'late' && sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
-	const reroutePrice = $derived.by(() => {
+	// And for cargo only running late, how much sooner the other way gets there: none quicker, no button.
+	const rerouteOffer = $derived.by(() => {
 		if (!canReroute) return null;
 		void live.vehicles;
 		const after = game.preview({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes });
-		const now = after?.shipments.find((x) => x.id === sh.id);
-		return now ? Math.max(0, now.tariff - sh.tariff) : null;
+		const then = after?.shipments.find((x) => x.id === sh.id);
+		if (!after || !then) return null;
+		const was = p?.spareMin;
+		const will = projection(after, then, Date.now(), live.vehicles).spareMin;
+		return { price: Math.max(0, then.tariff - sh.tariff), saves: was === undefined ? 0 : Math.round(will - was) };
 	});
+	const reroutePrice = $derived(rerouteOffer?.price ?? null);
 	// A messenger job: the player's own check-ins move it (engine/messenger.ts).
 	const carryAt = $derived(sh.carry ? (sh.carry.stage === 'pickup' ? sh.contract.from : sh.contract.to) : null);
 	const carryLeft = $derived.by(() => {
@@ -211,8 +216,8 @@
 	{#if sh.stranded}
 		<p class="held">{sh.stranded}</p>
 		<button class="btn small" onclick={tryReroute}>Reroute around it{#if reroutePrice !== null} for ${reroutePrice}{/if}</button>
-	{:else if p?.status === 'late' && sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')}
-		<button class="btn small" onclick={tryReroute}>Try another way{#if reroutePrice !== null} for ${reroutePrice}{/if}</button>
+	{:else if p?.status === 'late' && rerouteOffer && rerouteOffer.saves > 0}
+		<button class="btn small" onclick={tryReroute}>Another way, about {rerouteOffer.saves} min sooner, for ${rerouteOffer.price}</button>
 	{/if}
 	{#if rerouteNote}<p class="reroute-note" role="status">{rerouteNote}</p>{/if}
 </article>

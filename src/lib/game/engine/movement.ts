@@ -367,27 +367,47 @@ function cartAround(
 	return best?.legs ?? null;
 }
 
-export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<string>, noHandling: Set<string>, auto = false): boolean {
+/**
+ * Another way for the cargo still waiting to leave. Cargo held up (`quicker` false: a line down, a station
+ * closed) takes whatever way gets it moving, by porter's cart from a station nearby if need be. Cargo that's
+ * only running late (`quicker` true) takes a new way only if it gets there at least two minutes sooner than
+ * the way it's on, and never by cart from another station: a detour is no help to cargo that can still go.
+ */
+export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<string>, noHandling: Set<string>, auto = false, quicker = false): boolean {
 	let extra = 0;
 	let changed = 0;
+	const handling = handlingMinutes(s.upgrades.porters);
 	for (const lot of sh.lots) {
 		if (lot.state !== 'waiting' && lot.state !== 'handling') continue;
 		const target = sh.contract.via && !lot.legs.slice(0, lot.leg).some((l) => l.to === sh.contract.via) && lot.at !== sh.contract.via ? sh.contract.via : sh.contract.to;
 		const nh = new Set(noHandling);
 		nh.delete(lot.at);
 		const g = graphFor(s, ctx);
-		const opts = { avoidRoutes, noHandling: nh, handlingMinutes: handlingMinutes(s.upgrades.porters) };
+		const opts = { avoidRoutes, noHandling: nh, handlingMinutes: handling };
 		const onward = (legs: Leg[] | null) => {
 			if (!legs || target === sh.contract.to) return legs;
 			const rest = plan(ctx.net, g, target, sh.contract.to, opts);
 			return rest ? [...legs, ...rest] : null;
 		};
-		let legs = onward(plan(ctx.net, g, lot.at, target, opts));
-		// Nothing from here (a closed station, or the only line through it down): porters cart the crates to a
-		// station nearby and it goes on from there. First keeping off the troubled lines, then, if that finds
-		// nothing, on any line but from another station, which is what a closed station needs.
-		if (!legs) legs = cartAround(s, ctx, lot.at, target, avoidRoutes, nh, onward);
-		if (!legs) legs = cartAround(s, ctx, lot.at, target, new Set(), new Set([...nh, lot.at]), onward);
+		let legs: Leg[] | null;
+		if (quicker) {
+			const from = lot.state === 'handling' ? Math.max(ctx.now, lot.readyAt) : ctx.now;
+			const minutes = (x: Leg[]) => estimateMinutes(x, handling, from);
+			const now = minutes(lot.legs.slice(lot.leg));
+			// Off the lines it's on, or on any line: whichever is quickest, if it beats the way it's on.
+			const ways = [plan(ctx.net, g, lot.at, target, opts), plan(ctx.net, g, lot.at, target, { ...opts, avoidRoutes: new Set() })]
+				.map(onward)
+				.filter((x): x is Leg[] => !!x && minutes(x) <= now - 2)
+				.sort((a, b) => minutes(a) - minutes(b));
+			legs = ways[0] ?? null;
+		} else {
+			legs = onward(plan(ctx.net, g, lot.at, target, opts));
+			// Nothing from here (a closed station, or the only line through it down): porters cart the crates to a
+			// station nearby and it goes on from there. First keeping off the troubled lines, then, if that finds
+			// nothing, on any line but from another station, which is what a closed station needs.
+			if (!legs) legs = cartAround(s, ctx, lot.at, target, avoidRoutes, nh, onward);
+			if (!legs) legs = cartAround(s, ctx, lot.at, target, new Set(), new Set([...nh, lot.at]), onward);
+		}
 		if (!legs) continue;
 		extra += Math.round(tariffFor(ctx.net, legs, { charterLine: s.charterLine, charterLevel: s.upgrades.charters }) * 0.5);
 		lot.legs = legs;

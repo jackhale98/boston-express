@@ -257,6 +257,18 @@ describe('priority loading', () => {
 	});
 });
 
+describe('another way', () => {
+	it('is only taken for cargo running late if it gets there sooner, and never as a detour by cart', () => {
+		const s = take(company(), job('parcels'));
+		const sh = s.shipments[0];
+		const lines = [...new Set(sh.lots[0].legs.map((l) => l.routeId))];
+		const cash = s.cash;
+		// The way it's on is already the quickest: no other way, no charge.
+		expect(() => settle(s, { type: 'reroute', shipmentId: sh.id, avoidRoutes: lines }, ctx())).toThrow(/No quicker way/);
+		expect(s.cash).toBe(cash);
+	});
+});
+
 describe('weather and the hour', () => {
 	it('rush hour pays 15% more and fits a quarter less aboard', () => {
 		const rush = Date.parse('2026-12-17T13:00:00Z'); // 8 am Thursday
