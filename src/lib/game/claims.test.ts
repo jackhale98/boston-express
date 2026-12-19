@@ -22,7 +22,7 @@ import {
 	type VehicleView
 } from './engine';
 import { hoistMinutes, payFloor, PRIORITY_MIN, PRIORITY_SHARE, refundShare } from './engine/tuning';
-import { maybeComplete } from './engine/movement';
+import { forCompany, maybeComplete } from './engine/movement';
 import { tierIndex, trustBonus } from './meta';
 import { buildGraph } from './routing';
 
@@ -264,6 +264,19 @@ describe('priority loading', () => {
 			maybeComplete(s, ctx(), sh);
 			expect(s.cash - cash - sh.payout!).toBe(late ? sh.guarantee : 0);
 		}
+	});
+});
+
+describe('a job as the company sees it', () => {
+	it('goes by the company\'s own quickest way where that beats the board\'s: window and pay shrink, never grow', () => {
+		const slow = job('parcels', { bestMin: 200, windowMin: 230 });
+		const seen = forCompany(company(), ctx(), slow);
+		expect(seen.bestMin).toBeLessThan(200);
+		expect(seen.windowMin).toBeLessThan(230);
+		expect(seen.windowMin).toBeGreaterThan(seen.bestMin);
+		expect(basePay(seen)).toBeLessThan(basePay(slow));
+		const quick = job('parcels', { bestMin: 2, windowMin: 6 });
+		expect(forCompany(company(), ctx(), quick)).toBe(quick);
 	});
 });
 

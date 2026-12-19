@@ -5,7 +5,7 @@ import { type CargoKind, modesFor, tierIn } from '../meta.ts';
 import { bandAt, BANDS, headway, routeSchedule } from '../../schedule.ts';
 import { CAPACITY_MUL, PRIORITY_HANDLING, type Leg, type PlanOptions, type RouteOption, type Service, WAIT, WALK, lastTrains, legRouteIds, legTiming, serviceNow, waitFor, type Weather, choose, estimateMinutes, makeOption, options, passageBetween, plan, relayLegs } from '../routing.ts';
 import { lastCall } from './clock.ts';
-import { changeMinutes, graphFor, weatherOf } from './movement.ts';
+import { changeMinutes, forCompany, graphFor, weatherOf } from './movement.ts';
 import { capacity, handlingMinutes, PRIORITY_LOAD } from './tuning.ts';
 import { basePay } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
@@ -141,7 +141,7 @@ export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: 
 }
 
 /** A job's full pay before the company's own bonuses: what priority loading is priced by. */
-export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(c, ctx.city, Math.max(0, tierIn(s, ctx.city)));
+export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(forCompany(s, ctx, c), ctx.city, Math.max(0, tierIn(s, ctx.city)));
 
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */
 const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE']);

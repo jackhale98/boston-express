@@ -17,6 +17,7 @@ import {
 	migrate,
 	newGame,
 	optionsForContract,
+	forCompany,
 	disruptionAllowance,
 	type Allowance,
 	quickTrip,
@@ -269,6 +270,12 @@ class Game {
 		const c = this.ctx();
 		if (!c || !this.state) return null;
 		return noRoute(this.state, c, contract, live.alerts);
+	}
+
+	/** A job as this company sees it: by its own quickest way, if quicker than the board's (engine forCompany). */
+	forCompany(c: Contract): Contract {
+		const x = this.ctx();
+		return x && this.state ? forCompany(this.state, x, c) : c;
 	}
 
 	rerouteOptions(from: string, to: string, avoid: string[]): RouteOption[] {

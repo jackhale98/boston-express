@@ -139,7 +139,8 @@
 			/* storage blocked */
 		}
 	});
-	const payOf = (c: Contract) => Math.round(basePay(c, city, tier) * 1.2 * (1 + trustBonus(c.client ? (s?.clients[c.client]?.trust ?? 0) : 0)));
+	// By the company's own quickest way where that beats the board's (engine forCompany): pay and window both.
+	const payOf = (c: Contract) => Math.round(basePay(game.forCompany(c), city, tier) * 1.2 * (1 + trustBonus(c.client ? (s?.clients[c.client]?.trust ?? 0) : 0)));
 	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch || c.consignment);
 	// The lines each job would most likely ride, for the row's coloured dashes: planned once per job.
 	const linesMemo = new Map<string, string[]>();
@@ -443,8 +444,8 @@
 	});
 	/** The window a job gets if taken now on this way (before allowances): the same sum the engine makes. */
 	function windowOn(c: Contract, o: Way | undefined): number {
-		if (!s || !o) return c.windowMin;
-		return windowFor(s, c, o, conds);
+		if (!s || !o) return game.forCompany(c).windowMin;
+		return windowFor(s, game.forCompany(c), o, conds);
 	}
 	/** The chance in words, for a way on a job's card (worked out once per way and window). */
 	const misses = new Map<string, ReturnType<typeof chanceWords>>();

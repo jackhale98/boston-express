@@ -83,7 +83,7 @@ describe('trips timed by the real timetable', () => {
 		const graph = buildGraph(net);
 		const sunday = Date.parse('2026-12-20T12:00:00-05:00');
 		const ctx = { city: BOSTON, net, graph, now: sunday };
-		const job: Contract = { id: 'd#1', day: '2026-12-20', kind: 'parcels', goods: 'parcels', crates: 4, from: 'a1', to: 'a5', km: 3, bestMin: 20, windowMin: 30, rate: 1.6 };
+		const job: Contract = { id: 'd#1', day: '2026-12-20', kind: 'parcels', goods: 'parcels', crates: 4, from: 'a1', to: 'a5', km: 3, bestMin: 5, windowMin: 30, rate: 1.6 };
 		const g0 = { ...newGame(sunday), cash: 500 };
 		const opt = routeOptionsFor(g0, ctx, 'a1', 'a5').find((o) => o.service === 'standard')!;
 		const s = settle(g0, { type: 'accept', contract: job, option: opt }, ctx);

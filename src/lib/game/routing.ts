@@ -604,7 +604,9 @@ export const TARIFF = {
 	perKm: { subway: 1.5, light: 0.85, commuter: 1.0, ferry: 0.4, bus: 0.5, walk: 0 } as Record<Mode, number>,
 	boarding: { subway: 1, light: 0.5, commuter: 9, ferry: 3, bus: 0.5, walk: 3 } as Record<Mode, number>,
 	/** A small fee per change of train: the porters' time, not the main cost. */
-	transfer: 1
+	transfer: 1,
+	/** Everything above, times this: set so shipping is a real share of what a job pays (about a sixth). */
+	scale: Number(globalThis.process?.env?.TARIFF_SCALE ?? 2)
 };
 const legKm = (net: Network, l: Leg) => {
 	let km = 0;
@@ -628,7 +630,7 @@ export function tariffFor(net: Network, legs: Leg[], o: TariffOptions = {}): num
 		t += leg;
 	}
 	t += TARIFF.transfer * Math.max(0, legs.length - 1);
-	return Math.max(1, Math.round(t));
+	return Math.max(1, Math.round(t * TARIFF.scale));
 }
 
 /** Door to door: waits, rides and handling at each change, by the timetable at a moment (weekday midday if none). */
@@ -775,9 +777,8 @@ export function tradeoffWords(o: RouteOption, all: RouteOption[], windowMin: num
 		if (o === cheapest && o !== fastest && fastest.tariff > o.tariff) parts.push(`saves $${fastest.tariff - o.tariff}`);
 	}
 	const spare = Math.round(windowMin - o.minutes);
+	// The chance of missing full pay, measured, follows on the card: no rule of thumb here to contradict it.
 	if (spare < 0) parts.push('too slow for full pay');
-	// Under about six minutes in hand, an ordinary hold-up is enough to miss (the simulator's record).
-	else if (spare < Math.max(6, windowMin * 0.12) || o.risk >= 0.3) parts.push('may miss full pay');
 	else if (spare >= windowMin * (1 - EARLY.within)) parts.push(`about ${spare} min to spare, early enough for the bonus`);
 	else parts.push(`about ${spare} min to spare`);
 	const s = parts.join(', ');

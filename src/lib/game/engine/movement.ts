@@ -303,7 +303,40 @@ export function windowFor(s: GameState, c: Contract, option: Pick<RouteOption, '
 	return window - porterShare(s, option);
 }
 
-export function startShipment(s: GameState, ctx: Ctx, c: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
+// The company's own quickest time for a run, per graph (what the company can ride): planned once each.
+const bestCache = new WeakMap<Graph, Map<string, number | null>>();
+
+/**
+ * A job as this company sees it. The board's time for a job is the quickest by the trains everyone has; a
+ * company with buses, carts or boats may have a much quicker way, and then the job's time is that, with the
+ * window shrunk by the time saved and the pay going by it too. Never more than the board's own figures.
+ */
+export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
+	if (c.kind === 'mail' || c.carry) return c;
+	const g = graphFor(s, ctx);
+	let m = bestCache.get(g);
+	if (!m) bestCache.set(g, (m = new Map()));
+	const k = `${c.from}|${c.via ?? ''}|${c.to}`;
+	let best = m.get(k);
+	if (best === undefined) {
+		const legs = c.via
+			? (() => {
+					const a = plan(ctx.net, g, c.from, c.via!, {});
+					const b = plan(ctx.net, g, c.via!, c.to, {});
+					return a && b ? [...a, ...b] : null;
+				})()
+			: plan(ctx.net, g, c.from, c.to, {});
+		best = legs ? estimateMinutes(legs, BASE_HANDLING) : null;
+		if (m.size > 2000) m.clear();
+		m.set(k, best);
+	}
+	if (best === null || best >= c.bestMin - 1) return c;
+	const saved = c.bestMin - best;
+	return { ...c, bestMin: best, windowMin: Math.max(best + 3, Math.round(c.windowMin - saved * CARGO[c.kind].window)) };
+}
+
+export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
+	const c = forCompany(s, ctx, job);
 	const m = combine(conds);
 	const window = windowFor(s, c, option, conds);
 	const id = `S${++s.seq}`;
