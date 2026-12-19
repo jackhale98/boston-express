@@ -177,9 +177,15 @@ function draw(row: number[], edges: number[], r: () => number, bias?: (mid: numb
 	return lo(i) + r() * (hi(i) - lo(i));
 }
 
-/** Where nothing is measured yet: the published share of trips that run well, the rest running a quarter to a half over. */
-function fallbackRun(routeId: string, r: () => number): number {
-	return r() < reliability(routeId) ? 0.95 + r() * 0.12 : 1.15 + r() * 0.4;
+/**
+ * Where nothing is measured yet: the published share of trips that run well, the rest running a quarter to a half
+ * over. The ride it scales already runs at the line's measured pace, so the draw is taken about that, not on top of
+ * it: divided by its own mean (1.04 to 1.10 by the line's record), it is 1 on average and keeps its slow tail.
+ */
+export function fallbackRun(routeId: string, r: () => number): number {
+	const ok = reliability(routeId);
+	const x = r() < ok ? 0.95 + r() * 0.12 : 1.15 + r() * 0.4;
+	return x / (ok * (0.95 + 0.06) + (1 - ok) * (1.15 + 0.2));
 }
 
 /** Minutes between the trains that can carry a leg at a moment, all of them together; null if not in the timetable. */

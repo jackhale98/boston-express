@@ -38,14 +38,17 @@ describe('route tags', () => {
 
 	it('names the safest way by the job card’s gauge, not the planner’s rough risk', () => {
 		const s = company();
-		const c = job(4, 75);
+		const c = job(4, 70);
 		const opts = optionsForContract(s, ctx, c);
 		const g = gauge(s, c, opts);
 		const best = Math.min(...g);
 		expect(tagged(opts, 'safest').length).toBeGreaterThan(0);
 		opts.forEach((o, i) => expect(o.label.toLowerCase().includes('safest')).toBe(g[i] === best));
-		// Here the two disagree: the lowest rough risk is not the lowest chance of missing full pay.
-		const lowRisk = opts.reduce((a, b) => (b.risk < a.risk ? b : a));
+		// Here the two disagree: the streetcar's rough risk is lower than the Commuter Rail's, but it is the likelier
+		// to miss full pay, and it isn't named safest.
+		const std = opts.filter((o) => o.service === 'standard');
+		const lowRisk = std.reduce((a, b) => (b.risk < a.risk ? b : a));
+		expect(lowRisk.legs[0].routeId).toBe('E');
 		expect(lowRisk.label.toLowerCase()).not.toContain('safest');
 	});
 
