@@ -1,9 +1,10 @@
 // The game's music: "The Express Office Two-Step", in three versions of the same 124.8-second loop (see
 // docs/music-source/README.md). Each screen has its version; changing screens starts the new one at the same
-// point in the loop and crossfades, so the tune carries on. Off in Settings, silent with the phone's ringer
+// point in the loop and crossfades, so the tune carries on. Off until the player turns it on in Settings (a
+// phone on a train shouldn't start playing, or spend data on music, unasked), silent with the phone's ringer
 // switch (an "ambient" audio session), and stopped whenever the app is out of sight.
 //
-// The files are fetched only when first played and kept by the service worker; decoded, each takes about
+// Nothing is downloaded while it's off. The files are fetched only when first played and kept by the service worker; decoded, each takes about
 // 44 MB of memory, so versions not heard for a couple of minutes are let go.
 
 /** Raised whenever the music files are re-recorded (here and in the service worker's cache name). */
@@ -15,9 +16,10 @@ const FADE = 1.5;
 const LEVEL = 0.3;
 const FORGET_MS = 120_000;
 
+/** Only a player who chose the music hears it: never having chosen counts as off. */
 export function musicOn(): boolean {
 	try {
-		return localStorage.getItem(MUSIC_KEY) !== 'off';
+		return localStorage.getItem(MUSIC_KEY) === 'on';
 	} catch {
 		return false;
 	}
