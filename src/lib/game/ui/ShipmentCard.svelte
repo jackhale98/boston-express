@@ -7,7 +7,7 @@
 	import { cargoTitle } from '../engine/messenger';
 	import { WALK } from '../routing';
 	import { game } from '../store.svelte';
-	import { activeMinutes, CARGO, projection, SERVICE, trackWords, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, CARGO, projection, SERVICE, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 
@@ -61,25 +61,38 @@
 		void live.updatedAt;
 		if (sh.carry?.stage !== 'riding') return [];
 		const lot = sh.lots[0];
-		const out: { id: string; label: string; routeId: string; text: string; rank: number }[] = [];
+		const out: { id: string; label: string; routeId: string; text: string; rank: number; at?: string }[] = [];
+		const seen = new Set<string>();
+		// Where a train is, as a rider sees it: at a platform, or between two stations.
+		const where = (v: (typeof live.vehicles)[string]) =>
+			v.status === 'STOPPED_AT' || !v.prevStop || v.prevStop === v.stop ? `at ${name(v.stop!)}` : `${name(v.prevStop)} to ${name(v.stop!)}`;
+		const text = (v: (typeof live.vehicles)[string]) => `${net.routes.find((r) => r.id === v.routeId)?.name ?? v.routeId}${v.headsign ? ` to ${v.headsign}` : ''}, ${where(v)}`;
+		const vehicles = Object.values(live.vehicles);
+		// Trains on the planned way, going the right way, from where the job is now on.
 		lot.legs.forEach((leg, j) => {
 			if (j < lot.leg || leg.routeId === WALK) return;
-			for (const v of Object.values(live.vehicles)) {
-				if (v.routeId !== leg.routeId || !v.stop) continue;
+			for (const v of vehicles) {
+				if (!v.stop || seen.has(v.id) || !vehicleServes(v, leg)) continue;
 				const i = leg.stops.indexOf(v.stop);
-				if (i < 0 || i >= leg.stops.length - 1) continue;
-				const line = net.routes.find((r) => r.id === v.routeId)?.name ?? v.routeId;
-				out.push({ id: v.id, label: v.label, routeId: v.routeId, text: `${line} ${v.label} to ${v.headsign || '?'}, at ${name(v.stop)}`, rank: j * 1000 + i });
+				if (i < 0 || (i === leg.stops.length - 1 && v.status === 'STOPPED_AT')) continue;
+				seen.add(v.id);
+				out.push({ id: v.id, label: v.label, routeId: v.routeId, text: text(v), rank: j * 1000 + i });
 			}
 		});
-		return out.sort((a, b) => a.rank - b.rank).slice(0, 8);
+		// Any other train at the station the job is at, or just leaving it: the rider may take their own way.
+		for (const v of vehicles) {
+			if (seen.has(v.id) || !v.stop) continue;
+			const here = v.status === 'STOPPED_AT' ? v.stop === lot.at : v.prevStop === lot.at || v.stop === lot.at;
+			if (here) out.push({ id: v.id, label: v.label, routeId: v.routeId, text: text(v), rank: 500, at: lot.at });
+		}
+		return out.sort((a, b) => a.rank - b.rank).slice(0, 10);
 	});
 	let pickTrain = $state('');
 	let changing = $state(false);
 	function board() {
 		const t = trainsHere.find((x) => x.id === pickTrain);
 		if (!t) return;
-		if (game.dispatch({ type: 'board', shipmentId: sh.id, vehicleId: t.id, label: t.label, routeId: t.routeId })) {
+		if (game.dispatch({ type: 'board', shipmentId: sh.id, vehicleId: t.id, label: t.label, routeId: t.routeId, ...(t.at ? { at: t.at } : {}) })) {
 			changing = false;
 			pickTrain = '';
 		} else checkNote = game.message;
@@ -234,10 +247,14 @@
 	}
 	.pick-train {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 4px;
 	}
 	.pick-train select {
+		width: 100%;
+		min-width: 0;
 		max-width: 100%;
+		text-overflow: ellipsis;
 	}
 	.quit {
 		display: flex;

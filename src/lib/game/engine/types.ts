@@ -333,7 +333,7 @@ export type GameEvent = (
 	/** The player checked in at a station for a messenger job: picking it up, or handing it over. */
 	| { type: 'check-in'; shipmentId: string; station: string }
 	/** The player says which train they are riding with a messenger job. */
-	| { type: 'board'; shipmentId: string; vehicleId: string; label: string; routeId: string }
+	| { type: 'board'; shipmentId: string; vehicleId: string; label: string; routeId: string; at?: string }
 	/** The player gives up a messenger job. */
 	| { type: 'give-up'; shipmentId: string }
 	| { type: 'open-branch'; station: string }

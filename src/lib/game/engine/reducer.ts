@@ -154,7 +154,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			giveUp(s, ctx, ev.shipmentId);
 			break;
 		case 'board':
-			boardTrain(s, ctx, ev.shipmentId, ev.vehicleId, ev.label, ev.routeId);
+			boardTrain(s, ctx, ev.shipmentId, ev.vehicleId, ev.label, ev.routeId, ev.at);
 			break;
 		case 'open-branch': {
 			const st = ctx.net.stations[ev.station];

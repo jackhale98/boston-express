@@ -3,10 +3,10 @@
 // and check in at the last to deliver. Offers are worked out from the day and the two stations alone, so
 // the server builds the same ones and checks what the app sends against them.
 import type { Network } from '../../network.svelte';
-import { type Graph, estimateMinutes, plan } from '../routing.ts';
+import { type Graph, type Leg, estimateMinutes, plan, relayLegs } from '../routing.ts';
 import { haversineKm } from '../../geo.ts';
 import { GameError } from './errors.ts';
-import { maybeComplete } from './movement.ts';
+import { graphFor, maybeComplete } from './movement.ts';
 import { log, name } from './text.ts';
 import type { CargoKind } from '../meta.ts';
 import type { Contract, Ctx, GameState, Shipment } from './types.ts';
@@ -133,14 +133,21 @@ export function checkIn(s: GameState, ctx: Ctx, shipmentId: string, station: str
 /**
  * The player says which train they are on, so the job can be followed like any other: its position, minutes
  * to go and the spare time. It only steers the estimate; the check-in at the end still delivers. A train on a
- * line further along the planned route moves the job on to that leg (the player has changed trains).
+ * line further along the planned route moves the job on to that leg (the player has changed trains). Any other
+ * train at the station they're at (`at`) is taken as their own way: the rest of the trip is laid from it.
  */
-export function boardTrain(s: GameState, ctx: Ctx, shipmentId: string, vehicleId: string, label: string, routeId: string) {
+export function boardTrain(s: GameState, ctx: Ctx, shipmentId: string, vehicleId: string, label: string, routeId: string, at?: string) {
 	const sh = s.shipments.find((x) => x.id === shipmentId);
 	if (!sh || sh.status !== 'active' || sh.carry?.stage !== 'riding') throw new GameError('Pick it up first.');
 	for (const lot of sh.lots) {
-		const j = lot.legs.findIndex((l, i) => i >= lot.leg && l.routeId === routeId);
-		if (j < 0) throw new GameError('That train isn’t on this job’s route.');
+		let j = lot.legs.findIndex((l, i) => i >= lot.leg && l.routeId === routeId);
+		if (j < 0) {
+			const from = typeof at === 'string' && ctx.net.stations[at] ? at : lot.at;
+			const legs = from === sh.contract.to ? null : wayAboard(s, ctx, from, sh.contract.to, routeId);
+			if (!legs) throw new GameError(`That train doesn’t go toward ${name(ctx, sh.contract.to)}.`);
+			lot.legs = legs;
+			j = 0;
+		}
 		lot.leg = j;
 		lot.at = lot.legs[j].from;
 		lot.state = 'riding';
@@ -148,6 +155,33 @@ export function boardTrain(s: GameState, ctx: Ctx, shipmentId: string, vehicleId
 		lot.vehicleLabel = label.slice(0, 40);
 		lot.boardedAt = ctx.now;
 	}
+}
+
+/**
+ * The quickest way on from a station that starts aboard a train of this route: ridden to whichever of its
+ * stops leaves the shortest trip to the end, then planned on from there.
+ */
+function wayAboard(s: GameState, ctx: Ctx, from: string, to: string, routeId: string): Leg[] | null {
+	const g = graphFor(s, ctx);
+	let best: { legs: Leg[]; m: number } | null = null;
+	const tried = new Set<string>();
+	for (const p of ctx.net.patterns) {
+		if (p.routeId !== routeId) continue;
+		const i = p.stops.indexOf(from);
+		if (i < 0) continue;
+		for (const y of p.stops.slice(i + 1)) {
+			if (tried.has(y)) continue;
+			tried.add(y);
+			const first = relayLegs(ctx.net, g, [{ routeId, from, to: y }]);
+			if (!first) continue;
+			const rest = y === to ? [] : plan(ctx.net, g, y, to);
+			if (!rest) continue;
+			const legs = [...first, ...rest];
+			const m = estimateMinutes(legs, 4);
+			if (!best || m < best.m) best = { legs, m };
+		}
+	}
+	return best?.legs ?? null;
 }
 
 /** The player gives up a messenger job: it goes back to the client, unpaid. */

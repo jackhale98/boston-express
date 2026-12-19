@@ -117,11 +117,25 @@ describe('messenger jobs', () => {
 		const route = s.shipments[0].lots[0].legs[0].routeId;
 		expect(() => settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1', routeId: route }, ctx(T0 + 60_000))).toThrow(/Pick it up/);
 		s = settle(s, { type: 'check-in', shipmentId: id, station: FROM }, ctx(T0 + 2 * 60_000));
-		expect(() => settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1', routeId: 'nowhere' }, ctx(T0 + 3 * 60_000))).toThrow(/isn’t on this job’s route/);
+		expect(() => settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1', routeId: 'nowhere' }, ctx(T0 + 3 * 60_000))).toThrow(/doesn’t go toward/);
 		s = settle(s, { type: 'board', shipmentId: id, vehicleId: 'v1', label: '1234', routeId: route }, ctx(T0 + 3 * 60_000));
 		const lot = s.shipments[0].lots[0];
 		expect(lot.vehicleId).toBe('v1');
 		expect(lot.vehicleLabel).toBe('1234');
 		expect(s.shipments[0].status).toBe('active');
+	});
+
+	it('take another train at the station as the rider’s own way, and lay the rest from it', () => {
+		let { s } = take(company());
+		const id = s.shipments[0].id;
+		s = settle(s, { type: 'check-in', shipmentId: id, station: FROM }, ctx(T0 + 2 * 60_000));
+		const planned = s.shipments[0].lots[0].legs.map((l) => l.routeId);
+		const other = ['nyc:1', 'nyc:2', 'nyc:3'].find((r) => !planned.includes(r))!;
+		s = settle(s, { type: 'board', shipmentId: id, vehicleId: 'v9', label: '9', routeId: other, at: FROM }, ctx(T0 + 3 * 60_000));
+		const lot = s.shipments[0].lots[0];
+		expect(lot.legs[0].routeId).toBe(other);
+		expect(lot.legs[0].from).toBe(FROM);
+		expect(lot.legs[lot.legs.length - 1].to).toBe(TO);
+		expect(lot.vehicleId).toBe('v9');
 	});
 });
