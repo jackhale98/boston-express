@@ -62,6 +62,19 @@ export async function fetchStats(cityId = 'boston'): Promise<unknown> {
 	return res.json();
 }
 
+/** The server no longer knows this device's company (cleared after long disuse): it can put its own copy up again. */
+export class Forgotten extends Error {}
+
+/** Forget this device's credentials, so the next call registers it afresh. */
+export function forgetPlayer() {
+	server.player = null;
+	try {
+		localStorage.removeItem(PLAYER_KEY);
+	} catch {
+		/* private mode */
+	}
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const headers = new Headers(init.headers);
 	if (server.player) headers.set('authorization', `Bearer ${server.player.id}.${server.player.secret}`);
@@ -77,6 +90,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 		} catch {
 			/* not JSON */
 		}
+		if (res.status === 401 && msg === 'Unknown player') throw new Forgotten(msg);
 		throw new Error(res.status >= 500 ? `The Dispatcher couldn’t answer (${res.status}). Try again in a minute.` : msg || `Dispatcher ${res.status}`);
 	}
 	return res.json() as Promise<T>;

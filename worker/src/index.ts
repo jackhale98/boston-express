@@ -3,12 +3,14 @@
 import './shim';
 import type { Env } from './env';
 import { packLive } from '../../src/lib/livewire';
+import { sha256Hex } from './codec';
 
 export { Dispatcher } from './dispatcher';
 
 const LIVE_MAX_AGE_S = 5;
 const liveCache = new Map<string, { body: string; until: number }>(); // per city, per isolate, a few seconds
-const signups = new Map<string, { n: number; reset: number }>(); // per-isolate abuse brake
+/** The most a request may carry: a save is about 150 KB. */
+const MAX_BODY = 1_000_000;
 const redeems = new Map<string, { n: number; reset: number }>();
 
 /** Allow `max` requests per address per hour (per isolate). */
@@ -91,13 +93,18 @@ export default {
 		if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
 		const url = new URL(req.url);
 		const auth = req.headers.get('authorization');
+		// A company's save is about 150 KB; nothing a player sends comes near this.
+		const tooBig = Number(req.headers.get('content-length') ?? 0) > MAX_BODY;
 		const body = async () => {
 			try {
-				return await req.json();
+				const text = await req.text();
+				if (text.length > MAX_BODY) return {};
+				return JSON.parse(text);
 			} catch {
 				return {};
 			}
 		};
+		if (tooBig) return json({ error: 'Too much to send at once' }, 413, h);
 
 		const origin = req.headers.get('origin');
 		const rpc = async (op: Parameters<ReturnType<typeof dispatcher>['handle']>[0]) => {
@@ -137,12 +144,10 @@ export default {
 				case 'GET /push/key':
 					return json({ key: env.VAPID_PUBLIC_KEY ?? '' }, 200, h, { 'cache-control': 'public, max-age=3600' });
 				case 'POST /players': {
-					const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-					const now = Date.now();
-					const s = signups.get(ip);
-					if (s && s.reset > now && s.n >= 10) return json({ error: 'Too many new companies from here; try later' }, 429, h);
-					signups.set(ip, s && s.reset > now ? { n: s.n + 1, reset: s.reset } : { n: 1, reset: now + 3600_000 });
-					const r = await dispatcher(env).handle('players', null);
+					// New companies are counted where there's one count for everyone (the Dispatcher), by a hash of
+					// where they come from, never the address itself.
+					const who = await sha256Hex(`signup|${req.headers.get('cf-connecting-ip') ?? 'unknown'}`);
+					const r = await dispatcher(env).handle('players', null, { who: who.slice(0, 16) });
 					return json(r.json, r.status, h);
 				}
 				case 'GET /save': {

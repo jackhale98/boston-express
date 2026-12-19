@@ -8,7 +8,7 @@ import { updated } from '$app/state';
 import { game } from './game/store.svelte';
 import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
-import { getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Player } from './dispatcher.svelte';
+import { forgetPlayer, Forgotten, getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Player } from './dispatcher.svelte';
 import type { Book } from './book';
 import { PLAYER_EVENTS } from './game/engine/verify.ts';
 
@@ -103,6 +103,20 @@ async function checkRules(theirs: string | undefined) {
 
 let flushPending = false;
 
+/**
+ * The server cleared this company after long disuse: the copy on this device (its waiting actions already in
+ * it) goes up again as a new company, and play carries on.
+ */
+async function putBackUp(): Promise<void> {
+	if (!game.state) return;
+	forgetPlayer();
+	box = { ...box, pending: [] };
+	await saveBox();
+	const r = await putSave(game.state, stamps(), null, book());
+	server.rev = r.rev;
+	sync.error = '';
+}
+
 async function flush() {
 	if (flushing) {
 		flushAgain = true;
@@ -129,6 +143,11 @@ async function flush() {
 		}
 		checkRules(r.rules);
 	} catch (e) {
+		if (e instanceof Forgotten) {
+			await putBackUp().catch((x) => (sync.error = (x as Error).message));
+			flushing = false;
+			return;
+		}
 		sync.error = (e as Error).message;
 		// Offline or the server is busy: try again, waiting longer each time (up to a minute).
 		failures++;
@@ -155,7 +174,8 @@ async function pull() {
 		if (!r.unchanged && r.state && r.rev > server.rev) adopt(r.rev, r.state, r.book);
 		checkRules(r.rules);
 	} catch (e) {
-		sync.error = (e as Error).message;
+		if (e instanceof Forgotten) await putBackUp().catch((x) => (sync.error = (x as Error).message));
+		else sync.error = (e as Error).message;
 	}
 }
 
@@ -197,7 +217,8 @@ export async function startSync(): Promise<void> {
 			checkRules(remote.rules);
 		}
 	} catch (e) {
-		sync.error = (e as Error).message;
+		if (e instanceof Forgotten) await putBackUp().catch((x) => (sync.error = (x as Error).message));
+		else sync.error = (e as Error).message;
 	}
 
 	// A stamp collected here goes up with the next sync, so the other devices see it.

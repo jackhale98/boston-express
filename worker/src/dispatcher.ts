@@ -86,6 +86,13 @@ function blobBytes(v: unknown): Uint8Array {
 	throw new Error('Unexpected blob type');
 }
 
+/** New companies an hour from one place, and in all. */
+const SIGNUPS_PER_PLACE = 10;
+const SIGNUPS_PER_HOUR = 300;
+/** A company tried for under a day is cleared after this long untouched; any without a passkey after IDLE_KEEP_MS. */
+const TRIED_KEEP_MS = 14 * 86_400_000;
+const IDLE_KEEP_MS = 180 * 86_400_000;
+
 export class Dispatcher extends DurableObject<Env> {
 	private net: Network | null = null;
 	private graph: Graph | null = null;
@@ -115,7 +122,8 @@ export class Dispatcher extends DurableObject<Env> {
 	private nycTripsSavedAt = 0;
 	private tripsSavedAt = 0;
 	private sweptDay = '';
-	private swept: { day: string; trips: number } | null = null;
+	private signups = { reset: 0, all: 0, by: new Map<string, number>() };
+	private swept: { day: string; trips: number; companies?: number } | null = null;
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
 	private activeLoaded = false;
@@ -347,10 +355,41 @@ export class Dispatcher extends DurableObject<Env> {
 		this.put('swept', day);
 		try {
 			const r = await this.env.DB.prepare('DELETE FROM trips WHERE service_day < ?').bind(tripsCutoff(now)).run();
-			this.swept = { day, trips: r.meta?.changes ?? 0 };
+			this.swept = { day, trips: r.meta?.changes ?? 0, companies: 0 };
 		} catch (e) {
 			console.warn('trip sweep failed', e);
 		}
+		try {
+			const gone = await this.sweepCompanies(now);
+			if (this.swept) this.swept.companies = gone;
+		} catch (e) {
+			console.warn('company sweep failed', e);
+		}
+	}
+
+	/**
+	 * Companies nobody will come back for: tried for less than a day and left for a fortnight, or left for half
+	 * a year with no passkey to sign in elsewhere. One with a passkey is kept. A device that does come back
+	 * finds itself forgotten and puts its own copy up again as a new company (sync.svelte.ts), so nothing a
+	 * player has is lost.
+	 */
+	private async sweepCompanies(now: number): Promise<number> {
+		const rows = await this.env.DB.prepare(
+			`SELECT id FROM players p WHERE NOT EXISTS (SELECT 1 FROM passkeys k WHERE k.player_id = p.id)
+			   AND ((p.last_seen < ? AND p.last_seen - p.created_at < ?) OR p.last_seen < ?) LIMIT 500`
+		)
+			.bind(now - TRIED_KEEP_MS, 86_400_000, now - IDLE_KEEP_MS)
+			.all<{ id: string }>();
+		const ids = (rows.results ?? []).map((r) => r.id).filter((id) => !this.players.has(id));
+		for (let i = 0; i < ids.length; i += 50) {
+			const chunk = ids.slice(i, i + 50);
+			const marks = chunk.map(() => '?').join(',');
+			await this.env.DB.batch(
+				['saves', 'devices', 'sessions', 'day_results'].map((t) => this.env.DB.prepare(`DELETE FROM ${t} WHERE player_id IN (${marks})`).bind(...chunk)).concat(this.env.DB.prepare(`DELETE FROM players WHERE id IN (${marks})`).bind(...chunk))
+			);
+			for (const id of chunk) this.secrets.delete(id);
+		}
+		return ids.length;
 	}
 
 	/**
@@ -482,8 +521,17 @@ export class Dispatcher extends DurableObject<Env> {
 		const out = (status: number, b: unknown) => ({ status, json: JSON.stringify(b) });
 		try {
 			switch (op) {
-				case 'players':
+				case 'players': {
+					// A brake on throwaway companies: so many an hour from one place, and so many an hour in all.
+					const now = Date.now();
+					if (now > this.signups.reset) this.signups = { reset: now + 3600_000, all: 0, by: new Map() };
+					const who = typeof body?.who === 'string' ? body.who : 'unknown';
+					const mine = this.signups.by.get(who) ?? 0;
+					if (mine >= SIGNUPS_PER_PLACE || this.signups.all >= SIGNUPS_PER_HOUR) return out(429, { error: 'Too many new companies just now; try again later.' });
+					this.signups.by.set(who, mine + 1);
+					this.signups.all++;
 					return out(201, await this.createPlayer());
+				}
 				case 'pushTest':
 					return out(200, await this.pushTest(auth));
 				case 'getSave':
