@@ -89,7 +89,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - four working floors: cellar warehouse (store and forward), wagon yard (relief wagons), map room (jobs between cities), boardroom (house accounts);
    - roof and items are cosmetic.
 
-   Art comes from public-domain references (HABS drawings, Sanborn maps, Boston Elevated material from before 1931) and the owner's AI-generated style rounds, recorded in `docs/ART-SOURCES.md`. Prototype the drawing before any mechanics.
+   Art comes from public-domain references (HABS drawings, Sanborn maps, Boston Elevated material from before 1931) and the owner's AI-generated style rounds, recorded in `docs/ART-SOURCES.md`. Decided: the building **is** the Company tab, re-homing today's features into rooms; headquarters is a promoted branch; a humble start (a rented room) on day one. **First step: an information-architecture pass and wireframes**, then the drawing prototype, then mechanics.
 
 ### Needs the owner
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).

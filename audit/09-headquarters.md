@@ -2,6 +2,20 @@
 
 A long-game goal: a building downtown at the player's chosen station, drawn as a period cross-section in code. Floors are bought with large sums. Most of the building **shows** what the company already has; only a few floors add anything, and those work through the live trains. Status: draft, 19 Dec 2026. Prices are set in the simulator after the balance step.
 
+## Decisions (owner, 19 Dec)
+
+- **The building is the Company tab.** The cross-section replaces today's long Company scroll, and existing features move into rooms you tap to open:
+  - charters and the logbook go in the counting house;
+  - each upgrade goes in its own room;
+  - Dispatcher rules, mail routes and long contracts each get an office;
+  - line medals and records go in a trophy case;
+  - clients go in the parlour.
+
+  Locked rooms show "To let" and what unlocks them. A plain list view sits behind the drawing for screen readers and 200% zoom. New mechanics get a room, never more scroll. Jobs and In transit stay first; the building never stands between the player and taking a job.
+- **Headquarters is a promoted branch.** At the right charter, one branch is promoted and moves into the downtown building, where floors are added. Other branches show as small storefronts drawn with the same art system.
+- **A humble start on day one.** Every company begins with a desk in a rented room above a shop, and moves downtown at the Mainline charter (Railroads in New York).
+- **First step: an information-architecture pass.** Map every current Office feature to a tab or room, then low-detail wireframes for the owner, before any art or mechanics.
+
 ## Principles (owner)
 
 - **The live trains are the game.** No artificial moves for packages. A floor either shows something that exists, or adds a choice that still plays out on real trains.
@@ -11,10 +25,10 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 
 ## The building
 
-- **Where:** the player chooses a station, any station in the city, once. Moving later costs a fee.
+- **Where:** the station of the branch the player promotes (any station; branches need no check-in). Moving later costs a fee.
   - Jobs touching it get the branch perks there (quick handling, the branch pay bonus), and it counts as a branch.
   - The building shows on the map at that station, and on the Office screen as the cross-section.
-- **When:** the site and ground floor ("the counting house") come with the Mainline charter (Railroads in New York). Later floors are gated by later charters, as below.
+- **When:** from day one, a rented room above a shop. The move downtown (promoting a branch) comes with the Mainline charter (Railroads in New York). Later floors are gated by later charters, as below.
 - **Growth:** floors stack up from the ground, and a cellar goes down. The drawing grows as you buy.
 
 ## Floors
