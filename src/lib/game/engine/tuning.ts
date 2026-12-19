@@ -197,19 +197,21 @@ export const upgradeCost = (k: UpgradeKey, lvl: number) =>
 /** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */
 export const UPGRADE_PRICE = 1.2;
 /**
- * BALANCE 2: each level's price, level 1 first. Set so a level costs about one to two days of what a company
- * earns at the charter that opens it (with class-rate tariffs), so the shop runs out about when the charter
- * ladder does rather than in the first week.
+ * BALANCE 2: each level's price, level 1 first. A level costs about (1 + 0.1 x the charter's place on the ladder)
+ * days of what a company earns at the charter that opens it, with class-rate tariffs (averaged over a casual, a
+ * commuting and a heavy player in the balance harness), the first of a pair a little less and the second a little
+ * more. The levels that come with the first charter keep the first balance's prices, so the first upgrade still
+ * lands in the first sitting. The shop then runs out about when the charter ladder does, not in the first week.
  */
 export const UPGRADE_PRICES: Record<UpgradeKey, number[]> = {
-	porters: [72, 180, 338, 563, 879, 1318],
-	depot: [132, 330, 619, 1031, 1611],
-	telegraph: [96, 240, 450, 750, 1172],
-	insurance: [108, 270, 506],
-	wagons: [180, 450, 844, 1406],
-	hoist: [156, 390, 731],
-	cold: [132, 330, 619, 1031],
-	charters: [216, 540, 1013, 1688, 2637]
+	porters: [72, 180, 1600, 1950, 4950, 6050],
+	depot: [132, 330, 1600, 1950, 5500],
+	telegraph: [96, 240, 1600, 1950, 5500],
+	insurance: [108, 270, 1800],
+	wagons: [840, 1000, 3100, 3800],
+	hoist: [840, 1000, 3450],
+	cold: [3100, 3800, 4600, 5650],
+	charters: [4950, 6050, 6600, 8050, 7700]
 };
 export const mailSlots = (s: GameState) => (unlocked(homeOf(s), homeTier(s), 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
