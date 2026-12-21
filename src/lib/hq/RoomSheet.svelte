@@ -1,0 +1,120 @@
+<script lang="ts">
+	// A room opened over the building: its name and live state, its grey box (the drawing comes later) and the
+	// panel it holds, or what it needs while it is unfinished. On a wide screen it docks beside the building.
+	import Sheet from '#lib/game/ui/Sheet.svelte';
+	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { desk } from './desk.svelte.ts';
+	import { roomHref } from './nav.ts';
+	import CountingHouse from './rooms/CountingHouse.svelte';
+	import UpgradeRoom from './rooms/UpgradeRoom.svelte';
+	import LeasedLine from './rooms/LeasedLine.svelte';
+	import MapRoom from './rooms/MapRoom.svelte';
+	import TrophyCase from './rooms/TrophyCase.svelte';
+	import DispatcherOffice from './rooms/DispatcherOffice.svelte';
+	import MailRoom from './rooms/MailRoom.svelte';
+	import Parlour from './rooms/Parlour.svelte';
+	import ToLet from './rooms/ToLet.svelte';
+
+	let { id, live, onclose, onroom }: { id: RoomId | null; live: RoomLive; onclose: () => void; onroom: (id: RoomId) => void } = $props();
+
+	// The sheet keeps the last room while it closes.
+	let last: RoomId | null = null;
+	const shown = $derived.by(() => (id ? (last = id) : last));
+	const v = $derived(shown && desk.s ? roomView(ROOM[shown], desk.s, desk.city, live) : null);
+	const label = $derived(v ? `${v.room.name}${v.finished ? '' : ', unfinished'}` : 'Room');
+	let body = $state<HTMLElement>();
+	async function ladder() {
+		onroom('counting');
+		// Once the counting house is in, its ladder.
+		requestAnimationFrame(() => document.getElementById('charters')?.scrollIntoView({ block: 'start' }));
+	}
+</script>
+
+<Sheet open={!!id} {onclose} {label} href={shown ? roomHref(shown) : undefined}>
+	{#snippet head()}
+		{#if v}
+			<div class="room-head">
+				<b class="room-name">{v.room.name}</b>
+				<span class="small muted">{[desk.city.name, ...(v.finished ? v.lines : ['unfinished'])].join(' · ')}</span>
+			</div>
+		{/if}
+	{/snippet}
+	{#if v}
+		{#key v.room.id}
+			<div class="room-body" bind:this={body}>
+				<div class="art" class:unf={!v.finished} aria-hidden="true">
+					{#if !v.finished}<span class="ladder"></span><span class="dust"></span>{/if}
+				</div>
+				{#if !v.finished}
+					<ToLet room={v.room} onladder={ladder} />
+				{:else if v.room.id === 'counting'}
+					<CountingHouse />
+				{:else if v.room.id === 'line'}
+					<LeasedLine />
+				{:else if v.room.id === 'maproom'}
+					<MapRoom />
+				{:else if v.room.id === 'trophy'}
+					<TrophyCase />
+				{:else if v.room.id === 'dispatcher'}
+					<DispatcherOffice />
+				{:else if v.room.id === 'mail'}
+					<MailRoom />
+				{:else if v.room.id === 'parlour'}
+					<Parlour />
+				{:else if v.room.upgrade}
+					<UpgradeRoom upgrade={v.room.upgrade} />
+				{/if}
+			</div>
+		{/key}
+	{/if}
+</Sheet>
+
+<style>
+	.room-head {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.room-name {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 1.5rem;
+		line-height: 1.1;
+	}
+	.room-body {
+		padding-top: 12px;
+	}
+	/* The room's grey box: its drawing comes later. */
+	.art {
+		position: relative;
+		height: 72px;
+		margin-bottom: 4px;
+		border: 2px solid var(--ink);
+		background: color-mix(in srgb, var(--paper-2) 70%, var(--paper));
+	}
+	.art.unf {
+		background: repeating-linear-gradient(90deg, var(--paper-2) 0 14px, color-mix(in srgb, var(--rule) 60%, var(--paper-2)) 14px 16px);
+		border-style: dashed;
+		border-color: var(--ink-2);
+	}
+	.ladder {
+		position: absolute;
+		left: 18%;
+		bottom: 0;
+		width: 20px;
+		height: 80%;
+		border-left: 3px solid var(--ink-2);
+		border-right: 3px solid var(--ink-2);
+		background: repeating-linear-gradient(0deg, transparent 0 10px, var(--ink-2) 10px 13px);
+	}
+	.dust {
+		position: absolute;
+		right: 12%;
+		bottom: 0;
+		width: 34%;
+		height: 48%;
+		background: var(--paper);
+		border: 1px solid var(--ink-2);
+		border-radius: 40% 40% 2px 2px;
+	}
+</style>

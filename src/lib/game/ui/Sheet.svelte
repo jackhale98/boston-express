@@ -1,15 +1,19 @@
 <script lang="ts">
 	// A sheet rising over the page for one thing's details, so the list behind it never moves. Close, Escape, a tap
-	// outside it or the back button closes it, and focus goes back to whatever opened it.
+	// outside it or the back button closes it, and focus goes back to whatever opened it. On a wide screen (tablet
+	// landscape, desktop) it docks as a panel on the right instead, and the page beside it stays live.
 	import { untrack, type Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { WIDE } from '#lib/wide.ts';
 
 	let {
 		open,
 		onclose,
 		label,
 		head,
+		href,
 		children
 	}: {
 		open: boolean;
@@ -17,29 +21,51 @@
 		label: string;
 		/** Shown beside Close in the bar that stays at the top while the sheet scrolls. */
 		head?: Snippet;
+		/** The address its history entry carries (a room's own), so what's open can be linked to. */
+		href?: string;
 		children: Snippet;
 	} = $props();
 
 	const key = $props.id();
+	const wide = new MediaQuery(WIDE, false);
 	let dlg = $state<HTMLDialogElement>();
 	let opener: HTMLElement | null = null;
 	/** The sheet has its own history entry, on the same page, for the back button to take away. */
 	let pushed = false;
+	/** Docked beside the page (not modal): Escape is ours to handle. */
+	let docked = $state(false);
+	/** The address of what it shows now. */
+	let lastHref: string | undefined;
 
 	$effect(() => {
 		if (!dlg) return;
 		if (open && !dlg.open) {
 			opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-			dlg.showModal();
+			docked = untrack(() => wide.current);
+			lastHref = untrack(() => href);
+			if (docked) dlg.show();
+			else dlg.showModal();
 			// The sheet itself takes focus, so it reads from the top and no button lights up unasked.
 			dlg.focus();
 			untrack(() =>
-				goto(location.href, { state: { ...page.state, sheet: key }, shallow: true }).then(() => {
+				goto(href ?? location.href, { state: { ...page.state, sheet: key }, shallow: true }).then(() => {
 					pushed = true;
 					if (!dlg?.open) unpush();
 				})
 			);
 		} else if (!open && dlg.open) dlg.close();
+	});
+	// Something else opened in the same sheet (another room, docked beside the building): its address replaces
+	// the last one, and it reads from the top.
+	$effect(() => {
+		const h = href;
+		untrack(() => {
+			if (h === lastHref) return;
+			lastHref = h;
+			if (!dlg?.open) return;
+			dlg.scrollTop = 0;
+			if (pushed && h) goto(h, { state: { ...page.state, sheet: key }, shallow: true, replace: true });
+		});
 	});
 	// Back (or a swipe back) took the entry away: close.
 	$effect(() => {
@@ -70,16 +96,29 @@
 		opener = null;
 		onclose();
 	}
-	/** A tap on the shade around the sheet (the dialog's backdrop reports as the dialog itself). */
+	/** A tap on the shade around the sheet (the dialog's backdrop reports as the dialog itself). Docked, there's none. */
 	function outside(e: MouseEvent) {
-		if (e.target !== dlg || !dlg) return;
+		if (docked || e.target !== dlg || !dlg) return;
 		const r = dlg.getBoundingClientRect();
 		if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
 	}
+	// Docked, the dialog isn't modal, so Escape is handled here: from anywhere on the page, as a modal sheet's is.
+	$effect(() => {
+		if (!docked || !open) return;
+		const esc = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape' || e.defaultPrevented || !dlg?.open) return;
+			// A menu or a nested dialog open inside it closes first.
+			if ((e.target as HTMLElement | null)?.closest?.('select, dialog:not(.sheet)')) return;
+			e.preventDefault();
+			dlg.close();
+		};
+		addEventListener('keydown', esc);
+		return () => removeEventListener('keydown', esc);
+	});
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Escape closes it natively) -->
-<dialog bind:this={dlg} class="sheet" tabindex="-1" aria-label={label} onclose={closed} onclick={outside}>
+<dialog bind:this={dlg} class="sheet" class:docked tabindex="-1" aria-label={label} onclose={closed} onclick={outside}>
 	{#if open}
 		<div class="bar">
 			<div class="head">{@render head?.()}</div>
@@ -111,6 +150,24 @@
 	.sheet::backdrop {
 		background: color-mix(in srgb, var(--ink) 55%, transparent);
 	}
+	/* Wide screens (src/lib/wide.ts): a panel on the right between the masthead and the tab bar, the page live
+	   beside it. Every sheet in the app takes this layout. */
+	@media (min-width: 1000px) and (orientation: landscape) {
+		.sheet {
+			position: fixed;
+			inset: var(--mast-h, 60px) 0 calc(var(--nav-h) + env(safe-area-inset-bottom)) auto;
+			z-index: 19;
+			width: min(640px, 62vw);
+			height: auto;
+			max-height: none;
+			margin: 0;
+			padding-bottom: 24px;
+			border-top: 0;
+			border-left: 3px solid var(--ink);
+			border-radius: 0;
+			box-shadow: -10px 0 24px rgb(0 0 0 / 0.16);
+		}
+	}
 	.bar {
 		position: sticky;
 		top: 0;
@@ -130,10 +187,14 @@
 	}
 	.bar .btn {
 		flex: none;
+		min-height: 44px;
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.sheet[open] {
 			animation: rise 0.22s ease-out;
+		}
+		.sheet.docked[open] {
+			animation: slide 0.2s ease-out;
 		}
 		.sheet[open]::backdrop {
 			animation: shade 0.22s ease-out;
@@ -142,6 +203,12 @@
 	@keyframes rise {
 		from {
 			transform: translateY(24px);
+			opacity: 0;
+		}
+	}
+	@keyframes slide {
+		from {
+			transform: translateX(24px);
 			opacity: 0;
 		}
 	}

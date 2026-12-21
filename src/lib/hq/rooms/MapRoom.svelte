@@ -1,0 +1,159 @@
+<script lang="ts">
+	// The map room: branch offices (a tap on the map picks a station for the next one) and the company's other
+	// cities. Moved from the Office's old Company tab.
+	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
+	import { game } from '#lib/game/store.svelte.ts';
+	import { branchesIn, branchRents, OFFICE_PRICE, totalRent } from '#lib/game/engine.ts';
+	import { BRANCH_PAY, branchCost } from '#lib/game/company.ts';
+	import { featureTier, modesFor, tierIn, unlocked } from '#lib/game/meta.ts';
+	import { city as view } from '#lib/city.svelte.ts';
+	import { goToCity } from '#lib/goto.ts';
+	import { jump } from '#lib/jump.svelte.ts';
+	import { desk } from '../desk.svelte.ts';
+
+	const s = $derived(desk.s!);
+	const city = $derived(desk.city);
+	const tier = $derived(desk.tier);
+	const home = $derived(desk.home);
+	const others = $derived(desk.others);
+	const nextOffice = $derived(desk.nextOffice);
+	const name = desk.name;
+	let at = $state<string | null>(null);
+	// A station's page asked to open a branch there: picked on the map.
+	$effect(() => {
+		const want = jump.branch;
+		if (!want) return;
+		jump.branch = null;
+		at = want;
+	});
+	const marks = $derived.by(() => {
+		const m: Mark[] = [];
+		for (const b of s.branches) m.push({ station: b.station, kind: 'branch' });
+		if (at) m.push({ station: at, kind: 'here' });
+		return m;
+	});
+	const nextBranch = $derived(branchCost(branchesIn(s, city.id).length));
+	const canBranchAt = $derived(!!(at && unlocked(city, tier, 'branches') && !s.branches.some((b) => b.station === at)));
+	const dateWords = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' });
+</script>
+
+<div class="room-map">
+	<RailMap
+		height="34vh"
+		{marks}
+		selected={at}
+		onstation={(id) => (at = at === id ? null : id)}
+		quiet
+		cooperative
+		withCommuter
+		withBoats={modesFor(city, tier).includes('ferry')}
+	/>
+</div>
+<ul class="key small" aria-label="Map key">
+	<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" class="k-branch" /></svg>Your branch office</li>
+	<li class="muted">Tap a station to open one there</li>
+</ul>
+
+<h2 id="branches">Branch offices</h2>
+<p class="small muted">+{Math.round(BRANCH_PAY * 100)}% pay · 1 min changes · 2 jobs a day</p>
+{#if s.branches.length}
+	<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalRent(s)} a working day.</p>
+	{#each s.branches as b, i (b.station)}
+		<div class="upgrade">
+			<div>
+				<h3>{name(b.station)}</h3>
+				<p class="small muted">Opened {dateWords(b.openedAt)}. Rent ${branchRents(s)[i]} a day.</p>
+			</div>
+			<button class="btn small" onclick={() => game.dispatch({ type: 'close-branch', station: b.station })}>Close</button>
+		</div>
+	{/each}
+{/if}
+{#if canBranchAt && at}
+	<p class="filter">
+		<button class="btn primary" disabled={s.cash < nextBranch} onclick={() => game.dispatch({ type: 'open-branch', station: at! })}>
+			Open a branch at {name(at)} for ${nextBranch}
+		</button>
+	</p>
+	<p class="small muted">Rent would rise to ${totalRent(s, city.id)} a day.</p>
+{:else}
+	<p class="small muted">Next branch ${nextBranch}: pick its station on the map.</p>
+{/if}
+
+<h2>Other cities</h2>
+{#if !desk.officesOpen}
+	<details class="locked-note">
+		<summary class="small muted">With the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter</summary>
+		<p class="small">
+			Open an office in {others.map((c) => c.name).join(' or ')} and climb its own ladder. Cash, rules, the Telegraph office and Insurance go with you; the rest is bought
+			again there, at {OFFICE_PRICE}×.
+		</p>
+	</details>
+{:else}
+	{#each others as c (c.id)}
+		{@const there = s.offices[c.id]}
+		<div class="upgrade">
+			<div>
+				<h3>{c.name}</h3>
+				{#if there}<p class="small muted">{c.ladder[tierIn(s, c)].name} charter, opened {dateWords(there.openedAt)}</p>{/if}
+			</div>
+			{#if there}
+				{#if view.id !== c.id}<button class="btn small" onclick={() => goToCity(c.id)}>Go to {c.name}</button>{/if}
+			{:else}
+				<button class="btn small" disabled={s.cash < nextOffice} onclick={() => game.dispatch({ type: 'open-office', at: c.id }) && goToCity(c.id)}>Open for ${nextOffice.toLocaleString('en-US')}</button>
+			{/if}
+		</div>
+	{/each}
+	{#if view.id !== home.id}<p class="filter"><button class="btn small" onclick={() => goToCity(home.id)}>Back to {home.name}</button></p>{/if}
+{/if}
+
+<style>
+	.filter {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+	.locked-note {
+		margin: 0 0 8px;
+	}
+	.locked-note summary {
+		cursor: pointer;
+	}
+	.locked-note p {
+		margin: 4px 0 0;
+	}
+	.upgrade {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+		padding: 10px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.upgrade p {
+		margin: 0;
+	}
+	.key {
+		list-style: none;
+		margin: 10px 0 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 16px;
+	}
+	.key li {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.key svg {
+		width: 24px;
+		height: 24px;
+		flex: none;
+		overflow: visible;
+	}
+	.k-branch {
+		fill: var(--paper);
+		stroke: var(--ink);
+		stroke-width: 2;
+	}
+</style>
