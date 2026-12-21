@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { scroller, scrollPageTo } from '#lib/scroller.ts';
 	import { clockWords } from '#lib/feed.ts';
 	import Chip from '#lib/components/Chip.svelte';
@@ -11,6 +12,7 @@
 	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
 	import MarginChart from '#lib/game/ui/MarginChart.svelte';
 	import TripStory from '#lib/game/ui/TripStory.svelte';
+	import Sheet from '#lib/game/ui/Sheet.svelte';
 	import RouteLadder from '#lib/components/RouteLadder.svelte';
 	import StationPicker from '#lib/components/StationPicker.svelte';
 	import MessengerDesk from '#lib/game/ui/MessengerDesk.svelte';
@@ -270,11 +272,13 @@
 	let allowed = $state<Allowance | null>(null);
 	let choice = $state(0);
 	const openContract = $derived(available.find((c) => c.id === open));
+	// The sheet keeps the last job while it closes; a job that leaves the board while open (taken, expired, a new day) closes it.
+	let lastJob: Contract | null = null;
+	const sheetJob = $derived.by(() => (openContract ? (lastJob = openContract) : lastJob));
+	$effect(() => {
+		if (open && !openContract) open = null;
+	});
 	function planFor(c: Contract) {
-		if (open === c.id) {
-			open = null;
-			return;
-		}
 		open = c.id;
 		opts = game.options(c);
 		why = opts.length ? null : game.noRoute(c);
@@ -296,13 +300,19 @@
 	// Taking a job keeps you where you are on the list: a note says it's on its way, with a way to follow it.
 	let tookNote = $state<{ id: string; text: string } | null>(null);
 	let tookTimer: ReturnType<typeof setTimeout> | undefined;
-	function take(c: Contract) {
+	async function take(c: Contract) {
 		const o = opts[choice];
+		// Its row goes from the list; focus moves to the job below it (or above), and the list stays where it was.
+		const rows = [...document.querySelectorAll<HTMLElement>('.jobs > .job')];
+		const k = rows.findIndex((r) => r.dataset.job === c.id);
+		const near = (rows[k + 1] ?? rows[k - 1])?.querySelector<HTMLElement>('.row');
 		if (o && game.accept(c, o)) {
 			open = null;
 			tookNote = { id: c.id, text: `${c.crates} ${c.goods} taken, on its way from ${name(c.from)}.` };
 			clearTimeout(tookTimer);
 			tookTimer = setTimeout(() => (tookNote = null), 6000);
+			await tick();
+			near?.focus({ preventScroll: true });
 		}
 	}
 
@@ -416,7 +426,6 @@
 		return p.spareMin >= 0 ? `${p.spareMin} min to spare` : `${-p.spareMin} min over`;
 	}
 	let openId = $state<string | null>(null);
-	let sheet = $state<HTMLDialogElement>();
 	const opened = $derived(active.find((x) => x.id === openId) ?? null);
 	// The card keeps the last shipment while the sheet closes: a check-in that delivers it drops it from `active`, and the card's
 	// own deriveds run once more before the {#if} takes it down (that read a null and broke the page).
@@ -430,9 +439,11 @@
 		if (opened) for (const l of storyLines(net, opened)) if (l.code !== 'k') (m[l.station] ??= []).push(l);
 		return m;
 	});
-	/** A finished shipment's story told again, opened from Recently delivered or the telegraph (one at a time). */
-	let storyOpen = $state<string | null>(null);
-	const toggleStory = (key: string) => (storyOpen = storyOpen === key ? null : key);
+	/** A finished shipment's story told again, in a sheet opened from Recently delivered or the telegraph. */
+	let storyId = $state<string | null>(null);
+	const storyOf = $derived(storyId ? (s?.shipments.find((x) => x.id === storyId) ?? null) : null);
+	let lastStory: Shipment | null = null;
+	const storySh = $derived.by(() => (storyOf ? (lastStory = storyOf) : lastStory));
 	/** A delivery the telegraph reports, still kept, in the city on screen: its story can be told again. */
 	const replayable = (id: string | undefined) => (id ? s?.shipments.find((x) => x.id === id && x.status === 'delivered' && cityOf(x) === view.id && !!x.story?.length) : undefined);
 	let ledgerEl = $state<HTMLElement>();
@@ -467,11 +478,6 @@
 		at = want;
 		// The button to open it sits with the branch offices, below the map.
 		setTimeout(() => document.getElementById('branches')?.scrollIntoView({ block: 'start' }), 250);
-	});
-	$effect(() => {
-		if (!sheet) return;
-		if (opened && !sheet.open) sheet.showModal();
-		if (!opened && sheet.open) sheet.close();
 	});
 
 	// RailMap's newest props (quiet, withCommuter, follow, cargo) are passed through here.
@@ -728,11 +734,8 @@
 					{/each}
 				</ul>
 			{/if}
-			<dialog bind:this={sheet} class="sheet" onclose={() => (openId = null)} aria-label={opened ? cargoTitle(opened.contract) : 'Shipment'}>
+			<Sheet open={!!opened} onclose={() => (openId = null)} label={opened ? cargoTitle(opened.contract) : 'Shipment'}>
 				{#if opened}
-					<div class="sheet-bar">
-						<button class="btn small" onclick={() => (openId = null)}>Close</button>
-					</div>
 					<ShipmentCard
 						sh={cardSh ?? opened}
 						{now}
@@ -752,18 +755,16 @@
 						/>
 					{/if}
 				{/if}
-			</dialog>
+			</Sheet>
 			{#if done.length}
 				<h2>Recently delivered</h2>
 				<ul class="done">
 					{#each done as sh (sh.id)}
 						<li>
-							<button class="done-row" onclick={() => toggleStory(`done:${sh.id}`)} aria-expanded={storyOpen === `done:${sh.id}`} disabled={!sh.story?.length}>
-								<CargoIcon kind={sh.contract.kind} size={20} />
-								<span>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></span>
-								{#if sh.story?.length}<span class="the-trip small">{storyOpen === `done:${sh.id}` ? 'Close' : 'The trip'}</span>{/if}
+							<button class="done-row" onclick={() => (storyId = sh.id)} aria-haspopup="dialog" disabled={!sh.story?.length}>
+								{@render delivered(sh)}
+								{#if sh.story?.length}<span class="the-trip small">The trip</span>{/if}
 							</button>
-							{#if storyOpen === `done:${sh.id}`}<TripStory {sh} />{/if}
 						</li>
 					{/each}
 				</ul>
@@ -887,144 +888,125 @@
 			{/if}
 			<div class="jobs">
 				{#each listed as c (c.id)}
-					{@const client = c.client ? clientById(city, c.client) : undefined}
-					{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
-					{@const pay = payOf(c)}
-					{@const tag = tagOf(c)}
-					{@const isOpen = open === c.id}
-					<article class="job {frameOf(c)}" class:open={isOpen}>
-						<button class="row" onclick={() => planFor(c)} aria-expanded={isOpen}>
-							<CargoIcon kind={c.kind} />
-							<span class="what">
-								<span class="title">{c.crates} {c.goods}</span>
-								{#if tag}<span class="stamp">{tag}</span>{/if}
-								<span class="ends small">{name(c.from)} to {name(c.to)}</span>
-								{#if c.booking}
-									{@const b = s.bookings?.find((x) => x.offer.id === c.booking)}
-									{#if b}
-										<span class="pips" aria-hidden="true">
-											{#each Array(b.offer.loads) as _, i (i)}<span class:done={i < b.done} class:riding={i >= b.done && i < b.taken}></span>{/each}
-										</span>
-									{/if}
-								{:else if c.open}
-									<span class="countdown" aria-hidden="true"
-										><span style:width="{Math.max(0, Math.min(100, ((c.open[1] - now) / (c.open[1] - c.open[0])) * 100))}%"></span></span
-									>
-								{:else}
-									<span class="dashes" aria-hidden="true">
-										{#each linesOf(c) as r, i (i)}<span style:background={routeById(network.net!, r)?.color ?? 'var(--ink)'}></span>{/each}
-									</span>
-								{/if}
-							</span>
-							<span class="money">
-								<b class="num">${pay}</b>
-								{#if c.booking}
-									{@const b = s.bookings?.find((x) => x.offer.id === c.booking)}
-									{#if b}<span class="small muted">+${b.offer.bonus} at the end</span>{/if}
-								{:else}
-									{@const rate = rateOf(c)}
-									{#if rate !== null}<span class="small muted num">{rate < 0 ? '−' : ''}${Math.abs(rate).toFixed(2)} a min</span>{/if}
-								{/if}
-							</span>
-						</button>
-						{#if isOpen}
-							{@const win = Math.round(windowOn(c, opts[choice]) + (allowed?.minutes ?? 0))}
-							<div class="ticket">
-								<p>
-									<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
-										<a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
-									<span class="muted">{CARGO[c.kind].label}, full pay within {win} min.</span>
-								</p>
-								{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed, Date.now())}.</p>{/if}
-								{#if opts[choice]}
-									{@const spare = Math.round(win - opts[choice].minutes)}
-									<div class="spare-bar" role="img" aria-label={spare >= 0 ? `${spare} min to spare` : `${-spare} min over`}><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
-									{#if classRates()}<p class="small num">{arrivesOf(opts[choice], c, win)}</p>{/if}
-								{/if}
-								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
-								{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
-								{#if c.open}<p class="small">Rush job: take it by {clockWords(c.open[1])}. Pays 25% more, on a tight deadline.</p>{/if}
-								{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
-								{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
-								{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
-								{#if probationOf(s, city.id, c.kind)}
-									{@const p = probationOf(s, city.id, c.kind)!}
-									<p class="small">On probation: one at a time · {p[0]} of {PROBATION_DAYS} good days.{probationBusy(c.kind) ? ` One is on its way already.` : ''}</p>
-								{/if}
-
-								{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
-								{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
-								{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
-								{#if c.needs && here[c.needs.upgrade] < c.needs.level}
-									<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
-								{/if}
-								{#if opts.length === 0}
-									<p class="no-way">{why?.text || 'No way through right now. A line may be suspended or an elevator out.'}</p>
-									{#if why?.option}
-										<h3 class="small muted would">The way it would go</h3>
-										<RouteLadder legs={why.option.legs} blocked={why.blocked} />
-									{/if}
-								{:else}
-									<fieldset>
-										<legend class="small muted">Choose how it travels</legend>
-										{#each opts as o, i (i)}
-											{@const flag = tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0))}
-											{@const miss = missOf(o, c)}
-											<label class="opt">
-												<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
-												<span class="legs">
-													{#each o.legs as l, j (j)}
-														{#if l.routeId === WALK}<span class="cart small">{l.shuttle ? 'shuttle' : 'cart'}</span>{:else}<Chip id={l.routeId} link={false} text={sharedChip(l)} />{/if}
-													{/each}
-												</span>
-												<span class="num">~{o.minutes} min</span>
-												<span class="num">${o.tariff}</span>
-												<span class="small meta">
-													<b>{o.label}</b>
-													<span class="gauge r{miss.level}" role="img" aria-label={miss.text}
-														><span class="track"><span style:width="{Math.max(4, Math.min(100, miss.pct))}%"></span></span><em class="num">{miss.pct < 3 ? 'safe' : `${Math.min(99, miss.pct)}%`}</em></span
-													>
-													{#if (o.trainloads ?? 1) > 1}
-														<span class="trains" role="img" aria-label="{o.trainloads} trains"
-															>{#each Array(Math.min(6, o.trainloads ?? 1)) as _, i (i)}<i></i>{/each}</span
-														>
-													{/if}
-													{#if o.surcharge}<span class="num">${o.surcharge} back if {classRates() ? 'new trouble makes it late' : 'late'}</span>{/if}
-													{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
-													{#if o.lastCall}
-														<span class={o.lastCall.status === 'miss' ? 'bad' : 'warnish'}
-															>{o.lastCall.status === 'miss' ? 'misses last train' : `last train, ${Math.max(0, Math.round(o.lastCall.minutesLeft))} min spare`}</span
-														>
-													{/if}
-												</span>
-											</label>
-										{/each}
-									</fieldset>
-									<details class="explain">
-										<summary>What these mean</summary>
-										<p>The bar by each way is its chance of missing full pay, from how the trains have really run. The bar above the ways shows how much of the full-pay window the chosen one uses.</p>
-										{#if opts.some((o) => (o.trainloads ?? 1) > 1)}<p>Each block is a train: a load too big for one goes on the next, and the time counts them all.</p>{/if}
-										{#if classRates()}
-											<p>The tariff is a class rate: a share of what the job pays, by how dear the way is to ship by. Railroads and boats cost more to board, buses less, and a roundabout way more than a direct one.</p>
-											<p>Economy costs half, but lets trains fuller than {ECONOMY_CROWD.pct}% go by and must be on a railroad or boat platform {ECONOMY_CUTOFF} minutes before it leaves. Priority costs a fifth more: railroads and boats are held for it, it boards packed trains and changes trains in half the time.</p>
-											{#if opts.some((o) => o.surcharge)}<p>Priority's surcharge comes back if it misses full pay through trouble that began after you took the job.</p>{/if}
-										{:else if opts.some((o) => o.surcharge)}<p>Priority loading's surcharge comes back if the delivery misses full pay.</p>{/if}
-										{#if opts.some((o) => tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0)))}<p>Too slow means it arrives after the full-pay window; early bonus means it arrives well inside it, for extra pay.</p>{/if}
-										{#if opts.some((o) => o.lastCall)}<p>Late at night, a way that misses the last connection waits for the morning trains.</p>{/if}
-										{#if c.kind === 'fragile'}<p>Fragile crates may crack at each change; fewer changes, better porters and priority loading crack fewer.</p>{/if}
-									</details>
-									{#if opts[choice]}
-										<RouteLadder legs={opts[choice].legs} />
-									{/if}
-									<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
-										Take it for ${opts[choice]?.tariff ?? 0} {classRates() ? 'class rate' : 'tariff'}
-									</button>
-								{/if}
-							</div>
-						{/if}
+					<article class="job {frameOf(c)}" data-job={c.id}>
+						<button class="row" onclick={() => planFor(c)} aria-haspopup="dialog">{@render jobRow(c)}</button>
 					</article>
 				{/each}
 			</div>
+			<Sheet open={!!openContract} onclose={() => (open = null)} label={sheetJob ? `${sheetJob.crates} ${sheetJob.goods}` : 'Job'}>
+				{#snippet head()}{#if sheetJob}<div class="sheet-job">{@render jobRow(sheetJob)}</div>{/if}{/snippet}
+				{#if sheetJob}
+					{@const c = sheetJob}
+					{@const client = c.client ? clientById(city, c.client) : undefined}
+					{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
+					{@const win = Math.round(windowOn(c, opts[choice]) + (allowed?.minutes ?? 0))}
+					<div class="sheet-map">
+						<RailMap
+							height="30vh"
+							{marks}
+							route={mapRoute}
+							focus={mapFocus}
+							onstation={(id) => goto(`#/station/${id}`)}
+							quiet
+							cooperative
+							withCommuter
+							withBoats={modesFor(city, tier).includes('ferry')}
+						/>
+					</div>
+					<div class="ticket">
+						<p>
+							<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
+								<a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
+							<span class="muted">{CARGO[c.kind].label}, full pay within {win} min.</span>
+						</p>
+						{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed, Date.now())}.</p>{/if}
+						{#if opts[choice]}
+							{@const spare = Math.round(win - opts[choice].minutes)}
+							<div class="spare-bar" role="img" aria-label={spare >= 0 ? `${spare} min to spare` : `${-spare} min over`}><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
+							{#if classRates()}<p class="small num">{arrivesOf(opts[choice], c, win)}</p>{/if}
+						{/if}
+						{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
+						{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
+						{#if c.open}<p class="small">Rush job: take it by {clockWords(c.open[1])}. Pays 25% more, on a tight deadline.</p>{/if}
+						{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
+						{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
+						{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
+						{#if probationOf(s, city.id, c.kind)}
+							{@const p = probationOf(s, city.id, c.kind)!}
+							<p class="small">On probation: one at a time · {p[0]} of {PROBATION_DAYS} good days.{probationBusy(c.kind) ? ` One is on its way already.` : ''}</p>
+						{/if}
+
+						{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
+						{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
+						{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
+						{#if c.needs && here[c.needs.upgrade] < c.needs.level}
+							<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
+						{/if}
+						{#if opts.length === 0}
+							<p class="no-way">{why?.text || 'No way through right now. A line may be suspended or an elevator out.'}</p>
+							{#if why?.option}
+								<h3 class="small muted would">The way it would go</h3>
+								<RouteLadder legs={why.option.legs} blocked={why.blocked} />
+							{/if}
+						{:else}
+							<fieldset>
+								<legend class="small muted">Choose how it travels</legend>
+								{#each opts as o, i (i)}
+									{@const flag = tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0))}
+									{@const miss = missOf(o, c)}
+									<label class="opt">
+										<input type="radio" name="opt-{c.id}" value={i} bind:group={choice} />
+										<span class="legs">
+											{#each o.legs as l, j (j)}
+												{#if l.routeId === WALK}<span class="cart small">{l.shuttle ? 'shuttle' : 'cart'}</span>{:else}<Chip id={l.routeId} link={false} text={sharedChip(l)} />{/if}
+											{/each}
+										</span>
+										<span class="num">~{o.minutes} min</span>
+										<span class="num">${o.tariff}</span>
+										<span class="small meta">
+											<b>{o.label}</b>
+											<span class="gauge r{miss.level}" role="img" aria-label={miss.text}
+												><span class="track"><span style:width="{Math.max(4, Math.min(100, miss.pct))}%"></span></span><em class="num">{miss.pct < 3 ? 'safe' : `${Math.min(99, miss.pct)}%`}</em></span
+											>
+											{#if (o.trainloads ?? 1) > 1}
+												<span class="trains" role="img" aria-label="{o.trainloads} trains"
+													>{#each Array(Math.min(6, o.trainloads ?? 1)) as _, i (i)}<i></i>{/each}</span
+												>
+											{/if}
+											{#if o.surcharge}<span class="num">${o.surcharge} back if {classRates() ? 'new trouble makes it late' : 'late'}</span>{/if}
+											{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
+											{#if o.lastCall}
+												<span class={o.lastCall.status === 'miss' ? 'bad' : 'warnish'}
+													>{o.lastCall.status === 'miss' ? 'misses last train' : `last train, ${Math.max(0, Math.round(o.lastCall.minutesLeft))} min spare`}</span
+												>
+											{/if}
+										</span>
+									</label>
+								{/each}
+							</fieldset>
+							<details class="explain">
+								<summary>What these mean</summary>
+								<p>The bar by each way is its chance of missing full pay, from how the trains have really run. The bar above the ways shows how much of the full-pay window the chosen one uses.</p>
+								{#if opts.some((o) => (o.trainloads ?? 1) > 1)}<p>Each block is a train: a load too big for one goes on the next, and the time counts them all.</p>{/if}
+								{#if classRates()}
+									<p>The tariff is a class rate: a share of what the job pays, by how dear the way is to ship by. Railroads and boats cost more to board, buses less, and a roundabout way more than a direct one.</p>
+									<p>Economy costs half, but lets trains fuller than {ECONOMY_CROWD.pct}% go by and must be on a railroad or boat platform {ECONOMY_CUTOFF} minutes before it leaves. Priority costs a fifth more: railroads and boats are held for it, it boards packed trains and changes trains in half the time.</p>
+									{#if opts.some((o) => o.surcharge)}<p>Priority's surcharge comes back if it misses full pay through trouble that began after you took the job.</p>{/if}
+								{:else if opts.some((o) => o.surcharge)}<p>Priority loading's surcharge comes back if the delivery misses full pay.</p>{/if}
+								{#if opts.some((o) => tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0)))}<p>Too slow means it arrives after the full-pay window; early bonus means it arrives well inside it, for extra pay.</p>{/if}
+								{#if opts.some((o) => o.lastCall)}<p>Late at night, a way that misses the last connection waits for the morning trains.</p>{/if}
+								{#if c.kind === 'fragile'}<p>Fragile crates may crack at each change; fewer changes, better porters and priority loading crack fewer.</p>{/if}
+							</details>
+							{#if opts[choice]}
+								<RouteLadder legs={opts[choice].legs} />
+							{/if}
+							<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
+								Take it for ${opts[choice]?.tariff ?? 0} {classRates() ? 'class rate' : 'tariff'}
+							</button>
+						{/if}
+					</div>
+				{/if}
+			</Sheet>
 			{#if tookNote}
 				<div class="took" role="status">
 					<span>{tookNote.text}</span>
@@ -1408,15 +1390,60 @@
 						<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
 						{m.text}
 						{#if trip}
-							<button class="wire-trip" onclick={() => toggleStory(`log:${m.id}`)} aria-expanded={storyOpen === `log:${m.id}`}>{storyOpen === `log:${m.id}` ? 'Close' : 'The trip'}</button>
-							{#if storyOpen === `log:${m.id}`}<div class="wire-story"><TripStory sh={trip} /></div>{/if}
+							<button class="wire-trip" onclick={() => (storyId = trip.id)} aria-haspopup="dialog">The trip</button>
 						{/if}
 					</li>
 				{/each}
 			</ol>
 		{/if}
 	</section>
+	<Sheet open={!!storyOf} onclose={() => (storyId = null)} label={storySh ? `The trip: ${cargoTitle(storySh.contract)}` : 'The trip'}>
+		{#snippet head()}{#if storySh}<span class="story-head">{@render delivered(storySh)}</span>{/if}{/snippet}
+		{#if storySh}<TripStory sh={storySh} />{/if}
+	</Sheet>
 {/if}
+
+{#snippet jobRow(c: Contract)}
+	{@const pay = payOf(c)}
+	{@const tag = tagOf(c)}
+	<CargoIcon kind={c.kind} />
+	<span class="what">
+		<span class="title">{c.crates} {c.goods}</span>
+		{#if tag}<span class="stamp">{tag}</span>{/if}
+		<span class="ends small">{name(c.from)} to {name(c.to)}</span>
+		{#if c.booking}
+			{@const b = s?.bookings?.find((x) => x.offer.id === c.booking)}
+			{#if b}
+				<span class="pips" aria-hidden="true">
+					{#each Array(b.offer.loads) as _, i (i)}<span class:done={i < b.done} class:riding={i >= b.done && i < b.taken}></span>{/each}
+				</span>
+			{/if}
+		{:else if c.open}
+			<span class="countdown" aria-hidden="true"
+				><span style:width="{Math.max(0, Math.min(100, ((c.open[1] - now) / (c.open[1] - c.open[0])) * 100))}%"></span></span
+			>
+		{:else}
+			<span class="dashes" aria-hidden="true">
+				{#each linesOf(c) as r, i (i)}<span style:background={routeById(network.net!, r)?.color ?? 'var(--ink)'}></span>{/each}
+			</span>
+		{/if}
+	</span>
+	<span class="money">
+		<b class="num">${pay}</b>
+		{#if c.booking}
+			{@const b = s?.bookings?.find((x) => x.offer.id === c.booking)}
+			{#if b}<span class="small muted">+${b.offer.bonus} at the end</span>{/if}
+		{:else}
+			{@const rate = rateOf(c)}
+			{#if rate !== null}<span class="small muted num">{rate < 0 ? '−' : ''}${Math.abs(rate).toFixed(2)} a min</span>{/if}
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet delivered(sh: Shipment)}
+	<CargoIcon kind={sh.contract.kind} size={20} />
+	<span>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></span>
+{/snippet}
 
 <style>
 	.pad {
@@ -1622,7 +1649,8 @@
 		border: 2px solid var(--ink);
 		background: var(--paper);
 	}
-	.job .row {
+	.job .row,
+	.sheet-job {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr) auto;
 		align-items: center;
@@ -1635,6 +1663,19 @@
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
+	}
+	/* The job's own row heads its sheet, as it reads in the list. */
+	.sheet-job {
+		padding: 0;
+		cursor: auto;
+	}
+	.sheet-map {
+		margin: 0 -16px 10px;
+	}
+	.story-head {
+		display: flex;
+		align-items: center;
+		gap: 8px;
 	}
 	.job .row:focus-visible {
 		outline: 3px solid var(--brass);
@@ -1761,8 +1802,7 @@
 	}
 	/* The opened waybill: a perforation, then everything about the job. */
 	.ticket {
-		margin: 0 12px;
-		padding: 10px 0 12px;
+		padding-top: 10px;
 		border-top: 2px dashed var(--rule);
 	}
 	.ticket p {
@@ -2240,13 +2280,6 @@
 		font: inherit;
 		cursor: pointer;
 	}
-	.wire-story {
-		margin: 6px -4px 4px;
-		padding: 8px 10px;
-		background: var(--paper);
-		color: var(--ink);
-		border: 1px solid #c9b471;
-	}
 	.objectives {
 		list-style: none;
 		padding: 0;
@@ -2489,32 +2522,6 @@
 		padding: 8px 12px;
 		border-left: 3px solid var(--caution);
 		background: color-mix(in srgb, var(--caution) 10%, transparent);
-	}
-	.sheet {
-		width: min(100vw, 640px);
-		max-width: 100vw;
-		/* Clear of the status bar on an installed iPhone app, whatever the viewport claims. */
-		max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
-		margin: auto auto 0;
-		padding: 0 16px calc(24px + env(safe-area-inset-bottom));
-		border: 0;
-		border-top: 3px solid var(--ink);
-		border-radius: 8px 8px 0 0;
-		background: var(--paper);
-		color: var(--ink);
-		overflow-y: auto;
-	}
-	.sheet::backdrop {
-		background: color-mix(in srgb, var(--ink) 55%, transparent);
-	}
-	.sheet-bar {
-		position: sticky;
-		top: 0;
-		z-index: 1;
-		display: flex;
-		justify-content: flex-end;
-		padding: 10px 0;
-		background: var(--paper);
 	}
 	.sheet-route {
 		margin: 16px 0 0;

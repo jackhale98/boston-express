@@ -51,7 +51,7 @@
 	// page change loads it fresh (the game itself lives on the server and in storage, so nothing is lost);
 	// coming back to the app checks straight away.
 	beforeNavigate((nav) => {
-		if (!updated.current || !nav.to || nav.willUnload) return;
+		if (!updated.current || !nav.to || nav.willUnload || nav.shallow) return;
 		nav.cancel();
 		location.replace(nav.to.url.href);
 		location.reload();
@@ -78,7 +78,8 @@
 		});
 	});
 	afterNavigate((nav) => {
-		if (nav.type === 'popstate' || fading) return;
+		// A sheet opening over the page (shallow) stays where the page is.
+		if (nav.type === 'popstate' || nav.shallow || fading) return;
 		toTop();
 	});
 
@@ -160,7 +161,8 @@
 	</a>
 </header>
 
-{#if latest && latest.id === shownId && !path.startsWith('/express')}
+<!-- Not over the office, which keeps its own log: showing it would push the page down under the player's finger. -->
+{#if latest && latest.id === shownId && !tabs[0].match(path)}
 	<aside aria-label="Latest from the office"><a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
 {/if}
 

@@ -7,7 +7,10 @@ declare global {
 		}
 		// interface Locals {}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			/** The sheet open over the page, for the back button to close (Sheet.svelte). */
+			sheet?: string;
+		}
 		// interface Platform {}
 	}
 }
