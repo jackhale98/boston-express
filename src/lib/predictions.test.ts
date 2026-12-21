@@ -1,7 +1,7 @@
 // The MBTA's predictions laid on the trains the Dispatcher serves (feed.ts): each train's next arrivals and the
 // stations its trip skips, in the shape the V3 API answers with.
 import { describe, expect, it } from 'vitest';
-import { attachPredictions, keepPredictions, predictionParams, type FeedDoc, type FeedNet, type Vehicle } from './feed';
+import { attachPredictions, keepPredictions, predictionParams, stopParents, type FeedDoc, type FeedNet, type Vehicle } from './feed';
 
 const NOW = Date.parse('2026-12-21T14:15:00Z');
 const net: FeedNet = {
@@ -122,5 +122,29 @@ describe('predictions on the trains', () => {
 		expect(vs.o1.arrivals).toEqual([['place-masta', NOW + 30_000]]);
 		expect(vs.o1.skips).toEqual(['place-rugg']);
 		expect(vs.o2.arrivals).toBeUndefined(); // a new trip: last time's aren't its
+	});
+
+	it('places a terminal’s tracks by the stations looked up for them, and gives none while the first is unknown', () => {
+		const vs = { o1: train('o1', 't1', { status: 'STOPPED_AT', stop: 'place-bbsta' }) };
+		const doc: FeedDoc = { data: [pred('o1', 't1', 'Back Bay-02', NOW + 240_000), pred('o1', 't1', '70012', NOW + 330_000), pred('o1', 't1', '70010', null, 'SKIPPED')] };
+		// Unknown: no arrivals (it would read as gone from where it stands), the stations skipped all the same.
+		expect(attachPredictions(vs, doc, net, NOW)).toEqual(['Back Bay-02']);
+		expect(vs.o1.arrivals).toBeUndefined();
+		expect(vs.o1.skips).toEqual(['place-rugg']);
+		const parents = stopParents(
+			{
+				data: [
+					{ id: 'Back Bay-02', type: 'stop', attributes: {}, relationships: { parent_station: { data: { id: 'place-bbsta', type: 'stop' } } } },
+					{ id: 'Elsewhere-01', type: 'stop', attributes: {}, relationships: { parent_station: { data: { id: 'place-nowhere', type: 'stop' } } } }
+				]
+			},
+			net
+		);
+		expect(parents).toEqual({ 'Back Bay-02': 'place-bbsta' });
+		expect(attachPredictions(vs, doc, net, NOW, parents)).toEqual([]);
+		expect(vs.o1.arrivals).toEqual([
+			['place-bbsta', NOW + 240_000],
+			['place-masta', NOW + 330_000]
+		]);
 	});
 });

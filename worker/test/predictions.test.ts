@@ -86,4 +86,17 @@ describe('predictions on the server', () => {
 		expect(priv.vehicles['O-1'].arrivals).toEqual([['place-bbsta', NOW + 25_000]]);
 		expect(priv.vehicles['O-1'].skips).toEqual(['place-masta']);
 	});
+
+	it('looks up a platform the network has no station for once, and keeps what it learns', async () => {
+		const asked = mbta({ data: [pred('Back Bay-01', NOW + 25_000), pred('70010', NOW + 200_000)] });
+		const stops = { data: [{ id: 'Back Bay-01', type: 'stop', attributes: { location_type: 0 }, relationships: { parent_station: { data: { id: 'place-bbsta', type: 'stop' } } } }] };
+		const plain = globalThis.fetch;
+		vi.stubGlobal('fetch', async (u: string | URL) => (new URL(String(u)).pathname === '/stops' ? (asked.push(String(u)), new Response(JSON.stringify(stops), { status: 200 })) : plain(u)));
+		const priv = dispatcher();
+		await priv.refresh(NOW);
+		expect(priv.vehicles['O-1'].arrivals?.map(([st]: [string]) => st)).toEqual(['place-bbsta', 'place-rugg']);
+		await priv.refresh(NOW + 15_000);
+		expect(asked.filter((x) => x.includes('/stops')).length).toBe(1);
+		expect(JSON.parse(priv.kv('stopParents:boston'))).toEqual({ 'Back Bay-01': 'place-bbsta' });
+	});
 });

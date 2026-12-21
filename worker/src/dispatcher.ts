@@ -17,6 +17,7 @@ import {
 	predictionParams,
 	serviceDayOf,
 	shuttledRoutes,
+	stopParents,
 	shuttleParams,
 	shuttlesOf,
 	timetabledRoutes,
@@ -132,6 +133,10 @@ export class Dispatcher extends DurableObject<Env> {
 	private alertsAt = 0;
 	/** When the MBTA's predictions last came in (they ride on the vehicles). */
 	private predictionsAt = 0;
+	/** Platforms the network doesn't map, learned from the MBTA (child stop id -> station), and those already asked about. */
+	private platforms: Record<string, string> = {};
+	private stopsLooked = new Set<string>();
+	private stopsRetryAt = 0;
 	private liveJson = '';
 	private trips = new Map<string, OpenTrip>();
 	/** New York's trips in progress, kept apart so each city's checkpoint stays small. */
@@ -192,6 +197,8 @@ export class Dispatcher extends DurableObject<Env> {
 				this.liveJson = snap;
 			}
 			this.nyc = new NewYork({ get, put: (k, v) => this.put(k, v) });
+			const parents = get('stopParents:boston');
+			if (parents) this.platforms = JSON.parse(parents) as Record<string, string>;
 			const tt = get('timetable');
 			if (tt) this.timetable = JSON.parse(tt) as Timetable;
 			const trips = get('trips');
@@ -333,7 +340,9 @@ export class Dispatcher extends DurableObject<Env> {
 		const reported = Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => !v.source));
 		this.vehicles = normalizeVehicles(vdoc, net, reported);
 		if (pdoc) {
-			attachPredictions(this.vehicles, pdoc, net, now);
+			const unknown = attachPredictions(this.vehicles, pdoc, net, now, this.platforms).filter((id) => !this.stopsLooked.has(id) && now >= this.stopsRetryAt);
+			// Platforms the network has no station for (terminal and railroad tracks): asked about once, then known.
+			if (unknown.length && (await this.lookUpStops(unknown.slice(0, 50), net, key))) attachPredictions(this.vehicles, pdoc, net, now, this.platforms);
 			this.predictionsAt = now;
 		} else keepPredictions(this.vehicles, reported, now);
 		this.at = now;
@@ -384,6 +393,24 @@ export class Dispatcher extends DurableObject<Env> {
 		if (now - this.nycTripsSavedAt > CHECKPOINT_MS) {
 			this.put('trips:nyc', JSON.stringify([...this.nycTrips.values()]));
 			this.nycTripsSavedAt = now;
+		}
+	}
+
+	/** Learn the stations of platforms the predictions name but the network doesn't map; true if any were found. */
+	private async lookUpStops(ids: string[], net: Network, key: string): Promise<boolean> {
+		for (const id of ids) this.stopsLooked.add(id);
+		try {
+			const found = stopParents(await mbtaGet('/stops', { 'filter[id]': ids.join(','), 'fields[stop]': 'location_type' }, key), net);
+			if (!Object.keys(found).length) return false;
+			Object.assign(this.platforms, found);
+			this.put('stopParents:boston', JSON.stringify(this.platforms));
+			return true;
+		} catch (e) {
+			// Asked again in a while, not every tick.
+			for (const id of ids) this.stopsLooked.delete(id);
+			this.stopsRetryAt = Date.now() + 10 * 60_000;
+			console.warn('stop lookup failed', e);
+			return false;
 		}
 	}
 
