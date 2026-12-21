@@ -25,3 +25,41 @@ export function liveDelay(next: number | null, now: number, changed: boolean): n
 	}
 	return CYCLE_MS;
 }
+
+/**
+ * Pulling the company (GET /save?since=) rides on the same cycle: right after a look at /live, when one is due.
+ * While cargo moves and the app is in view, every cycle, however long the player only watches: a delivery is
+ * never shown late. Otherwise, the longer nothing happens (no action, no touch, no change from the server), the
+ * fewer: every cycle for two minutes, then every minute, then every two. Anything happening brings it back to
+ * every cycle. Hidden, none at all: notifications tell of news, and coming back pulls at once.
+ */
+export const PULL_STEPS: readonly (readonly [quietFor: number, every: number])[] = [
+	[0, CYCLE_MS],
+	[2 * 60_000, 60_000],
+	[10 * 60_000, 120_000]
+];
+/** A cycle a little early still counts (the look lands a second or two either side of the server's). */
+const PULL_SLACK_MS = 3_000;
+
+export interface PullScene {
+	/** The app is in view. */
+	visible: boolean;
+	/** The company has cargo on its way. */
+	cargo: boolean;
+	/** Since anything last happened: the player acted or touched the screen, the server's copy changed, the app came into view. */
+	quietMs: number;
+}
+
+/** How long between pulls in this scene, or null for none. */
+export function pullEvery(s: PullScene): number | null {
+	if (!s.visible) return null;
+	if (s.cargo) return CYCLE_MS;
+	let every = CYCLE_MS;
+	for (const [quiet, e] of PULL_STEPS) if (s.quietMs >= quiet) every = e;
+	return every;
+}
+
+/** Whether a pull is due now, the last one having been at `last`. */
+export function pullDue(last: number, now: number, every: number | null): boolean {
+	return every !== null && now - last >= every - PULL_SLACK_MS;
+}
