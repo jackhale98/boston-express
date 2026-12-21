@@ -2,14 +2,15 @@
 // Durable Object, so the live feed, player saves and the server-side game never race each other.
 import './shim';
 import type { Env } from './env';
-import { packLive } from '../../src/lib/livewire';
 import { sha256Hex } from './codec';
 import { mbtaProxy } from './proxy';
+import { matches, type LivePart } from './livebody';
 
 export { Dispatcher } from './dispatcher';
 
 const LIVE_MAX_AGE_S = 5;
-const liveCache = new Map<string, { body: string; until: number }>(); // per city, per isolate, a few seconds
+/** Per city and answer, per isolate: kept a few seconds, never past the Dispatcher's next look. */
+const liveCache = new Map<string, { etag: string; body: string; until: number }>();
 /** The most a request may carry. Saves measured December 2026: about 0.7 KB gzipped on average, 19 KB at most (roughly 150 KB as JSON). */
 const MAX_BODY = 1_000_000;
 const redeems = new Map<string, { n: number; reset: number }>();
@@ -30,10 +31,10 @@ function cors(req: Request, env: Env): Record<string, string> {
 	return {
 		'access-control-allow-origin': allowed.includes(origin) ? origin : allowed[0],
 		'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-		'access-control-allow-headers': 'authorization, content-type',
+		'access-control-allow-headers': 'authorization, content-type, if-none-match',
 		'access-control-max-age': '86400',
-		// The app reads the server's clock from Date, so the game runs on one clock everywhere.
-		'access-control-expose-headers': 'date',
+		// The app reads the server's clock from Date, so the game runs on one clock everywhere; ETag for If-None-Match.
+		'access-control-expose-headers': 'date, etag',
 		vary: 'origin'
 	};
 }
@@ -47,6 +48,24 @@ function json(body: unknown, status: number, headers: Record<string, string>, ex
 
 function dispatcher(env: Env) {
 	return env.DISPATCHER.get(env.DISPATCHER.idFromName('main'));
+}
+
+/**
+ * A /live answer (livebody.ts) from the isolate's copy while it is current, else from the Dispatcher, which
+ * sends the body only if it changed. An If-None-Match naming the current ETag gets a 304.
+ */
+async function liveAnswer(env: Env, req: Request, h: Record<string, string>, city: string, part: LivePart): Promise<Response> {
+	const now = Date.now();
+	const key = `${city}:${part}`;
+	let hit = liveCache.get(key);
+	if (!hit || hit.until < now) {
+		const r = await dispatcher(env).liveBody(city, part, hit?.etag);
+		hit = { etag: r.etag, body: r.body ?? hit?.body ?? '', until: Math.max(now + 1000, Math.min(now + LIVE_MAX_AGE_S * 1000, r.next)) };
+		liveCache.set(key, hit);
+	}
+	const extra = { 'cache-control': `public, max-age=${LIVE_MAX_AGE_S}`, etag: hit.etag };
+	if (matches(req.headers.get('if-none-match'), hit.etag)) return new Response(null, { status: 304, headers: { ...h, ...extra } });
+	return json(hit.body, 200, h, extra);
 }
 
 export default {
@@ -80,16 +99,14 @@ export default {
 		try {
 			switch (`${req.method} ${url.pathname}`) {
 				case 'GET /live': {
-					const now = Date.now();
+					// ?v=3: the trains without the alerts (src/lib/livewire.ts); anything else, the v2 shape with them.
 					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
-					// Always the slim shape (src/lib/livewire.ts).
-					const hit = liveCache.get(city);
-					let body = hit && hit.until >= now ? hit.body : '';
-					if (!body) {
-						body = JSON.stringify(packLive(JSON.parse(await dispatcher(env).live(city))));
-						liveCache.set(city, { body, until: now + LIVE_MAX_AGE_S * 1000 });
-					}
-					return json(body, 200, h, { 'cache-control': `public, max-age=${LIVE_MAX_AGE_S}` });
+					return liveAnswer(env, req, h, city, url.searchParams.get('v') === '3' ? 'v3' : 'v2');
+				}
+				case 'GET /alerts': {
+					// A city's alerts on their own, for /live?v=3.
+					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';
+					return liveAnswer(env, req, h, city, 'alerts');
 				}
 				case 'GET /departures': {
 					const city = url.searchParams.get('city') === 'nyc' ? 'nyc' : 'boston';

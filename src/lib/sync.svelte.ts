@@ -11,13 +11,13 @@ import { passport } from './passport.svelte';
 import { forgetPlayer, Forgotten, getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Player } from './dispatcher.svelte';
 import type { Book } from './book';
 import { PLAYER_EVENTS } from './game/engine/verify.ts';
+import { live } from './live.svelte';
+import { CYCLE_MS, pullDue, pullEvery } from './cadence';
 
 const SYNC_KEY = 'bx.sync';
 const OUTBOX_KEY = 'bx.outbox';
 /** Most actions sent in one request; the server takes up to 100. */
 const BATCH = 50;
-/** How often to look for news from the server while the app is open. */
-const PULL_EVERY = 15_000;
 /** The rules this app was built with (scripts/rules-print.sh); the server says which it runs. */
 const RULES = ((import.meta.env.VITE_RULES as string | undefined) ?? '').trim();
 
@@ -65,6 +65,21 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let failures = 0;
 /** Bumped by every action: a pull that started before one is out of date when it answers. */
 let actions = 0;
+/** When the company was last pulled, and when /live last looked (pulls ride on its cycle: cadence.ts). */
+let lastPull = 0;
+let lastCycle = 0;
+/** When anything last happened: an action or a touch, a change from the server, the app coming into view. */
+let stirred = Date.now();
+const stir = () => {
+	stirred = Date.now();
+};
+
+/** Pull if one is due in this scene (cadence.ts). */
+function maybePull() {
+	const cargo = !!game.state?.shipments.some((x) => x.status === 'active');
+	const every = pullEvery({ visible: !document.hidden, cargo, quietMs: Date.now() - stirred });
+	if (pullDue(lastPull, Date.now(), every)) pull();
+}
 
 const stamps = () => Object.keys(passport.stamps);
 const book = () => passport.stamps;
@@ -164,6 +179,7 @@ async function flush() {
 
 async function pull() {
 	if (!sync.on || flushing || box.pending.length || document.hidden) return;
+	lastPull = Date.now();
 	const at = actions;
 	try {
 		const r = await getSave<GameState>(server.rev || undefined);
@@ -171,7 +187,10 @@ async function pull() {
 		if (at !== actions || flushing || box.pending.length) return;
 		sync.at = Date.now(); // checked, even when nothing changed
 		sync.error = '';
-		if (!r.unchanged && r.state && r.rev > server.rev) adopt(r.rev, r.state, r.book);
+		if (!r.unchanged && r.state && r.rev > server.rev) {
+			adopt(r.rev, r.state, r.book);
+			stir();
+		}
 		checkRules(r.rules);
 	} catch (e) {
 		if (e instanceof Forgotten) await putBackUp().catch((x) => (sync.error = (x as Error).message));
@@ -193,6 +212,7 @@ export async function startSync(): Promise<void> {
 	game.dispatch = (ev: GameEvent) => {
 		const ok = local(ev);
 		if (ok && sync.on && PLAYER_EVENTS.has(ev.type)) {
+			stir();
 			actions++;
 			box.seq++;
 			box.pending.push({ seq: box.seq, ev: JSON.parse(JSON.stringify(ev)) });
@@ -227,9 +247,19 @@ export async function startSync(): Promise<void> {
 		schedule(300);
 	};
 
-	setInterval(pull, PULL_EVERY);
+	// Pulls ride on /live's cycle, so the radio wakes once for both. Should /live not be looking (it waits two
+	// minutes overnight, or isn't running), a slow timer of our own keeps them coming.
+	live.onCycle(() => {
+		lastCycle = Date.now();
+		maybePull();
+	});
+	setInterval(() => {
+		if (Date.now() - lastCycle > CYCLE_MS + 5_000) maybePull();
+	}, 5_000);
+	for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, stir, { passive: true, capture: true });
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) return;
+		stir();
 		if (box.pending.length) schedule(0);
 		else pull();
 	});
