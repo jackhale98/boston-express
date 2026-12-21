@@ -8,7 +8,6 @@
 	import { frameFor, roomsOf, spansOf, finishOf, step } from '#lib/game/hq/frames.ts';
 	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
 	import { buildingIn, stageIn } from '#lib/game/engine.ts';
-	import { clockWords } from '#lib/game/engine/clock.ts';
 	import { desk } from './desk.svelte.ts';
 	import { nextMove } from './move.ts';
 	import type { SheetId } from './nav.ts';
@@ -61,7 +60,6 @@
 		if (r.screen) goto(r.screen);
 		else onopen(id);
 	}
-	const clock = $derived(clockWords(live.now, city.timezone));
 	// The dock's crates: one square per shipment under way, red where it is held.
 	const crates = $derived(live.active.slice(0, 8).map((sh) => !!sh.stranded));
 	const moveLabel = $derived(
@@ -137,7 +135,6 @@
 			{:else}
 				<Roof art={frame.art} near={0} />
 			{/if}
-			<span class="a-clock num" aria-hidden="true">{clock}</span>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rooms inside take the keys; this only moves between them) -->
 		<div class="a-frame" role="group" aria-label="Rooms" bind:this={el} onkeydown={keys}>
@@ -161,7 +158,6 @@
 <div class="building">
 	<div class="roof" aria-hidden="true">
 		<span class="pole"><span class="flag"></span></span>
-		<span class="clock num">{clock}</span>
 		<span class="pole"></span>
 	</div>
 	<h1 class="sign">The Express Office<span class="sign-city">&nbsp;· {where}</span></h1>
@@ -244,17 +240,6 @@
 		width: 18px;
 		height: 11px;
 		background: var(--caution);
-	}
-	.clock {
-		min-width: 70px;
-		height: 18px;
-		border: 2px solid var(--ink);
-		border-bottom: 0;
-		font-family: var(--display);
-		font-weight: 700;
-		font-size: 0.75rem;
-		line-height: 16px;
-		text-align: center;
 	}
 	.sign {
 		margin: 0;
@@ -535,20 +520,6 @@
 		bottom: auto;
 		left: 50%;
 		transform: translateX(-50%);
-	}
-	.a-clock {
-		position: absolute;
-		right: 2px;
-		top: 2px;
-		padding: 0 5px;
-		border: 1px solid #263238;
-		background: #f7f3e6;
-		color: #263238;
-		font-family: var(--display);
-		font-weight: 700;
-		font-size: 0.72rem;
-		line-height: 1.35;
-		pointer-events: none;
 	}
 	.a-frame {
 		display: flex;
