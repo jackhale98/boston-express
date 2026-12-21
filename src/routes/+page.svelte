@@ -1098,17 +1098,15 @@
 				<details class="locked-note">
 					<summary class="small muted">With the {home.ladder[featureTier(home, 'offices')]?.name ?? 'Dispatcher rules'} charter</summary>
 					<p class="small">
-						Open an office in {others.map((c) => c.name).join(' or ')} and climb that city’s own ladder of charters on its trains. Cash, rules, the Telegraph office and Insurance go with
-						you; porters, the depot, wagons, the hoist, cold storage and charters are bought again there, at {OFFICE_PRICE}× the price.
+						Open an office in {others.map((c) => c.name).join(' or ')} and climb its own ladder. Cash, rules, the Telegraph office and Insurance go with you; the rest is bought
+						again there, at {OFFICE_PRICE}×.
 					</p>
 				</details>
 			{:else}
 				<details class="locked-note">
 					<summary class="small muted">How offices work</summary>
 					<p class="small">
-						An office in another city starts on that city’s first charter and climbs its own ladder. Cash, rules, the Telegraph office and Insurance are the company’s, wherever you
-						work. Porters, the depot, wagons, the hoist, cold storage and charters are each city’s own: an office buys them again, as its charters there open them, at {OFFICE_PRICE}×
-						the price.
+						Each office climbs its city’s own ladder. Cash, rules, the Telegraph office and Insurance go with you; the rest is bought again there, at {OFFICE_PRICE}×.
 					</p>
 				</details>
 				{#each others as c (c.id)}
@@ -1131,15 +1129,6 @@
 			<!-- A company in more than one city: the levels and prices shown are the city on screen's. -->
 			{@const cities = Object.keys(s.offices).length > 0 || view.id !== home.id}
 			<h2>{cities ? `Upgrades in ${city.name}` : 'Upgrades'}</h2>
-			{#if cities}
-				<p class="small muted u-note">
-					{#if view.id === home.id}
-						The Telegraph office and Insurance serve every city. The rest are {home.name}’s own; an office elsewhere buys its own at {OFFICE_PRICE}× the price.
-					{:else}
-						The Telegraph office and Insurance serve every city. The rest are {city.name}’s own, opened by your charters here, at {OFFICE_PRICE}× the {home.name} price.
-					{/if}
-				</p>
-			{/if}
 			<!-- Each upgrade: its level as pips and the price of the next; a tap on the name says what it does. -->
 			{#each allUpgrades as key (key)}
 				{@const shop = shopFor(s, city, key)}
@@ -2100,9 +2089,6 @@
 	}
 	.upgrade.dim {
 		opacity: 0.6;
-	}
-	.u-note {
-		margin: 0 0 4px;
 	}
 	/* A company-wide improvement, where the company works in more than one city. */
 	.u-wide {
