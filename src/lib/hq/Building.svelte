@@ -213,6 +213,7 @@
 		padding: 10px 12px;
 	}
 	.r-name {
+		flex-shrink: 0;
 		font-family: var(--display);
 		font-weight: 700;
 		font-size: 1.05rem;
@@ -224,12 +225,15 @@
 		font-weight: 800;
 		margin-bottom: 2px;
 	}
+	/* One row each, ending in "…" when a narrow room can't hold it: a wrapped line would run under the next. */
 	.r-line {
+		flex-shrink: 0;
 		font-size: 0.82rem;
 		line-height: 1.25;
 		color: var(--ink-2);
 		max-width: 100%;
 		overflow: hidden;
+		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
 	.street .r-line {
