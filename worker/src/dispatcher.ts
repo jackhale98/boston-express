@@ -59,6 +59,8 @@ const SNAPSHOT_PERSIST_MS = 60_000;
 /** Settle a city's companies only on trains seen this recently (see feedFresh). */
 const FEED_STALE_MS = 2 * 60_000;
 const PLAYER_EVENT_TYPES: ReadonlySet<string> = PLAYER_EVENTS;
+/** A company one of whose devices asked within this long is looking at the app: its log shows the news, no notification. */
+const OPEN_MS = 30_000;
 /** Actions taken in one request; a device with more sends the rest next time. */
 const MAX_EVENTS = 100;
 /** The most statements in one D1 batch (a batch is one transaction): a tick's writes go in one, or a few at scale. */
@@ -1045,7 +1047,7 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	/** What happened to pushes since this Durable Object started: shown on /health, never the keys themselves. */
-	private push = { sent: 0, failed: 0, lastStatus: 0, lastError: '', lastAt: 0 };
+	private push = { sent: 0, failed: 0, lastStatus: 0, lastError: '', lastAt: 0, suppressed: 0 };
 	pushConfigured() {
 		return Boolean(this.env.VAPID_PUBLIC_KEY && this.env.VAPID_PRIVATE_KEY);
 	}
@@ -1088,6 +1090,12 @@ export class Dispatcher extends DurableObject<Env> {
 	private async notify(playerId: string, entries: LogEntry[]) {
 		const important = entries.filter(notifies).slice(0, 3);
 		if (!important.length) return;
+		// The app is open on one of the company's devices (it pulled just now): the news is on screen already.
+		const doc = this.players.get(playerId);
+		if (doc && Date.now() - doc.touchedAt < OPEN_MS) {
+			this.push.suppressed += important.length;
+			return;
+		}
 		try {
 			await this.pushTo(
 				playerId,
