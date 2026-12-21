@@ -18,6 +18,7 @@
 	import { city } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { CITIES, cityPack } from '#lib/game/meta.ts';
+	import { fullWidth, lastNetworkView, ON_THE_WAY, pathOf, samePage, tabOf, type Tab } from '#lib/hq/nav.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -66,7 +67,9 @@
 	let fading = false;
 	onNavigate((nav) => {
 		const vt = (document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown }).startViewTransition;
-		if (!vt || nav.from?.url.href === nav.to?.url.href || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		// The same screen with a room or an anchor opened over it doesn't fade.
+		if (!vt || nav.from?.url.href === nav.to?.url.href || (nav.from && nav.to && samePage(nav.from.url.hash, nav.to.url.hash))) return;
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		fading = true;
 		return new Promise<void>((resolve) => {
 			vt.call(document, async () => {
@@ -80,17 +83,21 @@
 	afterNavigate((nav) => {
 		// A sheet opening over the page (shallow) stays where the page is.
 		if (nav.type === 'popstate' || nav.shallow || fading) return;
+		if (nav.from && nav.to && samePage(nav.from.url.hash, nav.to.url.hash)) return;
 		toTop();
 	});
 
-	const tabs = [
-		{ href: '#/', match: (p: string) => p === '/' || p.startsWith('/express'), label: 'Office' },
-		{ href: '#/board', match: (p: string) => p.startsWith('/board') || p.startsWith('/line') || p.startsWith('/train'), label: 'Board' },
-		{ href: '#/passport', match: (p: string) => p.startsWith('/passport'), label: 'Passport' },
-		{ href: '#/almanac', match: (p: string) => p.startsWith('/almanac'), label: 'Almanac' },
-		{ href: '#/timetable', match: (p: string) => p.startsWith('/timetable') || p.startsWith('/station'), label: 'Timetable' }
-	];
-	const path = $derived(page.url.hash.replace(/^#/, '') || '/');
+	// Office (the building, Jobs, On the way), Network (Board, Timetable, Almanac) and Passport; Settings is the gear.
+	const path = $derived(pathOf(page.url.hash));
+	const tab = $derived(tabOf(path));
+	const tabs = $derived<{ id: Tab; href: string; label: string }[]>([
+		{ id: 'office', href: '#/', label: 'Office' },
+		// Back to the view last looked at (read again on each page change).
+		{ id: 'network', href: (void path, `#/${lastNetworkView()}`), label: 'Network' },
+		{ id: 'passport', href: '#/passport', label: 'Passport' }
+	]);
+	// The masthead's height, for a sheet docked under it on a wide screen.
+	let mastH = $state(60);
 	// Each screen has its version of the tune (music.svelte.ts).
 	$effect(() => music.show(versionFor(page.route.id)));
 	// Measured on the server's clock (the snapshot's own), so a phone set a few minutes out doesn't read as stale.
@@ -122,8 +129,8 @@
 	const night = $derived(isNight(now, city.pack));
 </script>
 
-<div class="shell">
-<header class="mast">
+<div class="shell" style:--mast-h="{mastH}px">
+<header class="mast" bind:offsetHeight={mastH}>
 	<a class="brand" class:with-city={cities.length > 1} href="#/" aria-label="Stand Clear, the express office">
 		<Logo size={40} />
 		<span class="name">Stand Clear</span>
@@ -161,13 +168,13 @@
 	</a>
 </header>
 
-<!-- Not over the office, which keeps its own log: showing it would push the page down under the player's finger. -->
-{#if latest && latest.id === shownId && !tabs[0].match(path)}
-	<aside aria-label="Latest from the office"><a class="telegraph" href="#/" class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
+<!-- Not over the office's screens, which carry the telegraph themselves: showing it would push the page down under the player's finger. -->
+{#if latest && latest.id === shownId && tab !== 'office'}
+	<aside aria-label="Latest from the office"><a class="telegraph" href={ON_THE_WAY} class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
 {/if}
 
 <div class="scroll">
-<main>
+<main class:full={fullWidth(path)}>
 	{#if network.error && !network.net}
 		<section class="pad">
 			<h1>The wire is down</h1>
@@ -188,8 +195,8 @@
 </div>
 
 <nav class="tabs" aria-label="Main">
-	{#each tabs as t (t.href)}
-		<a href={t.href} aria-current={t.match(path) ? 'page' : undefined}>{t.label}</a>
+	{#each tabs as t (t.id)}
+		<a href={t.href} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
 	{/each}
 </nav>
 </div>
@@ -340,6 +347,10 @@
 		max-width: 900px;
 		margin: 0 auto;
 	}
+	/* The Office's screens lay themselves out across the whole width on a tablet or a desktop. */
+	main.full {
+		max-width: none;
+	}
 	.pad {
 		padding: 16px;
 	}
@@ -349,7 +360,7 @@
 		position: relative;
 		z-index: 20;
 		display: grid;
-		grid-template-columns: repeat(5, 1fr);
+		grid-template-columns: repeat(3, 1fr);
 		height: calc(var(--nav-h) + env(safe-area-inset-bottom));
 		padding-bottom: env(safe-area-inset-bottom);
 		background: var(--slate);
@@ -362,8 +373,7 @@
 		padding: 0 2px;
 		font-family: var(--display);
 		font-weight: 700;
-		/* Five labels across a phone: sized to the screen so the longest keeps clear air on each side. */
-		font-size: clamp(0.85rem, 3.5vw, 1.05rem);
+		font-size: clamp(0.95rem, 4.2vw, 1.15rem);
 		letter-spacing: 0.03em;
 		color: color-mix(in srgb, var(--lamp) 70%, transparent);
 		text-decoration: none;
@@ -377,7 +387,7 @@
 		border-top-color: var(--brass);
 		background: var(--slate-2);
 	}
-	/* Zoomed in (or a very narrow screen), five labels no longer fit across: two rows, in the same height. */
+	/* Zoomed in (or a very narrow screen): the top bar makes room. */
 	@media (max-width: 340px) {
 		/* The top bar keeps the city, the dot, the music and the cog; the dot's words are still read out. */
 		.mast {
@@ -389,15 +399,6 @@
 			height: 1px;
 			overflow: hidden;
 			clip: rect(0 0 0 0);
-		}
-		.tabs {
-			grid-template-columns: repeat(3, 1fr);
-		}
-		.tabs a {
-			border-top-width: 3px;
-		}
-		.tabs a:nth-child(4) {
-			border-left: 0;
 		}
 	}
 </style>

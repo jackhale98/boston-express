@@ -29,7 +29,7 @@ In the app, the line strip: each line drawn as a printed timetable column with t
 
 ## Patterns
 
-- **Section tabs** (board, Almanac, Office) stick under the masthead. Switching jumps straight to the top of the new section if you'd scrolled past it, and the new content fades in for a moment; no long smooth scroll over changing content.
+- **The bottom bar** (Office, Network, Passport) and the Network's views (Board, Timetable, Almanac) stay put; a room opens over the building as a sheet, docked to the right on a wide screen. Switching jumps straight to the top of the new section if you'd scrolled past it, and the new content fades in for a moment; no long smooth scroll over changing content.
 - **Charts** follow the dataviz method: one series in brass, a sequential single hue, values in ink beside the bar end (never paper on brass), no text under 13 px on a 390 px phone, station names wrap rather than truncate, and every chart has "Show as a table".
 - **The map** is drawn by the app (no tiles, no WebGL). Zoomed out it shows hubs and terminals only; the game's map is quiet (faint line colours, only your stations and trains), and station names are placed most important first, skipping any that would overlap.
 - **Stamps** measure themselves: lettering shrinks to fit its frame (condensing very long names), long names on octagons take two lines, and each picture is scaled to its frame from its own measured extent.

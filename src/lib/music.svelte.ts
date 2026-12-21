@@ -33,6 +33,8 @@ export function musicOn(): boolean {
 /** Which version goes with a page, by its route: the office's two-step, the open line, or the quiet ledger. */
 export function versionFor(route: string | null): Version {
 	if (!route) return 'office';
+	// Route groups ("/(network)/board") don't change what a page is.
+	route = route.replace(/\/\([^)]+\)/g, '');
 	if (/^\/(almanac|timetable)/.test(route)) return 'ledger';
 	if (/^\/(board|line|train|station)/.test(route)) return 'line';
 	return 'office';

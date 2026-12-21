@@ -3,6 +3,8 @@
 :root {
 	--paper: #dfe6d3;
 	--paper-2: #cfd9c2;
+	/* A finished room in the Office's building: a lit room, paler than the page. */
+	--room: #f0f3e9;
 	--rule: #9fb09a;
 	--ink: #1d2a23;
 	--ink-2: #4a5a50;
@@ -27,6 +29,7 @@
 	:root:not([data-theme='day']) {
 		--paper: #1b2427;
 		--paper-2: #243034;
+		--room: #2a383d;
 		--rule: #3f4f53;
 		--ink: #eee3c0;
 		--ink-2: #b7ae93;
@@ -45,6 +48,7 @@
 :root[data-theme='night'] {
 	--paper: #1b2427;
 	--paper-2: #243034;
+	--room: #2a383d;
 	--rule: #3f4f53;
 	--ink: #eee3c0;
 	--ink-2: #b7ae93;
