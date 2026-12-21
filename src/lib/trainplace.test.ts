@@ -39,6 +39,7 @@ describe('where a train is, by its predicted arrivals', () => {
 		// Left ten minutes ago: the estimate alone would say arriving long since.
 		expect(trainPlace(net, moving([['a3', T + 90_000], ['a4', T + 200_000]]), T)).toEqual({ kind: 'between', from: 'a2', to: 'a3' });
 		expect(trainPlace(net, v('INCOMING_AT', { leftAt: T - 60_000, arrivals: [['a3', T + 90_000]] }), T)?.kind).toBe('between');
+		expect(trainPlace(net, v('INCOMING_AT', { leftAt: T - 60_000, arrivals: [['a3', T + 50_000]] }), T)?.kind).toBe('arriving');
 	});
 
 	it('has left a station its predictions have moved on from, though the report still says it is there', () => {

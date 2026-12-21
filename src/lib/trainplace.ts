@@ -48,7 +48,8 @@ export function trainPlace(net: Network, v: PlaceView, now: number): Place | nul
 	if (a && !due) return a[0][1] - now <= ARRIVING_MS ? { kind: 'arriving', station: a[0][0] } : { kind: 'between', from: v.stop, to: a[0][0] };
 	if (v.status === 'STOPPED_AT') return { kind: 'at', station: v.stop };
 	if (due && due[1] - now <= ARRIVING_MS) return { kind: 'arriving', station: v.stop };
-	if (!due && v.status === 'INCOMING_AT') return { kind: 'arriving', station: v.stop };
+	// Reported pulling in: so it is, unless its prediction puts it over a minute out (the MBTA's own say -10 to 80 s).
+	if (v.status === 'INCOMING_AT' && (!due || due[1] - now <= 2 * ARRIVING_MS)) return { kind: 'arriving', station: v.stop };
 	const prev = v.prevStop && v.prevStop !== v.stop ? v.prevStop : null;
 	if (!prev) return { kind: 'toward', station: v.stop };
 	const since = now - (v.leftAt ?? v.updatedAt);
