@@ -1150,9 +1150,9 @@
 					<p class="small">A branch posts its own jobs every day, pays {Math.round(BRANCH_PAY * 100)}% more on work that starts or ends there, and its clerks change trains in a minute, broken elevator or not.</p>
 				</details>
 			{:else}
-				<p class="small muted">+{Math.round(BRANCH_PAY * 100)}% pay · 1 min changes · 2 jobs a day · rent on working days</p>
+				<p class="small muted">+{Math.round(BRANCH_PAY * 100)}% pay · 1 min changes · 2 jobs a day</p>
 				{#if s.branches.length}
-					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalRent(s)} a day.</p>
+					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalRent(s)} a working day.</p>
 					{#each s.branches as b, i (b.station)}
 						<div class="upgrade">
 							<div>

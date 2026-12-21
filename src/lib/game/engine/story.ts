@@ -218,7 +218,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				text = `Off the train to change`;
 				// The line it changed to: the next boarding's.
 				const next = beats.slice(k + 1).find((x) => x.b[1] === 'b')?.b[3];
-				short = typeof next === 'string' ? `Changed to ${line(next)}` : 'Off the train';
+				short = typeof next === 'string' ? `Changed to ${line(next)}` : 'Off to change';
 				break;
 			}
 			case 's':

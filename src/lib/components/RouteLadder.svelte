@@ -222,7 +222,7 @@
 		| TripStation
 		| { kind: 'stop'; id: string; leg: number; color: string; lines: StoryLine[] }
 		| { kind: 'fold'; leg: number; color: string; count: number }
-		| { kind: 'cart'; caption: string };
+		| { kind: 'cart'; caption: string; lines: StoryLine[] };
 	/** More stops than this in a row with nothing to tell fold into one "n stops" row. */
 	const TRIP_FOLD = 3;
 	const trip = $derived.by(() => {
@@ -238,7 +238,7 @@
 		legs.forEach((g, i) => {
 			if (g.routeId === WALK) {
 				station(g.from).downCart = true;
-				rows.push({ kind: 'cart', caption: g.minutes ? `${cartWords(g, net)}, ${Math.max(1, Math.round(g.minutes))} min` : cartWords(g, net) });
+				rows.push({ kind: 'cart', caption: g.minutes ? `${cartWords(g, net)}, ${Math.max(1, Math.round(g.minutes))} min` : cartWords(g, net), lines: [] });
 				station(g.to).upCart = true;
 				return;
 			}
@@ -254,6 +254,14 @@
 		const at = rows.map((r) => (r.kind === 'station' || r.kind === 'stop' ? r.id : null));
 		let p = 0;
 		for (const l of story) {
+			// A cart or the replacement buses: told on its own stretch, between the two stations.
+			if (l.code === 'c') {
+				const c = rows.findIndex((r, j) => j >= p && r.kind === 'cart');
+				if (c >= 0) {
+					(rows[c] as { lines: StoryLine[] }).lines.push(l);
+					continue;
+				}
+			}
 			let k = l.code === 'k' ? 0 : at.indexOf(l.station, p);
 			if (k >= 0) p = k;
 			else k = at.indexOf(l.station);
@@ -281,13 +289,29 @@
 	const lastStation = $derived(trip.findLastIndex((r) => r.kind === 'station'));
 </script>
 
+{#snippet events(lines: StoryLine[])}
+	<ul class="events">
+		{#each lines as l, j (j)}
+			<li class={l.tone} style:--tone={TONE_INK[l.tone]} title={l.text}>
+				<span class="pip" aria-hidden="true"></span>
+				<span class="what">{l.short}</span>
+				<span class="t num">{beatClock(l, zone)}</span>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
 {#if net && story}
 	<ol class="trip" aria-label="The trip, stop by stop">
 		{#each trip as r, k (k)}
 			{#if r.kind === 'cart'}
 				<li class="trow cart">
 					<span class="trail" style:--up="var(--rule)" style:--down="var(--rule)" aria-hidden="true"></span>
-					<span class="caption">{r.caption}</span>
+					{#if r.lines.length}
+						{@render events(r.lines)}
+					{:else}
+						<span class="caption">{r.caption}</span>
+					{/if}
 				</li>
 			{:else if r.kind === 'fold'}
 				<li class="trow fold">
@@ -311,17 +335,7 @@
 							<a class="name" href="#/station/{r.id}">{name(r.id)}</a>
 							{#if st?.change}<span class="change-tag">Change</span>{/if}
 						</span>
-						{#if r.lines.length}
-							<ul class="events">
-								{#each r.lines as l, j (j)}
-									<li class={l.tone} style:--tone={TONE_INK[l.tone]} title={l.text}>
-										<span class="pip" aria-hidden="true"></span>
-										<span class="what">{l.short}</span>
-										<span class="t num">{beatClock(l, zone)}</span>
-									</li>
-								{/each}
-							</ul>
-						{/if}
+						{#if r.lines.length}{@render events(r.lines)}{/if}
 						{#if st?.board}
 							{@const b = st.board}
 							{@const route = routeById(net, b.routeId)}
@@ -381,7 +395,7 @@
 						{#if c.note}<span class="note">{c.note}</span>{/if}
 						{#if c.kind !== 'faded' && marksAt(c.id).length}
 							<span class="marks">
-								{#each marksAt(c.id) as l (l.code)}<span class="mk {l.tone}" title={l.text} style:--tone={TONE_INK[l.tone]}><span class="pip" aria-hidden="true"></span>{l.short}{#if zone}<span class="t num">{beatClock(l, zone)}</span>{/if}</span>{/each}
+								{#each marksAt(c.id) as l (l.code)}<span class="mk {l.tone}" title={l.text} style:--tone={TONE_INK[l.tone]}><span class="pip" aria-hidden="true"></span><span>{l.short}{#if zone}{' '}<span class="t num">{beatClock(l, zone)}</span>{/if}</span></span>{/each}
 							</span>
 						{/if}
 						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}
@@ -602,11 +616,19 @@
 	}
 	.mk {
 		display: inline-flex;
-		align-items: center;
+		align-items: baseline;
 		gap: 4px;
 		font-size: 0.75rem;
 		line-height: 1.3;
 		color: var(--ink-2);
+	}
+	.mk .pip {
+		align-self: start;
+		margin-top: calc(0.65em - 4px);
+	}
+	.mk .t {
+		white-space: nowrap;
+		font-weight: 400;
 	}
 	.mk:not(.info),
 	.events li:not(.info) .what {
@@ -670,8 +692,8 @@
 	.trow:last-child .trail::after {
 		display: none;
 	}
-	.cart .trail::before,
-	.cart .trail::after,
+	.trow.cart .trail::before,
+	.trow.cart .trail::after,
 	.up-cart::before,
 	.down-cart::after {
 		background: repeating-linear-gradient(to bottom, var(--ink-2) 0 4px, transparent 4px 9px) !important;
@@ -685,14 +707,14 @@
 		margin: -5px 0 0 -5px;
 		border-width: 3px;
 	}
-	.station .trail .dot {
+	.trow.station .trail .dot {
 		width: 18px;
 		height: 18px;
 		margin: -9px 0 0 -9px;
 		border-width: 4px;
 	}
 	/* Where it changed lines: an interchange ring, ink round white, over both lines' colours. */
-	.changed .trail .dot {
+	.trow.changed .trail .dot {
 		width: 24px;
 		height: 24px;
 		margin: -12px 0 0 -12px;
@@ -700,7 +722,7 @@
 		background: var(--paper);
 		box-shadow: 0 0 0 2px var(--paper);
 	}
-	.end .trail .dot {
+	.trow.end .trail .dot {
 		width: 22px;
 		height: 22px;
 		margin: -11px 0 0 -11px;
@@ -720,16 +742,16 @@
 		gap: 4px 8px;
 		min-height: 22px;
 	}
-	.station .name {
+	.trow.station .name {
 		font-family: var(--display);
 		font-weight: 700;
 		font-size: 1.15rem;
 		line-height: 1.2;
 	}
-	.stop .name {
+	.trow.stop .name {
 		color: var(--ink-2);
 	}
-	.stop .tlabel {
+	.trow.stop .tlabel {
 		padding-bottom: 6px;
 	}
 	.change-tag {
@@ -758,7 +780,8 @@
 		line-height: 1.3;
 	}
 	.events .pip {
-		align-self: center;
+		align-self: start;
+		margin-top: calc(0.65em - 4px);
 	}
 	.events .t {
 		font-size: 0.85rem;
@@ -771,15 +794,21 @@
 		text-decoration: none;
 		color: var(--ink);
 	}
-	.cart .caption,
-	.fold .fold-btn {
+	.trow.cart .caption,
+	.trow.cart .events,
+	.trow.fold .fold-btn {
 		align-self: center;
+		justify-self: start;
 		padding: 8px 0;
 		font-size: 0.9rem;
 		color: var(--ink-2);
+		text-align: left;
 	}
-	.cart .trail,
-	.fold .trail {
+	.trow.cart .events {
+		width: 100%;
+	}
+	.trow.cart .trail,
+	.trow.fold .trail {
 		min-height: 40px;
 	}
 	.fold-btn {
