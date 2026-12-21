@@ -165,7 +165,8 @@
 		margin: 0 0 16px;
 		padding: 10px 12px;
 		border: 2px solid var(--ink);
-		background: color-mix(in srgb, var(--lamp) 25%, var(--paper));
+		/* A touch of lamp: more, and the small grey line in its summary is too faint at night. */
+		background: color-mix(in srgb, var(--lamp) 12%, var(--paper));
 	}
 	summary {
 		cursor: pointer;

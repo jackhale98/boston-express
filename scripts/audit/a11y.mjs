@@ -1,5 +1,6 @@
-// Accessibility check with axe-core across the app's pages, both themes, both cities, and the office's tabs
-// with a job open. Fails on any serious or critical finding, the viewport's zoom included: pinch zoom stays on.
+// Accessibility check with axe-core across the app's pages, both themes, both cities, and the Office: the
+// building and its list, a room and an unfinished one, Jobs with a job open, and On the way.
+// Fails on any serious or critical finding, the viewport's zoom included: pinch zoom stays on.
 //
 //   BASE=http://localhost:4173 node scripts/audit/a11y.mjs
 import { chromium } from 'playwright';
@@ -8,8 +9,8 @@ import { readFileSync } from 'node:fs';
 const BASE = (process.env.BASE ?? 'http://localhost:4173').replace(/\/$/, '');
 const axe = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
 const CITIES = {
-	boston: { name: 'Boston', pages: ['#/board', '#/passport', '#/almanac', '#/timetable', '#/station/place-pktrm', '#/line/Red', '#/settings'] },
-	nyc: { name: 'New York', pages: ['#/board', '#/passport', '#/almanac', '#/timetable', '#/station/nyc:631', '#/line/nyc:4', '#/settings'] }
+	boston: { name: 'Boston', pages: ['#/network', '#/board', '#/passport', '#/almanac', '#/timetable', '#/station/place-pktrm', '#/line/Red', '#/settings'] },
+	nyc: { name: 'New York', pages: ['#/network', '#/board', '#/passport', '#/almanac', '#/timetable', '#/station/nyc:631', '#/line/nyc:4', '#/settings'] }
 };
 const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 let failed = false;
@@ -38,36 +39,47 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 		await p.getByRole('link', { name: 'Open the office' }).first().click();
 		await p.getByRole('button', { name: new RegExp(`Open the office in ${name}`) }).click();
 		await p.waitForTimeout(2500);
-		// The office's tabs come once the server has opened the company: if it hasn't (the server slow or out
-		// of reach), the office can't be checked this time, which is no fault of the pages.
+		// The building comes once the server has opened the company: if it hasn't (the server slow or out of
+		// reach), the Office can't be checked this time, which is no fault of the pages.
 		const opened = await p
-			.getByRole('tablist', { name: 'Express office' })
+			.getByRole('group', { name: 'Rooms' })
 			.waitFor({ timeout: 30_000 })
 			.then(() => true)
 			.catch(() => false);
-		await p.locator('.job').first().click().catch(() => {});
-		await p.waitForTimeout(800);
-		await check(p, `${city} ${theme} office, a job open`);
-		// The job sheet is a modal: close it before reaching for the tabs behind it.
-		await p.keyboard.press('Escape');
-		await p.waitForTimeout(300);
-		if (!opened) console.log(`note ${city} ${theme}: the company didn't open in time, so the office's tabs went unchecked`);
-		for (const t of opened ? ['In transit', 'Company', 'Ledger'] : []) {
-			// Whatever is still open over the office (the job sheet, a notice) is closed first; if the tab still
-			// can't be reached, say what was in the way.
-			// And back to the top, where the tabs aren't under the bar that sticks to the top once scrolled.
-			await p.evaluate(() => {
-				document.querySelectorAll('dialog[open]').forEach((d) => d.close());
-				document.querySelectorAll('.scroll').forEach((el) => el.scrollTo(0, 0));
-				window.scrollTo(0, 0);
+		if (!opened) console.log(`note ${city} ${theme}: the company didn't open in time, so the Office went unchecked`);
+		const at = async (hash, label, then) => {
+			await p.goto('about:blank');
+			await p.goto(`${BASE}/${hash}`);
+			await p.waitForTimeout(1500);
+			if (then) await then();
+			await check(p, `${city} ${theme} ${label}`);
+		};
+		if (opened) {
+			await check(p, `${city} ${theme} office, the building`);
+			await p.getByRole('button', { name: 'List', exact: true }).click();
+			await p.waitForTimeout(300);
+			await check(p, `${city} ${theme} office, the list of rooms`);
+			await p.getByRole('button', { name: 'List', exact: true }).click();
+			await at('#/?room=counting', 'office, a room');
+			await at('#/', 'office, an unfinished room', async () => {
+				await p.locator('.room.unf').first().click();
+				await p.waitForTimeout(500);
 			});
-			await p.getByRole('tab', { name: new RegExp(t) }).click({ timeout: 10_000 }).catch(async (e) => {
-				const open = await p.evaluate(() => [...document.querySelectorAll('dialog[open], [role=dialog]')].map((d) => `${d.tagName} ${d.className} ${(d.textContent ?? '').slice(0, 60).replace(/\s+/g, ' ')}`));
-				await p.screenshot({ path: `audit-shots/a11y-${city}-${theme}-${t.replace(/\s+/g, '-')}.png` }).catch(() => {});
-				throw new Error(`${city} ${theme}: couldn't reach the ${t} tab (open: ${open.join(' | ') || 'nothing'}): ${e.message.split('\n').slice(0, 8).join(' / ')}`);
+			await at('#/jobs', 'jobs, a job open', async () => {
+				await p.locator('.job .row').first().click().catch(() => {});
+				await p.waitForTimeout(800);
 			});
-			await p.waitForTimeout(600);
-			await check(p, `${city} ${theme} office, ${t}`);
+			for (const v of ['Contracts', 'Carry it'])
+				await at('#/jobs', `jobs, ${v}`, async () => {
+					await p.getByRole('tab', { name: new RegExp(`^${v}`) }).click();
+					await p.waitForTimeout(500);
+				});
+			await p.getByRole('tab', { name: /^Board/ }).click();
+			await at('#/on-the-way', 'on the way');
+			// The room docked beside the building on a wide screen.
+			await p.setViewportSize({ width: 1440, height: 900 });
+			await at('#/?room=porters', 'office, a room docked (desktop)');
+			await p.setViewportSize({ width: 390, height: 800 });
 		}
 		for (const path of pages) {
 			await p.goto('about:blank');

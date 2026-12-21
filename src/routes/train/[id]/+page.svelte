@@ -61,7 +61,7 @@
 				{#each cargo as c (c.s.id)}
 					<p>
 						Carrying your {c.crates} crates of {c.s.contract.goods}, bound for {net.stations[c.s.contract.to]?.name}.
-						<a href="#/" onclick={() => (jump.job = c.s.id)}>See the job</a>
+						<a href="#/on-the-way" onclick={() => (jump.job = c.s.id)}>See the job</a>
 					</p>
 				{/each}
 			</div>

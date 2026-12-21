@@ -71,7 +71,7 @@ The game must look and play well on desktop and tablets too. Today the app is a 
 - Save: `building?: { stage: 1|2|3; station?: string; items?: string[] }` per city (home on the company, offices in their office record); engine version bump. The stage-2 move is free and automatic with the branches charter; the stage-3 move is bought.
 
 **Order.**
-1. Restructure without new art: the registry, the routes, Jobs and On the way screens, room sheets holding today's panels, with grey-box rooms like the wireframe. Ship this first: it fixes the endless scroll on its own.
+1. Restructure without new art: the registry, the routes, Jobs and On the way screens, room sheets holding today's panels, with grey-box rooms like the wireframe. Ship this first: it fixes the endless scroll on its own. **Done 21 Dec on its own branch, not yet merged.** Registry `src/lib/game/hq/rooms.ts` and `frames.ts`; the building, its list, room sheets, Jobs and On the way in `src/lib/hq/`. Rooms are addressed `#/?room=porters` (the hash router reads only the path, so the room rides in a query). Insurance sits in the counting house; the trophy case has the milestones to come, the counting house the dated history.
 2. The drawing: frames and room art for Boston, stage by stage (the owner's AI style rounds and the public-domain references first).
 3. Stages and moves in the engine (the save field, the free move, the bought move), and the scaffold.
 4. New York's frames and art.
