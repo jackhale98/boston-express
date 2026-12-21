@@ -96,8 +96,9 @@ export function projection(
 			// With the telegraph, the next train it can board as the agency predicts it, in place of the timetable's wait
 			// (economy still lets the packed ones go by). Not for a priority railroad train held for it, which goes at once.
 			const p = s.upgrades.telegraph >= 1 && !onFoot ? predicted[lot.id] : undefined;
-			if (p !== undefined && !(sh.service === 'priority' && t.wait === 0)) {
-				m += Math.max(0, (p - from) / 60_000 + t.wait - legTiming(cur, from, waited).wait) + t.ride;
+			const base = p !== undefined ? legTiming(cur, from, waited).wait : 0;
+			if (p !== undefined && !(sh.service === 'priority' && t.wait === 0 && base > 0)) {
+				m += Math.max(0, (p - from) / 60_000 + t.wait - base) + t.ride;
 				live = true;
 			} else m += t.wait + t.ride;
 		}
