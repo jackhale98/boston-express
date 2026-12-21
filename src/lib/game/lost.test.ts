@@ -7,6 +7,9 @@ import { chartersTo } from './meta';
 import { newGame, settle, type AlertView, type Contract, type Ctx, type GameState, type VehicleView } from './engine';
 import { fixtureNet } from './fixtures';
 import { buildGraph, options, rideFor } from './routing';
+import { skippingAhead } from './engine/movement';
+import { packLive, unpackLive } from '../livewire';
+import type { LiveSnapshot } from '../feed';
 
 const net = fixtureNet();
 const graph = buildGraph(net);
@@ -313,5 +316,66 @@ describe('trains running past a platform without calling', () => {
 		expect(lot.passed).toBeUndefined();
 		s = settle(s, { type: 'tick', vehicles: [past('T2')], alerts: [] }, ctx((t += 30_000)));
 		expect(s.shipments[0].stranded).toBeUndefined();
+	});
+});
+
+describe('trains predicted to run past a platform', () => {
+	function waiting(): { s: GameState; t: number } {
+		let s = newGame(T0, 'boston');
+		s.cash = 1000;
+		const o = options(net, graph, 'a2', 'a5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 1)!;
+		s = settle(s, { type: 'accept', contract: job('2026-12-15#3', 'a2', 'a5'), option: o }, ctx(T0));
+		const t = T0 + 10 * MIN;
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [] }, ctx(t));
+		return { s, t };
+	}
+	// On their way to a2 from a1, each with the stations its trip skips.
+	const coming = (id: string, skips?: string[], stop = 'a1', status = 'IN_TRANSIT_TO') => veh(id, stop, status, null, skips ? { skips } : {});
+
+	it('holds the cargo at once when the next two trains both skip its station, before either goes by', () => {
+		let { s, t } = waiting();
+		s = settle(s, { type: 'tick', vehicles: [coming('T1', ['a2'], 'a2'), coming('T2', ['a2'])], alerts: [] }, ctx((t += 15_000)));
+		expect(s.shipments[0].stranded).toMatch(/running past A2 without stopping/i);
+		expect(s.shipments[0].lots[0].state).toBe('waiting');
+	});
+
+	it('holds nothing while the nearest train still calls, or only one is coming', () => {
+		let { s, t } = waiting();
+		// The nearer calls, the one behind it skips: a short turn, say.
+		s = settle(s, { type: 'tick', vehicles: [coming('T1', undefined, 'a2'), coming('T2', ['a2'])], alerts: [] }, ctx((t += 15_000)));
+		expect(s.shipments[0].stranded).toBeUndefined();
+		s = settle(s, { type: 'tick', vehicles: [coming('T3', ['a2'], 'a2')], alerts: [] }, ctx((t += 15_000)));
+		expect(s.shipments[0].stranded).toBeUndefined();
+		// Skipping another station says nothing about this one.
+		s = settle(s, { type: 'tick', vehicles: [coming('T4', ['a4'], 'a2'), coming('T5', ['a4'])], alerts: [] }, ctx((t += 15_000)));
+		expect(s.shipments[0].stranded).toBeUndefined();
+	});
+
+	it('lets a train that calls after all take it, as with trains seen going by', () => {
+		let { s, t } = waiting();
+		s = settle(s, { type: 'tick', vehicles: [coming('T1', ['a2'], 'a2'), coming('T2', ['a2'])], alerts: [] }, ctx((t += 15_000)));
+		expect(s.shipments[0].stranded).toBeTruthy();
+		s = settle(s, { type: 'tick', vehicles: [veh('T6', 'a2', 'STOPPED_AT', 'a1')], alerts: [] }, ctx((t += 15_000)));
+		expect(s.shipments[0].lots[0].state).toBe('riding');
+		expect(s.shipments[0].stranded).toBeUndefined();
+	});
+
+	it('reads the same on the phone as on the server: the stations skipped come through /live unchanged', () => {
+		const vehicles = [coming('T1', ['a2'], 'a2'), coming('T2', ['a2'])];
+		const snap = { at: T0, alertsAt: T0, alerts: [], vehicles: vehicles.map((v) => ({ ...v, lat: 42.36, lon: -71.1, bearing: 0, updatedAt: T0, occupancy: null, tripId: v.tripId ?? null, carriages: [] })) };
+		const phone = unpackLive(JSON.parse(JSON.stringify(packLive(snap as LiveSnapshot)))).vehicles;
+		const run = (vs: VehicleView[]) => {
+			let { s, t } = waiting();
+			s = settle(s, { type: 'tick', vehicles: vs, alerts: [] }, ctx((t += 15_000)));
+			return s;
+		};
+		expect(run(phone)).toEqual(run(snap.vehicles as VehicleView[]));
+	});
+
+	it('is for the subway and light rail only', () => {
+		const leg = { ...options(net, graph, 'a2', 'a5', { handlingMinutes: 5 }).find((x) => x.legs.length === 1)!.legs[0] };
+		const vs = [coming('T1', ['a2'], 'a2'), coming('T2', ['a2'])];
+		expect(skippingAhead(vs, leg, 'a2')).toEqual(['T1', 'T2']);
+		expect(skippingAhead(vs, { ...leg, mode: 'commuter' }, 'a2')).toEqual([]);
 	});
 });

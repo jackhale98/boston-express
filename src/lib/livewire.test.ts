@@ -48,3 +48,47 @@ describe('the slim live shape', () => {
 		console.log(`full ${full.length} (${gzipSync(full).length} gz), slim ${slim.length} (${gzipSync(slim).length} gz)`);
 	});
 });
+
+describe('predicted arrivals and skipped stops', () => {
+	const base = vehicle(1);
+	const snap = (v: Partial<Vehicle>): LiveSnapshot => ({ at, alertsAt: at, vehicles: [{ ...base, ...v }], alerts: [] });
+	const round = (s: LiveSnapshot) => unpackLive(JSON.parse(JSON.stringify(packLive(s)))).vehicles[0];
+
+	it('come back as they went, to the second', () => {
+		const arrivals: [string, number][] = [
+			['place-pktrm', at + 40_000],
+			['place-dwnxg', at + 130_000],
+			['place-sstat', at + 250_000]
+		];
+		const v = round(snap({ arrivals, skips: ['place-chncl'] }));
+		expect(v.arrivals).toEqual(arrivals);
+		expect(v.skips).toEqual(['place-chncl']);
+	});
+
+	it('leave out the first station when it is the train’s next stop, and count each time from the one before', () => {
+		const p = packLive(snap({ stop: 'place-pktrm', arrivals: [['place-pktrm', at + 40_000], ['place-dwnxg', at + 130_000]] })).vs[0];
+		expect(p.n).toEqual([40, 'place-dwnxg', 90]);
+		const q = packLive(snap({ stop: 'place-pktrm', arrivals: [['place-dwnxg', at - 20_000]] })).vs[0];
+		expect(q.n).toEqual(['place-dwnxg', -20]);
+		expect(round(snap({ stop: 'place-pktrm', arrivals: [['place-dwnxg', at - 20_000]] })).arrivals).toEqual([['place-dwnxg', at - 20_000]]);
+	});
+
+	it('round to whole seconds once, so packing again changes nothing', () => {
+		const s = snap({ arrivals: [['place-dwnxg', at + 40_400], ['place-sstat', at + 130_600], ['place-brdwy', at + 250_499]] });
+		const once = packLive(s);
+		expect(packLive(unpackLive(JSON.parse(JSON.stringify(once))))).toEqual(once);
+		const back = unpackLive(once).vehicles[0].arrivals!;
+		s.vehicles[0].arrivals!.forEach(([st, t], i) => {
+			expect(back[i][0]).toBe(st);
+			expect(Math.abs(back[i][1] - t)).toBeLessThanOrEqual(500);
+		});
+	});
+
+	it('are left out when there are none', () => {
+		const p = packLive(snap({})).vs[0];
+		expect(p.n).toBeUndefined();
+		expect(p.k).toBeUndefined();
+		const v = round(snap({}));
+		expect('arrivals' in v || 'skips' in v).toBe(false);
+	});
+});

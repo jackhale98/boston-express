@@ -1,7 +1,7 @@
 // GTFS-realtime, the binary feed New York (and most agencies) publish: a small protobuf reader for the
 // fields the game uses, and New York's trains and alerts turned into the same Vehicle and Alert shapes
 // the MBTA's feed becomes (feed.ts). Pure: the Dispatcher fetches, this decodes, the tests feed it bytes.
-import { leftAtOf, type Alert, type Vehicle } from './feed.ts';
+import { arrivalsOf, leftAtOf, type Alert, type Vehicle } from './feed.ts';
 import type { Network } from './netbuild.ts';
 
 // ---------- protobuf, just enough ----------
@@ -72,6 +72,8 @@ export interface RtStopTime {
 	stopId: string;
 	arrival?: number; // epoch seconds
 	departure?: number;
+	/** The train runs through without calling (schedule_relationship SKIPPED). */
+	skipped?: true;
 }
 export interface RtEntity {
 	id: string;
@@ -149,7 +151,7 @@ export function decodeFeed(buf: Uint8Array): { timestamp?: number; entities: RtE
 				trip: tripOf(msg(one(t, 1))),
 				stops: all(t, 2).map((s) => {
 					const st = msg(s);
-					return { stopId: str(one(st, 4)), arrival: timeOf(msg(one(st, 2))), departure: timeOf(msg(one(st, 3))) };
+					return { stopId: str(one(st, 4)), arrival: timeOf(msg(one(st, 2))), departure: timeOf(msg(one(st, 3))), ...(num(one(st, 5)) === 1 ? { skipped: true as const } : {}) };
 				}),
 				timestamp: num(one(t, 4)),
 				train: trainOf(one(t, 3))
@@ -270,6 +272,18 @@ export const NYC_RAIL_FEEDS: { key: 'LI' | 'MN'; url: string }[] = [
 ];
 
 /** A feed stop id as a network station: its parent station, or itself. */
+/** A trip update's next arrivals and skipped stations, as a vehicle carries them (feed.ts `arrivalsOf`). */
+function arrivalsFrom(net: Network, ids: RtIds, tu: { stops: RtStopTime[] } | undefined, nowMs: number): Pick<Vehicle, 'arrivals' | 'skips'> {
+	if (!tu) return {};
+	return arrivalsOf(
+		tu.stops.map((x) => {
+			const t = x.arrival ?? x.departure;
+			return { station: stationOf(net, ids, x.stopId), ...(t ? { at: t * 1000 } : {}), ...(x.departure ? { until: x.departure * 1000 } : {}), ...(x.skipped ? { skipped: true } : {}) };
+		}),
+		nowMs
+	);
+}
+
 function stationOf(net: Network, ids: RtIds, raw: string | undefined): string | null {
 	if (!raw) return null;
 	const id = ids.stop(raw);
@@ -483,7 +497,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				tripId: trip.tripId,
 				updatedAt: ts || nowMs,
 				carriages: [],
-				occupancy: null
+				occupancy: null,
+				...arrivalsFrom(net, ids, tu, nowMs)
 			};
 			if (tu) placed.add(tu);
 		}
@@ -536,7 +551,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				tripId: tu.trip.tripId,
 				updatedAt: (tu.timestamp ?? 0) * 1000 || nowMs,
 				carriages: [],
-				occupancy: null
+				occupancy: null,
+				...arrivalsFrom(net, ids, tu, nowMs)
 			};
 		}
 	}
@@ -756,6 +772,7 @@ export function nycDepartures(
 			const seen = new Set<string>();
 			for (let i = 0; i < tu.stops.length - 1; i++) {
 				const st = tu.stops[i];
+				if (st.skipped) continue;
 				const t = (st.departure ?? st.arrival ?? 0) * 1000;
 				if (!t || t < nowMs - 60_000 || t > nowMs + ahead) continue;
 				const station = stationOf(net, ids, st.stopId);

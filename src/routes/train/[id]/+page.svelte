@@ -13,6 +13,8 @@
 	const route = $derived(v ? routeById(net, v.routeId) : undefined);
 	// Where it most likely is now, allowing for the report's age (trainplace.ts); live.clock ticks every few seconds.
 	const place = $derived(v ? trainPlace(net, v, live.clock) : null);
+	// The station named after "stopped at", "arriving at" or "heading for": with predictions, maybe past the reported one.
+	const stn = $derived(place ? (place.kind === 'between' ? place.to : place.kind === 'leaving' ? place.next : place.station) : (v?.stop ?? null));
 	// One line per job aboard, however many lots of it caught this train.
 	const cargo = $derived(
 		(game.state?.shipments ?? [])
@@ -46,7 +48,7 @@
 			To <b>{v.headsign || route.directionDestinations[v.direction]}</b>,
 			{#if place?.kind === 'leaving'}leaving <a href="#/station/{place.station}">{net.stations[place.station]?.name}</a> for
 				<a href="#/station/{place.next}">{net.stations[place.next]?.name}</a>{:else}{place?.kind === 'at' ? 'stopped at' : place?.kind === 'arriving' ? 'arriving at' : 'heading for'}
-				{#if v.stop}<a href="#/station/{v.stop}">{net.stations[v.stop]?.name}</a>{:else}an unknown stop{/if}{/if}.
+				{#if stn}<a href="#/station/{stn}">{net.stations[stn]?.name}</a>{:else}an unknown stop{/if}{/if}.
 		</p>
 		{#if v.source === 'timetable'}
 			<p class="small muted">Placed from the published timetable: this route isn't reporting live positions.</p>

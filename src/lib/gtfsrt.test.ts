@@ -71,6 +71,35 @@ describe('New York from GTFS-realtime', () => {
 		expect(d['nyc:101']).toBeUndefined();
 	});
 
+	it('gives each train its next three predicted arrivals and the stations its trip skips', () => {
+		const skipped = (stop: string) => [...sfield(4, stop), ...vfield(5, 1)];
+		const run = [
+			...sfield(1, 'tu1'),
+			...sfield(
+				3,
+				[
+					...sfield(1, trip('071450_1..N03R', '1')),
+					...sfield(2, [...sfield(4, '127N'), ...sfield(2, vfield(2, NOW - 90)), ...sfield(3, vfield(2, NOW + 20))]),
+					...sfield(2, stu('126N', NOW + 120)),
+					...sfield(2, skipped('125N')),
+					...sfield(2, stu('124N', NOW + 300)),
+					...sfield(2, stu('123N', NOW + 400))
+				]
+			)
+		];
+		const d = decodeFeed(feed(run, vp));
+		expect(d.entities[0].trip?.stops.map((x) => !!x.skipped)).toEqual([false, false, true, false, false]);
+		const v = nycVehicles([d], net, {}, NOW * 1000)['nyc:071450_1..N03R'];
+		// Arrived 90 s ago and still there (it leaves in 20 s): that counts, by its arrival.
+		expect(v.arrivals).toEqual([
+			['nyc:127', (NOW - 90) * 1000],
+			['nyc:126', (NOW + 120) * 1000],
+			['nyc:124', (NOW + 300) * 1000]
+		]);
+		expect(v.skips).toEqual(['nyc:125']);
+		expect(nycDepartures([d], net, NOW * 1000)['nyc:125']).toBeUndefined();
+	});
+
 	it('remembers the station a train came from', () => {
 		const first = nycVehicles([decodeFeed(feed(vp))], net, {}, NOW * 1000);
 		const moved = [...sfield(1, 'vp1'), ...sfield(4, [...sfield(1, trip('071450_1..N03R', '1')), ...vfield(4, 2), ...vfield(5, NOW), ...sfield(7, '125N')])];

@@ -9,7 +9,7 @@ The public site carries **no MBTA key**. With `VITE_SERVER_URL` set (the reposit
 | Data | Source | How often | Where it lives |
 | --- | --- | --- | --- |
 | Network and timetable: routes, stations, stop patterns, shapes, schedules | Static files built in CI (`cities.yml`: `static/data/cities/<city>/network.json` and `schedule.json`), fingerprinted in `data.json` at deploy | When the fingerprint the Dispatcher names changes (`network.svelte.ts`) | IndexedDB (`bx.network`) |
-| Live vehicles and alerts | Dispatcher `/live` | Every 10 s; paused while the app is hidden | Memory |
+| Live vehicles and alerts, with each train's next predicted arrivals | Dispatcher `/live` | Every 10 s; paused while the app is hidden | Memory |
 | Station departures | `/mbta/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
 | Scheduled service by hour | `/mbta/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
 | Game save | Local engine, and the Dispatcher when syncing | Actions save at once; ticks batch to one write every 20 s and on hide | IndexedDB (`bx.game`), D1 `saves` |
@@ -22,7 +22,7 @@ Vehicles that haven't reported for 15 minutes are dropped, so trains that have f
 Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 2:30 and 4:45 am Boston time the alarm slows to every two minutes rather than stopping, so the snapshot never freezes with the night's last trains on it.
 
 ```
-MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──> Dispatcher Durable Object
+MBTA V3 API ──(vehicles and predictions every 15 s, alerts every 60 s)──> Dispatcher Durable Object
                                                 │  in memory: latest vehicles and alerts, open trips, active players
                                                 │  its own SQLite: network, snapshot (every 60 s), open-trip checkpoint (every 5 min)
                                                 ├──> D1: finished trips, saves, push devices (cold, queryable)
@@ -31,7 +31,8 @@ MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──>
                                                 └──> GET /live snapshot (5 s cache) ──> every client
 ```
 
-- **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, retrying with back-off after a failure; there is no direct fallback). MBTA traffic is about 5 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
+- **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, retrying with back-off after a failure; there is no direct fallback). MBTA traffic is about 9 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
+- **Predictions**: alongside the vehicles, one V3 `/predictions` request for the network's subway, light rail, Commuter Rail and ferry routes (buses are left out), about 80 KB gzipped (1.1 MB of JSON, about 10 ms to parse) at the morning peak. The CDN's `TripUpdates.pb` was measured too: 320 KB gzipped for every route, buses included, and about 40 ms to decode, so V3 is the lighter. Each train carries its next three predicted stations within half an hour (`arrivals`) and the stations its trip skips (`skips`), only for the trip it is running now; cancelled stops are left out. A failed request keeps each train's last ones on the same trip. Platforms the network doesn't map (terminal and railroad tracks such as `Alewife-02` or `NEC-2287-03`) are looked up once with `/stops` and kept (`stopParents:boston`); until then a train whose next stop is one of them gets no arrivals. New York's trains get the same from the trip updates the Dispatcher already reads. In `/live` they add about 1.7 KB gzipped to Boston's snapshot (18 KB, +9%) and 4.8 KB to New York's (21 KB, +23%). The app uses them for where a train is in words, the Telegraph's estimates (`src/lib/game/predicted.ts`) and, through `skips`, holding cargo at a platform trains will run past; it makes no prediction requests of its own.
 - **New York's alerts** come from the MTA's GTFS-realtime subway alerts (`nycAlerts` in `src/lib/gtfsrt.ts`) and are put in the MBTA's terms so the game reads them the same way. The MTA's own alert type (its Mercury extension: "Delays", "Planned - Part Suspended", "Planned - Stops Skipped", "Planned - Reroute"...) decides; without one, the GTFS effect, then the header's words. Suspensions are `SUSPENSION` with the stopped stretch and its ends (marked by the MTA with the direction trains still arrive from, or named in the header; a line-only alert's stretch is found on the line's patterns); delays `DELAY` by how bad; stops skipped both ways `STOP_CLOSURE` at the skipped stations only; reroutes, and stops skipped or suspended one way only, `DETOUR`; express running local `DELAY`; notices `SERVICE_CHANGE`. Planned work counts from all its active periods: in force now, or upcoming within six hours.
 - **One writer**: every player request goes through the single Durable Object, so saves never race the alarm.
 - **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm (see docs/GAME.md for the layout and what the server checks) for players with active shipments. A save is written to D1 only when something besides the clock changed (or every 10 minutes).
@@ -41,7 +42,7 @@ MBTA V3 API ──(vehicles every 15 s, alerts every 60 s, network daily)──>
 
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /live` | none | The packed live snapshot (format 2: vehicles, alerts, live job offers, ferries and the data fingerprint), `Cache-Control: max-age=5` |
+| `GET /live` | none | The packed live snapshot (format 2: vehicles with their next predicted arrivals and skipped stops, alerts, live job offers, ferries and the data fingerprint), `Cache-Control: max-age=5` |
 | `GET /departures` | none | New York departures built from the MTA's trip updates |
 | `GET /stats` | none | A city's measured delays and pace, folded from the recorded trips |
 | `GET /health` | none | Counters for monitoring |

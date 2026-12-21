@@ -1,6 +1,5 @@
 // Wires the pure engine to live data, persistence and notifications.
 import { get as idbGet, set as idbSet } from 'idb-keyval';
-import { get } from '../api.svelte';
 import { live } from '../live.svelte';
 import { network } from '../network.svelte';
 import { city } from '../city.svelte';
@@ -41,6 +40,7 @@ import {
 import { ferriesOff, shuttlesOf } from '../feed';
 import { conditions, homeOf, homeTier, tierIn, unlocked, weekOf } from './meta.ts';
 import { buildGraph, type Graph } from './routing.ts';
+import { predictedArrivals } from './predicted.ts';
 
 const SAVE_KEY = 'bx.game';
 
@@ -66,7 +66,7 @@ class Game {
 	message = $state('');
 	/** Bumped on every refusal, so the same words twice still show again (see Refusal.svelte). */
 	refusedAt = $state(0);
-	/** Live predicted arrival (ms) of each riding lot's train at the end of its leg; telegraph level 1+. */
+	/** Live predicted arrival (ms) of each lot's train where it matters (predicted.ts); telegraph level 1+. */
 	predicted = $state<Record<string, number>>({});
 	private graph: Graph | null = null;
 	private graphFor: object | null = null;
@@ -76,7 +76,6 @@ class Game {
 	get founding(): boolean {
 		return this.loaded && !this.state;
 	}
-	private lastPredict = 0;
 	/**
 	 * The company runs on the Dispatcher: the server moves the cargo and the app shows its copy (sync.svelte.ts),
 	 * so the app doesn't tick the game itself. Played on the device alone, it does.
@@ -317,34 +316,13 @@ class Game {
 		return this.state ? weekProfit(this.state, this.day) : 0;
 	}
 
-	/** Telegraph level 1+: ask the MBTA when each loaded train reaches the end of its leg. */
-	private async predict() {
+	/**
+	 * When each lot's train is predicted to get where it matters (predicted.ts), from the predictions that come with
+	 * the trains in /live: nothing more to fetch. The projection uses them with the Telegraph's first level.
+	 */
+	private predict() {
 		const s = this.state;
-		// Predictions come from the MBTA's API; other cities' trains carry their own estimates later.
-		if (!s || !city.mbta || s.upgrades.telegraph < 1 || Date.now() - this.lastPredict < 30_000) return;
-		this.lastPredict = Date.now();
-		const next: Record<string, number> = {};
-		for (const sh of s.shipments) {
-			if (sh.status !== 'active') continue;
-			for (const lot of sh.lots) {
-				if (lot.state !== 'riding' || !lot.vehicleId || lot.vehicleId === 'cart') continue;
-				const trip = live.vehicles[lot.vehicleId]?.tripId;
-				const stop = lot.legs[lot.leg]?.to;
-				if (!trip || !stop) continue;
-				try {
-					const doc = await get('/predictions', {
-						'filter[trip]': trip,
-						'filter[stop]': stop,
-						'fields[prediction]': 'arrival_time,departure_time'
-					});
-					const t = doc.data[0]?.attributes.arrival_time ?? doc.data[0]?.attributes.departure_time;
-					if (t) next[lot.id] = Date.parse(t);
-				} catch {
-					/* keep the estimate */
-				}
-			}
-		}
-		this.predicted = next;
+		this.predicted = s && s.upgrades.telegraph >= 1 ? predictedArrivals(s, live.vehicles, serverNow()) : {};
 	}
 
 	/** Found a new company in the city the player chose. */

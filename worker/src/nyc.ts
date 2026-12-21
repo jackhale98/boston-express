@@ -255,7 +255,12 @@ export class NewYork implements CityLive {
 			if (!Object.keys(boats).length && this.timetables[key]) {
 				entities = timetableEntities(this.timetables[key]!, now);
 				boats = nycVehicles([{ entities }], this.net!, this.vehicles, now, ids);
-				for (const v of Object.values(boats)) v.source = 'timetable';
+				// Placed from the timetable: its times are the timetable's, not predictions.
+				for (const v of Object.values(boats)) {
+					v.source = 'timetable';
+					delete v.arrivals;
+					delete v.skips;
+				}
 				source = 'timetable';
 			}
 			Object.assign(vehicles, boats);

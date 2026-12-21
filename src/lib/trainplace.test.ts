@@ -25,3 +25,31 @@ describe('where a train most likely is', () => {
 		for (const dt of [0, 10_000, 60_000, 600_000]) expect(trainPlace(net, v('IN_TRANSIT_TO', { leftAt: T }), T + dt)?.kind).not.toBe('at');
 	});
 });
+
+describe('where a train is, by its predicted arrivals', () => {
+	const moving = (arrivals: [string, number][], extra = {}) => v('IN_TRANSIT_TO', { leftAt: T - 10 * 60_000, arrivals, ...extra });
+
+	it('is arriving within half a minute of its predicted arrival, or past it', () => {
+		expect(trainPlace(net, moving([['a3', T + 25_000]]), T)).toEqual({ kind: 'arriving', station: 'a3' });
+		expect(trainPlace(net, moving([['a3', T - 20_000]]), T)).toEqual({ kind: 'arriving', station: 'a3' });
+		expect(placeWords(net, moving([['a3', T + 25_000]]), T)).toMatch(/^arriving at /);
+	});
+
+	it('is still between stations while its arrival is further off, however long ago it left', () => {
+		// Left ten minutes ago: the estimate alone would say arriving long since.
+		expect(trainPlace(net, moving([['a3', T + 90_000], ['a4', T + 200_000]]), T)).toEqual({ kind: 'between', from: 'a2', to: 'a3' });
+		expect(trainPlace(net, v('INCOMING_AT', { leftAt: T - 60_000, arrivals: [['a3', T + 90_000]] }), T)?.kind).toBe('between');
+		expect(trainPlace(net, v('INCOMING_AT', { leftAt: T - 60_000, arrivals: [['a3', T + 50_000]] }), T)?.kind).toBe('arriving');
+	});
+
+	it('has left a station its predictions have moved on from, though the report still says it is there', () => {
+		expect(trainPlace(net, v('STOPPED_AT', { arrivals: [['a4', T + 100_000]] }), T)).toEqual({ kind: 'between', from: 'a3', to: 'a4' });
+		expect(trainPlace(net, v('STOPPED_AT', { arrivals: [['a4', T + 10_000]] }), T)).toEqual({ kind: 'arriving', station: 'a4' });
+		expect(trainPlace(net, v('STOPPED_AT', { arrivals: [['a3', T - 60_000], ['a4', T + 100_000]] }), T)).toEqual({ kind: 'at', station: 'a3' });
+	});
+
+	it('falls back to the estimate without predictions', () => {
+		expect(trainPlace(net, moving([]), T)).toEqual({ kind: 'arriving', station: 'a3' });
+		expect(trainPlace(net, v('IN_TRANSIT_TO', { leftAt: T }), T + 5_000)?.kind).toBe('leaving');
+	});
+});

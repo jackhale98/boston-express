@@ -23,6 +23,12 @@ interface PackedVehicle {
 	c?: ([string, number | null] | [string, number | null, string])[]; // cars that report crowding: label, percent full, the feed's word
 	x?: 'timetable';
 	g?: number; // seconds between leaving the previous stop and the snapshot
+	/**
+	 * Predicted arrivals, flat: a station then seconds, for each. The first time counts from the snapshot, each next
+	 * one from the one before. The first station is left out when it is the vehicle's next stop (`t`).
+	 */
+	n?: (string | number)[];
+	k?: string[]; // stations its trip skips
 }
 export interface PackedLive {
 	v: 2;
@@ -41,6 +47,35 @@ const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
 /** A car's crowding worth sending: a percentage, or a word other than "no data". */
 export function carReports(c: Carriage): boolean {
 	return c.pct !== null || (!!c.occupancy && c.occupancy !== 'NO_DATA_AVAILABLE');
+}
+
+function packArrivals(list: [string, number][], next: string | null, at: number): (string | number)[] {
+	const out: (string | number)[] = [];
+	let last = 0;
+	list.forEach(([station, t], i) => {
+		const sec = Math.round((t - at) / 1000);
+		if (i > 0 || station !== next) out.push(station);
+		out.push(sec - last);
+		last = sec;
+	});
+	return out;
+}
+
+function unpackArrivals(n: (string | number)[], next: string | null, at: number): [string, number][] {
+	const out: [string, number][] = [];
+	let station: string | null = null;
+	let sec = 0;
+	for (const x of n) {
+		if (typeof x === 'string') {
+			station = x;
+			continue;
+		}
+		sec += x;
+		const st = station ?? (out.length ? null : next);
+		if (st) out.push([st, at + sec * 1000]);
+		station = null;
+	}
+	return out;
 }
 
 export function packLive(snap: LiveSnapshot): PackedLive {
@@ -72,6 +107,8 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 			if (cars.length) p.c = cars;
 			if (v.source) p.x = v.source;
 			if (v.leftAt !== undefined) p.g = Math.round((snap.at - v.leftAt) / 1000);
+			if (v.arrivals?.length) p.n = packArrivals(v.arrivals, v.stop, snap.at);
+			if (v.skips?.length) p.k = v.skips;
 			return p;
 		}),
 		alerts: snap.alerts,
@@ -103,7 +140,9 @@ export function unpackLive(w: PackedLive): LiveSnapshot {
 				carriages: (p.c ?? []).map(([label, pct, word]) => ({ label, occupancy: word ?? null, pct })),
 				occupancy: null,
 				...(p.x ? { source: p.x } : {}),
-				...(p.g !== undefined ? { leftAt: w.at - p.g * 1000 } : {})
+				...(p.g !== undefined ? { leftAt: w.at - p.g * 1000 } : {}),
+				...(p.n?.length ? { arrivals: unpackArrivals(p.n, p.t ?? null, w.at) } : {}),
+				...(p.k?.length ? { skips: p.k } : {})
 			})
 		),
 		alerts: w.alerts,

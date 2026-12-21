@@ -27,6 +27,13 @@ export interface Vehicle {
 	source?: 'timetable';
 	/** When it was first seen past prevStop (ms): it left there no later than this. */
 	leftAt?: number;
+	/**
+	 * The stations its trip is next predicted to reach, in order, with when (ms): from the agency's own predictions,
+	 * at most ARRIVALS_MAX of them within ARRIVALS_AHEAD_MS. For estimates and words only: the engine never reads them.
+	 */
+	arrivals?: [string, number][];
+	/** Stations its trip is predicted to run through without calling (SKIPPED). The engine reads these (movement.ts). */
+	skips?: string[];
 }
 export interface Alert {
 	id: string;
@@ -108,6 +115,119 @@ export const ALERT_PARAMS: Record<string, string> = {
 };
 /** How far ahead a planned closure counts. */
 export const UPCOMING_HOURS = 6;
+
+// ---------- predictions ----------
+
+/**
+ * How many of a vehicle's next predicted arrivals are served, and how far ahead: the next three stations (about
+ * 6 minutes of subway, longer on a railroad) cost about 2 KB on Boston's gzipped /live and 5 KB on New York's.
+ */
+export const ARRIVALS_MAX = 3;
+export const ARRIVALS_AHEAD_MS = 30 * 60_000;
+/** Predicted arrivals this far in the past still count: the train may be pulling in. */
+const ARRIVALS_BEHIND_MS = 60_000;
+
+/** The predictions request: one call for the rail and boat routes on the network (buses are left out). */
+export function predictionParams(net: FeedNet): Record<string, string> | null {
+	const routes = net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light' || r.mode === 'commuter' || r.mode === 'ferry').map((r) => r.id);
+	if (!routes.length) return null;
+	return { 'filter[route]': routes.join(','), 'fields[prediction]': 'arrival_time,departure_time,schedule_relationship' };
+}
+
+/**
+ * One trip's stop-by-stop predictions, already in order, as a vehicle's `arrivals` and `skips`: parent stations,
+ * the same station twice in a row once, only the next few, and the skipped stations apart.
+ */
+export function arrivalsOf(stops: { station: string | null; at?: number; until?: number; skipped?: boolean }[], now: number): Pick<Vehicle, 'arrivals' | 'skips'> {
+	const arrivals: [string, number][] = [];
+	const skips: string[] = [];
+	// The first stop to come at a platform no station is known for (a terminal's track): better no arrivals than a
+	// train said to have left the station it stands at.
+	let unknownFirst = false;
+	for (const x of stops) {
+		if (x.skipped) {
+			if (x.station && !skips.includes(x.station)) skips.push(x.station);
+			continue;
+		}
+		// Arrived a while ago but not yet gone (`until`, its departure) still counts: it is standing there.
+		if (x.at === undefined || !Number.isFinite(x.at) || Math.max(x.at, x.until ?? 0) < now - ARRIVALS_BEHIND_MS || x.at > now + ARRIVALS_AHEAD_MS) continue;
+		if (!x.station) {
+			if (!arrivals.length) unknownFirst = true;
+			continue;
+		}
+		if (unknownFirst || arrivals.length >= ARRIVALS_MAX) continue;
+		if (arrivals.at(-1)?.[0] === x.station) continue;
+		arrivals.push([x.station, x.at]);
+	}
+	return { ...(arrivals.length ? { arrivals } : {}), ...(skips.length ? { skips } : {}) };
+}
+
+/**
+ * The MBTA's predictions laid on the vehicles they belong to (in place): each vehicle's next arrivals and the stations
+ * its trip skips. Only predictions for the trip the vehicle is running now count, not the one it starts next.
+ * Cancelled stops are left out; a vehicle with none keeps no `arrivals` or `skips`. Platforms the network doesn't map
+ * (terminal and railroad tracks, "Alewife-02", "NEC-2287-03") are looked up in `parents`; the ids still unknown are
+ * returned, for the caller to look up (stopParents).
+ */
+export function attachPredictions(vehicles: Record<string, Vehicle>, doc: FeedDoc, net: FeedNet, now: number, parents: Record<string, string> = {}): string[] {
+	const by = new Map<string, { station: string | null; at?: number; until?: number; skipped?: boolean }[]>();
+	const unknown = new Set<string>();
+	for (const p of doc.data) {
+		if (p.type !== 'prediction') continue;
+		const vid = rel(p, 'vehicle');
+		const v = vid ? vehicles[vid] : undefined;
+		if (!v || (v.tripId && rel(p, 'trip') !== v.tripId)) continue;
+		const a = p.attributes;
+		if (a.schedule_relationship === 'CANCELLED') continue;
+		const t = Date.parse(a.arrival_time ?? a.departure_time ?? '');
+		const until = Date.parse(a.departure_time ?? '');
+		const list = by.get(v.id) ?? [];
+		const stop = rel(p, 'stop');
+		const station = parentOfStop(net, stop) ?? (stop ? (parents[stop] ?? null) : null);
+		if (!station && stop) unknown.add(stop);
+		list.push({
+			station,
+			...(Number.isFinite(t) ? { at: t } : {}),
+			...(Number.isFinite(until) ? { until } : {}),
+			...(a.schedule_relationship === 'SKIPPED' ? { skipped: true } : {})
+		});
+		by.set(v.id, list);
+	}
+	for (const v of Object.values(vehicles)) {
+		delete v.arrivals;
+		delete v.skips;
+		const list = by.get(v.id);
+		// In the order the train reaches them; skipped stops carry no time and only go to `skips`.
+		if (list) Object.assign(v, arrivalsOf(list.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), now));
+	}
+	return [...unknown];
+}
+
+/** Parent stations of platforms the network doesn't know (a /stops answer): child id -> station, where it has one. */
+export function stopParents(doc: FeedDoc, net: FeedNet): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const r of doc.data) {
+		const parent = rel(r, 'parent_station');
+		if (parent && net.stations[parent]) out[r.id] = parent;
+	}
+	return out;
+}
+
+/**
+ * When the predictions couldn't be fetched this time: each vehicle keeps what it had, if it is on the same trip,
+ * less the arrivals now behind it.
+ */
+export function keepPredictions(vehicles: Record<string, Vehicle>, prev: Record<string, Vehicle>, now: number): void {
+	for (const v of Object.values(vehicles)) {
+		const p = prev[v.id];
+		delete v.arrivals;
+		delete v.skips;
+		if (!p || p.tripId !== v.tripId) continue;
+		const arrivals = p.arrivals?.filter(([, t]) => t >= now - ARRIVALS_BEHIND_MS);
+		if (arrivals?.length) v.arrivals = arrivals;
+		if (p.skips?.length) v.skips = p.skips;
+	}
+}
 
 function rel(r: Res, name: string): string | null {
 	const d = r.relationships?.[name]?.data;

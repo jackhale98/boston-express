@@ -307,6 +307,29 @@ export function passedBy(v: VehicleView, leg: Leg, at: string): boolean {
 export const PASSED_TO_HOLD = 2;
 
 /**
+ * The next trains due at a waiting lot's station on its leg, when each of them is predicted to run through it: the
+ * agency marks the stop SKIPPED on their trips (`skips`, served with the trains, so the phone and the server read the
+ * same). Then a bypass is known before the first train goes by. Only the nearest PASSED_TO_HOLD count, so one train
+ * turning short while the one behind it calls holds nothing. Subway and light rail only, as passedBy: a railroad's
+ * express skipping a stop says nothing of the next train. Their ids, nearest first, or none.
+ */
+export function skippingAhead(vehicles: VehicleView[], leg: Leg, at: string): string[] {
+	if (leg.mode !== 'subway' && leg.mode !== 'light') return [];
+	const due: { id: string; d: number; skips: boolean }[] = [];
+	for (const v of vehicles) {
+		const pat = vehicleServes(v, leg);
+		if (!pat || !v.stop) continue;
+		const i = pat.stops.indexOf(at);
+		const b = pat.stops.indexOf(v.stop);
+		// Still to come: heading for, or standing at, a station before it, or heading for it.
+		if (i < 0 || b < 0 || b > i || (b === i && v.status === 'STOPPED_AT')) continue;
+		due.push({ id: v.id, d: i - b + (v.status === 'STOPPED_AT' ? 0 : 0.5), skips: !!v.skips?.includes(at) });
+	}
+	const next = due.sort((x, y) => x.d - y.d || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)).slice(0, PASSED_TO_HOLD);
+	return next.length === PASSED_TO_HOLD && next.every((x) => x.skips) ? next.map((x) => x.id) : [];
+}
+
+/**
  * Second balance: does economy freight pass this train up as too full? Where its cars say how full, above
  * ECONOMY_CROWD.pct; where they don't, a fixed draw per train and station (the same on the server and in the
  * app) passes up about half the trains at rush and a few off-peak (economySkips). Railroads and boats never: economy
@@ -879,10 +902,11 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				}
 				// Trains running past without calling (a platform closed with no alert to say so): note each one; a train
 				// that calls clears them. Enough of them and the station is held as closed that way.
+				// The next trains on their way, predicted to run through it, count as well (skippingAhead).
 				if (vehicles.some((x) => boardable(x, leg, lot.at))) lot.passed = undefined;
 				else
-					for (const x of vehicles)
-						if (passedBy(x, leg, lot.at) && !lot.passed?.includes(x.id)) lot.passed = [...(lot.passed ?? []), x.id].slice(-PASSED_TO_HOLD);
+					for (const x of [...vehicles.filter((x) => passedBy(x, leg, lot.at)).map((x) => x.id), ...skippingAhead(vehicles, leg, lot.at)])
+						if (!lot.passed?.includes(x)) lot.passed = [...(lot.passed ?? []), x].slice(-PASSED_TO_HOLD);
 				if ((lot.passed?.length ?? 0) >= PASSED_TO_HOLD) {
 					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set([leg.routeId]), new Set(), true)) continue;
 					strandedBy = `${routeName(ctx.net, leg.routeId)}: trains are running past ${name(ctx, lot.at)} without stopping`;
