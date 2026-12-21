@@ -100,7 +100,6 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
   - whether Commuter Rail should have a role inside the city.
 
 ### Known limits to remember
-- **The card's arrival range at night.** With cargo waiting overnight the card said both "Misses tonight's last connection" and "Arrives in 7 to 9 min" (owner's screenshot, 1:50 am): the range should start from the morning's first train.
 - **Train position lags (seen 19 Dec, Orange Line).** The owner was at Back Bay heading to Oak Grove while the app put the train at Mass Ave, one stop behind. To check: how old the feed snapshot is (MBTA vehicle timestamp vs our poll and the Dispatcher fan-out), whether we use `current_status` (STOPPED_AT / IN_TRANSIT_TO) or only `stop_id`, and the phone's /live refresh interval.
 - Estimate follow-ups:
   - on lines with no timetable, a load needing extra trains is timed differently on the card (`withLoads`: 2× the mode's wait per extra load) and the gauge (`h ?? 10`);
