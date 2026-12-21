@@ -70,13 +70,27 @@ export function stageStates(now) {
 export const TIMES = { day: Date.parse('2026-12-21T17:00:00Z'), dusk: Date.parse('2026-12-21T22:40:00Z') };
 
 /** Play a company locally on this page (no server), at a fixed clock. */
+const calmed = new WeakSet();
 export async function playLocally(page, base, state, theme = 'day') {
+	// With live trains the company's cargo moves on and can meet an objective mid-audit: its certificate is closed
+	// whenever it comes up, before the next click.
+	if (!calmed.has(page)) {
+		calmed.add(page);
+		await page.addLocatorHandler(page.locator('dialog.fanfare[open]'), async (d) => {
+			for (let i = 0; i < 8 && (await d.isVisible()); i++) {
+				await page.keyboard.press('Escape');
+				await page.waitForTimeout(400);
+			}
+		});
+	}
 	await page.goto(`${base}/`);
 	await page.evaluate(
 		async ([s, t]) => {
 			localStorage.setItem('bx.city', s.city);
 			localStorage.setItem('bx.theme', t);
 			localStorage.setItem('bx.sync', '0');
+			// A bigger company loaded after a smaller one: its charters aren't news to cheer (Fanfare.svelte).
+			localStorage.setItem('bx.cheered', String(Number.MAX_SAFE_INTEGER));
 			await new Promise((done, fail) => {
 				const r = indexedDB.open('keyval-store');
 				r.onupgradeneeded = () => r.result.createObjectStore('keyval');
@@ -96,3 +110,4 @@ export async function playLocally(page, base, state, theme = 'day') {
 	await page.getByRole('group', { name: 'Rooms' }).waitFor({ timeout: 30_000 });
 	await page.waitForTimeout(1200);
 }
+

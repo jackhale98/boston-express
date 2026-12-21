@@ -17,6 +17,12 @@ const CITIES = {
 const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 let failed = false;
 const check = async (p, label) => {
+	// A certificate that came up meanwhile (live trains move the company's cargo) is closed first: it fades in, and
+	// measured halfway its colours read faint.
+	for (let i = 0; i < 8 && (await p.locator('dialog.fanfare[open]').count()); i++) {
+		await p.keyboard.press('Escape');
+		await p.waitForTimeout(400);
+	}
 	await p.addScriptTag({ content: axe });
 	const found = await p.evaluate(async () =>
 		(await axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => ({
