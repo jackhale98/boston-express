@@ -49,6 +49,7 @@ import { DATA_EVERY, loadCity } from './citydata';
 import type { DataPrint } from '../../src/lib/feed';
 import { sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, tripsCutoff, type FinishedTrip, type OpenTrip } from './trips';
+import { nextRev, saveDue, seenDue, weightKey } from './saving';
 
 const NIGHT_START = 150; // 2:30 am, minutes after midnight, Boston: slow polling starts (Friday and Saturday trains run to about 2)
 const NIGHT_END = 285; // 4:45 am
@@ -59,6 +60,10 @@ const FEED_STALE_MS = 2 * 60_000;
 const PLAYER_EVENT_TYPES: ReadonlySet<string> = PLAYER_EVENTS;
 /** Actions taken in one request; a device with more sends the rest next time. */
 const MAX_EVENTS = 100;
+/** The most statements in one D1 batch (a batch is one transaction): a tick's writes go in one, or a few at scale. */
+const MAX_BATCH = 100;
+/** Trip rows kept for the next tick when a batch fails, at most. */
+const MAX_QUEUED = 5000;
 
 interface PlayerDoc {
 	rev: number;
@@ -66,8 +71,18 @@ interface PlayerDoc {
 	stamps: string[];
 	/** The ticket book (full stamps), shared by the company's devices. */
 	book: Book;
-	/** JSON of the state with lastTick blanked, to skip writes when only the clock moved. */
+	/** JSON of the state with lastTick blanked, when rev last moved: a change to anything but the clock moves it again. */
 	key: string;
+	/** The revision D1 holds. One past it is news only memory has, written at the next checkpoint (saving.ts). */
+	savedRev: number;
+	/** weightKey (saving.ts) of the state D1 holds. */
+	savedWeight: string;
+	/** The state's lastTick as D1 holds it. */
+	savedTick: number;
+	/** The last request from one of the company's devices: a pull, an action or an upload. */
+	touchedAt: number;
+	/** players.last_seen as D1 holds it. */
+	seenAt: number;
 	/**
 	 * From this time on, every change to the company went through the server: before it, the company was
 	 * played on a device and uploaded. Leaderboards count only what came after.
@@ -148,6 +163,14 @@ export class Dispatcher extends DurableObject<Env> {
 	private swept: { day: string; trips: number; companies?: number } | null = null;
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
+	/** Companies being read from D1 now, so two requests at once share one read and one copy. */
+	private loading = new Map<string, Promise<PlayerDoc | null>>();
+	/** Recorded trips waiting for the tick's batch. */
+	private tripRows: D1PreparedStatement[] = [];
+	/** What the companies' settling said this tick, sent once the tick's writes are done. */
+	private news: [string, LogEntry[]][] = [];
+	/** D1 writes since this object started, for /health. */
+	private writes = { batches: 0, statements: 0, saves: 0, seen: 0, failed: 0, lastError: '' };
 	private activeLoaded = false;
 	private secrets = new Map<string, Set<string>>(); // player id -> secret hashes known good
 	private accounts!: Accounts;
@@ -272,6 +295,8 @@ export class Dispatcher extends DurableObject<Env> {
 			await stage('nyc', () => this.nyc.refresh(now));
 			await stage('nyc trips', () => this.recordNycTrips(now));
 			await stage('settle', () => this.settlePlayers(now));
+			await stage('write', () => this.flushWrites(now));
+			await stage('push', () => this.sendNews());
 			await stage('sweep', () => this.sweep(now));
 			await stage('stats', () => this.foldStats(now));
 		} finally {
@@ -575,16 +600,12 @@ export class Dispatcher extends DurableObject<Env> {
 		return JSON.stringify(this.stats[city === 'nyc' ? 'nyc' : 'boston']);
 	}
 
+	/** Finished trips go into the tick's one batch (flushWrites). */
 	private async writeTrips(trips: FinishedTrip[]) {
 		const stmt = this.env.DB.prepare(
 			'INSERT OR REPLACE INTO trips (service_day, trip_id, route_id, direction, vehicle, stops) VALUES (?, ?, ?, ?, ?, ?)'
 		);
-		// D1 batches are transactions; keep them modest.
-		for (let i = 0; i < trips.length; i += 50) {
-			await this.env.DB.batch(
-				trips.slice(i, i + 50).map((t) => stmt.bind(t.serviceDay, t.tripId, t.routeId, t.direction, t.vehicle, JSON.stringify(t.stops)))
-			);
-		}
+		for (const t of trips) this.tripRows.push(stmt.bind(t.serviceDay, t.tripId, t.routeId, t.direction, t.vehicle, JSON.stringify(t.stops)));
 	}
 
 	async live(city = 'boston'): Promise<string> {
@@ -622,6 +643,8 @@ export class Dispatcher extends DurableObject<Env> {
 			alerts: this.alerts.length,
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
+			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length },
+			writes: this.writes,
 			network: this.net ? this.net.fetchedAt : 0,
 			data: this.print,
 			dataError: this.dataError,
@@ -746,39 +769,86 @@ export class Dispatcher extends DurableObject<Env> {
 		return run;
 	}
 
-	private async loadPlayer(id: string): Promise<PlayerDoc | null> {
+	private loadPlayer(id: string): Promise<PlayerDoc | null> {
 		const cached = this.players.get(id);
-		if (cached) return cached;
-		const row = await this.env.DB.prepare('SELECT rev, state FROM saves WHERE player_id = ?').bind(id).first<{ rev: number; state: unknown }>();
+		if (cached) return Promise.resolve(cached);
+		let p = this.loading.get(id);
+		if (!p) {
+			p = this.readPlayer(id).finally(() => this.loading.delete(id));
+			this.loading.set(id, p);
+		}
+		return p;
+	}
+
+	private async readPlayer(id: string): Promise<PlayerDoc | null> {
+		const row = await this.env.DB.prepare('SELECT s.rev, s.state, p.last_seen FROM saves s LEFT JOIN players p ON p.id = s.player_id WHERE s.player_id = ?')
+			.bind(id)
+			.first<{ rev: number; state: unknown; last_seen: number | null }>();
 		if (!row) return null;
 		const { state, stamps, book, checkedSince, seqs } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book; checkedSince?: number; seqs?: Record<string, number> }>(
 			blobBytes(row.state)
 		);
-		const doc: PlayerDoc = { rev: row.rev, state, stamps: stamps ?? [], book: book ?? {}, key: stableKey(state), savedAt: Date.now(), checkedSince, seqs: seqs ?? {} };
+		const now = Date.now();
+		const doc: PlayerDoc = {
+			rev: row.rev,
+			state,
+			stamps: stamps ?? [],
+			book: book ?? {},
+			key: stableKey(state),
+			savedRev: row.rev,
+			savedWeight: weightKey(state),
+			savedTick: state.lastTick,
+			savedAt: now,
+			touchedAt: 0,
+			seenAt: row.last_seen ?? 0,
+			checkedSince,
+			seqs: seqs ?? {}
+		};
 		this.players.set(id, doc);
 		return doc;
 	}
 
+	/** One company's save, as a statement for a batch. Only a newer revision replaces what D1 holds (or the same one, with a later clock). */
+	private async saveStatement(id: string, doc: PlayerDoc, now: number): Promise<{ stmt: D1PreparedStatement; marks: Pick<PlayerDoc, 'savedRev' | 'savedWeight' | 'savedTick'> }> {
+		// Taken before the await: an action answered meanwhile has its own write.
+		const { rev, state } = doc;
+		const blob = await gzipJson({ state, stamps: doc.stamps, book: doc.book, checkedSince: doc.checkedSince, seqs: doc.seqs ?? {} });
+		const stmt = this.env.DB.prepare(
+			`INSERT INTO saves (player_id, rev, engine, state, active, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(player_id) DO UPDATE SET rev = excluded.rev, engine = excluded.engine, state = excluded.state,
+			 active = excluded.active, updated_at = excluded.updated_at WHERE excluded.rev >= saves.rev`
+		).bind(id, rev, state.v ?? ENGINE_VERSION, blob, hasCargo(state) ? 1 : 0, now);
+		return { stmt, marks: { savedRev: rev, savedWeight: weightKey(state), savedTick: state.lastTick } };
+	}
+
+	/** Note what D1 now holds, on the company's current copy, unless something newer has been written since. */
+	private markSaved(id: string, marks: Pick<PlayerDoc, 'savedRev' | 'savedWeight' | 'savedTick'>, now: number) {
+		const doc = this.players.get(id);
+		if (!doc || marks.savedRev < doc.savedRev) return;
+		Object.assign(doc, marks, { savedAt: now });
+	}
+
+	/** A player's action or upload: written at once, on its own. */
 	private async storePlayer(id: string, doc: PlayerDoc) {
-		const blob = await gzipJson({ state: doc.state, stamps: doc.stamps, book: doc.book, checkedSince: doc.checkedSince, seqs: doc.seqs ?? {} });
 		const now = Date.now();
-		await this.env.DB.batch([
-			this.env.DB.prepare(
-				`INSERT INTO saves (player_id, rev, engine, state, active, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-				 ON CONFLICT(player_id) DO UPDATE SET rev = excluded.rev, engine = excluded.engine, state = excluded.state,
-				 active = excluded.active, updated_at = excluded.updated_at`
-			).bind(id, doc.rev, doc.state.v ?? ENGINE_VERSION, blob, hasCargo(doc.state) ? 1 : 0, now),
-			this.env.DB.prepare('UPDATE players SET last_seen = ? WHERE id = ?').bind(now, id)
-		]);
-		doc.key = stableKey(doc.state);
-		doc.savedAt = now;
 		this.players.set(id, doc);
+		const { stmt, marks } = await this.saveStatement(id, doc, now);
+		await this.env.DB.batch([stmt]);
+		this.writes.statements++;
+		this.writes.saves++;
+		this.markSaved(id, marks, now);
+	}
+
+	/** A device of this company came by: it is open (no notifications needed) and not idle. */
+	private touch(doc: PlayerDoc, now = Date.now()) {
+		doc.touchedAt = Math.max(doc.touchedAt, now);
 	}
 
 	/** The company. With `since`, the revision the device already has, only whether it changed: polling stays cheap. */
 	async getSave(authHeader: string | null, since?: number) {
 		const id = await this.auth(authHeader);
 		const doc = await this.loadPlayer(id);
+		if (doc) this.touch(doc);
 		if (doc && since !== undefined && doc.rev === since) return { rev: doc.rev, unchanged: true, rules: this.rules() };
 		return { rev: doc?.rev ?? 0, state: doc?.state ?? null, book: doc?.book ?? {}, rules: this.rules() };
 	}
@@ -823,7 +893,21 @@ export class Dispatcher extends DurableObject<Env> {
 		} catch (e) {
 			throw new HttpError(400, `That save can’t be used: ${(e as Error).message}`);
 		}
-		const next: PlayerDoc = { rev: 1, state, ...this.stampsFrom(null, body), key: '', savedAt: 0, checkedSince: now, seqs: {} };
+		const next: PlayerDoc = {
+			rev: nextRev(0, now),
+			state,
+			...this.stampsFrom(null, body),
+			key: stableKey(state),
+			savedRev: 0,
+			savedWeight: '',
+			savedTick: 0,
+			savedAt: 0,
+			touchedAt: now,
+			// createPlayer wrote last_seen moments ago.
+			seenAt: now,
+			checkedSince: now,
+			seqs: {}
+		};
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book };
 	}
@@ -857,7 +941,9 @@ export class Dispatcher extends DurableObject<Env> {
 	private async eventsLocked(id: string, body: { device?: string; events: unknown[]; seqs?: unknown[]; stamps?: string[]; book?: Book }) {
 		const doc = await this.loadPlayer(id);
 		if (!doc) throw new HttpError(404, 'Upload your company first');
+		this.touch(doc);
 		if (!this.net) await this.refresh(Date.now());
+		const had = JSON.stringify([doc.stamps, doc.book]);
 		Object.assign(doc, this.stampsFrom(doc, body));
 		const device = typeof body.device === 'string' && /^[\w-]{8,64}$/.test(body.device) ? body.device : '';
 		const seqs = { ...(doc.seqs ?? {}) };
@@ -895,7 +981,11 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 			if (device && seq) seqs[device] = applied = Math.max(applied, seq);
 		}
-		const next: PlayerDoc = { ...doc, rev: doc.rev + 1, state, checkedSince, seqs };
+		// Nothing done (every action a repeat, or refused, and no new stamps): nothing to write, and the revision stays.
+		const key = stableKey(state);
+		const same = key === doc.key && checkedSince === doc.checkedSince && JSON.stringify(seqs) === JSON.stringify(doc.seqs ?? {}) && JSON.stringify([doc.stamps, doc.book]) === had;
+		if (same) return { rev: doc.rev, state: doc.state, book: doc.book, errors, applied, rules: this.rules() };
+		const next: PlayerDoc = { ...doc, rev: nextRev(doc.rev, Date.now()), state, key, checkedSince, seqs };
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book, errors, applied, rules: this.rules() };
 	}
@@ -1003,18 +1093,70 @@ export class Dispatcher extends DurableObject<Env> {
 			this.activeLoaded = true;
 		}
 		for (const id of [...this.players.keys()]) {
-			// Each company on its own: one that fails (a bad save, a failed write) is tried again next tick, and the rest carry on.
+			// Each company on its own: one that fails (a bad save) is tried again next tick, and the rest carry on.
 			try {
 				const fresh = await this.withPlayer(id, () => this.settleOne(id, now));
-				// Notifications go out after the company is free again, so a slow push service doesn't hold up its player.
-				if (fresh.length) await this.notify(id, fresh);
+				// Notifications go out once the tick's writes are done (sendNews), so a slow push service holds up nobody.
+				if (fresh.length) this.news.push([id, fresh]);
 			} catch (e) {
 				console.error('settle failed for', id, e);
 			}
 		}
 	}
 
-	/** One company's tick, under its lock, on its latest copy. */
+	/**
+	 * The tick's D1 writes, in one batch: the saves that are due (saving.ts), last_seen where it is well behind,
+	 * and the trips recorded since the last batch. Over MAX_BATCH statements it takes a few. A failed batch
+	 * leaves the saves due (they go in the next tick's) and keeps the trips for it.
+	 */
+	private async flushWrites(now: number) {
+		const saves: { id: string; marks: Pick<PlayerDoc, 'savedRev' | 'savedWeight' | 'savedTick'> }[] = [];
+		const seen: { id: string; at: number }[] = [];
+		const stmts: D1PreparedStatement[] = [];
+		for (const [id, doc] of this.players) {
+			if (saveDue(doc, now)) {
+				const { stmt, marks } = await this.saveStatement(id, doc, now);
+				stmts.push(stmt);
+				saves.push({ id, marks });
+			}
+			if (seenDue(doc.touchedAt, doc.seenAt)) {
+				stmts.push(this.env.DB.prepare('UPDATE players SET last_seen = ? WHERE id = ?').bind(doc.touchedAt, id));
+				seen.push({ id, at: doc.touchedAt });
+			}
+		}
+		const trips = this.tripRows;
+		this.tripRows = [];
+		stmts.push(...trips);
+		if (!stmts.length) return;
+		try {
+			for (let i = 0; i < stmts.length; i += MAX_BATCH) {
+				await this.env.DB.batch(stmts.slice(i, i + MAX_BATCH));
+				this.writes.batches++;
+			}
+		} catch (e) {
+			this.writes.failed++;
+			this.writes.lastError = String((e as Error)?.message ?? e).slice(0, 200);
+			if (this.tripRows.length + trips.length <= MAX_QUEUED) this.tripRows.unshift(...trips);
+			throw e;
+		}
+		this.writes.statements += stmts.length;
+		this.writes.saves += saves.length;
+		this.writes.seen += seen.length;
+		for (const s of saves) this.markSaved(s.id, s.marks, now);
+		for (const s of seen) {
+			const doc = this.players.get(s.id);
+			if (doc) doc.seenAt = Math.max(doc.seenAt, s.at);
+		}
+	}
+
+	/** Notifications from this tick's settling, after its writes. */
+	private async sendNews() {
+		const news = this.news;
+		this.news = [];
+		await Promise.allSettled(news.map(([id, entries]) => this.notify(id, entries)));
+	}
+
+	/** One company's tick, under its lock, on its latest copy. Only in memory: flushWrites decides what goes to D1. */
 	private async settleOne(id: string, now: number): Promise<LogEntry[]> {
 		{
 			const doc = this.players.get(id);
@@ -1036,10 +1178,11 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 			const fresh = logSince(after, logHead(before));
 			doc.state = after;
-			// Write only when something besides the clock changed, or every 10 minutes to keep lastTick fresh.
-			if (stableKey(after) !== doc.key || now - doc.savedAt > 10 * 60_000) {
-				doc.rev++;
-				await this.storePlayer(id, doc);
+			// Anything besides the clock moves the revision, so open devices fetch it.
+			const key = stableKey(after);
+			if (key !== doc.key) {
+				doc.key = key;
+				doc.rev = nextRev(doc.rev, now);
 			}
 			return fresh;
 		}
