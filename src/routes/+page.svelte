@@ -347,7 +347,8 @@
 		return m;
 	});
 	// Each shipment's way across the map: the part still to ride in its line colours, the part behind it faint.
-	const inTransitRoute = $derived.by(() => {
+	const inTransitRoute = $derived(transitLegs(active));
+	function transitLegs(list: typeof active) {
 		const out: (Leg & { faded?: boolean })[] = [];
 		const seen = new Set<string>();
 		const push = (shId: string, l: Leg, faded: boolean) => {
@@ -357,7 +358,7 @@
 			seen.add(key);
 			out.push({ ...l, faded });
 		};
-		for (const sh of active)
+		for (const sh of list)
 			for (const lot of sh.lots)
 				lot.legs.forEach((l, i) => {
 					if (lot.state === 'delivered' || i < lot.leg) return push(sh.id, l, true);
@@ -370,7 +371,7 @@
 					} else push(sh.id, l, false);
 				});
 		return out;
-	});
+	}
 	const anyWaiting = $derived(active.some((sh) => sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
 	const mapRoute = $derived(
 		tab === 'contracts' && openContract && opts[choice]
@@ -389,11 +390,11 @@
 				? [...new Set([openContract.from, openContract.to, ...((opts[choice] ?? why?.option)?.legs.flatMap((l) => l.stops) ?? [])])]
 				: []
 	);
-	const cargo = $derived(
-		active.flatMap((sh) =>
+	const cargoOf = (list: typeof active) =>
+		list.flatMap((sh) =>
 			sh.lots.filter((l) => l.state === 'riding' && l.vehicleId && l.vehicleId !== 'cart').map((l) => ({ vehicle: l.vehicleId!, label: `${l.crates} ${sh.contract.goods}` }))
-		)
-	);	const anyAboard = $derived(cargo.length > 0);
+		);
+	const cargo = $derived(cargoOf(active));	const anyAboard = $derived(cargo.length > 0);
 
 	// In transit: a short list; a tap opens the full waybill with the real lines it rides.
 	const projections = $derived.by(() => {
@@ -447,6 +448,20 @@
 		if (opened) for (const l of storyLines(net, opened)) if (l.code !== 'k') (m[l.station] ??= []).push(l);
 		return m;
 	});
+	// The open shipment alone on the sheet's map: its way in line colours, where it starts and ends, any lot waiting
+	// at a station, and its cargo aboard a train.
+	const openedRoute = $derived(cardSh ? transitLegs([cardSh]) : []);
+	const openedMapMarks = $derived.by(() => {
+		const m: Mark[] = [];
+		const sh = cardSh;
+		if (!sh) return m;
+		m.push({ station: sh.contract.from, kind: 'origin' }, { station: sh.contract.to, kind: 'dest' });
+		if (sh.contract.via) m.push({ station: sh.contract.via, kind: 'here' });
+		for (const l of sh.lots) if (l.state === 'waiting' || l.state === 'handling') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });
+		return m;
+	});
+	const openedFocus = $derived(cardSh ? [...new Set([cardSh.contract.from, cardSh.contract.to, ...openedRoute.flatMap((l) => l.stops)])] : []);
+	const openedCargo = $derived(cardSh ? cargoOf([cardSh]) : []);
 	/** A finished shipment's story told again, in a sheet opened from Recently delivered or the telegraph. */
 	let storyId = $state<string | null>(null);
 	const storyOf = $derived(storyId ? (s?.shipments.find((x) => x.id === storyId) ?? null) : null);
@@ -746,6 +761,20 @@
 			{/if}
 			<Sheet open={!!opened} onclose={() => (openId = null)} label={opened ? cargoTitle(opened.contract) : 'Shipment'}>
 				{#if opened}
+					<div class="sheet-map">
+						<RailMap
+							height="30vh"
+							marks={openedMapMarks}
+							route={openedRoute}
+							focus={openedFocus}
+							onstation={(id) => goto(`#/station/${id}`)}
+							quiet
+							cooperative
+							withCommuter
+							withBoats={modesFor(city, tier).includes('ferry')}
+							cargo={openedCargo}
+						/>
+					</div>
 					<ShipmentCard
 						sh={cardSh ?? opened}
 						{now}
