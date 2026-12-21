@@ -2,7 +2,8 @@
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
 import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
-import { branchCost, MILESTONES, totalUpkeep } from '../../src/lib/game/company.ts';
+import { branchCost, MILESTONES } from '../../src/lib/game/company.ts';
+import { totalRent } from '../../src/lib/game/engine/pay.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
 	BALANCE,
@@ -357,7 +358,7 @@ function play(st: Strategy, seed: number): Result {
 			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(CITY, k, s.upgrades[k]) <= tierIn(s, CITY) && s.upgrades[k] < UPGRADES[k].max).length;
 			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3) {
 				const cost = branchCost(s.branches.length);
-				const reserve = 250 + 3 * totalUpkeep(s.branches.length + 1);
+				const reserve = 250 + 3 * totalRent(s, CITY.id);
 				if (s.cash - cost >= reserve) {
 					const owned = new Set(s.branches.map((b) => b.station));
 					const counts = new Map<string, number>();
@@ -459,7 +460,7 @@ function play(st: Strategy, seed: number): Result {
 	);
 	res.profit = s.ledger.reduce((a, l) => a + l.payout - l.tariff, 0);
 	res.upgrades = { ...s.upgrades };
-	res.upkeep = totalUpkeep(s.branches.length);
+	res.upkeep = totalRent(s);
 	res.medals = s.medals.length;
 	res.rescues = progressOf(s).rescues;
 	res.career = careerRank(careerProfit(s)).rank.name;

@@ -61,7 +61,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - (f) expected pay on the card: not built (no decision needed);
    - (g) nightly calibration: not built (no decision needed).
 
-   Still open for the owner: whether Commuter Rail gets a role inside the city (07 question 5).
+   Commuter Rail inside the city (07 question 5): simulated 21 Dec, audit 11. A fast lane does not make it the right way (0 of 47 in Boston, 1 of 47 even at subway-level pay), because city jobs are posted only at subway and streetcar stations and the hourly trains are slower than the subway. Not shipped. The lever, if the owner wants it, is posting some city jobs at railroad-only stations (Lansdowne, the Fairmount Line).
 3. ✅ Phase 0 leftovers: push suppression while the app is open; the cheap scale fixes (batched saves, idle eviction, `/live` at 15 s with an ETag and alerts split out, pull back-off). Done 21 Dec, see Done.
 4. ✅ Phase 3.1: the server fetches the MBTA's predictions (V3 `/predictions`, lighter than `TripUpdates.pb`; item 2b below).
 5. ⬜ Phases 2, 4 and 5 as planned.
@@ -110,7 +110,8 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 ### Needs the owner
 - Confirm the repository variable `SERVER_URL` is set (the production site build relies on it; `.env.production` is only the fallback).
 - Open questions in section 3, plus `07`'s:
-  - whether Commuter Rail should have a role inside the city.
+  - whether to post some city jobs at railroad-only stations (Lansdowne, the Fairmount Line), the one lever audit 11 found for Commuter Rail in town.
+  - the player simulation's ladder now ends on day 70 (casual+) and 64 (commuter+), not 51 and 52: branch rent rising with each charter. Intended pace?
 
 ### Known limits to remember
 - **Train position lag (owner, 19 Dec): measured and eased 21 Dec.** Moving subway trains' MBTA reports are 13-18 s old when fetched; the Dispatcher's 15 s poll, the 5 s edge cache and the app's 10 s refresh make about 30 s on average, up to a minute: an Orange Line hop. The card also said "at" the station a train had left until its (often stale, underground) position was 300 m away. Now `trainplace.ts` places a moving train by when it left its last station and the hop's length ("leaving", "between", "arriving at"), on the shipment card and the train page. Since 21 Dec (2b) the served predictions decide where they exist: within 30 s of the predicted arrival, or past it, a train is arriving.
