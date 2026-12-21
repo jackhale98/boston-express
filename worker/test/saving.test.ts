@@ -72,6 +72,19 @@ describe('the save policy', () => {
 		expect(saveDue({ ...d, rev: 6, state: held }, T0 + 15_000)).toBe(true);
 	});
 
+	it('writes a lot boarding, leaving or changing trains at once, and a story beat such as being left behind', () => {
+		const lot = { id: 'l1', crates: 2, legs: [], leg: 0, at: 'place-pktrm', state: 'waiting', readyAt: T0 };
+		const withLot = (l: object, story: unknown[] = []) => ({ ...moving(newGame(T0, 'boston')), shipments: [{ id: 'sh1', status: 'active', lots: [l], story, contract: { kind: 'parcel' } }] }) as unknown as GameState;
+		const waiting = withLot(lot);
+		const d = { rev: 5, state: waiting, savedRev: 5, savedWeight: weightKey(waiting), savedAt: T0, savedTick: waiting.lastTick };
+		const boarded = withLot({ ...lot, state: 'riding', vehicleId: 'R-1' });
+		expect(saveDue({ ...d, rev: 6, state: boarded }, T0 + 15_000)).toBe(true);
+		const changing = withLot({ ...lot, leg: 1, state: 'handling', at: 'place-dwnxg' });
+		expect(saveDue({ ...d, rev: 6, state: changing }, T0 + 15_000)).toBe(true);
+		const leftBehind = withLot(lot, [[3, 'l', 'place-pktrm']]);
+		expect(saveDue({ ...d, rev: 6, state: leftBehind }, T0 + 15_000)).toBe(true);
+	});
+
 	it('keeps plain progress for the checkpoint', () => {
 		const d = base();
 		const boarded = { ...d.state, log: [{ id: 99, t: T0, code: 'loaded', kind: 'info', text: 'Loaded' } as GameState['log'][number], ...d.state.log] };
@@ -149,6 +162,36 @@ describe('the tick writes in one batch', () => {
 		const row = db.db.prepare('SELECT rev, state FROM saves WHERE player_id = ?').get(cos[3].id) as { rev: number; state: Uint8Array };
 		expect(row.rev).toBe(priv.players.get(cos[3].id).rev);
 		expect((await gunzipJson<{ state: GameState }>(row.state)).state.lastTick).toBe(later);
+	});
+
+	it('writes a boarding in the same tick', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const { d, priv, db } = makeDispatcher();
+		priv.net = {};
+		priv.activeLoaded = true;
+		const c = await company(d);
+		const lot = { id: 'l1', crates: 2, legs: [], leg: 0, at: 'place-pktrm', state: 'waiting', readyAt: T0 };
+		const doc = priv.players.get(c.id);
+		const state = { ...doc.state, shipments: [{ id: 'sh1', status: 'active', lots: [lot], contract: { kind: 'parcel' } }] } as unknown as GameState;
+		Object.assign(doc, { state, savedWeight: weightKey(state) });
+		const n = countWrites(db);
+		// The tick's settling, stubbed: the lot boards a train.
+		priv.settleOne = vi.fn(async (id: string, now: number) => {
+			const x = priv.players.get(id);
+			x.state = { ...x.state, lastTick: now, shipments: [{ ...x.state.shipments[0], lots: [{ ...lot, state: 'riding', vehicleId: 'R-1547', boardedAt: now }] }] };
+			x.key = 'boarded';
+			x.rev = nextRev(x.rev, now);
+			return [];
+		});
+		const at = T0 + 15_000;
+		vi.setSystemTime(at);
+		await priv.settlePlayers(at);
+		await priv.flushWrites(at);
+		expect(n.batches).toBe(1);
+		const row = db.db.prepare('SELECT rev, state FROM saves WHERE player_id = ?').get(c.id) as { rev: number; state: Uint8Array };
+		expect(row.rev).toBe(priv.players.get(c.id).rev);
+		const saved = (await gunzipJson<{ state: GameState }>(row.state)).state;
+		expect(saved.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleId: 'R-1547', boardedAt: at });
 	});
 
 	it('writes nothing in a tick where nothing is due', async () => {
