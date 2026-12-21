@@ -25,6 +25,22 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 - **Growth: three stages (owner, 21 Dec).** (1) A rented room above a shop on day one; (2) the company's own small building with the branches charter (Perishables in Boston), **free**: three floors and a cellar, some rooms unfinished, and the old room becomes the first branch; (3) downtown headquarters with the Mainline charter (Railroads in New York), **for a price** (about a week's income at that stage, set in the simulator): full height, its rooms finishing as charters are won. Inside a stage the frame is complete and rooms move from unfinished to finished. Scaffolding over the roof rises as the next move nears. The counter and dock stay at the foot of the screen in every stage. **New York (and any later city) goes through the same three stages**, in its own architecture.
 - **Wireframe:** claude.ai artifact "Stand Clear headquarters wireframe" (six phone screens, clickable).
 
+## Screens: phone, tablet, desktop (owner, 21 Dec)
+
+The game must look and play well on desktop and tablets too. Today the app is a phone column capped at 900 px.
+
+| Screen | Building | A room opens as | Jobs |
+|---|---|---|---|
+| Phone, portrait | Fills the width; counter and dock at the foot | Bottom sheet | One column; Board · Contracts · Carry it as views |
+| Tablet, portrait | Same, larger rooms | Bottom sheet, capped width | One column, map taller |
+| Tablet landscape, desktop | Left third at full height; the street runs on to the right past neighbouring fronts | A panel docked on the right; the building stays live beside it | Board and map side by side |
+
+- **Neighbours.** On wide screens the neighbouring buildings are the city's front art (the same parts as moving day), drawn paler with no rooms. The front art gets a second use, and the width is never empty.
+- **Scaling.** The frame scales to the viewport height on wide screens and to the width on phones. Bays stay equal, so rooms keep their shape. Touch targets are never under 44 px.
+- **Keyboard and pointer.** Arrow keys move between rooms, Enter opens, Esc closes. Hover shows a room's live state. Focus rings follow the room outlines.
+- **`Sheet.svelte`** becomes a docked side panel at the wide breakpoint, so every sheet in the app gains the desktop layout at once.
+- **Art prompts:** `10-art-prompts.md` asks for both portrait and 16:9 compositions.
+
 ## Plan for the build (draft, 21 Dec)
 
 **Where today's features go.**
