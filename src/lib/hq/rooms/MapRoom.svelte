@@ -28,7 +28,7 @@
 	});
 	const marks = $derived.by(() => {
 		const m: Mark[] = [];
-		for (const b of s.branches) m.push({ station: b.station, kind: 'branch' });
+		for (const b of s.branches) m.push({ station: b.station, kind: isHeadquarters(s, b) ? 'hq' : 'branch' });
 		if (at) m.push({ station: at, kind: 'here' });
 		return m;
 	});
@@ -50,6 +50,9 @@
 	/>
 </div>
 <ul class="key small" aria-label="Map key">
+	{#if s.branches.some((b) => isHeadquarters(s, b))}
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" class="k-branch k-hq" /></svg>Headquarters</li>
+	{/if}
 	<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" class="k-branch" /></svg>Your branch office</li>
 	<li class="muted">Tap a station to open one there</li>
 </ul>
@@ -164,5 +167,8 @@
 		fill: var(--paper);
 		stroke: var(--ink);
 		stroke-width: 2;
+	}
+	.k-hq {
+		fill: var(--brass);
 	}
 </style>

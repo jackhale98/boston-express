@@ -7,7 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { frameFor, roomsOf, spansOf, finishOf, step } from '#lib/game/hq/frames.ts';
 	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
-	import { stageIn } from '#lib/game/engine.ts';
+	import { buildingIn, stageIn } from '#lib/game/engine.ts';
 	import { clockWords } from '#lib/game/engine/clock.ts';
 	import { desk } from './desk.svelte.ts';
 	import { nextMove } from './move.ts';
@@ -22,6 +22,11 @@
 
 	const s = $derived(desk.s!);
 	const city = $derived(desk.city);
+	// The sign names the station headquarters stands at, once it is downtown; before that, the city.
+	const where = $derived.by(() => {
+		const b = buildingIn(s, city.id);
+		return b.stage === 3 && b.station ? desk.name(b.station) : city.name;
+	});
 	const stage = $derived(stageIn(s, city.id));
 	const frame = $derived(frameFor(city, stage));
 	const views = $derived(Object.fromEntries(roomsOf(frame).map((id) => [id, roomView(ROOM[id], s, city, live)])) as Record<RoomId, ReturnType<typeof roomView>>);
@@ -138,7 +143,7 @@
 		<div class="a-frame" role="group" aria-label="Rooms" bind:this={el} onkeydown={keys}>
 			<div class="upper">
 				{#each upper as f (f.id)}
-					{#if f.street}<h1 class="a-sign">The Express Office<span class="sign-city">&nbsp;· {city.name}</span></h1>{/if}
+					{#if f.street}<h1 class="a-sign">The Express Office<span class="sign-city">&nbsp;· {where}</span></h1>{/if}
 					{@render floor(f)}
 					{#if f.attic}<div class="cornice" aria-hidden="true"></div>{/if}
 				{/each}
@@ -159,7 +164,7 @@
 		<span class="clock num">{clock}</span>
 		<span class="pole"></span>
 	</div>
-	<h1 class="sign">The Express Office<span class="sign-city">&nbsp;· {city.name}</span></h1>
+	<h1 class="sign">The Express Office<span class="sign-city">&nbsp;· {where}</span></h1>
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rooms inside take the keys; this only moves between them) -->
 	<div class="frame" role="group" aria-label="Rooms" bind:this={el} onkeydown={keys}>
 		{#each frame.floors as f (f.id)}
