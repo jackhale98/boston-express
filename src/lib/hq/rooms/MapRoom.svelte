@@ -44,6 +44,7 @@
 		selected={at}
 		onstation={(id) => (at = at === id ? null : id)}
 		quiet
+		stops
 		cooperative
 		withCommuter
 		withBoats={modesFor(city, tier).includes('ferry')}
