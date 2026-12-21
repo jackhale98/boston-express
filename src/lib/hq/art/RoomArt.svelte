@@ -12,6 +12,14 @@
 	const INK = '#263238';
 	// The line colours on maps and charts, as the house style draws them.
 	const LINES = ['#B0453A', '#3C6E96', '#2E6A4A', '#D49A2A'];
+	// A signal box's levers by their colours: red the stop signals, yellow the distant, black the points, blue the lock.
+	const LEVERS = [
+		{ c: '#B0453A', pulled: false },
+		{ c: '#B0453A', pulled: true },
+		{ c: '#D49A2A', pulled: false },
+		{ c: '#263238', pulled: true },
+		{ c: '#3C6E96', pulled: false }
+	];
 
 	// The dock's crates, stacked from the floor: as many across as the room allows beside its door.
 	const dock = $derived.by(() => {
@@ -320,23 +328,27 @@
 	</g>
 	<Person x={span >= 2 ? -12 : 2} foot={31} pose="sit" flip={span < 2} />
 {:else if id === 'line'}
-	<!-- The leased line: a big map, the company's line drawn bold. -->
+	<!-- The leased line as a signal box: the line's own track diagram lit on the wall, one straight run in its colour
+	     with its stations, a block lit where the company's cargo is; below it the frame of levers. -->
 	<g stroke={INK} stroke-width=".3">
-		<rect x="-8.5" y="3" width="17" height="15" fill="#F7F3E6" />
-		<path d="M-8.5 8H8.5M-8.5 13H8.5M-3 3V18M3 3V18" stroke="#DCCCA6" stroke-width=".25" />
-		<path d="M-7 16-2 10 3 9 7 5" stroke="#3C6E96" stroke-width=".5" fill="none" />
-		<path d="M-7 6-1 9 2 14 7 16" stroke="#2E6A4A" stroke-width=".5" fill="none" />
-		<path d="M-6.5 12-1.5 10.5 4 11 7.5 9" stroke={sc.line ?? '#B0453A'} stroke-width="1.4" fill="none" stroke-linecap="round" />
-		<rect x="-9.5" y="2.2" width="19" height="1" fill="#5E3C28" />
-		<rect x="-9.5" y="18" width="19" height="1" fill="#5E3C28" />
+		<rect x="-8.6" y="8.6" width="17.2" height="7.6" fill="#33403F" />
+		<path d="M-7.4 12.4H7.4" stroke={sc.line ?? '#B0453A'} stroke-width="1.3" stroke-linecap="round" />
+		{#each [-6, -2, 2, 6] as x (x)}<path d="M{x} 10.8v3.2" stroke="#F7F3E6" stroke-width=".35" /><circle cx={x} cy="12.4" r=".75" fill="#F7F3E6" stroke="none" />{/each}
+		{#if sc.wire}<rect x="-1.4" y="14.4" width="2.8" height="1" fill="#F2C14E" stroke="none" />{/if}
+		<rect x="-9.4" y="7.8" width="18.8" height="1" fill="#5E3C28" />
+		<rect x="-9.4" y="16" width="18.8" height="1" fill="#5E3C28" />
 	</g>
+	<!-- The levers, two pulled. -->
+	{#each LEVERS as { c, pulled }, i (i)}
+		{@const x = -6 + i * 3}
+		<path d="M{x} 27.6L{x + (pulled ? 2.2 : -0.5)} 20.8" stroke="#3B4246" stroke-width=".8" stroke-linecap="round" />
+		<rect x={x + (pulled ? 2.2 : -0.5) - 0.6} y="20" width="1.2" height="2.2" fill={c} stroke={INK} stroke-width=".25" />
+	{/each}
 	<g stroke={INK} stroke-width=".35">
-		<rect x="-6" y="24" width="12" height="1.4" fill="#8A5A3C" />
-		<rect x="-5.4" y="25.4" width="1.2" height="6.6" fill="#5E3C28" />
-		<rect x="4.2" y="25.4" width="1.2" height="6.6" fill="#5E3C28" />
-		<rect x="-3.6" y="22.8" width="5" height="1.2" fill="#F7F3E6" />
+		<rect x="-8" y="27.4" width="16" height="1.6" fill="#8A5A3C" />
+		<rect x="-7.6" y="29" width="15.2" height="3" fill="#5E3C28" />
 	</g>
-	{#if span >= 2}<Person x={-H + 6} pose="point" />{/if}
+	{#if span >= 2}<Person x={-H + 5} />{/if}
 {:else if id === 'maproom'}
 	<!-- The map room: the city on the wall with a pin at each branch, the big table. -->
 	{@const w = Math.min(2 * H - 6, 40)}

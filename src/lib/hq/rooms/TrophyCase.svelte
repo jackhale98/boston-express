@@ -19,11 +19,14 @@
 	});
 	const history = $derived.by(() => {
 		const x = milestoneStats(s, net);
-		const at = new Set(s.milestones.map((m) => m.id));
+		const at = new Map(s.milestones.map((m) => [m.id, m.t]));
 		return {
 			next: MILESTONES.filter((m) => !at.has(m.id))
 				.slice(0, 3)
-				.map((m) => ({ ...m, p: m.progress?.(x) }))
+				.map((m) => ({ ...m, p: m.progress?.(x) })),
+			won: MILESTONES.filter((m) => at.has(m.id))
+				.map((m) => ({ ...m, t: at.get(m.id)! }))
+				.sort((a, b) => b.t - a.t)
 		};
 	});
 	const dateWords = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' });
@@ -57,13 +60,31 @@
 
 <h2>Milestones</h2>
 {#if history.next.length}
-	<ul class="objectives">
+	<!-- The next three to win: what, how far, the bonus. -->
+	<ul class="milestones">
 		{#each history.next as m (m.id)}
-			<li><span class="tick" aria-hidden="true"></span> {m.text}{#if m.p}: {m.p[0]} of {m.p[1]}{/if}. <span class="muted">{m.reward ? `Bonus $${m.reward}.` : ''}</span></li>
+			<li aria-label="{m.text}{m.p ? `: ${m.p[0]} of ${m.p[1]}` : ''}{m.reward ? `, bonus $${m.reward.toLocaleString('en-US')}` : ''}">
+				<span class="ms-name">{m.text}</span>
+				<span class="ms-pay num" aria-hidden="true">{m.reward ? `$${m.reward.toLocaleString('en-US')}` : ''}</span>
+				{#if m.p}
+					<span class="bar" aria-hidden="true"><span style:width="{(100 * m.p[0]) / Math.max(1, m.p[1])}%"></span></span>
+					<span class="small num ms-count" aria-hidden="true">{m.p[0].toLocaleString('en-US')}/{m.p[1].toLocaleString('en-US')}</span>
+				{/if}
+			</li>
 		{/each}
 	</ul>
 {:else}
 	<p class="muted small">Every milestone won.</p>
+{/if}
+{#if history.won.length}
+	<details class="locked">
+		<summary>Won · {history.won.length}</summary>
+		<ul class="won-list">
+			{#each history.won as m (m.id)}
+				<li><span class="medal" aria-hidden="true"></span><span class="ms-name">{m.text}</span><span class="small muted num">{dateWords(m.t)}</span></li>
+			{/each}
+		</ul>
+	</details>
 {/if}
 
 <style>
@@ -122,18 +143,47 @@
 		height: 100%;
 		background: var(--brass);
 	}
-	.objectives {
+	.milestones,
+	.won-list {
 		list-style: none;
 		padding: 0;
+		margin: 0 0 12px;
 	}
-	.objectives li {
+	.milestones li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 5.5em;
+		align-items: center;
+		gap: 4px 12px;
+		padding: 8px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.ms-name {
+		min-width: 0;
+		font-weight: 600;
+	}
+	.ms-pay {
+		text-align: right;
+		font-family: var(--display);
+		font-weight: 700;
+		color: var(--signal);
+	}
+	.ms-count {
+		text-align: right;
+	}
+	.won-list li {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
 		padding: 6px 0;
 		border-bottom: 1px solid var(--rule);
 	}
-	.objectives .tick {
-		display: inline-block;
-		width: 1.2em;
-		color: var(--signal);
-		font-weight: 700;
+	.won-list .medal {
+		width: 10px;
+		height: 10px;
+		margin: 0 4px;
+	}
+	.won-list .ms-name {
+		font-weight: 400;
 	}
 </style>
