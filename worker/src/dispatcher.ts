@@ -36,7 +36,8 @@ import { OfferBook } from '../../src/lib/game/offers';
 import { CITIES, cityPack } from '../../src/lib/game/meta';
 
 const cityKnown = (id: string) => Object.hasOwn(CITIES, id);
-import { NewYork } from './nyc';
+import { NewYork, VEHICLE_EVERY as NYC_VEHICLE_EVERY } from './nyc';
+import { buildBodies, type LiveBodies, type LivePart } from './livebody';
 import type { Book } from '../../src/lib/book';
 import { mergeStamps, stampableStations } from './stamps';
 import type { Network } from '../../src/lib/network.svelte';
@@ -158,6 +159,8 @@ export class Dispatcher extends DurableObject<Env> {
 	private stopsLooked = new Set<string>();
 	private stopsRetryAt = 0;
 	private liveJson = '';
+	/** Each city's /live answers, packed once per snapshot. */
+	private bodies = new Map<string, LiveBodies>();
 	private trips = new Map<string, OpenTrip>();
 	/** New York's trips in progress, kept apart so each city's checkpoint stays small. */
 	private nycTrips = new Map<string, OpenTrip>();
@@ -614,6 +617,27 @@ export class Dispatcher extends DurableObject<Env> {
 			'INSERT OR REPLACE INTO trips (service_day, trip_id, route_id, direction, vehicle, stops) VALUES (?, ?, ?, ?, ?, ?)'
 		);
 		for (const t of trips) this.tripRows.push(stmt.bind(t.serviceDay, t.tripId, t.routeId, t.direction, t.vehicle, JSON.stringify(t.stops)));
+	}
+
+	/**
+	 * One of a city's /live answers (livebody.ts), packed once per snapshot. With `have`, the ETag the asker
+	 * holds, the body is left out when it is still current.
+	 */
+	async liveBody(city: string, part: LivePart, have?: string): Promise<{ etag: string; next: number; body?: string }> {
+		const source = await this.live(city);
+		let b = this.bodies.get(city);
+		if (b?.source !== source) {
+			b = buildBodies(source, (at) => this.nextLook(city, at));
+			this.bodies.set(city, b);
+		}
+		const p = b.parts[part];
+		return p.etag === have ? { etag: p.etag, next: p.next } : p;
+	}
+
+	/** When a city's trains are next looked at, after a snapshot taken at `at`. New York's come every other tick. */
+	private nextLook(city: string, at: number): number {
+		if (!at) return 0;
+		return city === 'nyc' ? Math.max(at + NYC_VEHICLE_EVERY, this.nextAlarm(at)) : this.nextAlarm(at);
 	}
 
 	async live(city = 'boston'): Promise<string> {
