@@ -7,6 +7,7 @@ import type { Graph, Leg, RouteOption, Service } from '../routing.ts';
 import type { LogCode } from './text.ts';
 import type { Authority } from './verify.ts';
 import type { Track } from './track.ts';
+import type { Beat } from './story.ts';
 
 // ---------- types ----------
 
@@ -166,6 +167,11 @@ export interface Shipment {
 	 * which). Set once, never cleared; the logbook's "through trouble" entries count it.
 	 */
 	trouble?: true;
+	/**
+	 * The trip's story (engine 15, story.ts): what happened on the way, each beat at its station and minute since
+	 * it was taken. Absent on shipments from before it was kept.
+	 */
+	story?: Beat[];
 	payout?: number;
 	deliveredAt?: number;
 	onTime?: boolean;

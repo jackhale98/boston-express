@@ -9,7 +9,7 @@ import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 14;
+export const ENGINE_VERSION = 15;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -221,7 +221,10 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 				`Porters, the depot, wagons, the freight hoist, cold storage and charters are now held city by city: ${cityPack(s.city).name} keeps every level it had, and the office in ${kept.join(' and ')} keeps the levels its charters there allow. The Telegraph office and Insurance serve the whole company.`
 			);
 		return s;
-	}
+	},
+	// Version 15: the trip's story (Shipment.story, story.ts). Optional: shipments from before it have no story,
+	// and nothing is rewritten.
+	14: (s) => s
 };
 
 /** Bring an older save up to date without losing anything the player earned. */

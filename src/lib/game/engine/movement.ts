@@ -56,6 +56,7 @@ import {
 } from './tuning.ts';
 import { recordDelivery } from './standing.ts';
 import { atCity, levelsIn } from './levels.ts';
+import { arrivedAt, beat, gradeOf, heldBeat, leftBehind, missedBeat } from './story.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -408,10 +409,12 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	if (lot.leg === lot.legs.length - 1) {
 		lot.state = 'delivered';
 		lot.deliveredAt = when;
+		if (sh.lots.some((l) => l !== lot && l.state !== 'delivered')) beat(sh, when, 'a', leg.to, lot.crates, ...(estimated ? [1] : []));
 		return;
 	}
 	lot.leg++;
 	lot.state = 'handling';
+	beat(sh, when, 'x', lot.at, ...(estimated ? [1] : []));
 	let handling = changeMinutes(s, sh, lot.at);
 	// Economy waits its turn at the freight door (and must make a railroad's or boat's cut-off).
 	handling += doorMinutes(lot.legs[lot.leg], sh.service);
@@ -423,10 +426,14 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	if (sh.contract.kind === 'fragile' && (next.routeId !== WALK || next.shuttle) && (sh.cracked ?? 0) < sh.contract.crates) {
 		if (roll(`${sh.contract.id}|${lot.id}|${lot.leg}|${lot.at}`) < crackChance(levelsIn(s, ctx.city).porters, sh.service)) {
 			sh.cracked = (sh.cracked ?? 0) + 1;
+			beat(sh, when, 'f', lot.at);
 			log(s, ctx, 'cracked', `A crate of ${sh.contract.goods} cracked changing at ${name(ctx, lot.at)}.`, sh.id);
 		}
 	}
-	if (sh.contract.via && leg.to === sh.contract.via) log(s, ctx, 'first-drop', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
+	if (sh.contract.via && leg.to === sh.contract.via) {
+		beat(sh, when, 'v', leg.to);
+		log(s, ctx, 'first-drop', `First drop made at ${name(ctx, leg.to)}.`, sh.id);
+	}
 }
 export let elevatorOutCache = new Set<string>();
 /** A fixed draw in [0, 1) from a string: the same on the server and in the app. */
@@ -437,7 +444,7 @@ const roll = (key: string) => (hash(key) % 100_000) / 100_000;
  * and planned on from there to the end of that leg, then the rest as before. It waits on the platform for its
  * porters like any change.
  */
-function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, why: string) {
+function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, why: string, how: 't' | 'r' | 'g') {
 	const leg = lot.legs[lot.leg];
 	lot.vehicleId = undefined;
 	lot.vehicleLabel = undefined;
@@ -447,6 +454,7 @@ function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, wh
 	lot.seenAt = undefined;
 	lot.goneAt = undefined;
 	if (at === leg.to) return finishLeg(s, ctx, sh, lot, ctx.now);
+	beat(sh, ctx.now, 'o', at, how, leg.to);
 	const onward = plan(ctx.net, graphFor(s, ctx), at, leg.to, { handlingMinutes: handlingMinutes(levelsIn(s, ctx.city).porters), at: ctx.now }) ?? [];
 	lot.legs = [...lot.legs.slice(0, lot.leg), ...onward, ...lot.legs.slice(lot.leg + 1)];
 	lot.at = at;
@@ -454,6 +462,28 @@ function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, wh
 	lot.readyAt = ctx.now + changeMinutes(s, sh, at) * 60_000;
 	if (!onward.length) sh.stranded = `No way on from ${name(ctx, at)}`;
 	log(s, ctx, 'held', `${cap(sh.contract.goods)}: ${why}. ${lot.crates} crates off at ${name(ctx, at)}, going on by the next train.`, sh.id);
+}
+
+/** An alert's words, short enough for the trip's story. */
+const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 59)}…` : t);
+
+/**
+ * The trip's story: a train of the lot's next line that pulled out of its station after the cargo got there but
+ * before it was ready to board (with priority's hold on a railroad or boat). Only where the feed says when it
+ * left: a missed connection is noted once a visit.
+ */
+function noteMissed(sh: Shipment, lot: Lot, vehicles: VehicleView[], now: number, holdMs: number) {
+	const leg = lot.legs[lot.leg];
+	if (!leg || leg.routeId === WALK) return;
+	const since = arrivedAt(sh, lot.at);
+	for (const x of vehicles) {
+		if (x.leftAt === undefined || x.prevStop !== lot.at || x.stop === lot.at || x.leftAt < since || x.leftAt >= lot.readyAt - holdMs) continue;
+		const pat = vehicleServes(x, leg);
+		const i = pat ? pat.stops.indexOf(lot.at) : -1;
+		if (i < 0 || pat!.stops[i + 1] !== x.stop) continue;
+		missedBeat(sh, now, lot.at, x.label, (lot.readyAt - holdMs - x.leftAt) / 60_000);
+		return;
+	}
 }
 
 export function payout(s: GameState, ctx: Ctx, sh: Shipment, when: number) {
@@ -469,6 +499,7 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
 	sh.payout = pay;
 	sh.deliveredAt = when;
 	sh.onTime = onTime;
+	beat(sh, when, 'd', sh.contract.to, gradeOf(minutes, sh.window), ...(sh.lots.some((l) => l.estimated) ? [1] : []));
 	s.cash += pay;
 	// Priority loading's guarantee: late, and its surcharge comes back (under the second balance, only for fresh trouble).
 	const refund = priorityBack(sh, onTime);
@@ -710,6 +741,7 @@ function cartAround(
 export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<string>, noHandling: Set<string>, auto = false, quicker = false): boolean {
 	let extra = 0;
 	let changed = 0;
+	let from: string | undefined;
 	const here = atCity(s, ctx.city);
 	const handling = handlingMinutes(here.upgrades.porters);
 	for (const lot of sh.lots) {
@@ -752,12 +784,14 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 		lot.legs = legs;
 		lot.leg = 0;
 		lot.passed = undefined;
+		from ??= lot.at;
 		changed++;
 	}
 	if (!changed) return false;
 	s.cash -= extra;
 	sh.tariff += extra;
 	sh.stranded = undefined;
+	beat(sh, ctx.now, 'r', from!, auto ? 1 : 0, extra);
 	log(s, ctx, 'rerouted', `${auto ? 'Dispatcher rerouted' : 'Rerouted'} ${sh.contract.goods}. Extra tariff $${extra}.`, sh.id);
 	return true;
 }
@@ -788,6 +822,8 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 		// A messenger job moves with the player, not the trains (messenger.ts).
 		if (sh.status !== 'active' || sh.carry || !inCity(s, sh, ctx)) continue;
 		let strandedBy: string | undefined;
+		// The trip's story: how it is held, for a beat once the hold is new.
+		let held: ['h' | 'p' | 'e', string, ...(string | number)[]] | undefined;
 		const heavy = sh.contract.kind === 'heavy';
 		for (const lot of [...sh.lots]) {
 			if (lot.state === 'handling' && ctx.now >= lot.readyAt) lot.state = 'waiting';
@@ -799,6 +835,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					lot.vehicleLabel = leg.shuttle ? 'shuttle bus' : 'cart';
 					lot.boardedAt = ctx.now;
 					lot.rideMinutes = leg.minutes;
+					beat(sh, ctx.now, 'c', lot.at, leg.to, leg.shuttle ? 's' : 'c', lot.crates);
 					log(
 						s,
 						ctx,
@@ -822,6 +859,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						lot.vehicleLabel = bus ? 'shuttle bus' : 'wagon';
 						lot.boardedAt = ctx.now;
 						lot.rideMinutes = byBus ?? Math.round(leg.minutes * (bus ? 1.8 : 1.6) + (bus ? 8 : 5));
+						beat(sh, ctx.now, 'c', lot.at, leg.to, bus ? 's' : 'w', lot.crates);
 						log(
 							s,
 							ctx,
@@ -835,6 +873,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					}
 					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set(block.routes), new Set(), true)) continue;
 					strandedBy = `${routeName(ctx.net, leg.routeId)}: ${block.short}`;
+					held = ['h', lot.at, leg.routeId, clip(block.short)];
 					continue;
 				}
 				// Trains running past without calling (a platform closed with no alert to say so): note each one; a train
@@ -846,11 +885,13 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				if ((lot.passed?.length ?? 0) >= PASSED_TO_HOLD) {
 					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set([leg.routeId]), new Set(), true)) continue;
 					strandedBy = `${routeName(ctx.net, leg.routeId)}: trains are running past ${name(ctx, lot.at)} without stopping`;
+					held = ['p', lot.at, leg.routeId];
 					continue;
 				}
 				if (heavy && !here.upgrades.hoist) {
 					if (elevatorOut(lot.at, alerts) && !hasBranch(s, lot.at)) {
 						strandedBy = `Elevator out at ${name(ctx, lot.at)}; heavy freight can’t be loaded there`;
+						held = ['e', lot.at];
 						continue;
 					}
 					// Rule: before leaving, steer clear of changes at stations whose elevator has since failed.
@@ -875,12 +916,21 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					if (sh.service === 'economy' && passesUp(x, leg, lot.at, ctx.now)) return false;
 					return (loaded.get(x.id) ?? 0) < space(x);
 				});
-				if (!v) continue;
+				if (!v) {
+					// The trip's story: a train that called and left without it, or one that pulled out before it was ready.
+					const came = vehicles.find((x) => boardable(x, leg, lot.at, lot.readyAt, hold));
+					if (came) {
+						const ruled = !priority && rulesOn && s.rules.crowdLimit !== null && (crowdPct(came) ?? -1) > s.rules.crowdLimit;
+						leftBehind(sh, ctx.now, lot.at, sh.service === 'economy' && passesUp(came, leg, lot.at, ctx.now) ? 'e' : ruled ? 'r' : 'f', came.label);
+					} else noteMissed(sh, lot, vehicles, ctx.now, hold);
+					continue;
+				}
 				const room = space(v) - (loaded.get(v.id) ?? 0);
 				if (lot.crates > room) {
 					const rest: Lot = { ...structuredClone(lot), id: `${lot.id}.${sh.lots.length + 1}`, crates: lot.crates - room };
 					lot.crates = room;
 					sh.lots.push(rest);
+					beat(sh, ctx.now, 's', lot.at, rest.crates);
 				}
 				loaded.set(v.id, (loaded.get(v.id) ?? 0) + lot.crates);
 				lot.state = 'riding';
@@ -891,7 +941,12 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				if (v.tripId) lot.boardedTrip = v.tripId;
 				lot.seen = [lot.at];
 				lot.passed = undefined;
+				const pct = crowdPct(v);
+				beat(sh, ctx.now, 'b', lot.at, v.routeId, v.label, lot.crates, ...(pct !== null ? [Math.round(pct)] : []));
 				log(s, ctx, 'loaded', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
+			} else if (lot.state === 'handling') {
+				// Still with the porters: a train of its next line pulling out now is a connection missed.
+				noteMissed(sh, lot, vehicles, ctx.now, sh.service === 'priority' && classRates() && isTimedLeg(lot.legs[lot.leg]) ? PRIORITY_HOLD * 60_000 : 0);
 			} else if (lot.state === 'riding') {
 				const leg = lot.legs[lot.leg];
 				if (lot.vehicleId === 'cart') {
@@ -915,14 +970,14 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						finishLeg(s, ctx, sh, lot, ctx.now);
 					} else if (r === 'skipped' && v.status === 'STOPPED_AT' && v.stop) {
 						unload(was, lot.crates);
-						offShort(s, ctx, sh, lot, v.stop, `${vehicleWords(ctx.net, v)} ran through ${name(ctx, leg.to)} without stopping`);
+						offShort(s, ctx, sh, lot, v.stop, `${vehicleWords(ctx.net, v)} ran through ${name(ctx, leg.to)} without stopping`, 'r');
 					}
 				} else if (v && turned) {
 					// Where it is now (a terminal it turned at, usually), or the stop it just left.
 					const at = v.status === 'STOPPED_AT' && v.stop ? v.stop : v.prevStop;
 					if (at) {
 						unload(was, lot.crates);
-						offShort(s, ctx, sh, lot, at, `${vehicleWords(ctx.net, v)} turned back short of ${name(ctx, leg.to)}`);
+						offShort(s, ctx, sh, lot, at, `${vehicleWords(ctx.net, v)} turned back short of ${name(ctx, leg.to)}`, 't');
 					}
 				} else if (!v) {
 					// The train left the feed: its trip ended there, it was taken out of service, or the feed dropped it.
@@ -933,12 +988,15 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 						finishLeg(s, ctx, sh, lot, lost.at, true);
 					} else if (lost.kind === 'strand') {
 						unload(was, lot.crates);
-						offShort(s, ctx, sh, lot, lost.at, lost.why);
+						offShort(s, ctx, sh, lot, lost.at, lost.why, 'g');
 					}
 				}
 			}
 		}
-		if (strandedBy && sh.stranded !== strandedBy) log(s, ctx, 'held', `${cap(sh.contract.goods)} held: ${strandedBy}. Reroute or wait.`, sh.id);
+		if (strandedBy && sh.stranded !== strandedBy) {
+			log(s, ctx, 'held', `${cap(sh.contract.goods)} held: ${strandedBy}. Reroute or wait.`, sh.id);
+			if (held) heldBeat(sh, ctx.now, ...held);
+		}
 		sh.stranded = strandedBy;
 		maybeComplete(s, ctx, sh);
 		checkTrack(s, ctx, sh, byIdRecord, alerts);
@@ -1039,7 +1097,7 @@ export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]
 						done = Math.min(ctx.now, Math.max(s.lastTick, due));
 					} else if (feed) {
 						const lost = lostTrain(s, ctx, lot, feed.vehicles, alerts, false);
-						if (lost.kind === 'strand') offShort(s, ctx, sh, lot, lost.at, `${lost.why} (dispatcher’s estimate)`);
+						if (lost.kind === 'strand') offShort(s, ctx, sh, lot, lost.at, `${lost.why} (dispatcher’s estimate)`, 'g');
 						if (lost.kind !== 'arrived') break;
 						done = lost.at;
 					} else done = due;

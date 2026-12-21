@@ -7,6 +7,7 @@ import { type Graph, type Leg, estimateMinutes, plan, relayLegs } from '../routi
 import { haversineKm } from '../../geo.ts';
 import { GameError } from './errors.ts';
 import { graphFor, maybeComplete } from './movement.ts';
+import { beat } from './story.ts';
 import { log, name } from './text.ts';
 import type { CargoKind } from '../meta.ts';
 import type { Contract, Ctx, GameState, Shipment } from './types.ts';
@@ -155,6 +156,8 @@ export function boardTrain(s: GameState, ctx: Ctx, shipmentId: string, vehicleId
 		lot.vehicleLabel = label.slice(0, 40);
 		lot.boardedAt = ctx.now;
 	}
+	const lot = sh.lots[0];
+	if (lot) beat(sh, ctx.now, 'b', lot.at, routeId.slice(0, 40), label.slice(0, 40), lot.crates);
 }
 
 /**
@@ -192,6 +195,7 @@ export function giveUp(s: GameState, ctx: Ctx, shipmentId: string) {
 	sh.payout = 0;
 	sh.onTime = false;
 	sh.deliveredAt = ctx.now;
+	beat(sh, ctx.now, 'u', sh.lots[0]?.at ?? sh.contract.from);
 	log(s, ctx, 'carry-dropped', `You handed ${sh.contract.goods} back to the client, unpaid.`, sh.id);
 }
 
@@ -206,6 +210,7 @@ export function dropStaleCarries(s: GameState, ctx: Ctx) {
 		sh.payout = 0;
 		sh.onTime = false;
 		sh.deliveredAt = ctx.now;
+		if (sh.carry.stage === 'riding') beat(sh, ctx.now, 'u', sh.lots[0]?.at ?? sh.contract.from);
 		log(
 			s,
 			ctx,

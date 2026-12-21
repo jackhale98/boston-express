@@ -6,6 +6,7 @@ import { lastTrainsMinute, NIGHT_END, activeMinutes, bostonMinute, clockWords, e
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
+import { beat } from './story.ts';
 import { cap, log, name, routeName } from './text.ts';
 import { etaSpread, handlingMinutes } from './tuning.ts';
 import { levelsIn } from './levels.ts';
@@ -232,6 +233,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 	sh.track = p.status;
 	recordMargin(sh, ctx.now, p);
 	if (p.status === 'night' && was !== 'night') {
+		beat(sh, ctx.now, 'n', (sh.lots.find((l) => l.state === 'waiting' || l.state === 'handling') ?? sh.lots[0]).at);
 		const how = p.spareMin >= 0 ? 'and should still make full pay' : `about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
 		log(s, ctx, 'night', `The trains have stopped with the ${sh.contract.goods} for ${name(ctx, sh.contract.to)} still on the way. It moves again around ${p.resumesAt ? clockWords(p.resumesAt, ctx.city.timezone) : '5:30 am'}, ${how}.`, sh.id);
 		return;
