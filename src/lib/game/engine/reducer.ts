@@ -11,7 +11,8 @@ import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
 import { perks } from './career.ts';
 import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
-import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots, upgradeCost } from './tuning.ts';
+import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots } from './tuning.ts';
+import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
 import { authorizeAccept, authorizeBooking, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
@@ -33,8 +34,10 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const city = ctx.city;
 			const tier = tierIn(s, city);
 			if (tier < 0) throw new GameError(`Open an office in ${city.name} to take work there.`);
-			// The player's own messenger job doesn't take a place in the depot: they carry it.
-			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail' && !x.carry).length;
+			// The player's own messenger job doesn't take a place in the depot: they carry it. Each city's depot holds its own work.
+			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail' && !x.carry && (x.city ?? s.city) === city.id).length;
+			const here = levelsIn(s, city);
+			const away = !isHome(s, city);
 			if (c.carry) {
 				if (carrying(s)) throw new GameError('You’re already carrying something. Deliver it first.');
 				if (c.day !== dayOf(ctx.now, ctx.city.timezone)) throw new GameError('That job was for another day.');
@@ -60,7 +63,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				const what = locked.mode === 'bus' ? 'Buses' : locked.mode === 'ferry' ? 'Boats' : 'Those trains';
 				throw new GameError(at > 0 ? `${what} come with the ${city.ladder[at].name} charter.` : `${what} don’t run for companies here.`);
 			}
-			if (active >= slots(s.upgrades.depot) + perks(s).depot) throw new GameError('Your depot is full. Deliver something or expand the depot.');
+			if (active >= slots(here.depot) + perks(s).depot) throw new GameError(`Your depot${away ? ` in ${city.name}` : ''} is full. Deliver something or expand the depot.`);
 			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
 			if (c.hours) {
 				const { hour } = bostonClock(ctx.now, ctx.city.timezone);
@@ -68,7 +71,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			}
 			// A rush job closes on the minute; a few minutes' grace covers a tap that reaches the server late.
 			if (c.open && (ctx.now < c.open[0] || ctx.now > c.open[1] + RUSH_GRACE_MS)) throw new GameError('That rush job has closed.');
-			if (c.needs && s.upgrades[c.needs.upgrade] < c.needs.level)
+			if (c.needs && here[c.needs.upgrade] < c.needs.level)
 				throw new GameError(`This job needs ${UPGRADES[c.needs.upgrade].name.toLowerCase()} at level ${c.needs.level}.`);
 			if (c.branch && !hasBranch(s, c.branch)) throw new GameError('That job belongs to a branch you no longer run.');
 			const tariff = option.tariff;
@@ -106,26 +109,30 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'buy': {
 			const k = ev.upgrade;
 			if (!isUpgrade(k)) throw new GameError('No such improvement.');
-			const lvl = s.upgrades[k];
-			// Improvements belong to the whole company and come with charters in its home city.
-			const home = homeOf(s);
-			const own = upgradeTier(home, k);
-			if (own < 0) throw new GameError(`${UPGRADES[k].name} aren’t sold in ${home.name}.`);
-			if (own > homeTier(s)) throw new GameError(`${UPGRADES[k].name} come with the ${home.ladder[own].name} charter.`);
+			// The Telegraph office and Insurance belong to the whole company and come with charters in its home city.
+			// The rest are each city's own, bought in the city being played and opened by the charters held there; away
+			// from home they cost more (OFFICE_PRICE).
+			const { city, tier, lvl, away, cost } = shopFor(s, ctx.city, k);
+			const there = away ? ` in ${city.name}` : '';
+			if (tier < 0) throw new GameError(`Open an office in ${city.name} first.`);
+			const own = upgradeTier(city, k);
+			if (own < 0) throw new GameError(`${UPGRADES[k].name} aren’t sold in ${city.name}.`);
+			if (own > tier) throw new GameError(`${UPGRADES[k].name} come with the ${city.ladder[own].name} charter${there}.`);
 			if (lvl >= UPGRADES[k].max) throw new GameError('Already at the top level.');
-			const next = levelTier(home, k, lvl);
-			if (next > homeTier(s)) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${home.ladder[next].name} charter.`);
-			const cost = upgradeCost(k, lvl);
+			const next = levelTier(city, k, lvl);
+			if (next > tier) throw new GameError(`Level ${lvl + 1} of ${UPGRADES[k].name} comes with the ${city.ladder[next].name} charter${there}.`);
 			if (s.cash < cost) throw new GameError(`You need $${cost}.`);
 			s.cash -= cost;
-			s.upgrades[k] = lvl + 1;
-			log(s, ctx, 'upgraded', `${UPGRADES[k].name} upgraded to level ${lvl + 1}.`);
+			setLevel(s, city, k, lvl + 1);
+			// Where the company works in more than one city, say which city's.
+			const where = !companyWide(k) && Object.keys(s.offices).length ? ` in ${city.name}` : '';
+			log(s, ctx, 'upgraded', `${UPGRADES[k].name} upgraded to level ${lvl + 1}${where}.`);
 			break;
 		}
 		case 'charter':
-			if (!s.upgrades.charters) throw new GameError('Buy a charter first.');
+			if (!levelsIn(s, ctx.city).charters) throw new GameError(isHome(s, ctx.city) ? 'Buy a charter first.' : `Buy a charter in ${ctx.city.name} first.`);
 			if (!ctx.net.routes.some((r) => r.id === ev.routeId)) throw new GameError('No such line.');
-			s.charterLine = ev.routeId;
+			setLine(s, ctx.city, ev.routeId);
 			log(s, ctx, 'chartered-line', `Chartered space on the ${routeName(ctx.net, ev.routeId)}.`);
 			break;
 		case 'rules':

@@ -210,6 +210,14 @@ export interface Office {
 	/** The charters held in that city, by id, as for the home city (GameState.charters). */
 	charters: string[];
 	openedAt: number;
+	/**
+	 * The office's own improvement levels (engine 14; see levels.ts): porters, depot, wagons, hoist, cold storage and
+	 * charters, each bought there on that city's ladder. Levels at 0 are left out; the Telegraph office and
+	 * Insurance are the company's, in GameState.upgrades.
+	 */
+	upgrades?: Partial<Upgrades>;
+	/** The line chartered in that city, as GameState.charterLine is the home city's. */
+	charterLine?: string;
 }
 
 export interface Rules {
@@ -282,7 +290,9 @@ export interface GameState {
 	v: number;
 	cash: number;
 	rep: Record<string, number>;
+	/** Improvement levels: the company-wide ones (Telegraph office, Insurance) and the home city's own (levels.ts). */
 	upgrades: Upgrades;
+	/** The line chartered in the home city. */
 	charterLine: string | null;
 	/** The company's home city, where it was founded (a city pack id). */
 	city: string;

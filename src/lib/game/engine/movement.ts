@@ -55,12 +55,13 @@ import {
 	WINDOW_Q
 } from './tuning.ts';
 import { recordDelivery } from './standing.ts';
+import { atCity, levelsIn } from './levels.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
 /** Minutes to change trains for this shipment: priority loading and your own branch are quickest. */
-export function changeMinutes(s: GameState, sh: { service?: Service }, station?: string): number {
-	let m = serviceHandling(handlingMinutes(s.upgrades.porters), sh.service);
+export function changeMinutes(s: GameState, sh: { service?: Service; city?: string }, station?: string): number {
+	let m = serviceHandling(handlingMinutes(levelsIn(s, sh.city ?? s.city).porters), sh.service);
 	if (station && hasBranch(s, station)) m = Math.min(m, BRANCH_HANDLING_MIN);
 	return m;
 }
@@ -72,7 +73,7 @@ export const graphCache = new WeakMap<Network, Map<string, Graph>>();
  * still sailing today), and cart links once it owns wagons.
  */
 export function graphFor(s: GameState, ctx: Ctx): Graph {
-	const r = walkRadius(s.upgrades.wagons);
+	const r = walkRadius(levelsIn(s, ctx.city).wagons);
 	const modes = modesFor(ctx.city, tierIn(s, ctx.city));
 	const off = modes.includes('ferry') ? [...(ctx.offRoutes ?? [])].sort() : [];
 	// Replacement buses, for companies on the street (Street routes) or with wagons to follow them.
@@ -91,7 +92,7 @@ export function graphFor(s: GameState, ctx: Ctx): Graph {
 
 /** Can this company send cargo by the replacement buses? With the Street routes charter, or wagons to follow them. */
 export function mayShuttle(s: GameState, ctx: Ctx): boolean {
-	return s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
+	return levelsIn(s, ctx.city).wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus');
 }
 
 /** Does this shipment move in the city being played? */
@@ -414,13 +415,13 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	let handling = changeMinutes(s, sh, lot.at);
 	// Economy waits its turn at the freight door (and must make a railroad's or boat's cut-off).
 	handling += doorMinutes(lot.legs[lot.leg], sh.service);
-	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(s.upgrades.hoist);
+	if (!hasBranch(s, lot.at) && sh.contract.kind === 'heavy' && elevatorOutCache.has(lot.at)) handling += hoistMinutes(levelsIn(s, ctx.city).hoist);
 	lot.readyAt = when + handling * 60_000;
 	// Fragile goods may crack at a change onto another train or the replacement buses (a cart is gentle). The
 	// roll is fixed by the shipment, the load and the change, so the server and the app agree on it.
 	const next = lot.legs[lot.leg];
 	if (sh.contract.kind === 'fragile' && (next.routeId !== WALK || next.shuttle) && (sh.cracked ?? 0) < sh.contract.crates) {
-		if (roll(`${sh.contract.id}|${lot.id}|${lot.leg}|${lot.at}`) < crackChance(s.upgrades.porters, sh.service)) {
+		if (roll(`${sh.contract.id}|${lot.id}|${lot.leg}|${lot.at}`) < crackChance(levelsIn(s, ctx.city).porters, sh.service)) {
 			sh.cracked = (sh.cracked ?? 0) + 1;
 			log(s, ctx, 'cracked', `A crate of ${sh.contract.goods} cracked changing at ${name(ctx, lot.at)}.`, sh.id);
 		}
@@ -446,7 +447,7 @@ function offShort(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, at: string, wh
 	lot.seenAt = undefined;
 	lot.goneAt = undefined;
 	if (at === leg.to) return finishLeg(s, ctx, sh, lot, ctx.now);
-	const onward = plan(ctx.net, graphFor(s, ctx), at, leg.to, { handlingMinutes: handlingMinutes(s.upgrades.porters), at: ctx.now }) ?? [];
+	const onward = plan(ctx.net, graphFor(s, ctx), at, leg.to, { handlingMinutes: handlingMinutes(levelsIn(s, ctx.city).porters), at: ctx.now }) ?? [];
 	lot.legs = [...lot.legs.slice(0, lot.leg), ...onward, ...lot.legs.slice(lot.leg + 1)];
 	lot.at = at;
 	lot.state = 'handling';
@@ -523,9 +524,10 @@ export function maybeComplete(s: GameState, ctx: Ctx, sh: Shipment) {
  * How cargo starts: waiting for its train, or first handled at the door. Economy cargo waits its turn at the
  * freight door; heavy freight loaded by the hoist where the elevator is out takes the hoist's minutes.
  */
-function firstHandling(s: GameState, c: Contract, option: RouteOption, now: number, alerts: AlertView[]): { state: 'waiting' | 'handling'; readyAt: number } {
+function firstHandling(s: GameState, c: Contract, option: RouteOption, now: number, alerts: AlertView[], city: string): { state: 'waiting' | 'handling'; readyAt: number } {
 	let minutes = doorMinutes(option.legs[0], option.service);
-	if (c.kind === 'heavy' && s.upgrades.hoist > 0 && !hasBranch(s, c.from) && elevatorOut(c.from, alerts)) minutes += hoistMinutes(s.upgrades.hoist);
+	const { hoist } = levelsIn(s, city);
+	if (c.kind === 'heavy' && hoist > 0 && !hasBranch(s, c.from) && elevatorOut(c.from, alerts)) minutes += hoistMinutes(hoist);
 	return minutes > 0 ? { state: 'handling', readyAt: now + minutes * 60_000 } : { state: 'waiting', readyAt: now };
 }
 
@@ -535,10 +537,10 @@ function firstHandling(s: GameState, c: Contract, option: RouteOption, now: numb
  * new company's porters are slower: the window gives it all of that time back (a negative share), so a
  * young company isn't late by design.
  */
-export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>): number {
+export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>, city: string): number {
 	// Under the second balance the deadline is the client's, set when posted: quicker porters are the company's own edge.
 	if (classRates()) return 0;
-	const quicker = BASE_HANDLING - handlingMinutes(s.upgrades.porters);
+	const quicker = BASE_HANDLING - handlingMinutes(levelsIn(s, city).porters);
 	const changes = Math.max(0, option.legs.filter((l) => l.routeId !== WALK).length - 1);
 	return changes * (quicker > 0 ? quicker * PORTER_SHARE.share : quicker);
 }
@@ -548,21 +550,22 @@ export function porterShare(s: GameState, option: Pick<RouteOption, 'legs'>): nu
  * the posted window, longer in snow, for cold storage on perishables and for a trusting client, less the
  * porters' share. The job card shows this same number.
  */
-export function windowFor(s: GameState, c: Contract, option: Pick<RouteOption, 'legs'>, conds: Condition[]): number {
+export function windowFor(s: GameState, c: Contract, option: Pick<RouteOption, 'legs'>, conds: Condition[], city: string): number {
 	const m = combine(conds);
+	const { cold } = levelsIn(s, city);
 	if (classRates()) {
 		// The posted deadline, the same for everyone; cold storage and a trusting client widen only its spare over
 		// the reference company's middle time (WINDOW_Q). Snow lengthens the whole.
 		const ref = Math.min(c.refMin ?? c.bestMin, c.windowMin);
 		let spare = c.windowMin - ref;
-		if (c.kind === 'perishables' || c.kind === 'vip') spare *= 1 + WINDOW_Q.coldSpare * s.upgrades.cold;
+		if (c.kind === 'perishables' || c.kind === 'vip') spare *= 1 + WINDOW_Q.coldSpare * cold;
 		if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) spare *= WINDOW_Q.trustSpare;
 		return (ref + spare) * m.windowMul;
 	}
 	let window = c.windowMin * m.windowMul;
-	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * s.upgrades.cold;
+	if (c.kind === 'perishables' || c.kind === 'vip') window *= 1 + 0.2 * cold;
 	if (c.client && (s.clients[c.client]?.trust ?? 0) >= 6) window *= 1.1;
-	return window - porterShare(s, option);
+	return window - porterShare(s, option, city);
 }
 
 /**
@@ -634,7 +637,7 @@ export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 
 export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {
 	const c = forCompany(s, ctx, job);
-	const window = windowFor(s, c, option, conds);
+	const window = windowFor(s, c, option, conds, ctx.city.id);
 	const id = `S${++s.seq}`;
 	s.shipments.unshift({
 		id,
@@ -652,7 +655,7 @@ export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: Rou
 		status: 'active',
 		// Economy cargo waits its turn at the freight door before it first boards.
 		lots: [
-			{ id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, ...firstHandling(s, c, option, ctx.now, alerts) }
+			{ id: `${id}.1`, crates: c.crates, legs: option.legs, leg: 0, at: c.from, ...firstHandling(s, c, option, ctx.now, alerts, ctx.city.id) }
 		]
 	});
 	if (s.shipments.length > 60) {
@@ -687,7 +690,7 @@ function cartAround(
 	let best: { legs: Leg[]; minutes: number } | null = null;
 	for (const { x, km } of near) {
 		const rest = onward(
-			x.id === target ? [] : plan(ctx.net, graphFor(s, ctx), x.id, target, { avoidRoutes, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) })
+			x.id === target ? [] : plan(ctx.net, graphFor(s, ctx), x.id, target, { avoidRoutes, noHandling, handlingMinutes: handlingMinutes(levelsIn(s, ctx.city).porters) })
 		);
 		if (!rest) continue;
 		const cart: Leg = { routeId: WALK, mode: 'walk', from: at, to: x.id, stops: [at, x.id], minutes: Math.max(3, Math.round(3 + km * 15)), accept: [], reject: [] };
@@ -707,7 +710,8 @@ function cartAround(
 export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<string>, noHandling: Set<string>, auto = false, quicker = false): boolean {
 	let extra = 0;
 	let changed = 0;
-	const handling = handlingMinutes(s.upgrades.porters);
+	const here = atCity(s, ctx.city);
+	const handling = handlingMinutes(here.upgrades.porters);
 	for (const lot of sh.lots) {
 		if (lot.state !== 'waiting' && lot.state !== 'handling') continue;
 		const target = sh.contract.via && !lot.legs.slice(0, lot.leg).some((l) => l.to === sh.contract.via) && lot.at !== sh.contract.via ? sh.contract.via : sh.contract.to;
@@ -740,7 +744,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 			if (!legs) legs = cartAround(s, ctx, lot.at, target, new Set(), new Set([...nh, lot.at]), onward);
 		}
 		if (!legs) continue;
-		const charter = { charterLine: s.charterLine, charterLevel: s.upgrades.charters };
+		const charter = { charterLine: here.charterLine, charterLevel: here.upgrades.charters };
 		// Half the new legs' tariff: under the second balance, half their class rate for the job.
 		extra += classRates()
 			? Math.round(CLASS_RATE.reroute * classTariff(ctx.net, legs, { ...charter, value: jobValue(sh.contract), km: sh.contract.km, at: ctx.now }))
@@ -777,6 +781,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	const conds = combine(conditions(ctx.now, alerts, ctx.city.timezone));
 	const rulesOn = unlocked(ctx.city, tierIn(s, ctx.city), 'rules');
 	const shuttles = mayShuttle(s, ctx);
+	const here = atCity(s, ctx.city);
 
 	for (const sh of s.shipments) {
 		// Each city's trains move only that city's cargo.
@@ -811,7 +816,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				if (block) {
 					if (shuttles && (byBus !== null || block.effect === 'SHUTTLE')) {
 						// Wagons take the street; with the Street routes charter the shuttle buses carry it.
-						const bus = s.upgrades.wagons === 0 || byBus !== null;
+						const bus = here.upgrades.wagons === 0 || byBus !== null;
 						lot.state = 'riding';
 						lot.vehicleId = 'cart';
 						lot.vehicleLabel = bus ? 'shuttle bus' : 'wagon';
@@ -843,7 +848,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					strandedBy = `${routeName(ctx.net, leg.routeId)}: trains are running past ${name(ctx, lot.at)} without stopping`;
 					continue;
 				}
-				if (heavy && !s.upgrades.hoist) {
+				if (heavy && !here.upgrades.hoist) {
 					if (elevatorOut(lot.at, alerts) && !hasBranch(s, lot.at)) {
 						strandedBy = `Elevator out at ${name(ctx, lot.at)}; heavy freight can’t be loaded there`;
 						continue;
@@ -858,7 +863,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				const priority = sh.service === 'priority';
 				// How full this train is, from its own cars where they report (or, in New York, the MTA's measured
 				// ridership for the hour); only a train that says nothing gets the rush-hour rule of thumb.
-				const space = (x: VehicleView) => trainSpace(s, leg, sh.service, crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul);
+				const space = (x: VehicleView) => trainSpace(here, leg, sh.service, crowdPct(x) !== null ? crowdFactor(x) : conds.capacityMul);
 				// Second balance: a railroad or boat waits a few minutes for priority freight.
 				const hold = priority && classRates() && isTimedLeg(leg) ? PRIORITY_HOLD * 60_000 : 0;
 				const v = vehicles.find((x) => {
@@ -991,7 +996,7 @@ function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): bo
 	const leg = lot.legs[lot.leg];
 	if (leg.routeId === WALK) return false;
 	if (legBlocked(leg, alerts) || (lot.state === 'waiting' && (lot.passed?.length ?? 0) >= PASSED_TO_HOLD)) return true;
-	return sh.contract.kind === 'heavy' && !s.upgrades.hoist && !hasBranch(s, lot.at) && elevatorOut(lot.at, alerts);
+	return sh.contract.kind === 'heavy' && !levelsIn(s, sh.city ?? s.city).hoist && !hasBranch(s, lot.at) && elevatorOut(lot.at, alerts);
 }
 
 /**

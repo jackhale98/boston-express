@@ -105,7 +105,7 @@ function rng(seed: number) {
  * value: the minutes in hand of the way it would take.
  */
 function carefulPick(opts: RouteOption[], c: Contract, state?: GameState) {
-	const spare = (o: RouteOption) => c.windowMin - (state ? porterShare(state, o) : 0) - o.minutes;
+	const spare = (o: RouteOption) => c.windowMin - (state ? porterShare(state, o, state.city) : 0) - o.minutes;
 	const comfy = opts.filter((o) => spare(o) >= 6).sort((a, b) => a.tariff - b.tariff);
 	const o = comfy[0] ?? [...opts].sort((a, b) => spare(b) - spare(a))[0];
 	return { o, value: spare(o) };
@@ -340,7 +340,8 @@ function play(st: Strategy, seed: number): Result {
 			if (!inSession || (now - dayStart) % (5 * 60_000) !== 0) continue;
 			const sessionIx = sessions.findIndex(([a, b]) => now >= a && now < b);
 			const choose = () => sessionChoices.set(sessionIx, (sessionChoices.get(sessionIx) ?? 0) + 1);
-			// Act: reroute anything held, buy upgrades, take work.
+			// Act: reroute anything held, buy upgrades, take work. The simulated company works only its home city, so its
+			// levels are `s.upgrades` (levels.ts) and its upgrades sell at the home price.
 			for (const sh of s.shipments) if (sh.status === 'active' && sh.stranded) apply({ type: 'reroute', shipmentId: sh.id, avoidRoutes: live.flatMap((a) => a.routes) }, now);
 			for (const k of PRIORITY[st]) {
 				if (upgradeTier(CITY, k) > tierIn(s, CITY) || s.upgrades[k] >= UPGRADES[k].max || levelTier(CITY, k, s.upgrades[k]) > tierIn(s, CITY)) continue;

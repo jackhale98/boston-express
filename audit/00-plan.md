@@ -61,12 +61,13 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 5. ⬜ Phases 2, 4 and 5 as planned.
 
 ### Queued (owner-approved, 19 Dec), after the balance step
-1. ⬜ **Per-city improvements.**
+1. ✅ **Per-city improvements** (`0dcf7fd`, `33aa71a`; engine 14, `engine/levels.ts`, documented in `docs/GAME.md`).
    - Porters, depot, wagons, freight hoist, cold storage and line charters are held per city, and each city's charters unlock that city's levels.
    - The Telegraph office and Insurance stay company-wide.
-   - Cash is shared, so the first city's profits pay for the next. A second city's levels cost more, by a multiplier set in the simulator with the upgrade retune.
+   - Cash is shared, so the first city's profits pay for the next. A second city's levels cost more: `OFFICE_PRICE` 1.5× in any city but the home one (provisional; to be set in the simulator with the upgrade retune).
    - Symmetric: home city versus office city, never Boston versus New York, so a company founded in New York climbs again in Boston.
-   - Existing offices keep the levels their charters there allow.
+   - Existing offices keep the levels their charters there allow; the home city keeps all of its own, and a line chartered in an office's city moves to that office.
+   - Each city's depot now holds its own work.
 2. ⬜ **The trip's story.**
    - Each shipment records what happened to it on the way, compactly and deterministically, from the engine (phone and server alike), each with its station and time:
      - loaded;

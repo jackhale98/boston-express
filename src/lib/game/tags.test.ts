@@ -21,7 +21,7 @@ const job = (crates: number, windowMin: number): Contract => ({ id: 'x#1', day: 
 const tagged = (o: RouteOption[], tag: string) => o.filter((x) => x.label.toLowerCase().includes(tag));
 /** The card's gauge for each way, as the page works it out. */
 const gauge = (s: ReturnType<typeof company>, c: Contract, opts: RouteOption[]) =>
-	opts.map((o) => Math.round(100 * missChanceOf(s, T0, o, windowFor(s, forCompany(s, ctx, c), o, conditions(T0, [])) - o.minutes, [], c.crates)));
+	opts.map((o) => Math.round(100 * missChanceOf(s, T0, o, windowFor(s, forCompany(s, ctx, c), o, conditions(T0, []), ctx.city.id) - o.minutes, [], c.crates)));
 
 describe('route tags', () => {
 	it('names the fastest way after counting the trains a big load needs', () => {

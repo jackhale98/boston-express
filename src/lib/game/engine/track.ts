@@ -8,6 +8,7 @@ import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
 import { cap, log, name, routeName } from './text.ts';
 import { etaSpread, handlingMinutes } from './tuning.ts';
+import { levelsIn } from './levels.ts';
 import type { AlertView, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 
 // ---------- on track or not ----------
@@ -249,7 +250,7 @@ export function checkTrack(s: GameState, ctx: Ctx, sh: Shipment, vehicles: Recor
 	if (lot) {
 		const opts = routeOptionsFor(s, ctx, lot.at, sh.contract.to, alerts, sh.contract.kind);
 		const best = opts.length ? Math.min(...opts.map((o) => o.minutes)) : Infinity;
-		const current = estimateMinutes(lot.legs.slice(lot.leg), handlingMinutes(s.upgrades.porters));
+		const current = estimateMinutes(lot.legs.slice(lot.leg), handlingMinutes(levelsIn(s, ctx.city).porters));
 		if (best < current - 3) tip = ` A different way from ${name(ctx, lot.at)} saves about ${Math.round(current - best)} min: consider a reroute.`;
 	}
 	log(s, ctx, 'running-late', `${cap(sh.contract.goods)} for ${name(ctx, sh.contract.to)} is running late, about ${Math.abs(p.spareMin)} min over. Pay drops to about $${p.pay}.${tip}`, sh.id);
