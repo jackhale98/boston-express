@@ -596,7 +596,6 @@
 	.label.faded .name {
 		font-size: 0.85rem;
 		color: var(--ink-2);
-		opacity: 0.75;
 	}
 	.label.end .name {
 		font-family: var(--display);
