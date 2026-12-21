@@ -270,6 +270,8 @@ The game is the product, and the transit pages sit beside it. Nothing that exist
 
 ## 3. Decisions
 
+**Standing UI rule (owner, 21 Dec):** no explanatory paragraphs. Screens should explain themselves through layout, clear labels and visuals; drop notes that restate what tags, prices or buttons already show. Every brief for UI work carries this.
+
 **Made (19 Dec):**
 - Transit pages open without a company, but the app stays primarily a game. Phase 5 is trimmed.
 - On time: real play shows the game errs easy. Not retuning the windows on their own; fixing them as part of the estimates and tariffs model (Phase 3.4).
