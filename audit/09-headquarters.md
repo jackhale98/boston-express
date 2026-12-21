@@ -142,6 +142,10 @@ Theme board on the wireframe canvas ("One frame, a theme per city", with a Night
 
 Boston is brownstone and New York cast iron so the two never blur (Brooklyn brownstone would). A new city is a new theme (about six parts and a palette), not a new building. Night swaps the sky and lights the glass with one colour. In code: `frames.ts` holds the themes by city pack; `Building.svelte` draws the frame and asks the theme for each part.
 
+### House style (owner, 21 Dec)
+
+Chosen from style round 1 (`design/headquarters/style-round-1/`): **clear line with engraved hatching**. Even ink outlines and flat fills for rooms and props, with strong floor and partition bands so every room reads as a button. Cross-hatching only on structure (cut walls, floor bands, cellar, earth, roof slates), which ties the building to the station stamps. Vector, so it scales to phone, tablet and desktop. Round 2 draws Boston and New York in it, by day and at dusk.
+
 ### References and rights
 
 - **Public domain (US: published before 1931).** The Historic American Buildings Survey (Library of Congress; measured drawings and sections of Boston buildings), Sanborn fire insurance maps (Library of Congress), and Boston Elevated Railway material from before 1931. Use them for accuracy and as tracing references.
