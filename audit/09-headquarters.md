@@ -106,6 +106,25 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 - The light is set by the time of day in the city, and lamps come on at dusk. People in rooms are tiny silhouettes, not characters.
 - Performance: static SVG, a few dozen paths per floor. No raster images.
 
+### Art kit: one frame, a theme per city (21 Dec)
+
+Theme board on the wireframe canvas ("One frame, a theme per city", with a Night toggle). Three layers:
+
+1. **Shared frame.** Floor heights, bays (3 a floor), window openings, the cornice band, the sign band, the shopfront, the roof slot and the street strip are fixed for every city. Rooms snap into bays, so room art is drawn once.
+2. **Shared rooms, city accents.** Each room (Porters, Telegraph, Cold room, ...) is one drawing with a few swappable details: the line colours on a wall map, the posters, the view out of the window.
+3. **City theme.** A small set of parts plus a palette, all on the shared frame:
+
+| Part | Boston | New York |
+|---|---|---|
+| Wall | Granite blocks | Cast iron |
+| Windows | Square sash, stone lintels | Arched, iron pilasters |
+| Cornice | Green, small dentils | Deep grey, bracketed |
+| Roof | Tank and chimney | Wooden water tower |
+| Sign | Gilt serif on green | Cream on oxblood |
+| Street | Cobbles, gas lamp | Setts, fire escape |
+
+A new city is a new theme (about six parts and a palette), not a new building. Night swaps the sky and lights the glass with one colour. In code: `frames.ts` holds the themes by city pack; `Building.svelte` draws the frame and asks the theme for each part.
+
 ### References and rights
 
 - **Public domain (US: published before 1931).** The Historic American Buildings Survey (Library of Congress; measured drawings and sections of Boston buildings), Sanborn fire insurance maps (Library of Congress), and Boston Elevated Railway material from before 1931. Use them for accuracy and as tracing references.
