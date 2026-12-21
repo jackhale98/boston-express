@@ -3,12 +3,15 @@
 	// showing only the stops it rides, with the stop before and after faded for bearings. The next line
 	// starts level with the stop where the cargo changes, so a change is a straight line across. Lines
 	// alternate between two columns, which is what fits on a phone.
+	// Given a finished trip's `story`, it draws the way the cargo went in one wide column instead: each line in
+	// its colour from where it boarded to where it got off, changes marked at their station, and what happened
+	// beside the station where it happened, with the clock time.
 	import type { Leg } from '#lib/game/routing.ts';
 	import { WALK, cartWords } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
-	import type { StoryLine } from '#lib/game/engine.ts';
-	import StoryGlyph, { TONE_INK } from '#lib/game/ui/StoryGlyph.svelte';
+	import { beatClock, type StoryLine } from '#lib/game/engine.ts';
+	import { TONE_INK } from '#lib/game/ui/storyInk.ts';
 
 	let {
 		legs,
@@ -16,7 +19,9 @@
 		labelFrom = 'Load here',
 		labelTo = 'Deliver here',
 		blocked = null,
-		marks = {}
+		marks = {},
+		story,
+		zone
 	}: {
 		legs: Leg[];
 		/** Where the cargo is now: an index into `legs`, the station it's at, and the train it rides, if any. */
@@ -27,6 +32,10 @@
 		blocked?: { legs: number[]; stations: string[]; tag: string } | null;
 		/** The trip's story so far, station by station: a small mark for each thing that happened there. */
 		marks?: Record<string, StoryLine[]>;
+		/** A finished trip's story, in time order: the ladder becomes the trip, one wide column (`legs` the way it went). */
+		story?: StoryLine[];
+		/** The city's time zone, for the clock times of the story. */
+		zone?: string;
 	} = $props();
 	/** The marks at a station, one of each kind (the latest). */
 	const marksAt = (id: string | undefined) => {
@@ -194,9 +203,139 @@
 	});
 	// The grid's columns: rail, label, rail, label.
 	const gc = (col: 0 | 1) => (col === 0 ? 1 : 3);
+
+	// ---------- a finished trip: one column ----------
+	interface TripStation {
+		kind: 'station';
+		id: string;
+		/** The line's colour above and below the dot, or a cart's dotted track. */
+		up: string | null;
+		down: string | null;
+		upCart?: boolean;
+		downCart?: boolean;
+		/** The line boarded here. */
+		board?: { leg: number; routeId: string; toward: string };
+		change?: boolean;
+		lines: StoryLine[];
+	}
+	type TripRow =
+		| TripStation
+		| { kind: 'stop'; id: string; leg: number; color: string; lines: StoryLine[] }
+		| { kind: 'fold'; leg: number; color: string; count: number }
+		| { kind: 'cart'; caption: string };
+	/** More stops than this in a row with nothing to tell fold into one "n stops" row. */
+	const TRIP_FOLD = 3;
+	const trip = $derived.by(() => {
+		if (!story || !net) return [];
+		const rows: TripRow[] = [];
+		const station = (id: string): TripStation => {
+			const last = rows.at(-1);
+			if (last?.kind === 'station' && (last.id === id || name(last.id) === name(id))) return last;
+			const st: TripStation = { kind: 'station', id, up: null, down: null, lines: [] };
+			rows.push(st);
+			return st;
+		};
+		legs.forEach((g, i) => {
+			if (g.routeId === WALK) {
+				station(g.from).downCart = true;
+				rows.push({ kind: 'cart', caption: g.minutes ? `${cartWords(g, net)}, ${Math.max(1, Math.round(g.minutes))} min` : cartWords(g, net) });
+				station(g.to).upCart = true;
+				return;
+			}
+			const color = colorOf(g.routeId);
+			const from = station(g.from);
+			from.down = color;
+			from.board = { leg: i, routeId: g.routeId, toward: routeById(net, g.routeId)?.directionDestinations[directionOf(g)] ?? '' };
+			from.change = !!(from.up || from.upCart);
+			for (const m of g.stops.slice(1, -1)) rows.push({ kind: 'stop', id: m, leg: i, color, lines: [] });
+			station(g.to).up = color;
+		});
+		// Each thing that happened, at the row of its station: the next visit on from the last one placed.
+		const at = rows.map((r) => (r.kind === 'station' || r.kind === 'stop' ? r.id : null));
+		let p = 0;
+		for (const l of story) {
+			let k = l.code === 'k' ? 0 : at.indexOf(l.station, p);
+			if (k >= 0) p = k;
+			else k = at.indexOf(l.station);
+			const r = rows[k >= 0 ? k : p];
+			if (r && (r.kind === 'station' || r.kind === 'stop')) r.lines.push(l);
+		}
+		// Runs of stops where nothing happened fold away.
+		const out: TripRow[] = [];
+		for (let k = 0; k < rows.length; k++) {
+			const r = rows[k];
+			if (r.kind !== 'stop' || r.lines.length || unfolded[r.leg]) {
+				out.push(r);
+				continue;
+			}
+			let e = k;
+			while (e + 1 < rows.length && rows[e + 1].kind === 'stop' && !(rows[e + 1] as { lines: StoryLine[] }).lines.length && (rows[e + 1] as { leg: number }).leg === r.leg) e++;
+			if (e - k + 1 > TRIP_FOLD) {
+				out.push({ kind: 'fold', leg: r.leg, color: r.color, count: e - k + 1 });
+				k = e;
+			} else out.push(r);
+		}
+		return out;
+	});
+	const firstStation = $derived(trip.findIndex((r) => r.kind === 'station'));
+	const lastStation = $derived(trip.findLastIndex((r) => r.kind === 'station'));
 </script>
 
-{#if net}
+{#if net && story}
+	<ol class="trip" aria-label="The trip, stop by stop">
+		{#each trip as r, k (k)}
+			{#if r.kind === 'cart'}
+				<li class="trow cart">
+					<span class="trail" style:--up="var(--rule)" style:--down="var(--rule)" aria-hidden="true"></span>
+					<span class="caption">{r.caption}</span>
+				</li>
+			{:else if r.kind === 'fold'}
+				<li class="trow fold">
+					<span class="trail solid" style:--up={r.color} style:--down={r.color} aria-hidden="true"></span>
+					<button class="fold-btn" onclick={() => (unfolded = { ...unfolded, [r.leg]: true })}>{r.count} stops</button>
+				</li>
+			{:else}
+				{@const st = r.kind === 'station' ? r : null}
+				<li class="trow {r.kind}" class:end={k === firstStation || k === lastStation} class:changed={st?.change}>
+					<span
+						class="trail"
+						class:up-cart={st?.upCart}
+						class:down-cart={st?.downCart}
+						style:--up={st ? (st.up ?? (st.upCart ? 'var(--rule)' : 'transparent')) : r.kind === 'stop' ? r.color : null}
+						style:--down={st ? (st.down ?? (st.downCart ? 'var(--rule)' : 'transparent')) : r.kind === 'stop' ? r.color : null}
+						style:--line={st ? (st.down ?? st.up ?? 'var(--ink)') : r.kind === 'stop' ? r.color : null}
+						aria-hidden="true"><span class="dot"></span></span
+					>
+					<div class="tlabel">
+						<span class="tname">
+							<a class="name" href="#/station/{r.id}">{name(r.id)}</a>
+							{#if st?.change}<span class="change-tag">Change</span>{/if}
+						</span>
+						{#if r.lines.length}
+							<ul class="events">
+								{#each r.lines as l, j (j)}
+									<li class={l.tone} style:--tone={TONE_INK[l.tone]} title={l.text}>
+										<span class="pip" aria-hidden="true"></span>
+										<span class="what">{l.short}</span>
+										<span class="t num">{beatClock(l, zone)}</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+						{#if st?.board}
+							{@const b = st.board}
+							{@const route = routeById(net, b.routeId)}
+							<a class="board" href="#/line/{b.routeId}" title="See the whole line">
+								<span class="bullet" style:background={colorOf(b.routeId)} style:color={textColorOf(b.routeId)}>{route?.short}</span>
+								<span class="head-text"><b>{route?.name ?? b.routeId}</b>{#if b.toward}<span class="toward">toward {b.toward}</span>{/if}</span>
+							</a>
+						{/if}
+					</div>
+				</li>
+			{/if}
+		{/each}
+	</ol>
+{:else if net}
 	{#if layout.lead}
 		{@const w = layout.lead}
 		<p class="walk small" class:blocked={legBlocked(0)}>
@@ -242,7 +381,7 @@
 						{#if c.note}<span class="note">{c.note}</span>{/if}
 						{#if c.kind !== 'faded' && marksAt(c.id).length}
 							<span class="marks">
-								{#each marksAt(c.id) as l (l.code)}<span class="mk" title={l.text} style:color={l.tone === 'info' ? undefined : TONE_INK[l.tone]}><StoryGlyph line={l} size={13} />{l.short}</span>{/each}
+								{#each marksAt(c.id) as l (l.code)}<span class="mk {l.tone}" title={l.text} style:--tone={TONE_INK[l.tone]}><span class="pip" aria-hidden="true"></span>{l.short}{#if zone}<span class="t num">{beatClock(l, zone)}</span>{/if}</span>{/each}
 							</span>
 						{/if}
 						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}
@@ -454,20 +593,194 @@
 		font-size: 0.8rem;
 		color: var(--ink-2);
 	}
-	/* The trip's story at this station: small marks with a word or two each. */
+	/* The trip's story at this station: a coloured dot and a few words each, with the time. */
 	.marks {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 2px 8px;
+		gap: 2px 10px;
 		margin-top: 1px;
 	}
 	.mk {
 		display: inline-flex;
 		align-items: center;
-		gap: 3px;
+		gap: 4px;
 		font-size: 0.75rem;
 		line-height: 1.3;
 		color: var(--ink-2);
+	}
+	.mk:not(.info),
+	.events li:not(.info) .what {
+		color: var(--tone);
+		font-weight: 600;
+	}
+	.t {
+		color: var(--ink-2);
+	}
+	/* A plain beat a ring, anything that went well or badly a filled dot in its colour. */
+	.pip {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		border: 2px solid var(--tone);
+		background: var(--tone);
+		box-sizing: border-box;
+	}
+	.info > .pip {
+		background: var(--paper);
+	}
+
+	/* A finished trip: one wide column, a row per station, the rail drawn down the left in each line's colour. */
+	.trip {
+		list-style: none;
+		padding: 0;
+		margin: 10px 0 4px;
+		--dot-y: 15px;
+	}
+	.trow {
+		display: grid;
+		grid-template-columns: 32px minmax(0, 1fr);
+		column-gap: 10px;
+	}
+	.trail {
+		position: relative;
+		min-height: 30px;
+	}
+	.trail::before,
+	.trail::after {
+		content: '';
+		position: absolute;
+		left: 50%;
+		width: 6px;
+		margin-left: -3px;
+	}
+	.trail::before {
+		top: 0;
+		height: var(--dot-y);
+		background: var(--up);
+	}
+	.trail::after {
+		top: var(--dot-y);
+		bottom: 0;
+		background: var(--down);
+	}
+	.trow:first-child .trail::before {
+		display: none;
+	}
+	.trow:last-child .trail::after {
+		display: none;
+	}
+	.cart .trail::before,
+	.cart .trail::after,
+	.up-cart::before,
+	.down-cart::after {
+		background: repeating-linear-gradient(to bottom, var(--ink-2) 0 4px, transparent 4px 9px) !important;
+		width: 4px;
+		margin-left: -2px;
+	}
+	.trail .dot {
+		top: var(--dot-y);
+		width: 10px;
+		height: 10px;
+		margin: -5px 0 0 -5px;
+		border-width: 3px;
+	}
+	.station .trail .dot {
+		width: 18px;
+		height: 18px;
+		margin: -9px 0 0 -9px;
+		border-width: 4px;
+	}
+	/* Where it changed lines: an interchange ring, ink round white, over both lines' colours. */
+	.changed .trail .dot {
+		width: 24px;
+		height: 24px;
+		margin: -12px 0 0 -12px;
+		border: 4px solid var(--ink);
+		background: var(--paper);
+		box-shadow: 0 0 0 2px var(--paper);
+	}
+	.end .trail .dot {
+		width: 22px;
+		height: 22px;
+		margin: -11px 0 0 -11px;
+		border-width: 5px;
+	}
+	.tlabel {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+		padding: 4px 0 12px;
+	}
+	.tname {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+		min-height: 22px;
+	}
+	.station .name {
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1.15rem;
+		line-height: 1.2;
+	}
+	.stop .name {
+		color: var(--ink-2);
+	}
+	.stop .tlabel {
+		padding-bottom: 6px;
+	}
+	.change-tag {
+		padding: 0 6px;
+		border: 1.5px solid var(--ink);
+		font-size: 0.75rem;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		line-height: 1.5;
+	}
+	.events {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.events li {
+		display: grid;
+		grid-template-columns: 8px minmax(0, 1fr) auto;
+		align-items: baseline;
+		column-gap: 8px;
+		font-size: 0.95rem;
+		line-height: 1.3;
+	}
+	.events .pip {
+		align-self: center;
+	}
+	.events .t {
+		font-size: 0.85rem;
+	}
+	.board {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 4px;
+		text-decoration: none;
+		color: var(--ink);
+	}
+	.cart .caption,
+	.fold .fold-btn {
+		align-self: center;
+		padding: 8px 0;
+		font-size: 0.9rem;
+		color: var(--ink-2);
+	}
+	.cart .trail,
+	.fold .trail {
+		min-height: 40px;
 	}
 	.fold-btn {
 		align-self: flex-start;

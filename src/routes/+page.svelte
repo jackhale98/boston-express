@@ -55,7 +55,6 @@
 		tripsOf,
 		classRates,
 		ECONOMY_CROWD,
-		ECONOMY_CUTOFF,
 		branchesIn,
 		branchRents,
 		totalRent,
@@ -710,7 +709,7 @@
 				</p>
 			{/each}
 			{#if active.length === 0}
-				<p class="muted">Nothing on the rails. Take a contract and your goods ride the next real train.</p>
+				<p class="muted">Nothing on the rails.</p>
 				<button class="btn" onclick={() => switchTab('contracts')}>See today’s contracts</button>
 			{/if}
 			{#if active.length}
@@ -754,6 +753,7 @@
 							cargo={openedLot.state === 'delivered' ? null : { leg: openedLot.leg, at: openedLot.at, vehicleId: openedLot.state === 'riding' ? openedLot.vehicleId : undefined }}
 							blocked={miss && miss.lot === openedLot.id ? { legs: [miss.leg], stations: [], tag: `Next ${clockWords(miss.resumesAt)}` } : null}
 							marks={openedMarks}
+							zone={city.timezone}
 						/>
 					{/if}
 				{/if}
@@ -774,7 +774,7 @@
 		{:else if tab === 'contracts'}
 			{#if !office}
 				<div class="notice">
-					<p><b>No office in {city.name} yet.</b> Here’s today’s board; to take these jobs the company needs an office here.</p>
+					<p><b>No office in {city.name} yet.</b></p>
 					{#if officesOpen}
 						<button class="btn primary" disabled={s.cash < nextOffice} onclick={() => game.dispatch({ type: 'open-office', at: city.id })}>Open an office here for ${nextOffice.toLocaleString('en-US')}</button>
 					{:else}
@@ -799,17 +799,7 @@
 			{/if}
 			{#if office && (heldHere.length || bookingOffered.length)}
 				<h2 class="bookings-head">Long contracts</h2>
-				<details class="explain">
-					<summary>How long contracts work</summary>
-					<p>
-						A client books a run of loads between two stations. Each load is an ordinary job that pays as usual, one at a time: the next is posted once the last is delivered.
-						Deliver them all within the contract’s days for a bonus on top; it’s halved if fewer than three in four were on time.
-					</p>
-					<p>
-						Let the days run out and there’s no bonus, and the client trusts you less. You can hold one contract at a time, two once you have the
-						Dispatcher rules charter. New contracts are posted every Monday.
-					</p>
-				</details>
+				<p class="small muted">One load at a time · half the bonus under 3 in 4 on time · new contracts Mondays</p>
 				{#each heldHere as b (b.offer.id)}
 					{@const o = b.offer}
 					<div class="booking held">
@@ -840,13 +830,7 @@
 							</div>
 							<div class="b-money"><b class="num">+${o.bonus}</b><span class="small muted">{o.days} days</span></div>
 						</div>
-						<details class="explain">
-							<summary>For {clientName(o.client) ?? 'a client'}, {o.purpose}</summary>
-							<p class="small">
-								Take the loads one at a time from {name(o.from)} to {name(o.to)}. Each pays as a job. Finish all {o.loads} within {o.days} days of
-								signing and {clientName(o.client) ?? 'the client'} adds <span class="num">${o.bonus}</span>.
-							</p>
-						</details>
+						<p class="small muted b-for">For {clientName(o.client) ?? 'a client'}, {o.purpose}</p>
 						{#if !kindOk}
 							<p class="small">{CARGO[o.kind].label} needs the {city.ladder[kindTier(city, o.kind)]?.name} charter.</p>
 						{:else if !bookingRoom}
@@ -858,7 +842,6 @@
 				{/each}
 				<h2 class="bookings-head">Today’s jobs</h2>
 			{/if}
-			<p class="small muted">Every company sees the same board for {dayWords(game.day)}. Pay shown is the most you can earn, on time.</p>
 			{#if openable.length}
 				<div class="sorter">
 					<label>
@@ -886,7 +869,7 @@
 						/>
 					</div>
 				{/if}
-				{#if listed.length === 0}<p class="muted">No jobs match. Try showing every job.</p>{/if}
+				{#if listed.length === 0}<p class="muted">No jobs match.</p>{/if}
 			{/if}
 			<div class="jobs">
 				{#each listed as c (c.id)}
@@ -929,18 +912,14 @@
 						{/if}
 						{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
 						{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
-						{#if c.open}<p class="small">Rush job: take it by {clockWords(c.open[1])}. Pays 25% more, on a tight deadline.</p>{/if}
 						{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 						{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
-						{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
+						{#if c.kind === 'heavy'}<p class="small">Needs working elevators where it loads and changes.</p>{/if}
 						{#if probationOf(s, city.id, c.kind)}
 							{@const p = probationOf(s, city.id, c.kind)!}
 							<p class="small">On probation: one at a time · {p[0]} of {PROBATION_DAYS} good days.{probationBusy(c.kind) ? ` One is on its way already.` : ''}</p>
 						{/if}
 
-						{#if c.kind === 'vip'}<p class="small muted">Double pay, but the window is tight and late pay falls fast.</p>{/if}
-						{#if c.kind === 'mainline'}<p class="small muted">{city.commuterName ?? 'Commuter Rail'} trains run far apart. Check the departures before you commit.</p>{/if}
-						{#if c.rescue}<p class="small muted">A line is down. Pays {unlocked(city, tier, 'rescue') ? '2.2' : '1.8'} times the usual rate, routed around the trouble.</p>{/if}
 						{#if c.needs && here[c.needs.upgrade] < c.needs.level}
 							<p class="small">Needs {UPGRADES[c.needs.upgrade].name.toLowerCase()} at level {c.needs.level}.</p>
 						{/if}
@@ -968,13 +947,14 @@
 										<span class="small meta">
 											<b>{o.label}</b>
 											<span class="gauge r{miss.level}" role="img" aria-label={miss.text}
-												><span class="track"><span style:width="{Math.max(4, Math.min(100, miss.pct))}%"></span></span><em class="num">{miss.pct < 3 ? 'safe' : `${Math.min(99, miss.pct)}%`}</em></span
+												><span class="track"><span style:width="{Math.max(4, Math.min(100, miss.pct))}%"></span></span><em class="num">{miss.pct < 3 ? 'safe' : `${Math.min(99, miss.pct)}% late`}</em></span
 											>
 											{#if (o.trainloads ?? 1) > 1}
 												<span class="trains" role="img" aria-label="{o.trainloads} trains"
-													>{#each Array(Math.min(6, o.trainloads ?? 1)) as _, i (i)}<i></i>{/each}</span
-												>
+													>{#each Array(Math.min(6, o.trainloads ?? 1)) as _, i (i)}<i></i>{/each}<em class="num">{o.trainloads} trains</em></span
+													>
 											{/if}
+											{#if classRates() && o.service === 'economy'}<span>skips trains over {ECONOMY_CROWD.pct}% full</span>{:else if classRates() && o.service === 'priority'}<span>boards packed trains, quick changes</span>{/if}
 											{#if o.surcharge}<span class="num">${o.surcharge} back if {classRates() ? 'new trouble makes it late' : 'late'}</span>{/if}
 											{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
 											{#if o.lastCall}
@@ -986,19 +966,6 @@
 									</label>
 								{/each}
 							</fieldset>
-							<details class="explain">
-								<summary>What these mean</summary>
-								<p>The bar by each way is its chance of missing full pay, from how the trains have really run. The bar above the ways shows how much of the full-pay window the chosen one uses.</p>
-								{#if opts.some((o) => (o.trainloads ?? 1) > 1)}<p>Each block is a train: a load too big for one goes on the next, and the time counts them all.</p>{/if}
-								{#if classRates()}
-									<p>The tariff is a class rate: a share of what the job pays, by how dear the way is to ship by. Railroads and boats cost more to board, buses less, and a roundabout way more than a direct one.</p>
-									<p>Economy costs half, but lets trains fuller than {ECONOMY_CROWD.pct}% go by and must be on a railroad or boat platform {ECONOMY_CUTOFF} minutes before it leaves. Priority costs a fifth more: railroads and boats are held for it, it boards packed trains and changes trains in half the time.</p>
-									{#if opts.some((o) => o.surcharge)}<p>Priority's surcharge comes back if it misses full pay through trouble that began after you took the job.</p>{/if}
-								{:else if opts.some((o) => o.surcharge)}<p>Priority loading's surcharge comes back if the delivery misses full pay.</p>{/if}
-								{#if opts.some((o) => tradeoffWords(o, windowOn(c, o) + (allowed?.minutes ?? 0)))}<p>Too slow means it arrives after the full-pay window; early bonus means it arrives well inside it, for extra pay.</p>{/if}
-								{#if opts.some((o) => o.lastCall)}<p>Late at night, a way that misses the last connection waits for the morning trains.</p>{/if}
-								{#if c.kind === 'fragile'}<p>Fragile crates may crack at each change; fewer changes, better porters and priority loading crack fewer.</p>{/if}
-							</details>
 							{#if opts[choice]}
 								<RouteLadder legs={opts[choice].legs} />
 							{/if}
@@ -1033,7 +1000,7 @@
 			{/if}
 		{:else if tab === 'company'}
 			<h2>{others.length && (view.id !== home.id || Object.keys(s.offices).length) ? `Charters in ${city.name}` : 'Charters'}</h2>
-			{#if !office}<p class="small muted">The company has no office in {city.name} yet; its charters start once it opens one.</p>{/if}
+			{#if !office}<p class="small muted">No office in {city.name} yet.</p>{/if}
 			<!-- Each charter a line: done, next (with what it still needs) or ahead; a tap shows what it brings. -->
 			<ol class="tiers">
 				{#each city.ladder as t, i (t.name)}
@@ -1070,7 +1037,7 @@
 									</div>
 								{/if}
 							</div>
-							{#if t.days}<p class="small muted lb-note">A good day is a service day with at least one delivery on time here. They needn’t run in a row.</p>{/if}
+							{#if t.days}<p class="small muted lb-note">Good day: a delivery on time here.</p>{/if}
 							{#if t.logbook?.length}
 								<!-- The Commission's logbook: each entry met in person or at the desk. -->
 								<h3 class="small lb-head">The Commission’s logbook</h3>
@@ -1106,18 +1073,12 @@
 					</p>
 				</details>
 			{:else}
-				<details class="locked-note">
-					<summary class="small muted">How offices work</summary>
-					<p class="small">
-						Each office climbs its city’s own ladder. Cash, rules, the Telegraph office and Insurance go with you; the rest is bought again there, at {OFFICE_PRICE}×.
-					</p>
-				</details>
 				{#each others as c (c.id)}
 					{@const there = s.offices[c.id]}
 					<div class="upgrade">
 						<div>
 							<h3>{c.name}</h3>
-							<p class="small muted">{there ? `${c.ladder[tierIn(s, c)].name} charter, opened ${dateWords(there.openedAt)}` : `An office costs $${nextOffice.toLocaleString('en-US')}.`}</p>
+							{#if there}<p class="small muted">{c.ladder[tierIn(s, c)].name} charter, opened {dateWords(there.openedAt)}</p>{/if}
 						</div>
 						{#if there}
 							{#if view.id !== c.id}<button class="btn small" onclick={() => goToCity(c.id)}>Go to {c.name}</button>{/if}
@@ -1189,13 +1150,7 @@
 					<p class="small">A branch posts its own jobs every day, pays {Math.round(BRANCH_PAY * 100)}% more on work that starts or ends there, and its clerks change trains in a minute, broken elevator or not.</p>
 				</details>
 			{:else}
-				<details class="locked-note">
-					<summary class="small muted">How branches work</summary>
-					<p class="small">
-						A branch posts two jobs a day: one local consignment and one to the nearest station on its lines you’ve never served. Work through it pays
-						{Math.round(BRANCH_PAY * 100)}% more, and changes there take a minute. Each costs more than the last, and rent is due on each day you do business; days away cost nothing.
-					</p>
-				</details>
+				<p class="small muted">+{Math.round(BRANCH_PAY * 100)}% pay · 1 min changes · 2 jobs a day · rent on working days</p>
 				{#if s.branches.length}
 					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalRent(s)} a day.</p>
 					{#each s.branches as b, i (b.station)}
@@ -1216,15 +1171,12 @@
 					</p>
 					<p class="small muted">Rent would rise to ${totalRent(s, city.id)} a day.</p>
 				{:else}
-					<p class="small muted">Tap a station on the map to open your next branch there, for ${nextBranch}.</p>
+					<p class="small muted">Next branch ${nextBranch}: pick its station on the map.</p>
 				{/if}
 			{/if}
 
 			<h2>Line medals</h2>
-			<details class="locked-note">
-				<summary class="small muted">Serve every station on a line to win its medal</summary>
-				<p class="small">Picking up or delivering counts. A medal pays its bonus once, and 5% more on every job that rides the line after.</p>
-			</details>
+			<p class="small muted">Serve every station · then +5% on the line</p>
 			{#snippet medalList(rows: typeof medalRows)}
 				<ul class="medals">
 					{#each rows as l (l.id)}
@@ -1279,7 +1231,7 @@
 			{:else if view.id !== home.id}
 				<p class="muted small">Mail routes run in {home.name}, where the company was founded.</p>
 			{:else}
-				<p class="small">You can run {mailSlots(s)} route{mailSlots(s) === 1 ? '' : 's'}; a bigger depot adds more. Signing costs ${MAIL_SIGNING_FEE}.</p>
+				<p class="small muted">{s.mail.length} of {mailSlots(s)} route{mailSlots(s) === 1 ? '' : 's'} · signing ${MAIL_SIGNING_FEE}</p>
 				{#each s.mail as m (m.id)}
 					<div class="upgrade">
 						<div>
@@ -1317,7 +1269,7 @@
 								<span class="meter" aria-hidden="true">
 									{#each Array(10) as _, i (i)}<span class:on={i < t} class:step={i === 2 || i === 5}></span>{/each}
 								</span>
-								<span class="c-perk small" class:paid={t >= 3}>{t >= 6 ? '+20%' : t >= 3 ? '+10%' : '–'}</span>
+								<span class="c-perk small" class:paid={t >= 3}>{t >= 6 ? '+20%, more time' : t >= 3 ? '+10%' : '–'}</span>
 							{:else}
 								<span class="small muted">Not met</span>
 							{/if}
@@ -1332,7 +1284,6 @@
 					{#each unmet as c (c.id)}<span class="unmet-icon" title="{c.name}, {c.trade}"><CargoIcon kind={c.kinds[0] as CargoKind} size={22} /></span>{/each}
 				</p>
 			{/if}
-			<p class="small muted c-key">On time builds trust, late costs it. From the third step a client pays 10% more, from the sixth 20% and gives more time.</p>
 		{:else}
 			<h2>Today’s objectives</h2>
 			<ul class="objectives">
@@ -2241,9 +2192,6 @@
 		color: var(--signal);
 		font-weight: 700;
 	}
-	.c-key {
-		margin-top: 6px;
-	}
 	.done {
 		list-style: none;
 		padding-left: 0;
@@ -2477,17 +2425,8 @@
 		font-size: 1.2rem;
 		color: var(--signal);
 	}
-	.explain {
-		margin: 4px 0 8px;
-	}
-	.explain summary {
-		cursor: pointer;
-		color: var(--ink-2);
-		font-size: 0.9rem;
-	}
-	.explain p {
-		margin: 6px 0 0;
-		font-size: 0.92rem;
+	.b-for {
+		margin: 0 0 6px;
 	}
 	.loads {
 		display: flex;

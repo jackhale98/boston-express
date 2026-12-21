@@ -12,7 +12,7 @@
 	import { activeMinutes, beatClock, CARGO, projection, SERVICE, storyLines, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
-	import StoryGlyph from './StoryGlyph.svelte';
+	import { TONE_INK } from './storyInk';
 	import StoryStrip, { placeLines } from './StoryStrip.svelte';
 
 	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
@@ -194,7 +194,7 @@
 					</p>
 				{:else}
 					<p class="pick-train">
-						<label class="small" for="train-{sh.id}">Which train are you on? Then it's followed like any other job.</label>
+						<label class="small" for="train-{sh.id}">Which train are you on?</label>
 						<select id="train-{sh.id}" bind:value={pickTrain} onchange={board}>
 							<option value="">{trainsHere.length ? 'Pick your train' : 'No trains on this route nearby yet'}</option>
 							{#each trainsHere as t (t.id)}<option value={t.id}>{t.text}</option>{/each}
@@ -248,7 +248,7 @@
 		{#if pickedLines.length}
 			<ul class="told" aria-live="polite">
 				{#each pickedLines as l, k (k)}
-					<li title={l.text}><StoryGlyph line={l} size={14} /><b>{l.short}</b><span class="num muted">{beatClock(l, zone)}</span></li>
+					<li title={l.text} style:--tone={TONE_INK[l.tone]} class={l.tone}><span class="pip" aria-hidden="true"></span><b>{l.short}</b><span class="num muted">{beatClock(l, zone)}</span></li>
 				{/each}
 			</ul>
 		{/if}
@@ -428,6 +428,20 @@
 	}
 	.told b {
 		font-weight: 600;
+	}
+	.told li:not(.info) b {
+		color: var(--tone);
+	}
+	.told .pip {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		border: 2px solid var(--tone);
+		background: var(--tone);
+	}
+	.told li.info .pip {
+		background: var(--paper);
 	}
 	.lots {
 		list-style: none;

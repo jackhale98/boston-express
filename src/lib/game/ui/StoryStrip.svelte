@@ -18,8 +18,9 @@
 
 <script lang="ts">
 	// A route as a row of stations, with the cargo where it is and the trip's story marked above the stations
-	// where each thing happened (StoryGlyph). Tapping a mark picks its station; the caller says what happened there.
-	import StoryGlyph, { headline } from './StoryGlyph.svelte';
+	// where each thing happened, a dot in the colour of the most telling thing there. Tapping a mark picks its
+	// station; the caller says what happened there.
+	import { headline, TONE_INK } from './storyInk';
 
 	let {
 		stations,
@@ -75,7 +76,7 @@
 					aria-label="{name(stations[m.index])}: {m.top.text}{m.more ? ', and more' : ''}"
 					title={m.top.short}
 				>
-					<StoryGlyph line={m.top} size={15} />
+					<span class="pip {m.top.tone}" style:--tone={TONE_INK[m.top.tone]} aria-hidden="true"></span>
 					{#if m.more}<span class="more" aria-hidden="true"></span>{/if}
 				</button>
 			{/each}
@@ -122,6 +123,21 @@
 	}
 	.mark:focus-visible {
 		outline: 2px solid var(--brass);
+	}
+	/* A plain beat a ring, anything that went well or badly a filled dot in its colour. */
+	.pip {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		border: 2px solid var(--tone);
+		background: var(--tone);
+	}
+	.pip.info {
+		background: var(--paper);
+	}
+	.pip.bad {
+		width: 12px;
+		height: 12px;
 	}
 	.more {
 		position: absolute;

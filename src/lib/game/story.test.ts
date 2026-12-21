@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Network } from '../network.svelte';
 import { BOSTON } from './city/boston';
-import { capacity, handlingMinutes, migrate, newGame, settle, STORY_CAP, storyLines, type AlertView, type Contract, type Ctx, type GameEvent, type GameState, type VehicleView } from './engine';
+import { capacity, handlingMinutes, migrate, newGame, settle, STORY_CAP, storyLegs, storyLines, type AlertView, type Contract, type Ctx, type GameEvent, type GameState, type VehicleView } from './engine';
 import { buildGraph, options } from './routing';
 
 // Line A runs s1-s2-s3-s4, line B s3-s5-s6, and line C s1-s7-s5: another way round when A is down.
@@ -97,6 +97,15 @@ describe('the trip’s story', () => {
 		expect(lines[1].text).toMatch(/Boarded A Line a1 \(busy, 60% full\)/);
 		expect(lines[3].text).toMatch(/Just missed train b1/);
 		expect(lines.at(-1)!.tone).toBe(sh.onTime ? 'good' : 'warn');
+		// The labels on the route: the line it changed to, and the delivery against its window.
+		expect(lines[1].short).toBe('Boarded, 60% full');
+		expect(lines[2].short).toBe('Changed to B Line');
+		expect(lines.at(-1)!.short).toMatch(new RegExp(`^Delivered (early|on time|late), ${d[0]} of ${sh.window} min$`));
+		// The way it went: A to the change, then B to the door.
+		expect(storyLegs(net, sh).map((g) => [g.routeId, g.stops.join(' ')])).toEqual([
+			['A', 's1 s2 s3'],
+			['B', 's3 s5 s6']
+		]);
 	});
 
 	it('records a split: the part that didn’t fit, each part boarding its own train, and the first part arriving', () => {
@@ -156,7 +165,13 @@ describe('the trip’s story', () => {
 		expect(codes(s)).toBe('hrbxbd');
 		const lines = storyLines(net, s.shipments[0]);
 		expect(lines[1].text).toBe('Held 4 min: A Line, No A trains: signal problem');
+		expect(lines[1].short).toBe('Held 4 min: A Line alert');
 		expect(lines[2].text).toMatch(/^You rerouted it/);
+		// The way it really went, not the A Line it was planned on.
+		expect(storyLegs(net, s.shipments[0]).map((g) => [g.routeId, g.from, g.to])).toEqual([
+			['C', 's1', 's5'],
+			['B', 's5', 's6']
+		]);
 	});
 
 	it('records a hold when trains run past the platform without calling', () => {
@@ -179,6 +194,9 @@ describe('the trip’s story', () => {
 		expect(codes(s)).toBe('bo');
 		expect(s.shipments[0].story![1]).toEqual([3, 'o', 's2', 't', 's3']);
 		expect(storyLines(net, s.shipments[0])[2].text).toBe('Put off here: its train turned back short of S3');
+		expect(storyLines(net, s.shipments[0])[2].short).toBe('Put off: train turned back');
+		// The ride it had, s1 to where it was put off.
+		expect(storyLegs(net, s.shipments[0]).map((g) => g.stops.join(' '))).toEqual(['s1 s2']);
 	});
 
 	it('marks what was estimated while no one watched', () => {

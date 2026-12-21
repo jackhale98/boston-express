@@ -129,7 +129,7 @@
 		<span class="small muted">Carry it yourself, beat the clock.</span>
 	</summary>
 		<div class="pick">
-			<button class="btn here" onclick={findMe} disabled={finding}>{finding ? 'Finding you…' : '📍 I’m here'}</button>
+			<button class="btn here" onclick={findMe} disabled={finding}>{finding ? 'Finding you…' : 'I’m here'}</button>
 			{#if near.length > 1}
 				<div class="near" role="radiogroup" aria-label="Which station">
 					{#each near as id (id)}<button role="radio" aria-checked={from === id} onclick={() => setHere(id)}>{name(id)}</button>{/each}

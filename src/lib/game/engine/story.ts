@@ -5,6 +5,7 @@
 import type { Network } from '../../network.svelte';
 import { clockWords } from './clock.ts';
 import { routeName } from './text.ts';
+import { WALK, type Leg } from '../routing.ts';
 import { EARLY } from './tuning.ts';
 import type { Shipment } from './types.ts';
 
@@ -130,7 +131,7 @@ export interface StoryLine {
 	station: string;
 	/** One plain sentence. */
 	text: string;
-	/** A label of a word or two for a mark on the route: "Held 8 min", "Missed 1854", "On time · 31 min". */
+	/** A short label for the route, read beside the station: "Boarded, 40% full", "Held 8 min: Orange Line alert", "Delivered on time, 31 of 45 min". */
 	short: string;
 	/** Delivered early. */
 	early?: true;
@@ -187,7 +188,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 			tone: 'info'
 		}
 	];
-	for (const { b } of beats) {
+	beats.forEach(({ b }, k) => {
 		const [minute, code, at, ...d] = b;
 		let text: string;
 		let short: string;
@@ -197,7 +198,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				const [route, label, n, pct] = d as [string, string, number, number | undefined];
 				const who = `${line(route)} ${label}`.trim();
 				text = `${n && n < all ? `${crates(n)} boarded` : 'Boarded'} ${who}${typeof pct === 'number' ? ` (${crowdWords(pct)})` : ''}`;
-				short = `${label || 'Boarded'}${typeof pct === 'number' ? ` · ${pct}%` : ''}`;
+				short = `${n && n < all ? `${crates(n)} boarded` : 'Boarded'}${typeof pct === 'number' ? `, ${pct}% full` : ''}`;
 				break;
 			}
 			case 'c': {
@@ -209,79 +210,82 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 						: how === 'w'
 							? `A wagon took ${part || 'it'} past the shuttle gap toward ${nm(to)}`
 							: `Porters wheeled ${part || 'it'} to ${nm(to)}`;
-				short = how === 's' ? 'Replacement bus' : how === 'w' ? 'Wagon' : 'Cart';
+				short = how === 's' ? 'By replacement bus' : how === 'w' ? 'By wagon' : 'By porter’s cart';
 				break;
 			}
-			case 'x':
+			case 'x': {
 				estimated = d[0] === 1;
 				text = `Off the train to change`;
-				short = 'Changed';
+				// The line it changed to: the next boarding's.
+				const next = beats.slice(k + 1).find((x) => x.b[1] === 'b')?.b[3];
+				short = typeof next === 'string' ? `Changed to ${line(next)}` : 'Off the train';
 				break;
+			}
 			case 's':
 				text = `Split: ${crates(Number(d[0]))} didn’t fit and waited for later trains`;
-				short = `Split · ${d[0]} wait`;
+				short = `Split: ${crates(Number(d[0]))} waited`;
 				break;
 			case 'l': {
 				const [why, label, n] = d as [string, string, number];
 				const trains = n > 1 ? `${n} trains` : `a train (${label})`;
 				text = why === 'e' ? `Left behind: economy passed up ${trains} as too packed` : why === 'r' ? `Left behind: your crowd rule skipped ${trains}` : `Left behind: no room on ${trains}`;
-				short = n > 1 ? `Left behind ×${n}` : 'Left behind';
+				short = `Left behind: ${why === 'e' ? (n > 1 ? `${n} trains too packed` : 'train too packed') : why === 'r' ? `crowd rule${n > 1 ? `, ${n} trains` : ''}` : n > 1 ? `${n} trains full` : 'train full'}`;
 				break;
 			}
 			case 'm':
 				text = `Just missed ${d[0] ? `train ${d[0]}` : 'a train'}: the porters needed ${mins(Number(d[1]))} more`;
-				short = d[0] ? `Missed ${d[0]}` : 'Missed';
+				short = `Missed a train by ${mins(Number(d[1]))}`;
 				break;
 			case 'h':
 				text = `Held: ${line(d[0])}, ${String(d[1] ?? 'an alert')}`;
-				short = 'Held';
+				short = `Held: ${line(d[0])} alert`;
 				break;
 			case 'p':
 				text = `Held: ${line(d[0])} trains ran past without stopping`;
-				short = 'Trains ran past';
+				short = 'Held: trains ran past';
 				break;
 			case 'e':
 				text = `Held: the elevator was out, so heavy freight couldn’t be loaded`;
-				short = 'Elevator out';
+				short = 'Held: elevator out';
 				break;
 			case 'r':
 				text = `${d[0] === 1 ? 'The dispatcher rerouted it' : 'You rerouted it'}${Number(d[1]) ? `, $${d[1]} more tariff` : ''}`;
-				short = Number(d[1]) ? `Rerouted · $${d[1]}` : 'Rerouted';
+				short = `${d[0] === 1 ? 'Rerouted by the dispatcher' : 'Rerouted'}${Number(d[1]) ? `, $${d[1]}` : ''}`;
 				break;
 			case 'o':
 				text = `Put off here: its train ${d[0] === 't' ? 'turned back' : d[0] === 'r' ? 'ran through' : 'left service'} short of ${nm(d[1])}`;
-				short = d[0] === 't' ? 'Turned back' : 'Put off';
+				short = `Put off: train ${d[0] === 't' ? 'turned back' : d[0] === 'r' ? 'ran through' : 'left service'}`;
 				break;
 			case 'n':
 				text = 'Stopped for the night: the last trains had gone';
-				short = 'Night';
+				short = 'Stopped for the night';
 				break;
 			case 'f':
 				text = 'A crate cracked changing here';
-				short = 'Cracked';
+				short = 'A crate cracked';
 				break;
 			case 'v':
 				text = 'First drop made';
-				short = 'First drop';
+				short = 'First drop made';
 				break;
 			case 'a':
 				estimated = d[1] === 1;
 				text = `${cap(crates(Number(d[0])))} arrived; the rest still on the way`;
-				short = `${d[0]} arrived`;
+				short = `${cap(crates(Number(d[0])))} arrived`;
 				break;
 			case 'd': {
 				estimated = d[1] === 1;
 				const g = d[0];
 				text = `${g === 'e' ? 'Delivered early' : g === 'o' ? 'Delivered on time' : 'Delivered late'}, ${mins(minute)} after it was taken (${mins(sh.window)} allowed)`;
-				short = `${g === 'e' ? 'Early' : g === 'o' ? 'On time' : 'Late'} · ${mins(minute)}`;
+				short = `${g === 'e' ? 'Delivered early' : g === 'o' ? 'Delivered on time' : 'Delivered late'}, ${minute} of ${mins(sh.window)}`;
 				break;
 			}
 			case 'u':
 				text = 'Handed back unpaid';
-				short = 'Handed back';
+				short = 'Handed back unpaid';
 				break;
 			default:
-				continue;
+				return;
 		}
 		const tone: StoryTone = code === 'd' && d[0] === 'l' ? 'warn' : TONE[code];
 		out.push({
@@ -290,12 +294,12 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 			code,
 			station: at,
 			text: `${text}${estimated ? ' (dispatcher’s estimate)' : ''}`,
-			short: `${short}${estimated ? ' ~' : ''}`,
+			short: `${short}${estimated ? ' (estimated)' : ''}`,
 			tone,
 			...(estimated ? { estimated } : {}),
 			...(code === 'd' && d[0] === 'e' ? { early: true as const } : {})
 		});
-	}
+	});
 	// Holds, waits and nights: how long they lasted, to the next beat.
 	for (let i = 0; i < out.length - 1; i++) {
 		const x = out[i];
@@ -303,13 +307,62 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 		const gap = out[i + 1].minute - x.minute;
 		if (gap > 0) {
 			x.lasted = gap;
-			x.short += ` ${gap >= 120 ? `${Math.round(gap / 60)} h` : mins(gap)}`;
+			const dur = gap >= 120 ? `${Math.round(gap / 60)} h` : mins(gap);
 			// "Held 8 min: Orange Line, …", "Left behind 3 min: …", "Stopped for the night, for 6 hours".
+			const cut = x.short.indexOf(':');
+			x.short = cut < 0 ? `${x.short}, ${dur}` : `${x.short.slice(0, cut)} ${dur}${x.short.slice(cut)}`;
 			const colon = x.text.indexOf(':');
 			x.text = x.code === 'n' ? `${x.text}, for ${gap >= 120 ? `${Math.round(gap / 60)} hours` : mins(gap)}` : `${x.text.slice(0, colon)} ${mins(gap)}${x.text.slice(colon)}`;
 		}
 	}
 	return out;
+}
+
+/**
+ * The way the cargo really went, read from the story: a leg for each line it rode, from where it boarded to where
+ * it got off (to change, put off short, or delivered), and the porters' carts and replacement buses between. A
+ * reroute or a train that turned back shows as the legs it rode, not the plan. Stops come from the shipment's own
+ * legs where they cover the ride, else from the line's patterns. Empty when the story has no boarding (a story
+ * from before boardings were kept); the caller falls back on the planned legs.
+ */
+export function storyLegs(net: Network, sh: Shipment): Leg[] {
+	if (!sh.story?.some((b) => b[1] === 'b')) return [];
+	const beats = sh.story.map((b, i) => ({ b, i })).sort((x, y) => x.b[0] - y.b[0] || x.i - y.i).map((x) => x.b);
+	const known = sh.lots.flatMap((l) => l.legs);
+	const stopsOf = (route: string, from: string, to: string): string[] => {
+		for (const stops of [...known.filter((g) => g.routeId === route).map((g) => g.stops), ...net.patterns.filter((p) => p.routeId === route).map((p) => p.stops)]) {
+			const i = stops.indexOf(from);
+			const j = i < 0 ? -1 : stops.indexOf(to, i + 1);
+			if (j > i) return stops.slice(i, j + 1);
+		}
+		return [from, to];
+	};
+	const legs: Leg[] = [];
+	let cur = null as { route: string; from: string } | null;
+	const close = (to: string) => {
+		if (cur && to !== cur.from) {
+			const route = cur.route;
+			legs.push({ routeId: route, mode: net.routes.find((r) => r.id === route)?.mode ?? 'subway', from: cur.from, to, stops: stopsOf(route, cur.from, to), minutes: 0, accept: [], reject: [] });
+		}
+		cur = null;
+	};
+	for (const [, code, at, ...d] of beats) {
+		if (code === 'b') {
+			const route = String(d[0]);
+			// A part split off boarding the same line at the same station later: the same leg.
+			if ((cur?.route === route && cur.from === at) || legs.some((g) => g.routeId === route && g.from === at)) continue;
+			close(at);
+			cur = { route, from: at };
+		} else if (code === 'x' || code === 'o' || code === 'u' || code === 'd' || (code === 'a' && at === sh.contract.to)) close(at);
+		else if (code === 'c') {
+			const to = String(d[0]);
+			close(at);
+			if (!legs.some((g) => g.routeId === WALK && g.from === at && g.to === to))
+				legs.push({ routeId: WALK, mode: 'walk', from: at, to, stops: [at, to], minutes: 0, accept: [], reject: [], ...(d[1] === 's' ? { shuttle: true } : {}) });
+		}
+	}
+	if (cur) close(sh.contract.to);
+	return legs;
 }
 
 /** "2:14 pm": a beat's clock time in the city's own zone. */
