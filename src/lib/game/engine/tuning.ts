@@ -225,9 +225,10 @@ export const MAIL_SIGNING_FEE = 120;
 
 /**
  * Rush jobs: a short parcel job posted every 45 minutes from 6 am, open for an hour, so there is
- * something to take whenever the office is opened. Tighter than a board job, and better paid.
+ * something to take whenever the office is opened. Tighter than a board job, and better paid: a quarter more (it
+ * was half: in the owner's ledger rush runs made $2.53 a minute to ordinary parcels' $1.60, on time as often).
  */
-export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.5, window: 1, km: [2, 7] as [number, number] };
+export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.25, window: 1, km: [2, 7] as [number, number] };
 /** A rush job taken in its last moments still counts if the tap reaches the server this late. */
 export const RUSH_GRACE_MS = 5 * 60_000;
 

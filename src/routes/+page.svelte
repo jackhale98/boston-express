@@ -916,7 +916,7 @@
 								{/if}
 								{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
 								{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
-								{#if c.open}<p class="small">Rush job: take it by {clockWords(c.open[1])}. Pays 50% more, on a tight window.</p>{/if}
+								{#if c.open}<p class="small">Rush job: take it by {clockWords(c.open[1])}. Pays 25% more, on a tight deadline.</p>{/if}
 								{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
 								{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
 								{#if c.kind === 'heavy'}<p class="small muted">Needs a working elevator wherever it’s loaded or changes trains.</p>{/if}
