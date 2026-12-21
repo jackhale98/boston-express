@@ -66,7 +66,8 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
 1. ✅ **Per-city improvements** (`0dcf7fd`, `33aa71a`; engine 14, `engine/levels.ts`, documented in `docs/GAME.md`).
    - Porters, depot, wagons, freight hoist, cold storage and line charters are held per city, and each city's charters unlock that city's levels.
    - The Telegraph office and Insurance stay company-wide.
-   - Cash is shared, so the first city's profits pay for the next. A second city's levels cost more: `OFFICE_PRICE` 1.5× in any city but the home one (provisional; to be set in the simulator with the upgrade retune).
+   - Cash is shared, so the first city's profits pay for the next. A second city's levels cost more: `OFFICE_PRICE` in any city but the home one: 1.5× at first, **2.5× from 21 Dec** (about $167k for a second city's own levels). Sized with the second city's own income counted (owner's point): player simulation run as a second city, company-wide levels held, $25k in hand. Heavy player: shop done day 18 at 1×, day 24 at 2× (the ladder ends about day 24), still $35k short on day 30 at 3×. Casual+: day 36 at 1×, day 59 at 2×.
+   - **Branch rent (open, owner 21 Dec: "may be too cheap").** The owner's three branches brought about $840 a day (18–20 Dec: $680 of branch jobs plus about $160 of branch pay) against $48 rent, about 6%. Rent is `branchUpkeep(i) = 12 + 4i` a day, flat however far along the company is. Proposal in hand: rent that rises with the city's charters.
    - Symmetric: home city versus office city, never Boston versus New York, so a company founded in New York climbs again in Boston.
    - Existing offices keep the levels their charters there allow; the home city keeps all of its own, and a line chartered in an office's city moves to that office.
    - Each city's depot now holds its own work.

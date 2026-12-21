@@ -113,14 +113,14 @@ describe('levels city by city', () => {
 	});
 
 	it('prices a city’s own levels away from home at OFFICE_PRICE times, under both balances, and never the company-wide two', () => {
-		expect(OFFICE_PRICE).toBe(1.5);
+		expect(OFFICE_PRICE).toBe(2.5);
 		for (const lvl of [0, 1, 2]) {
 			expect(upgradeCost('porters', lvl, true)).toBe(Math.round(upgradeCost('porters', lvl) * OFFICE_PRICE));
 			expect(upgradeCost('telegraph', lvl, true)).toBe(upgradeCost('telegraph', lvl));
 		}
 		firstBalance();
 		expect(upgradeCost('porters', 0)).toBe(72);
-		expect(upgradeCost('porters', 0, true)).toBe(108);
+		expect(upgradeCost('porters', 0, true)).toBe(180);
 		expect(upgradeCost('insurance', 1, true)).toBe(upgradeCost('insurance', 1));
 	});
 

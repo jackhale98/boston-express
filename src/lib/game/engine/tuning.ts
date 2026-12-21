@@ -214,11 +214,12 @@ export const COMPANY_WIDE: readonly UpgradeKey[] = ['telegraph', 'insurance'];
  * A city's own improvements cost this many times the home price in any city but the home one (any office, in any
  * city: home against away, never one city against another). Cash is shared, so the first city's profits pay for the
  * next; the premium keeps a company far along at home from buying a new city to the top in its first days there.
- * Under the second balance a city's own levels come to about $67k at home and $100k away (the first two charters'
- * levels: $3.5k and $5.3k), and the levels further up still wait on that city's own charters. Provisional, like
- * the office's own price: to be tuned in the simulator.
+ * A city's own levels come to about $67k at home and $167k away; the levels further up still wait on that city's own
+ * charters. Sized in the player simulation with a second city's own income counted (company-wide levels held, $25k
+ * in hand): a heavy player's shop there finishes a few days after its ladder (day 24 at 2x, still $35k short on day
+ * 30 at 3x), so savings larger than that make it end with the ladder; a casual one's takes two months.
  */
-export const OFFICE_PRICE = 1.5;
+export const OFFICE_PRICE = 2.5;
 /** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */
 export const UPGRADE_PRICE = 1.2;
 /**
