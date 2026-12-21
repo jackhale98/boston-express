@@ -24,21 +24,68 @@ export function buildScene(opts = {}) {
       else if (pr.pts) pr.pts = pr.pts.map(([x, y]) => [x + dx, y]);
     }
   };
-  const tinCeiling = (x, y, w) => {
+  const tinCeiling = (x, y, w, gaps = []) => {
     R(x, y, w, 2.2, 'tin');
     for (let xx = x + 0.6; xx < x + w - 1; xx += 2) R(xx, y + 0.6, 1, 1, 'tinDk', { tex: 1 });
+    for (const [gx, gw] of gaps) { R(x + gx, y, gw, 2.2, 'tinGap', { tex: 1 }); L([[x + gx + 0.6, y], [x + gx + 0.6, y + 2.2]], 'tinDk', 0.4, { tex: 1 }); L([[x + gx + gw - 1.2, y], [x + gx + gw - 1.2, y + 2.2]], 'tinDk', 0.4, { tex: 1 }); }
     R(x, y + 2.2, w, 0.6, 'tinDk', { tex: 1 });
   };
-  const wallNY = (x, y, w, h) => {
+  const wallNY = (x, y, w, h, un = null) => {
     G('wall', false);
     R(x, y, w, h, 'nyBrick', { ol: 0 });
+    if (un) for (const poly of un.raw) P(poly.map(([px, py]) => [x + px, y + py]), 'brickRaw', { ol: 0, tex: 1 });
     let row = 0;
     for (let yy = y + 5; yy < y + h - 1; yy += 2.5, row++) {
       L([[x, yy], [x + w, yy]], 'nyBrickDk', 0.3, { tex: 1 });
       for (let xx = x + (row % 2 ? 1.5 : 4); xx < x + w; xx += 5) L([[xx, yy - 2.5], [xx, yy]], 'nyBrickDk', 0.3, { tex: 1 });
     }
-    tinCeiling(x, y, w);
-    R(x, y + h - 1.2, w, 1.2, 'castIronDk', { tex: 1 });
+    tinCeiling(x, y, w, un ? un.gaps : []);
+    if (un) R(x, y + h - 1.2, w * 0.45, 1.2, 'castIronDk', { tex: 1 });
+    else R(x, y + h - 1.2, w, 1.2, 'castIronDk', { tex: 1 });
+  };
+  // Boston: wallpaper strips hung on bare plaster, panelling half fitted
+  const paperStrip = (sx, top, sw, bottom, torn = false) => {
+    if (!torn) {
+      R(sx, top, sw, bottom - top, 'wallp', { tex: 1 });
+      for (let xx = Math.ceil((sx - 1) / 3) * 3 + 1; xx < sx + sw - 0.5; xx += 3) if (xx >= sx) R(xx, top, 1, bottom - top, 'wallpS', { tex: 1 });
+      L([[sx, top], [sx, bottom]], 'unfDk', 0.3, { tex: 1 });
+      L([[sx + sw, top], [sx + sw, bottom]], 'unfDk', 0.3, { tex: 1 });
+      L([[sx, bottom], [sx + sw, bottom]], 'unfDk', 0.3, { tex: 1 });
+      return;
+    }
+    const b = top + (bottom - top) * 0.55;
+    const pts = [[sx, top], [sx + sw, top], [sx + sw, b - 2], [sx + sw * 0.7, b + 1], [sx + sw * 0.45, b - 1], [sx + sw * 0.2, b + 2.2], [sx, b + 0.5]];
+    P(pts, 'wallp', { tex: 1 });
+    for (let xx = Math.ceil((sx - 1) / 3) * 3 + 1; xx < sx + sw - 0.5; xx += 3) if (xx >= sx) {
+      const yb = xx < sx + sw * 0.3 ? b + 1.2 : xx < sx + sw * 0.6 ? b - 0.5 : b - 1.2;
+      R(xx, top, 1, yb - top, 'wallpS', { tex: 1 });
+    }
+    // the curling corner
+    L([...pts, pts[0]], 'unfDk', 0.3, { tex: 1 });
+    P([[sx + sw * 0.7, b + 1], [sx + sw, b - 2], [sx + sw + 0.8, b + 1.4], [sx + sw * 0.8, b + 2.6]], 'paperBack');
+  };
+  const wallUnfinished = (x, y, w, h, flip = false) => {
+    if (NY) return wallNY(x, y, w, h, flip
+      ? { raw: [[[0, 3], [9, 3], [11, 9], [7, 15], [0, 14]], [[20, 20], [27, 18], [32, 21], [32, 32], [18, 32], [17, 26]]], gaps: [[6, 6], [22, 4]] }
+      : { raw: [[[0, 16], [8, 14], [12, 20], [10, 32], [0, 32]], [[16, 3], [26, 3], [24, 9], [17, 10]]], gaps: [[12, 4], [24, 6]] });
+    G('wall', false);
+    R(x, y, w, h, 'plaster', { ol: 0 });
+    const dado = y + h - 10;
+    const strips = flip ? [[w - 12, false], [w - 6, false], [w - 18, true]] : [[0, false], [6, false], [12, true]];
+    for (const [sx, torn] of strips) paperStrip(x + sx, y + 1, 6, dado, torn);
+    // lath where the plaster is missing
+    const lx = flip ? x + 2 : x + w - 12;
+    R(lx, y + 4, 8, 6, 'lath', { tex: 1 });
+    for (let yy = y + 5; yy < y + 10; yy += 1.4) L([[lx, yy], [lx + 8, yy]], 'unfDk', 0.35, { tex: 1 });
+    // panelling half fitted, bare boards beyond
+    const px0 = flip ? x + w * 0.5 : x, pw = w * 0.5;
+    R(x, dado, w, 10, 'unf', { ol: 0 });
+    for (let xx = x + 2; xx < x + w; xx += 3) L([[xx, dado], [xx, y + h]], 'unfDk', 0.3, { tex: 1 });
+    R(px0, dado, pw, 10, 'panel', { ol: 0 });
+    for (let i = 0; i < 2; i++) R(px0 + i * pw / 2 + 1, dado + 2, pw / 2 - 2, 5, 'panelDk', { tex: 1 });
+    R(px0, dado - 0.4, pw, 1, 'panelLt', { tex: 1 });
+    R(px0, y + h - 1, pw, 1, 'panelDk', { tex: 1 });
+    R(x, y, w, 1, 'panel', { tex: 1 });
   };
   const wallFinished = (x, y, w, h) => {
     if (NY) return wallNY(x, y, w, h);
@@ -175,9 +222,13 @@ export function buildScene(opts = {}) {
 
   // attic interior (unfinished)
   G('attic', false);
-  P(I, 'unf');
-  const topY = (x) => x < 28 ? lerp(19, 14, (x - 18.5) / 9.5) : x > 98 ? lerp(14, 19, (x - 98) / 9.5) : 14;
-  for (let x = 21; x < 106; x += 3) L([[x, topY(x) + 0.3], [x, 44]], 'unfDk', 0.3, { tex: 1 });
+  P(I, 'plaster');
+  for (const [sx, torn] of [[38, false], [44, false], [50, true], [74, false], [80, true]]) paperStrip(sx, 14.5, 6, 41, torn);
+  R(14.5, 41, 97, 3, 'unf', { ol: 0 });
+  for (let x = 16; x < 111; x += 3) L([[x, 41], [x, 44]], 'unfDk', 0.3, { tex: 1 });
+  G('attlath', false);
+  R(84, 30, 6, 6, 'lath', { tex: 1 });
+  for (let yy = 31; yy < 36; yy += 1.4) L([[84, yy], [90, yy]], 'unfDk', 0.35, { tex: 1 });
   // rafters on the slopes
   L([[16, 32], [20.5, 18.2]], 'unfDk', 0.6, { tex: 1 }); L([[110, 32], [105.5, 18.2]], 'unfDk', 0.6, { tex: 1 });
   // dormers in the back slope
@@ -287,12 +338,8 @@ export function buildScene(opts = {}) {
 
   if (NY) shiftGroup(palmGroup, 2.5);
   // unfinished (top right)
-  wallBoards(81, 47, 32, 32);
-  G('lath', false);
-  R(85, 51, 11, 9, 'lath', { ol: 0 });
-  for (let y = 52; y < 60; y += 1.5) L([[85, y], [96, y]], 'unfDk', 0.35, { tex: 1 });
-  if (NY) windowArch(99, 50, true);
-  else { G('win', false); R(100, 51, 9, 10, 'unfDk'); R(101, 52, 7, 8, 'glass', { tex: 1 }); L([[101, 52], [108, 60]], 'unfDk', 0.4, { tex: 1 }); L([[108, 52], [101, 60]], 'unfDk', 0.4, { tex: 1 }); }
+  wallUnfinished(81, 47, 32, 32, false);
+  windowSash(99, 51);
   ladder(86, 79, 89, 55, 4);
   dustSheet(97, 14, 79, 10);
   paintPot(92, 79);
@@ -417,9 +464,10 @@ export function buildScene(opts = {}) {
   R(54.5, 131.6, 9, 3.9, 'brick');
   L([[57.4, 131.6], [57.9, 130.4], [60.1, 130.4], [60.6, 131.6]], 'ink', 0.4);
 
-  wallBoards(81, 117, 32, 32);
-  if (NY) windowArch(98, 120, true);
-  else { G('win', false); R(99, 121, 9, 10, 'unfDk'); R(100, 122, 7, 8, 'glass', { tex: 1 }); R(99.5, 125.4, 8, 1.2, 'unf', { tex: 1 }); }
+  wallUnfinished(81, 117, 32, 32, true);
+  windowSash(98, 121);
+  G('plank', true);
+  P([[95.6, 149], [97.6, 128], [99, 128.2], [97.2, 149]], 'unfProp');
   dustSheet(83, 12, 149, 14);
   G('steps', false);
   L([[99, 149], [103.5, 131]], 'ladder', 0.9); L([[110, 149], [105.5, 131]], 'ladder', 0.9);
@@ -586,7 +634,7 @@ export function buildScene(opts = {}) {
       }
     }
   }
-  wallBrick(81, 202, 32, 30, 'cellarUnf', 'unfDk');
+  wallBrick(81, 202, 32, 30);
   ladder(86, 232, 88, 203, 4);
   G('bucket', true);
   P([[94, 228], [98, 228], [97.5, 232], [94.5, 232]], 'metal'); L([[94.2, 228], [96, 225.8], [97.8, 228]], 'metal', 0.3);

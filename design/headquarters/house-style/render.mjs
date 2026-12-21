@@ -202,6 +202,7 @@ const H = {
   nyBrick: '#DCD6C7', nyBrickDk: '#C4BCAA', tin: '#BDB9AE', tinDk: '#A09B8E', frameNY: '#3B4A45',
   setts: '#7E8284', settsDk: '#55595B', hydrant: '#7A3328', radiator: '#A3A8AA', radiatorDk: '#6E7376',
   signOx: '#6E2A24', signCream: '#F1E8D6', tarRoof: '#3B3F44', tank: '#8A6A48', tankDk: '#6A4E34', tankRoof: '#4A4F55', rope: '#9A8560',
+  plaster: '#C9BFAD', brickRaw: '#9A5C47', tinGap: '#5A5750', paperBack: '#F7F1E0',
   sheet: '#FBFBF7', unf: '#E3DCCA', unfDk: '#CCC2AA', cellarUnf: '#DED7C7', wire: INK,
 };
 const Hdk = { ...Bdk, sheet: '#C4C8C2', hydrant: '#5A2520', castIron: '#5E6366', bell: '#AD8B43' };
