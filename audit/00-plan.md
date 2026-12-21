@@ -81,6 +81,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - The route graphic shows these as marks at their stations while the cargo travels.
    - Afterwards, the ledger and log let the player expand a finished shipment and replay its story.
    - Kept for the finished shipments the save already keeps.
+2b. ⬜ **MBTA arrival predictions on the server** (owner, 21 Dec: start once the trip's story is merged; this is phase 3.1). The Dispatcher fetches predictions once a tick for everyone (TripUpdates, or v3 /predictions for the active routes; check what `gtfsrt.ts` already decodes for New York) and serves each train's next few stops compactly. Uses: train positions ("arriving at Back Bay in 20 s", replacing `trainplace.ts`'s estimate), the next real train for waiting cargo, connections and last trains, stops marked SKIPPED (would have caught the Mass Ave bypass before the first train passed), and no more per-phone /predictions calls for the Telegraph. Predictions feed estimates and words only: cargo still moves by where trains are, so the engine stays deterministic.
 3. ⬜ **Ready for more metros** (London and beyond):
    - an inventory of city-specific assumptions: done, `audit/08-new-city.md`. The Worker is the only part that breaks: a third city silently falls back to Boston;
    - then `docs/NEW-CITY.md` as the checklist;
