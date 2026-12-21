@@ -11,6 +11,10 @@
 		return t >= 6 ? 'Trusted: 20% premium and roomier windows' : t >= 3 ? 'Regular: 10% premium' : t > 0 ? 'Getting to know you' : 'New';
 	}
 	const unmet = $derived(city.clients.filter((c) => !s.clients[c.id]));
+	// Each client's jobs on today's board.
+	const onBoard = $derived(
+		desk.openable.reduce<Record<string, number>>((m, c) => (c.client ? ((m[c.client] = (m[c.client] ?? 0) + 1), m) : m), {})
+	);
 </script>
 
 <h2>Clients</h2>
@@ -24,6 +28,7 @@
 			<div class="c-who">
 				<b>{c.name}</b>
 				<span class="small muted">{c.trade}{rec ? `, ${rec.delivered} ${rec.delivered === 1 ? 'delivery' : 'deliveries'}` : ''}</span>
+				{#if onBoard[c.id]}<a class="c-jobs small" href="#/jobs">{onBoard[c.id]} on the board</a>{/if}
 			</div>
 			<div class="c-trust" aria-label={rec ? `Trust ${t} of 10: ${trustWords(t)}` : 'Not met yet'}>
 				{#if rec}
@@ -74,6 +79,11 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+	}
+	.c-jobs {
+		align-self: flex-start;
+		color: var(--signal);
+		font-weight: 700;
 	}
 	.c-trust {
 		display: flex;

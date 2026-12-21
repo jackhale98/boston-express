@@ -42,6 +42,14 @@
 		focusId = step(frame, from, e.key);
 		el?.querySelector<HTMLElement>(`[data-room="${focusId}"]`)?.focus();
 	}
+	// The room a sheet just closed on gets the focus back, but not its detail box over the drawing: that waits until
+	// the focus moves on and comes back.
+	let quiet = $state<SheetId | null>(null);
+	let was: SheetId | null = null;
+	$effect(() => {
+		if (current === null && was) quiet = was;
+		was = current;
+	});
 	function open(id: RoomId) {
 		focusId = id;
 		const r = ROOM[id];
@@ -84,12 +92,14 @@
 					class="a-room"
 					class:unf={!v.finished}
 					class:open={current === id}
+					class:quiet={quiet === id}
 					data-room={id}
 					style:grid-column="span {spans[i]}"
 					tabindex={focusId === id ? 0 : -1}
 					aria-haspopup="dialog"
 					onclick={() => open(id)}
 					onfocus={() => (focusId = id)}
+					onblur={() => (quiet = null)}
 				>
 					<Room {...art} />
 					{@render plate(id)}
@@ -690,8 +700,14 @@
 		line-height: 1.25;
 		z-index: 2;
 	}
-	.a-room:hover .more,
-	.a-room:focus-visible .more {
+	/* A room's detail on a mouse's hover, or the keyboard's focus; never on a tap, which leaves a touch screen
+	   "hovering" the room until something else is touched, so the box would sit over it after its sheet closes. */
+	@media (hover: hover) and (pointer: fine) {
+		.a-room:hover .more {
+			display: flex;
+		}
+	}
+	.a-room:focus-visible:not(.quiet) .more {
 		display: flex;
 	}
 	.a-flag {
