@@ -1,10 +1,10 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
-import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward, totalUpkeep } from '../company.ts';
+import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward } from '../company.ts';
 import { type CityPack, DEFAULT_CITY, type Progress, chartersTo, homeOf, objectiveOpen, tierIn, weekOf } from '../meta.ts';
 import { charterReached, onProbation } from './standing.ts';
 import { PROBATION_DAYS } from './tuning.ts';
-import { branchCity, branchesIn } from './pay.ts';
+import { branchCity, branchesIn, totalRent } from './pay.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
@@ -166,7 +166,7 @@ export function payUpkeep(s: GameState, ctx: Ctx) {
 	s.upkeepDay = day;
 	// Only the day that just ended can be owed: any days before it since the last rent were days away.
 	if (!s.businessDay || s.businessDay < ended) return;
-	const due = Math.round(totalUpkeep(s.branches.length) * (1 - perks(s).rent));
+	const due = Math.round(totalRent(s) * (1 - perks(s).rent));
 	s.cash -= due;
 	log(s, ctx, 'rent-paid', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
 	while (s.cash < 0 && s.branches.length) {

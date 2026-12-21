@@ -6,7 +6,7 @@ export type { Contract, LiveEventType, LiveEvent, Lot, Shipment, LogEntry, Ledge
 export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloor, refundShare, walkRadius, hoistMinutes, crackShare, upgradeCost, mailSlots, MAIL_SIGNING_FEE, RUSH, RUSH_GRACE_MS, etaSpread, WINDOW, PORTER_SHARE, EARLY, LATE, BASE_HANDLING, ECONOMY_WAIT, BALANCE, classRates, CLASS_RATE, UPGRADE_PRICES, ECONOMY_CROWD, ECONOMY_CUTOFF, COMPANY_WIDE, OFFICE_PRICE, NO_UPGRADES } from './engine/tuning.ts';
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
 export { atCity, companyWide, CITY_UPGRADES, isHome, levelsAllowed, levelsIn, lineIn, shopFor, withLevel } from './engine/levels.ts';
-export { timeFactor, basePay, jobValue, priorityBack, repBonus, payAt, payMulFor, quotedPay, medalBonus, hasBranch, branchesIn, branchCity } from './engine/pay.ts';
+export { timeFactor, basePay, jobValue, priorityBack, repBonus, payAt, payMulFor, quotedPay, medalBonus, hasBranch, branchesIn, branchCity, branchRents, totalRent } from './engine/pay.ts';
 export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
 export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';

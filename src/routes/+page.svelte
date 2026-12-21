@@ -57,6 +57,8 @@
 		ECONOMY_CROWD,
 		ECONOMY_CUTOFF,
 		branchesIn,
+		branchRents,
+		totalRent,
 		type Allowance,
 		goodDays,
 		logbookFor,
@@ -78,7 +80,7 @@
 	import { jump } from '#lib/jump.svelte.ts';
 	import { legRouteIds, plan, tradeoffWords, WALK, type RouteOption as Way } from '#lib/game/routing.ts';
 	import { haversineKm } from '#lib/geo.ts';
-	import { BRANCH_PAY, branchTier, branchCost, branchUpkeep, medalReward, MILESTONES, officeCost, totalUpkeep } from '#lib/game/company.ts';
+	import { BRANCH_PAY, branchTier, branchCost, medalReward, MILESTONES, officeCost } from '#lib/game/company.ts';
 
 	type Tab = 'transit' | 'contracts' | 'company' | 'ledger';
 	let tab = $state<Tab>('contracts');
@@ -1195,12 +1197,12 @@
 					</p>
 				</details>
 				{#if s.branches.length}
-					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalUpkeep(s.branches.length)} a day.</p>
+					<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalRent(s)} a day.</p>
 					{#each s.branches as b, i (b.station)}
 						<div class="upgrade">
 							<div>
 								<h3>{name(b.station)}</h3>
-								<p class="small muted">Opened {dateWords(b.openedAt)}. Rent ${branchUpkeep(i)} a day.</p>
+								<p class="small muted">Opened {dateWords(b.openedAt)}. Rent ${branchRents(s)[i]} a day.</p>
 							</div>
 							<button class="btn small" onclick={() => game.dispatch({ type: 'close-branch', station: b.station })}>Close</button>
 						</div>
@@ -1212,7 +1214,7 @@
 							Open a branch at {name(at)} for ${nextBranch}
 						</button>
 					</p>
-					<p class="small muted">Rent would rise to ${totalUpkeep(s.branches.length + 1)} a day.</p>
+					<p class="small muted">Rent would rise to ${totalRent(s, city.id)} a day.</p>
 				{:else}
 					<p class="small muted">Tap a station on the map to open your next branch there, for ${nextBranch}.</p>
 				{/if}

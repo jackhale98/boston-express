@@ -1,5 +1,5 @@
 // What a delivery pays.
-import { BRANCH_PAY, type Branch, MEDAL_PAY, MEDAL_PAY_CAP } from '../company.ts';
+import { BRANCH_PAY, type Branch, MEDAL_PAY, MEDAL_PAY_CAP, branchUpkeep } from '../company.ts';
 import { perks } from './career.ts';
 import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { type Leg, plan, WALK } from '../routing.ts';
@@ -120,3 +120,15 @@ export const branchCity = (s: Pick<GameState, 'city'>, b: Branch) => b.city ?? s
 /** The company's branches in one city: each city prices its own, so a new city's first branch costs a first branch's price. */
 export const branchesIn = (s: Pick<GameState, 'city' | 'branches'>, city: string) => (s.branches ?? []).filter((b) => branchCity(s, b) === city);
 export const hasBranch = (s: GameState, station: string) => (s.branches ?? []).some((b) => b.station === station);
+/** Charters the company holds in a city (0 where it has no office). */
+export const chartersIn = (s: GameState, city: string) => Math.max(0, tierIn(s, cityPack(city)) + 1);
+/**
+ * Each branch's daily rent, in the order they were opened (branchUpkeep: by its place among all the company's
+ * branches and the charters held in its city). `adding`: with one more branch, in that city, on the end.
+ */
+export function branchRents(s: GameState, adding?: string): number[] {
+	const cities = [...(s.branches ?? []).map((b) => branchCity(s, b)), ...(adding ? [adding] : [])];
+	return cities.map((c, i) => branchUpkeep(i, chartersIn(s, c)));
+}
+/** The company's branch rent for a day, before any career discount. */
+export const totalRent = (s: GameState, adding?: string) => branchRents(s, adding).reduce((a, b) => a + b, 0);

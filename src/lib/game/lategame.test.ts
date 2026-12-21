@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { firstBalance } from './firstBalance';
 import { cityNet } from '../../../scripts/sim/city';
 import { haversineKm } from '../geo';
-import { branchTier, branchCost, MILESTONES, totalUpkeep } from './company';
+import { branchTier, branchCost, branchUpkeep, MILESTONES, RENT_PER_CHARTER } from './company';
+import { totalRent } from './engine/pay';
 import { branchContracts, liveContracts } from './contracts';
 import {
 	ENGINE_VERSION,
@@ -142,7 +143,17 @@ describe('branch offices', () => {
 		expect(s.cash).toBe(20_000 - branchCost(0) - branchCost(1));
 		const before = s.cash;
 		s = settle(s, { type: 'catchup' }, ctx(T0 + 86_400_000));
-		expect(before - s.cash).toBe(totalUpkeep(2));
+		const held = branchTier(BOSTON) + 1;
+		expect(before - s.cash).toBe(branchUpkeep(0, held) + branchUpkeep(1, held));
+		expect(totalRent(s)).toBe(12 + 16 + 2 * RENT_PER_CHARTER * held);
+	});
+
+	it('raises each branch’s rent with the charters held in its city', () => {
+		const s = settle(rich(branchTier(BOSTON)), { type: 'open-branch', station: 'a3' }, ctx(T0));
+		const more = rich(branchTier(BOSTON) + 2);
+		more.branches = s.branches;
+		expect(totalRent(more) - totalRent(s)).toBe(2 * RENT_PER_CHARTER);
+		expect(totalRent(s, BOSTON.id) - totalRent(s)).toBe(branchUpkeep(1, branchTier(BOSTON) + 1));
 	});
 
 	it('charges rent only for days the company did business, so a week away costs nothing', () => {
@@ -151,13 +162,13 @@ describe('branch offices', () => {
 		const opened = s.cash;
 		// The first day away pays for the day the branch opened; the rest of the week is free.
 		for (let d = 1; d <= 7; d++) s = settle(s, { type: 'catchup' }, ctx(T0 + d * 86_400_000));
-		expect(opened - s.cash).toBe(totalUpkeep(1));
+		expect(opened - s.cash).toBe(totalRent(s));
 		expect(s.branches).toHaveLength(1);
 		// Back at work: that day's rent comes due the next morning.
 		s = settle(s, { type: 'buy', upgrade: 'porters' }, ctx(T0 + 7 * 86_400_000 + 3_600_000));
 		const back = s.cash;
 		s = settle(s, { type: 'catchup' }, ctx(T0 + 8 * 86_400_000 + 3_600_000));
-		expect(back - s.cash).toBe(totalUpkeep(1));
+		expect(back - s.cash).toBe(totalRent(s));
 	});
 
 	it('needs the charter and closes the newest branch when the rent can’t be paid', () => {

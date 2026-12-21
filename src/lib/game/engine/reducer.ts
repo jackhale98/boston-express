@@ -1,11 +1,11 @@
 // settle(): every player action and tick goes through here.
-import { branchCost, officeCost, totalUpkeep } from '../company.ts';
+import { branchCost, officeCost } from '../company.ts';
 import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, homeTier, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick, troubleOn } from './movement.ts';
 import { probationOf, probationWords } from './standing.ts';
 import { allowanceWhy, disruptionAllowance } from './planning.ts';
-import { branchesIn, hasBranch } from './pay.ts';
+import { branchesIn, hasBranch, totalRent } from './pay.ts';
 import { afterChange } from './progress.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
@@ -184,7 +184,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			s.cash -= cost;
 			if (!s.branches.length) s.upkeepDay = dayOf(ctx.now, homeOf(s).timezone);
 			s.branches.push({ station: ev.station, openedAt: ctx.now, day: dayOf(ctx.now, ctx.city.timezone), ...(ctx.city.id !== s.city ? { city: ctx.city.id } : {}) });
-			log(s, ctx, 'branch-opened', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalUpkeep(s.branches.length)} a day.`);
+			log(s, ctx, 'branch-opened', `Opened a branch office at ${st.name} for $${cost}. Upkeep is now $${totalRent(s)} a day.`);
 			break;
 		}
 		case 'open-office': {

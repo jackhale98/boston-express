@@ -17,9 +17,13 @@ export const branchTier = (city: CityPack) => featureTier(city, 'branches');
  */
 export const officeCost = (owned: number) => 50_000 + 30_000 * owned;
 export const branchCost = (owned: number) => Math.round(((400 + 250 * owned) * 1.12 ** owned) / 10) * 10;
-/** Daily upkeep of the n-th branch (0-based): rent, a clerk and a stove. */
-export const branchUpkeep = (index: number) => 12 + 4 * index;
-export const totalUpkeep = (owned: number) => Array.from({ length: owned }, (_, i) => branchUpkeep(i)).reduce((a, b) => a + b, 0);
+/**
+ * A branch's rent rises this much a day for each charter the company holds in its city: the business a branch
+ * brings grows with them (owner, 21 Dec: three branches brought about $840 a day against $48 of flat rent).
+ */
+export const RENT_PER_CHARTER = 15;
+/** Daily upkeep of the n-th branch (0-based) in a city where the company holds `charters` charters: rent, a clerk and a stove. */
+export const branchUpkeep = (index: number, charters = 0) => 12 + 4 * index + RENT_PER_CHARTER * Math.max(0, charters);
 /** Deliveries that start or end at one of your branches pay this much more. */
 export const BRANCH_PAY = 0.15;
 /** Handling at your own branch: a clerk is waiting with a hand truck. */
