@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trainPlace } from '#lib/trainplace.ts';
 	import { page } from '$app/state';
 	import Chip from '#lib/components/Chip.svelte';
 	import { live } from '#lib/live.svelte.ts';
@@ -10,6 +11,8 @@
 	const net = $derived(network.net!);
 	const v = $derived(live.vehicles[id]);
 	const route = $derived(v ? routeById(net, v.routeId) : undefined);
+	// Where it most likely is now, allowing for the report's age (trainplace.ts); live.clock ticks every few seconds.
+	const place = $derived(v ? trainPlace(net, v, live.clock) : null);
 	// One line per job aboard, however many lots of it caught this train.
 	const cargo = $derived(
 		(game.state?.shipments ?? [])
@@ -41,8 +44,9 @@
 		{/if}
 		<p>
 			To <b>{v.headsign || route.directionDestinations[v.direction]}</b>,
-			{v.status === 'STOPPED_AT' ? 'stopped at' : v.status === 'INCOMING_AT' ? 'arriving at' : 'heading for'}
-			{#if v.stop}<a href="#/station/{v.stop}">{net.stations[v.stop]?.name}</a>{:else}an unknown stop{/if}.
+			{#if place?.kind === 'leaving'}leaving <a href="#/station/{place.station}">{net.stations[place.station]?.name}</a> for
+				<a href="#/station/{place.next}">{net.stations[place.next]?.name}</a>{:else}{place?.kind === 'at' ? 'stopped at' : place?.kind === 'arriving' ? 'arriving at' : 'heading for'}
+				{#if v.stop}<a href="#/station/{v.stop}">{net.stations[v.stop]?.name}</a>{:else}an unknown stop{/if}{/if}.
 		</p>
 		{#if v.source === 'timetable'}
 			<p class="small muted">Placed from the published timetable: this route isn't reporting live positions.</p>
