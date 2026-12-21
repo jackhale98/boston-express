@@ -65,17 +65,17 @@
 			<div class="now" aria-live="polite">
 				<StoryGlyph line={cur} size={20} />
 				<p>
-					<span class="when small muted"><span class="num">{beatClock(cur, zone)}</span> at {name(cur.station)}</span>
-					{cur.text}.
+					<b>{cur.short}</b>
+					<span class="small muted"><span class="num">{beatClock(cur, zone)}</span> · {name(cur.station)}</span>
 				</p>
 			</div>
 		{/if}
 		<div class="controls">
 			<button class="btn small" onclick={() => go(step - 1)} disabled={step === 0} aria-label="Back a step">◀</button>
-			<button class="btn small play" onclick={play}>{playing ? 'Pause' : step >= lines.length - 1 ? 'Play again' : 'Play'}</button>
+			<button class="btn small play" onclick={play} aria-label={playing ? 'Pause' : 'Play'}>{playing ? '❚❚' : '▷'}</button>
 			<button class="btn small" onclick={() => go(step + 1)} disabled={step >= lines.length - 1} aria-label="Next step">▶</button>
-			<span class="small muted num count">{step + 1} of {lines.length}</span>
-			<button class="linkish small" onclick={() => (all = !all)} aria-expanded={all}>{all ? 'Fewer words' : 'Every step'}</button>
+			<span class="small muted num count">{step + 1}/{lines.length}</span>
+			<button class="linkish small" onclick={() => (all = !all)} aria-expanded={all}>All steps</button>
 		</div>
 		{#if all}
 			<ol class="steps">
@@ -84,15 +84,13 @@
 						<button onclick={() => go(k)}>
 							<span class="t num small">{beatClock(l, zone)}</span>
 							<StoryGlyph line={l} size={14} />
-							<span><span class="where">{name(l.station)}:</span> {l.text}.</span>
+							<span title={l.text}><b>{l.short}</b> <span class="where">{name(l.station)}</span></span>
 						</button>
 					</li>
 				{/each}
 			</ol>
 		{/if}
 	</div>
-{:else}
-	<p class="small muted">This one was delivered before the office kept each trip’s story.</p>
 {/if}
 
 <style>
@@ -103,18 +101,19 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 8px;
-		min-height: 3.2em;
+		min-height: 1.6em;
 		margin: 4px 0 6px;
 	}
 	.now :global(.glyph) {
 		margin-top: 2px;
 	}
 	.now p {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 8px;
 		margin: 0;
 		line-height: 1.3;
-	}
-	.when {
-		display: block;
 	}
 	.controls {
 		display: flex;
@@ -122,8 +121,8 @@
 		align-items: center;
 		gap: 6px;
 	}
-	.controls .play {
-		min-width: 6.5em;
+	.controls .btn {
+		min-width: 2.6em;
 	}
 	.count {
 		margin-right: auto;
@@ -163,8 +162,11 @@
 	.steps :global(.glyph) {
 		margin-top: 2px;
 	}
-	.steps li.on button {
-		font-weight: 600;
+	.steps b {
+		font-weight: 500;
+	}
+	.steps li.on b {
+		font-weight: 700;
 	}
 	.where {
 		color: var(--ink-2);

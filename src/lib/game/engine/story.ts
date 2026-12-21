@@ -130,8 +130,10 @@ export interface StoryLine {
 	station: string;
 	/** One plain sentence. */
 	text: string;
-	/** A few words for a mark on the route. */
+	/** A label of a word or two for a mark on the route: "Held 8 min", "Missed 1854", "On time · 31 min". */
 	short: string;
+	/** Delivered early. */
+	early?: true;
 	tone: StoryTone;
 	estimated?: boolean;
 	/** Held, left behind or stopped: for how long, until the next beat (minutes). */
@@ -157,28 +159,6 @@ const TONE: Record<StoryCode | 'k', StoryTone> = {
 	a: 'good',
 	d: 'good',
 	u: 'bad'
-};
-
-/** What each mark means, for the legend. */
-export const STORY_LEGEND: Record<StoryCode | 'k', string> = {
-	k: 'Taken in',
-	b: 'Boarded a train',
-	c: 'By road',
-	x: 'Changed trains',
-	s: 'Split: part waited',
-	l: 'Left behind',
-	m: 'Missed a train',
-	h: 'Held by an alert',
-	p: 'Trains ran past',
-	e: 'Elevator out',
-	r: 'Rerouted',
-	o: 'Put off short',
-	n: 'Stopped for the night',
-	f: 'A crate cracked',
-	v: 'First drop',
-	a: 'Part arrived',
-	d: 'Delivered',
-	u: 'Handed back'
 };
 
 const crowdWords = (pct: number) => (pct > 60 ? `packed, ${pct}% full` : pct > 35 ? `busy, ${pct}% full` : `${pct}% full`);
@@ -217,7 +197,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				const [route, label, n, pct] = d as [string, string, number, number | undefined];
 				const who = `${line(route)} ${label}`.trim();
 				text = `${n && n < all ? `${crates(n)} boarded` : 'Boarded'} ${who}${typeof pct === 'number' ? ` (${crowdWords(pct)})` : ''}`;
-				short = typeof pct === 'number' && pct > 60 ? 'Boarded, packed' : 'Boarded';
+				short = `${label || 'Boarded'}${typeof pct === 'number' ? ` · ${pct}%` : ''}`;
 				break;
 			}
 			case 'c': {
@@ -239,7 +219,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				break;
 			case 's':
 				text = `Split: ${crates(Number(d[0]))} didn’t fit and waited for later trains`;
-				short = 'Split';
+				short = `Split · ${d[0]} wait`;
 				break;
 			case 'l': {
 				const [why, label, n] = d as [string, string, number];
@@ -250,7 +230,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 			}
 			case 'm':
 				text = `Just missed ${d[0] ? `train ${d[0]}` : 'a train'}: the porters needed ${mins(Number(d[1]))} more`;
-				short = 'Missed a train';
+				short = d[0] ? `Missed ${d[0]}` : 'Missed';
 				break;
 			case 'h':
 				text = `Held: ${line(d[0])}, ${String(d[1] ?? 'an alert')}`;
@@ -266,7 +246,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				break;
 			case 'r':
 				text = `${d[0] === 1 ? 'The dispatcher rerouted it' : 'You rerouted it'}${Number(d[1]) ? `, $${d[1]} more tariff` : ''}`;
-				short = 'Rerouted';
+				short = Number(d[1]) ? `Rerouted · $${d[1]}` : 'Rerouted';
 				break;
 			case 'o':
 				text = `Put off here: its train ${d[0] === 't' ? 'turned back' : d[0] === 'r' ? 'ran through' : 'left service'} short of ${nm(d[1])}`;
@@ -287,13 +267,13 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 			case 'a':
 				estimated = d[1] === 1;
 				text = `${cap(crates(Number(d[0])))} arrived; the rest still on the way`;
-				short = 'Part arrived';
+				short = `${d[0]} arrived`;
 				break;
 			case 'd': {
 				estimated = d[1] === 1;
 				const g = d[0];
 				text = `${g === 'e' ? 'Delivered early' : g === 'o' ? 'Delivered on time' : 'Delivered late'}, ${mins(minute)} after it was taken (${mins(sh.window)} allowed)`;
-				short = g === 'e' ? 'Early' : g === 'o' ? 'On time' : 'Late';
+				short = `${g === 'e' ? 'Early' : g === 'o' ? 'On time' : 'Late'} · ${mins(minute)}`;
 				break;
 			}
 			case 'u':
@@ -304,7 +284,17 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				continue;
 		}
 		const tone: StoryTone = code === 'd' && d[0] === 'l' ? 'warn' : TONE[code];
-		out.push({ t: sh.acceptedAt + minute * 60_000, minute, code, station: at, text: `${text}${estimated ? ' (dispatcher’s estimate)' : ''}`, short, tone, ...(estimated ? { estimated } : {}) });
+		out.push({
+			t: sh.acceptedAt + minute * 60_000,
+			minute,
+			code,
+			station: at,
+			text: `${text}${estimated ? ' (dispatcher’s estimate)' : ''}`,
+			short: `${short}${estimated ? ' ~' : ''}`,
+			tone,
+			...(estimated ? { estimated } : {}),
+			...(code === 'd' && d[0] === 'e' ? { early: true as const } : {})
+		});
 	}
 	// Holds, waits and nights: how long they lasted, to the next beat.
 	for (let i = 0; i < out.length - 1; i++) {
@@ -313,6 +303,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 		const gap = out[i + 1].minute - x.minute;
 		if (gap > 0) {
 			x.lasted = gap;
+			x.short += ` ${gap >= 120 ? `${Math.round(gap / 60)} h` : mins(gap)}`;
 			// "Held 8 min: Orange Line, …", "Left behind 3 min: …", "Stopped for the night, for 6 hours".
 			const colon = x.text.indexOf(':');
 			x.text = x.code === 'n' ? `${x.text}, for ${gap >= 120 ? `${Math.round(gap / 60)} hours` : mins(gap)}` : `${x.text.slice(0, colon)} ${mins(gap)}${x.text.slice(colon)}`;

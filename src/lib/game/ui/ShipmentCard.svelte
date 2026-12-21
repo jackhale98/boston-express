@@ -9,7 +9,7 @@
 	import { haversineKm } from '../../geo';
 	import { placeWords } from '../../trainplace.ts';
 	import { game } from '../store.svelte';
-	import { activeMinutes, beatClock, CARGO, projection, SERVICE, STORY_LEGEND, storyLines, trackWords, vehicleServes, whereIs, type Shipment, type StoryCode } from '../engine';
+	import { activeMinutes, beatClock, CARGO, projection, SERVICE, storyLines, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 	import StoryGlyph from './StoryGlyph.svelte';
@@ -42,7 +42,6 @@
 	const placed = $derived(placeLines(path, story));
 	let picked = $state<number | null>(null);
 	const pickedLines = $derived(picked === null ? [] : story.filter((l, k) => placed[k] === picked && l.code !== 'k'));
-	const legend = $derived([...new Set(story.filter((l) => l.code !== 'k').map((l) => l.code))].map((code) => ({ code: code as StoryCode, line: story.find((l) => l.code === code)! })));
 	const client = $derived(sh.contract.client ? clientById(cityPack(sh.city ?? game.state?.city), sh.contract.client) : undefined);
 	const elapsed = $derived(Math.round(activeMinutes(sh, now)));
 	const strandedRoutes = $derived([...new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId))]);
@@ -248,17 +247,9 @@
 		{#if pickedLines.length}
 			<ul class="told" aria-live="polite">
 				{#each pickedLines as l, k (k)}
-					<li><StoryGlyph line={l} size={14} /><span><span class="num muted">{beatClock(l, zone)}</span> {name(l.station)}: {l.text}.</span></li>
+					<li title={l.text}><StoryGlyph line={l} size={14} /><b>{l.short}</b><span class="num muted">{beatClock(l, zone)}</span></li>
 				{/each}
 			</ul>
-		{/if}
-		{#if legend.length}
-			<details class="legend">
-				<summary class="small muted">What the marks mean</summary>
-				<ul>
-					{#each legend as g (g.code)}<li><StoryGlyph line={g.line} size={14} />{STORY_LEGEND[g.code]}</li>{/each}
-				</ul>
-			</details>
 		{/if}
 	{/if}
 
@@ -419,42 +410,23 @@
 	.track .small {
 		color: var(--ink-2);
 	}
+	/* A mark tapped: what happened there, a label each, with the time. */
 	.told {
-		list-style: none;
-		padding: 0;
-		margin: 2px 0 4px;
-	}
-	.told li {
-		display: flex;
-		align-items: flex-start;
-		gap: 6px;
-		padding: 2px 0;
-		font-size: 0.9rem;
-		line-height: 1.3;
-	}
-	.told :global(.glyph),
-	.legend :global(.glyph) {
-		margin-top: 2px;
-	}
-	.legend {
-		margin: 0 0 4px;
-	}
-	.legend summary {
-		cursor: pointer;
-	}
-	.legend ul {
 		list-style: none;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 2px 14px;
 		padding: 0;
-		margin: 4px 0 0;
+		margin: 2px 0 4px;
+	}
+	.told li {
+		display: flex;
+		align-items: center;
+		gap: 5px;
 		font-size: 0.85rem;
 	}
-	.legend li {
-		display: flex;
-		align-items: flex-start;
-		gap: 5px;
+	.told b {
+		font-weight: 600;
 	}
 	.lots {
 		list-style: none;

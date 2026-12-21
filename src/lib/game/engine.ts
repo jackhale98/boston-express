@@ -17,7 +17,7 @@ export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';
 export type { Authority } from './engine/verify.ts';
 export { routeOptionsFor, optionsForContract, missChanceOf, gaugeOptions, tripsOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';
-export { storyLines, beatClock, STORY_LEGEND, STORY_CAP, type Beat, type StoryCode, type StoryLine, type StoryTone } from './engine/story.ts';
+export { storyLines, beatClock, STORY_CAP, type Beat, type StoryCode, type StoryLine, type StoryTone } from './engine/story.ts';
 export type { Track, Projection, LotWhere } from './engine/track.ts';
 export type { CargoKind, UpgradeKey } from './meta.ts';
 export type { RouteOption, Leg, Service } from './routing.ts';

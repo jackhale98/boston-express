@@ -758,10 +758,10 @@
 				<ul class="done">
 					{#each done as sh (sh.id)}
 						<li>
-							<button class="done-row" onclick={() => toggleStory(`done:${sh.id}`)} aria-expanded={storyOpen === `done:${sh.id}`}>
+							<button class="done-row" onclick={() => toggleStory(`done:${sh.id}`)} aria-expanded={storyOpen === `done:${sh.id}`} disabled={!sh.story?.length}>
 								<CargoIcon kind={sh.contract.kind} size={20} />
 								<span>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></span>
-								<span class="the-trip small">{storyOpen === `done:${sh.id}` ? 'Close' : 'The trip'}</span>
+								{#if sh.story?.length}<span class="the-trip small">{storyOpen === `done:${sh.id}` ? 'Close' : 'The trip'}</span>{/if}
 							</button>
 							{#if storyOpen === `done:${sh.id}`}<TripStory {sh} />{/if}
 						</li>
@@ -2205,6 +2205,10 @@
 	.done li {
 		display: block;
 		border-bottom: 1px solid var(--rule);
+	}
+	.done-row:disabled {
+		cursor: default;
+		opacity: 1;
 	}
 	.done-row {
 		display: flex;

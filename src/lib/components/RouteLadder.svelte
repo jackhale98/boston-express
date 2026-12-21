@@ -242,7 +242,7 @@
 						{#if c.note}<span class="note">{c.note}</span>{/if}
 						{#if c.kind !== 'faded' && marksAt(c.id).length}
 							<span class="marks">
-								{#each marksAt(c.id) as l (l.code)}<span class="mk" title={l.text} style:color={l.tone === 'info' ? undefined : TONE_INK[l.tone]}><StoryGlyph line={l} size={13} />{l.short}{#if l.lasted}, {l.lasted} min{/if}</span>{/each}
+								{#each marksAt(c.id) as l (l.code)}<span class="mk" title={l.text} style:color={l.tone === 'info' ? undefined : TONE_INK[l.tone]}><StoryGlyph line={l} size={13} />{l.short}</span>{/each}
 							</span>
 						{/if}
 						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}

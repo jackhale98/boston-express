@@ -17,8 +17,8 @@
 <script lang="ts">
 	// A small drawn mark for one beat of a trip's story (engine/story.ts): the same picture on the route while
 	// the cargo travels and in the replay afterwards.
-	let { line, size = 16 }: { line: Pick<StoryLine, 'code' | 'tone' | 'short'>; size?: number } = $props();
-	const early = $derived(line.code === 'd' && line.short === 'Early');
+	let { line, size = 16 }: { line: Pick<StoryLine, 'code' | 'tone' | 'early'>; size?: number } = $props();
+	const early = $derived(!!line.early);
 </script>
 
 <svg class="glyph" viewBox="0 0 16 16" width={size} height={size} style:color={TONE_INK[line.tone]} aria-hidden="true">
