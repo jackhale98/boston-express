@@ -16,6 +16,13 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 - **A humble start on day one.** Every company begins with a desk in a rented room above a shop, and moves downtown at the Mainline charter (Railroads in New York).
 - **First step: an information-architecture pass.** Map every current Office feature to a tab or room, then low-detail wireframes for the owner, before any art or mechanics.
 
+## Decisions (owner, 21 Dec)
+
+- **The rooms are the menu.** The building is the Office's home screen and its navigation: no bottom tab per game screen. The front counter opens Jobs (with today's objectives as filter chips at the top; Board, Long contracts and Carry it as three views, not one scroll), the loading dock opens On the way (with the telegraph log and today's deliveries). Other rooms open as popup sheets. A thin strip under the building carries the latest telegraph line. The bottom bar shrinks to Office · Network (Board, Timetable, Almanac) · Passport.
+- **Rooms show live state and take one-tap actions (3b):** porters busy, crates on the dock, a lamp in the telegraph room, a client waiting in the parlour; buy the next level or claim a charter from the room's sheet. Still no artificial package moves.
+- **One building per city (proposed, pending the owner's reaction to the wireframe):** each city's own rooms (porters, depot, wagons, hoist, cold room, leased line) in that city's building, in that city's architecture from its pack; company-wide rooms (counting house, trophy case, telegraph) at headquarters in the home city; a second city starts again as a rented room. Code: a room registry (floor, gate, scope city/company, drawing, panel, attention check); a plain list view generated from it.
+- **Wireframe:** claude.ai artifact "Stand Clear headquarters wireframe" (six phone screens, clickable).
+
 ## Principles (owner)
 
 - **The live trains are the game.** No artificial moves for packages. A floor either shows something that exists, or adds a choice that still plays out on real trains.
