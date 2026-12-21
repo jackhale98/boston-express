@@ -1,12 +1,20 @@
 <script lang="ts">
 	// When the game turns an action down ("The depot is full", "Not enough cash"), the reason pops up just above
-	// the tabs, where the player's thumb is, not at the top of a page they may have scrolled away from.
+	// the tabs, where the player's thumb is, not at the top of a page they may have scrolled away from. With a sheet
+	// open as a modal dialog the page's copy would be hidden behind it, so the sheet shows its own (`inSheet`).
+	import { untrack } from 'svelte';
 	import { game } from '../store.svelte';
+	import { modal } from './modal.svelte.ts';
 
+	let { inSheet = false }: { inSheet?: boolean } = $props();
+	/** Only refusals from now on: a sheet opening doesn't bring back an old one. */
+	const since = Date.now();
 	let text = $state('');
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
-		if (!game.refusedAt) return;
+		if (!game.refusedAt || game.refusedAt < since) return;
+		// Turned down while a sheet was open: that sheet showed it (read once, so closing the sheet doesn't bring it here).
+		if (!inSheet && untrack(() => modal.open)) return;
 		text = game.message;
 		clearTimeout(timer);
 		timer = setTimeout(() => (text = ''), 7000);
@@ -14,7 +22,7 @@
 	});
 </script>
 
-{#if text}
+{#if text && (inSheet || !modal.open)}
 	<div class="refusal" role="alert">
 		<span>{text}</span>
 		<button class="btn small" onclick={() => (text = '')} aria-label="Dismiss">OK</button>
