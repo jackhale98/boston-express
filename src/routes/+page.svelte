@@ -281,10 +281,17 @@
 	});
 	function planFor(c: Contract) {
 		open = c.id;
-		opts = game.options(c);
+		const planned = game.gaugedOptions(c);
+		opts = planned.options;
 		why = opts.length ? null : game.noRoute(c);
 		allowed = opts.length ? game.allowance(c) : null;
 		choice = 0;
+		// The gauge each way was shortlisted by is the one its card shows this minute: kept, not played out again.
+		planned.options.forEach((o, i) => {
+			const g = planned.gauges[i];
+			const spare = windowOn(c, o) + (allowed?.minutes ?? 0) - o.minutes;
+			if (g && g.spare === spare && Math.floor(planned.at / 60_000) === Math.floor(serverNow() / 60_000)) keepMiss(o, c, spare, g.miss);
+		});
 	}
 	/** The office's own tabs swap with the same short fade as pages, keeping the section in view. */
 	function switchTab(t: Tab) {
@@ -505,16 +512,18 @@
 	}
 	/** The chance in words, for a way on a job's card (worked out once per way and window). */
 	const misses = new Map<string, ReturnType<typeof chanceWords> & { pct: number }>();
+	const missKey = (o: Way, c: Contract, spare: number) =>
+		`${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}`;
+	function keepMiss(o: Way, c: Contract, spare: number, p: number) {
+		if (misses.size > 200) misses.clear();
+		misses.set(missKey(o, c, spare), { ...chanceWords(p), pct: Math.round(p * 100) });
+	}
 	function missOf(o: Way, c: Contract) {
 		const spare = windowOn(c, o) + (allowed?.minutes ?? 0) - o.minutes;
-		const k = `${c.id}|${o.service}|${o.legs.map((l) => `${l.routeId}:${l.from}>${l.to}`).join('|')}|${Math.round(spare)}|${Math.floor(now / 60_000)}`;
-		let w = misses.get(k);
-		if (!w) {
-			if (misses.size > 200) misses.clear();
-			const p = chanceOf(o, spare, c);
-			misses.set(k, (w = { ...chanceWords(p), pct: Math.round(p * 100) }));
-		}
-		return w;
+		const w = misses.get(missKey(o, c, spare));
+		if (w) return w;
+		keepMiss(o, c, spare, chanceOf(o, spare, c));
+		return misses.get(missKey(o, c, spare))!;
 	}
 	/**
 	 * Second balance: when this way would get in if taken now, from the gauge's own play-outs (the middle 60% of

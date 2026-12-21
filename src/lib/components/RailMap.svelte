@@ -1,6 +1,11 @@
 <script module lang="ts">
 	// The two-finger note shows a few times a visit, across every map, then trusts the player has it.
 	let hintsLeft = 3;
+	// What every map of a city draws the same (its projection is fixed per city): each line's path, the water and
+	// the old survey's index, worked out or fetched once, not each time a map opens (a job's sheet has one).
+	const shapePaths = new Map<string, WeakMap<object, string>>();
+	const waterOf = new Map<string, Promise<string[]>>();
+	const oldIndexOf = new Map<string, Promise<unknown>>();
 </script>
 
 <script lang="ts">
@@ -71,6 +76,13 @@
 	const MAX_W = 2000;
 	const px = (lon: number) => (lon - LON0) * COS * K;
 	const py = (lat: number) => (LAT0 - lat) * K;
+	const paths = shapePaths.get(here) ?? shapePaths.set(here, new WeakMap()).get(here)!;
+	/** A line's shape as an SVG path, drawn once per city. */
+	function shapePath(pts: [number, number][]): string {
+		let d = paths.get(pts);
+		if (d === undefined) paths.set(pts, (d = 'M' + pts.map(([lon, lat]) => `${px(lon).toFixed(2)} ${py(lat).toFixed(2)}`).join('L')));
+		return d;
+	}
 
 	let svg: SVGSVGElement;
 	let width = $state(400);
@@ -108,7 +120,7 @@
 				commuter: r.mode === 'commuter',
 				silver: isSilver(r),
 				mode: r.mode,
-				d: 'M' + pts.map(([lon, lat]) => `${px(lon).toFixed(2)} ${py(lat).toFixed(2)}`).join('L')
+				d: shapePath(pts)
 			}))
 		)
 	);
@@ -176,17 +188,25 @@
 	// Water and shoreline, built nightly from OpenStreetMap; the map works without it.
 	let water = $state<string[]>([]);
 	onMount(async () => {
-		try {
-			// The harbour and rivers, and the old survey below, are drawn for Boston so far.
-			if (here !== 'boston') return;
-			const res = await fetch(new URL('data/water.json', document.baseURI));
-			if (res.ok) {
-				const polys: [number, number][][] = await res.json();
-				water = polys.map((p) => 'M' + p.map(([lon, lat]) => `${px(lon).toFixed(1)} ${py(lat).toFixed(1)}`).join('L') + 'Z');
-			}
-		} catch {
-			/* no water layer yet */
+		// The harbour and rivers, and the old survey below, are drawn for Boston so far.
+		if (here !== 'boston') return;
+		let polys = waterOf.get(here);
+		if (!polys) {
+			polys = (async () => {
+				try {
+					const res = await fetch(new URL('data/water.json', document.baseURI));
+					if (!res.ok) return [];
+					const polys: [number, number][][] = await res.json();
+					return polys.map((p) => 'M' + p.map(([lon, lat]) => `${px(lon).toFixed(1)} ${py(lat).toFixed(1)}`).join('L') + 'Z');
+				} catch {
+					return []; // no water layer yet
+				}
+			})();
+			waterOf.set(here, polys);
+			// Not there yet (offline, say): asked again by the next map.
+			polys.then((w) => w.length || waterOf.delete(here));
 		}
+		water = await polys;
 	});
 
 	// The USGS survey sheets of the 1890s and 1900s under the lines, built by the old-map job; optional too.
@@ -206,13 +226,21 @@
 		} catch {
 			/* storage blocked */
 		}
-		try {
-			if (!oldDir) return;
-			const res = await fetch(new URL(`${oldDir}/index.json`, document.baseURI));
-			if (res.ok) old = await res.json();
-		} catch {
-			/* no old map yet */
+		if (!oldDir) return;
+		let index = oldIndexOf.get(oldDir);
+		if (!index) {
+			index = (async () => {
+				try {
+					const res = await fetch(new URL(`${oldDir}/index.json`, document.baseURI));
+					return res.ok ? await res.json() : null;
+				} catch {
+					return null; // no old map yet
+				}
+			})();
+			oldIndexOf.set(oldDir, index);
+			index.then((x) => x || oldIndexOf.delete(oldDir));
 		}
+		old = (await index) as typeof old;
 	});
 	function toggleOld() {
 		oldOn = !oldOn;

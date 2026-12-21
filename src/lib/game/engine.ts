@@ -15,7 +15,7 @@ export { progressOf, foldLedger, totalsOf, LEDGER_KEEP_DAYS, linesFor, milestone
 export { GameError, settle } from './engine/reducer.ts';
 export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';
 export type { Authority } from './engine/verify.ts';
-export { routeOptionsFor, optionsForContract, missChanceOf, gaugeOptions, tripsOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
+export { routeOptionsFor, optionsForContract, gaugedOptions, missChanceOf, gaugeOptions, tripsOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';
 export { storyLines, storyLegs, beatClock, STORY_CAP, type Beat, type StoryCode, type StoryLine, type StoryTone } from './engine/story.ts';
 export type { Track, Projection, LotWhere } from './engine/track.ts';

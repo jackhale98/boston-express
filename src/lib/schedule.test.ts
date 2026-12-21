@@ -151,3 +151,86 @@ describe('the real timetable', () => {
 		expect(runMinutes('Bus', stop, 'place-b')).toBeNull(); // by its own id it is no longer a station
 	});
 });
+
+// The lookups are remembered (by minute, by calendar day, by timetable) so a trip can be played out thousands of times
+// a card: the answers must be exactly what working them out afresh gives, in any order, and new as soon as the
+// timetables change.
+describe('the remembered lookups', () => {
+	// Every 37 minutes and some seconds across a week that has real dates, a Friday night and a Sunday.
+	const moments = Array.from({ length: 300 }, (_, k) => at('2026-12-12T00:00:00-05:00') + k * (37 * 60_000 + 13_457));
+	const ask = (t: number) => ({
+		band: bandAt(t),
+		red: running('Red', 'place-a', 'place-c', t),
+		span: serviceSpan('Red', 'place-a', 'place-b', t),
+		redEvery: headway('Red', 'place-a', 'place-b', bandAt(t), t),
+		redBand: headway('Red', 'place-a', 'place-b', bandAt(t)),
+		bus: headway('77', 's1', 's2', bandAt(t), t),
+		busRuns: running('77', 's1', 's2', t),
+		cr: nextTrain('CR-Test', 'place-x', 'place-y', t),
+		crRuns: running('CR-Test', 'place-x', 'place-y', t)
+	});
+
+	it('answer as if worked out afresh, whatever was asked before', () => {
+		// Afresh: the timetable loaded again before each question, which forgets everything remembered.
+		const fresh = moments.map((t) => {
+			clearSchedules();
+			useSchedule(built);
+			return ask(t);
+		});
+		clearSchedules();
+		useSchedule(built);
+		expect(moments.map(ask)).toEqual(fresh);
+		// Backwards, and again with everything remembered, and a second into the same minutes.
+		expect([...moments].reverse().map(ask).reverse()).toEqual(fresh);
+		expect(moments.map(ask)).toEqual(fresh);
+		clearSchedules();
+		useSchedule(built);
+		const later = moments.map((t) => t + 1000);
+		const afresh = later.map((t) => {
+			clearSchedules();
+			useSchedule(built);
+			return ask(t);
+		});
+		clearSchedules();
+		useSchedule(built);
+		moments.forEach(ask);
+		expect(later.map(ask)).toEqual(afresh);
+	});
+
+	it('read the trains of a stopping order in the order listed, as ever', () => {
+		// Listed in order, the next is found by halving; a list out of order is read from the start, as before.
+		const railroad = (x: number[]) =>
+			({ ...built, on: undefined, r: { Rail: { pace: [], d: { '0': { c: [{ s: ['p', 'q'], t: [0, 1200], x: [x, [], []] }], h: {}, e: {} } } } } }) as Schedule;
+		const wed = (hhmm: string) => at(`2026-12-16T${hhmm}:00-05:00`);
+		useSchedule(railroad([470, 530, 600]));
+		expect(nextTrain('Rail', 'p', 'q', wed('07:40'))!.dep).toBe(wed('07:50'));
+		expect(nextTrain('Rail', 'p', 'q', wed('08:51'))!.dep).toBe(wed('10:00'));
+		expect(nextTrain('Rail', 'p', 'q', wed('07:50'))!.dep).toBe(wed('07:50'));
+		useSchedule(railroad([530, 470, 600]));
+		expect(nextTrain('Rail', 'p', 'q', wed('07:40'))!.dep).toBe(wed('08:50'));
+	});
+
+	it('are forgotten when a new timetable comes in', () => {
+		useSchedule(built);
+		const noon = at('2026-12-16T12:00:00-05:00');
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY)).toBe(6);
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY, noon)).toBe(6);
+		expect(running('Red', 'place-a', 'place-c', at('2026-12-16T01:30:00-05:00'))?.open).toBe(false);
+		// The same lines, every 9 minutes, all night, no real dates.
+		const red = built.r.Red.d['0'];
+		const next = {
+			...built,
+			on: undefined,
+			r: { ...built.r, Red: { ...built.r.Red, d: { ...built.r.Red.d, '0': { ...red, h: { ...red.h, 'place-a': red.h['place-a'].map(() => 9) }, e: { ...red.e, 'place-a': [0, 1440, 0, 1440, 0, 1440] } } } } }
+		} as Schedule;
+		useSchedule(next);
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY)).toBe(9);
+		expect(headway('Red', 'place-a', 'place-b', MIDDAY, noon)).toBe(9);
+		expect(running('Red', 'place-a', 'place-c', at('2026-12-16T01:30:00-05:00'))?.open).toBe(true);
+		// And the holidays with it: Christmas is a Saturday's timetable only once a schedule says so.
+		clearSchedules();
+		expect(BANDS[bandAt(at('2026-12-25T12:00:00-05:00'))].id).toBe('weekday midday');
+		useSchedule(built);
+		expect(BANDS[bandAt(at('2026-12-25T12:00:00-05:00'))].id).toBe('saturday');
+	});
+});

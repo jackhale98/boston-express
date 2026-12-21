@@ -44,7 +44,11 @@ async function sitePrint(cityId: string): Promise<DataPrint | null> {
 const samePrint = (a?: DataPrint | null, b?: DataPrint | null) => !!a && !!b && a.network === b.network && a.schedule === b.schedule;
 
 class NetworkStore {
-	net = $state<Kept | null>(null);
+	/**
+	 * Replaced whole, never changed in place: held raw, not as deep state, so the planner and the maps read plain
+	 * objects (a proxy on every station, pattern and shape read made planning several times slower on a phone).
+	 */
+	net = $state.raw<Kept | null>(null);
 	error = $state('');
 	loading = $state(false);
 	/** The city whose network is loading or loaded. */

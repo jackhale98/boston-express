@@ -125,32 +125,75 @@ export function useSchedule(s: Schedule | undefined | null, toStation?: Record<s
 		table.set(id, s.on ? { ...r, on: s.on } : r);
 		routeZones.set(id, zoneOfCity(s.city));
 	}
-	departures.clear();
 	for (const [date, kind] of Object.entries(s.days ?? {})) holidays.set(date, kind);
+	forgetLookups();
+}
+let epoch = 0;
+/** Bumped whenever the timetables (or holidays) change, for lookups remembered elsewhere (routing.ts). */
+export const scheduleEpoch = () => epoch;
+/**
+ * Everything looked up from the timetables is remembered, since a card plays each trip out hundreds of times; all of
+ * it is forgotten whenever a timetable (or the holidays) is loaded, even the same one again.
+ */
+function forgetLookups() {
+	epoch++;
+	departures.clear();
 	clockMemo.clear();
+	bandMemo.clear();
+	dayMemo.clear();
+	spanMemo.clear();
+	callsMemo.clear();
+	ordered = new WeakMap();
+	onSets = new WeakMap();
+	medians = new WeakMap();
+	chains = new WeakMap();
+	chainDepartures = new WeakMap();
+	chainSpans = new WeakMap();
+	bandHeadways = new WeakMap();
+	clockRoutes = new WeakMap();
 }
 /** For tests: forget every schedule. */
 export function clearSchedules() {
 	table.clear();
 	routeZones.clear();
-	departures.clear();
-	clockMemo.clear();
 	holidays.clear();
+	forgetLookups();
 }
 export const routeSchedule = (routeId: string) => table.get(routeId);
 
+/**
+ * Lookups the same for every moment of a minute in a zone, remembered by zone and minute (forgotten past a few
+ * thousand minutes, or when the timetables change).
+ */
+class MinuteMemo<T> {
+	private zones = new Map<string, Map<number, T>>();
+	get(zone: string, minute: number): T | undefined {
+		return this.zones.get(zone)?.get(minute);
+	}
+	set(zone: string, minute: number, x: T) {
+		let m = this.zones.get(zone);
+		if (!m) this.zones.set(zone, (m = new Map()));
+		if (m.size > 4000) m.clear();
+		m.set(minute, x);
+	}
+	clear() {
+		this.zones.clear();
+	}
+}
+
 /** The service day and hour of a moment in a zone's local time: before 4 am still counts as the night before. */
-// The clock is asked the same minute thousands of times while routes are searched: remember the last few.
-const clockMemo = new Map<string, { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string }>();
+// The clock is asked the same minute thousands of times while routes are searched and trips played out.
+const clockMemo = new MinuteMemo<{ day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string }>();
 function serviceClock(now: number, zone = DEFAULT_ZONE): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	const minute = Math.floor(now / 60_000);
-	const key = `${zone}|${minute}`;
-	const hit = clockMemo.get(key);
-	if (hit) return { ...hit, hour: hit.hour + (now - minute * 60_000) / 3600_000 };
-	const c = serviceClockOf(minute * 60_000, zone);
-	if (clockMemo.size > 64) clockMemo.clear();
-	clockMemo.set(key, c);
+	const c = clockAt(minute, zone);
 	return { ...c, hour: c.hour + (now - minute * 60_000) / 3600_000 };
+}
+/** The service clock at the start of a minute (shared: not to be changed). */
+function clockAt(minute: number, zone: string): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
+	let c = clockMemo.get(zone, minute);
+	if (!c) clockMemo.set(zone, minute, (c = serviceClockOf(minute * 60_000, zone)));
+	return c;
 }
 function serviceClockOf(now: number, zone: string): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	let hour = localHour(now, zone);
@@ -164,7 +207,23 @@ function serviceClockOf(now: number, zone: string): { day: (typeof SCHEDULE_DAYS
 // ---------- real dates, train by train ----------
 
 /** Is this route's every train listed for a service date? Then that day goes by them alone. */
-const covers = (r: RouteSchedule | undefined, date: string) => !!r?.on?.includes(date);
+let onSets = new WeakMap<string[], Set<string>>();
+function covers(r: RouteSchedule | undefined, date: string): boolean {
+	const on = r?.on;
+	if (!on) return false;
+	let set = onSets.get(on);
+	if (!set) onSets.set(on, (set = new Set(on)));
+	return set.has(date);
+}
+/** departuresOn, for the stopping order that serves the two stations (which stands for them): remembered by it. */
+let chainDepartures = new WeakMap<Chain, Map<string, number[]>>();
+function departuresBy(hit: Chain, routeId: string, from: string, to: string, date: string): number[] {
+	let m = chainDepartures.get(hit);
+	if (!m) chainDepartures.set(hit, (m = new Map()));
+	let deps = m.get(date);
+	if (!deps) m.set(date, (deps = departuresOn(routeId, from, to, date)));
+	return deps;
+}
 /** Departures (minutes after the service day's midnight, in order) from one station toward another on a real date. */
 const departures = new Map<string, number[]>();
 function departuresOn(routeId: string, from: string, to: string, date: string): number[] {
@@ -189,23 +248,53 @@ function departuresOn(routeId: string, from: string, to: string, date: string): 
  * between those leaving from half an hour before to an hour and a half after; 0 when none is left that day;
  * null when the day isn't listed train by train.
  */
-function realHeadway(routeId: string, from: string, to: string, at: number): number | null {
+function realHeadway(routeId: string, from: string, to: string, at: number, hit?: Chain): number | null {
 	const r = table.get(routeId);
-	const { date, hour } = serviceClock(at, zoneOf(routeId));
+	const minute = Math.floor(at / 60_000);
+	const clock = clockAt(minute, zoneOf(routeId));
+	const { date } = clock;
 	if (!covers(r, date)) return null;
-	const deps = departuresOn(routeId, from, to, date);
-	const m = hour * 60;
-	const next = deps.find((x) => x >= m);
-	if (next === undefined) return 0;
-	const near = deps.filter((x) => x >= m - 30 && x <= m + 90);
-	if (near.length >= 2) {
-		const gaps = near.slice(1).map((x, k) => x - near[k]).sort((a, b) => a - b);
-		const g = gaps[Math.floor((gaps.length - 1) / 2)];
+	const deps = hit ? departuresBy(hit, routeId, from, to, date) : departuresOn(routeId, from, to, date);
+	const m = (clock.hour + (at - minute * 60_000) / 3600_000) * 60;
+	// The departures are in order: the next, and those in the window, found by halving.
+	const k = firstFrom(deps, (x) => x >= m);
+	if (k === deps.length) return 0;
+	const next = deps[k];
+	const lo = firstFrom(deps, (x) => x >= m - 30);
+	const hi = firstFrom(deps, (x) => x > m + 90);
+	if (hi - lo >= 2) {
+		const g = medianGap(deps, lo, hi);
 		// The gap the cargo actually waits through, if the next train is further off than the usual.
 		return Math.max(g, (next - m) / 0.6);
 	}
 	// A lone train in the window (late at night, a sparse line): the wait is until it.
 	return Math.max(1, (next - m) / 0.6);
+}
+/** The first index of an ordered list from which a test holds (it holds for every later one too); the length if none. */
+function firstFrom(xs: number[], ok: (x: number) => boolean): number {
+	let a = 0;
+	let b = xs.length;
+	while (a < b) {
+		const mid = (a + b) >> 1;
+		if (ok(xs[mid])) b = mid;
+		else a = mid + 1;
+	}
+	return a;
+}
+/** The usual (median, the lower of two) gap between departures lo to hi (exclusive), remembered per list. */
+let medians = new WeakMap<number[], Map<number, number>>();
+function medianGap(deps: number[], lo: number, hi: number): number {
+	let m = medians.get(deps);
+	if (!m) medians.set(deps, (m = new Map()));
+	const key = lo * 65_536 + hi;
+	let g = m.get(key);
+	if (g === undefined) {
+		const gaps: number[] = [];
+		for (let i = lo + 1; i < hi; i++) gaps.push(deps[i] - deps[i - 1]);
+		gaps.sort((a, b) => a - b);
+		m.set(key, (g = gaps[Math.floor((gaps.length - 1) / 2)]));
+	}
+	return g;
 }
 
 const parts = new Map<string, Intl.DateTimeFormat>();
@@ -239,15 +328,37 @@ function localDate(at: number, zone: string): { date: string; wd: number } {
 	return { date: d.toISOString().slice(0, 10), wd: d.getUTCDay() };
 }
 
-/** Which band a moment falls in, by a zone's local time (Boston's when none is named). */
+/**
+ * Which band a moment falls in, by a zone's local time (Boston's when none is named). Bands begin and end on whole
+ * minutes, so a minute's band is its first moment's: remembered per minute.
+ */
+const bandMemo = new MinuteMemo<number>();
 export function bandAt(now: number, zone = DEFAULT_ZONE): number {
-	const { day, hour } = serviceClock(now, zone);
-	const i = BANDS.findIndex((b) => b.day === day && hour >= b.from && hour < b.to);
-	return i >= 0 ? i : MIDDAY;
+	const minute = Math.floor(now / 60_000);
+	let i = bandMemo.get(zone, minute);
+	if (i === undefined) {
+		const { day, hour } = serviceClock(now, zone);
+		i = BANDS.findIndex((b) => b.day === day && hour >= b.from && hour < b.to);
+		if (i < 0) i = MIDDAY;
+		bandMemo.set(zone, minute, i);
+	}
+	return i;
 }
 
-/** The direction and stopping order in which a route runs from one station to another, if it does. */
-function chainFor(r: RouteSchedule, from: string, to: string, only?: string) {
+/** The direction and stopping order in which a route runs from one station to another, if it does (remembered). */
+type Chain = { dir: string; d: RouteSchedule['d'][string]; c: RouteSchedule['d'][string]['c'][number]; i: number; j: number };
+let chains = new WeakMap<RouteSchedule, Map<string, Map<string, Chain | null>>>();
+function chainFor(r: RouteSchedule, from: string, to: string, only?: string): Chain | null {
+	let m = chains.get(r);
+	if (!m) chains.set(r, (m = new Map()));
+	const a = only === undefined ? from : `${from}|${only}`;
+	let tos = m.get(a);
+	if (!tos) m.set(a, (tos = new Map()));
+	let hit = tos.get(to);
+	if (hit === undefined) tos.set(to, (hit = findChain(r, from, to, only)));
+	return hit;
+}
+function findChain(r: RouteSchedule, from: string, to: string, only?: string): Chain | null {
 	for (const [dir, d] of Object.entries(r.d)) {
 		if (only !== undefined && dir !== only) continue;
 		for (const c of d.c) {
@@ -280,13 +391,36 @@ export function measured(routeId: string, band = MIDDAY): number {
  * unknown. Given the moment (`at`) and a real date listed train by train, that day's own trains say.
  */
 export function headway(routeId: string, from: string, to: string, band: number, at?: number): number | null {
+	// A trip played out asks the same twice running for each leg (its wait, then its spacing): the last few are kept.
+	for (const h of lastHeadways) if (h.routeId === routeId && h.at === at && h.band === band && h.from === from && h.to === to && h.epoch === epoch) return h.h;
+	const h = headwayOf(routeId, from, to, band, at);
+	lastHeadways[nextHeadway] = { routeId, from, to, band, at, epoch, h };
+	nextHeadway = (nextHeadway + 1) % 4;
+	return h;
+}
+const lastHeadways: { routeId: string; from: string; to: string; band: number; at?: number; epoch: number; h: number | null }[] = [];
+let nextHeadway = 0;
+function headwayOf(routeId: string, from: string, to: string, band: number, at?: number): number | null {
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	if (!hit) return null;
 	if (at !== undefined) {
-		const real = realHeadway(routeId, from, to, at);
+		const real = realHeadway(routeId, from, to, at, hit);
 		if (real !== null) return real;
 	}
+	return bandHeadway(r!, hit, from, to, band);
+}
+/** headway() by the kinds of day: the same for every moment in a band, so remembered. */
+let bandHeadways = new WeakMap<RouteSchedule, Map<string, number | null>>();
+function bandHeadway(r: RouteSchedule, hit: Chain, from: string, to: string, band: number): number | null {
+	let m = bandHeadways.get(r);
+	if (!m) bandHeadways.set(r, (m = new Map()));
+	const key = `${from}|${to}|${band}`;
+	let h = m.get(key);
+	if (h === undefined) m.set(key, (h = bandHeadwayOf(hit, from, to, band)));
+	return h;
+}
+function bandHeadwayOf(hit: Chain, from: string, to: string, band: number): number | null {
 	const h = hit.d.h[from]?.[band];
 	if (h === undefined || h === null) return null;
 	if (!h) return 0;
@@ -305,8 +439,19 @@ export function headway(routeId: string, from: string, to: string, band: number,
 	return all && going ? h * (all / going) : h;
 }
 
-/** Local midnight of the calendar day a moment falls on, and that day's kind. */
-function calendarDay(at: number, zone: string): { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean; date: string } {
+/**
+ * Local midnight of the calendar day a moment falls on, and that day's kind. The same for every moment of a minute
+ * (zones change their clocks on the quarter hour): remembered per minute.
+ */
+type CalendarDay = { midnight: number; day: (typeof SCHEDULE_DAYS)[number]; friday: boolean; date: string };
+const dayMemo = new MinuteMemo<CalendarDay>();
+function calendarDay(at: number, zone: string): CalendarDay {
+	const minute = Math.floor(at / 60_000);
+	let d = dayMemo.get(zone, minute);
+	if (!d) dayMemo.set(zone, minute, (d = calendarDayOf(at, zone)));
+	return d;
+}
+function calendarDayOf(at: number, zone: string): CalendarDay {
 	const midnight = at - Math.round(localHour(at, zone) * 3600) * 1000 - (at % 1000);
 	const { date, wd } = localDate(at, zone);
 	const day = kindOf(date, wd);
@@ -316,15 +461,47 @@ function calendarDay(at: number, zone: string): { midnight: number; day: (typeof
 /**
  * When a route leaves a station toward another, as spans of real time: each calendar day's first to last
  * departure around a moment (a day's last may run past midnight; a day's first may be in its small hours).
+ * The same for every moment of a calendar day, so remembered per route, stations and day (callers only read them).
  */
-function spansAround(routeId: string, from: string, to: string, at: number): { first: number; last: number }[] {
+type Span = { first: number; last: number };
+const spanMemo = new Map<string | number, { spans: readonly Span[]; merged: readonly Span[] }>();
+let chainSpans = new WeakMap<Chain, Map<string | number, { spans: readonly Span[]; merged: readonly Span[] }>>();
+function spansAround(routeId: string, from: string, to: string, at: number): readonly Span[] {
+	return spanDay(routeId, from, to, at).spans;
+}
+function spanDay(routeId: string, from: string, to: string, at: number, chain?: Chain): { spans: readonly Span[]; merged: readonly Span[] } {
+	const zone = zoneOf(routeId);
+	const { midnight } = calendarDay(at, zone);
+	// Keyed by the stopping order serving the two stations, where the caller has it (it stands for route and stations).
+	let memo: Map<string | number, { spans: readonly Span[]; merged: readonly Span[] }> = spanMemo;
+	let key: string | number = `${routeId}|${from}|${to}|${midnight}`;
+	if (chain) {
+		let m = chainSpans.get(chain);
+		if (!m) chainSpans.set(chain, (m = new Map()));
+		memo = m;
+		key = midnight;
+	}
+	let hit = memo.get(key);
+	if (!hit) {
+		const spans = spansOn(routeId, from, to, midnight, zone);
+		// Days whose service runs into the next (all night, or a gap of under an hour) count as one stretch.
+		const merged: Span[] = [];
+		for (const s of spans) {
+			const prev = merged.at(-1);
+			if (prev && s.first <= prev.last + 60 * 60_000) prev.last = Math.max(prev.last, s.last);
+			else merged.push({ ...s });
+		}
+		if (memo.size > 4000) memo.clear();
+		memo.set(key, (hit = { spans, merged }));
+	}
+	return hit;
+}
+function spansOn(routeId: string, from: string, to: string, midnight: number, zone: string): { first: number; last: number }[] {
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	const e = hit?.d.e[from];
 	if (!e && !r?.on) return [];
 	const out: { first: number; last: number }[] = [];
-	const zone = zoneOf(routeId);
-	const { midnight } = calendarDay(at, zone);
 	for (let k = -1; k <= 3; k++) {
 		const d = calendarDay(midnight + (24 * k + 12) * 3600_000, zone);
 		// A real date listed train by train: its own first and last trains, or none at all.
@@ -358,6 +535,14 @@ function serviceDay(now: number, zone: string): { day: (typeof SCHEDULE_DAYS)[nu
 	return { day, midnight: now - hour * 3600_000, date };
 }
 
+/** Does a route run to the clock (its stopping orders list each train)? Remembered. */
+let clockRoutes = new WeakMap<RouteSchedule, boolean>();
+function runsToClock(r: RouteSchedule): boolean {
+	let x = clockRoutes.get(r);
+	if (x === undefined) clockRoutes.set(r, (x = Object.values(r.d).some((d) => d.c.some((c) => c.x))));
+	return x;
+}
+
 /**
  * The next scheduled train of a route that runs to the clock (Commuter Rail, boats) from a station toward
  * another, leaving at or after a moment: when it leaves and when it gets in. Looks into the next service
@@ -368,31 +553,54 @@ export function nextTrain(routeId: string, from: string, to: string, at: number)
 	if (!r) return null;
 	// Only railroads and boats run to the clock (their stopping orders list each train); the rest come every
 	// few minutes, and a wait for them is from how often they come.
-	if (!Object.values(r.d).some((d) => d.c.some((c) => c.x))) return null;
+	if (!runsToClock(r)) return null;
 	const zone = zoneOf(routeId);
 	const today = serviceDay(at, zone);
 	const days = [today, serviceDay(today.midnight + 36 * 3600_000, zone)];
 	let best: { dep: number; arr: number } | null = null;
-	for (const d of Object.values(r.d)) {
-		for (const c of d.c) {
-			const i = c.s.indexOf(from);
-			if (i < 0) continue;
-			const j = c.s.indexOf(to, i + 1);
-			if (j < 0) continue;
-			for (const sd of days) {
-				// That day's own trains where it's listed train by train; otherwise its kind of day's.
-				const starts = covers(r, sd.date) ? (c.y?.[sd.date] ?? []) : (c.x?.[SCHEDULE_DAYS.indexOf(sd.day)] ?? []);
-				for (const start of starts) {
-					const dep = sd.midnight + start * 60_000 + c.t[i] * 1000;
-					if (dep < at) continue;
-					if (!best || dep < best.dep) best = { dep, arr: sd.midnight + start * 60_000 + c.t[j] * 1000 };
-					break; // starts are in order: the first that hasn't gone is this pattern's next
-				}
-				if (best && best.dep < sd.midnight + 30 * 3600_000) break;
+	for (const { c, i, j } of stoppingOrders(r, routeId, from, to)) {
+		for (const sd of days) {
+			// That day's own trains where it's listed train by train; otherwise its kind of day's.
+			const starts = covers(r, sd.date) ? (c.y?.[sd.date] ?? []) : (c.x?.[SCHEDULE_DAYS.indexOf(sd.day)] ?? []);
+			// The first that hasn't gone is this pattern's next: found by halving where the starts are in order, as they are listed.
+			const k = inOrder(starts) ? firstFrom(starts, (start) => sd.midnight + start * 60_000 + c.t[i] * 1000 >= at) : starts.findIndex((start) => sd.midnight + start * 60_000 + c.t[i] * 1000 >= at);
+			if (k >= 0 && k < starts.length) {
+				const dep = sd.midnight + starts[k] * 60_000 + c.t[i] * 1000;
+				if (!best || dep < best.dep) best = { dep, arr: sd.midnight + starts[k] * 60_000 + c.t[j] * 1000 };
 			}
+			if (best && best.dep < sd.midnight + 30 * 3600_000) break;
 		}
 	}
 	return best;
+}
+/** The stopping orders that run from one station on to another, with where each calls at them: remembered. */
+type Calls = { c: RouteSchedule['d'][string]['c'][number]; i: number; j: number }[];
+const callsMemo = new Map<string, Calls>();
+function stoppingOrders(r: RouteSchedule, routeId: string, from: string, to: string): Calls {
+	const key = `${routeId}|${from}|${to}`;
+	let out = callsMemo.get(key);
+	if (!out) {
+		out = [];
+		for (const d of Object.values(r.d))
+			for (const c of d.c) {
+				const i = c.s.indexOf(from);
+				if (i < 0) continue;
+				const j = c.s.indexOf(to, i + 1);
+				if (j >= 0) out.push({ c, i, j });
+			}
+		callsMemo.set(key, out);
+	}
+	return out;
+}
+/** Is a list of numbers in order (each no smaller than the one before)? Remembered per list. */
+let ordered = new WeakMap<number[], boolean>();
+function inOrder(xs: number[]): boolean {
+	let ok = ordered.get(xs);
+	if (ok === undefined) {
+		ok = xs.every((x, k) => k === 0 || x >= xs[k - 1]);
+		ordered.set(xs, ok);
+	}
+	return ok;
 }
 
 /**
@@ -403,15 +611,8 @@ export function running(routeId: string, from: string, to: string, at: number): 
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	if (!hit || (!hit.d.e[from] && !r?.on)) return null; // no first and last trains listed here
-	const spans = spansAround(routeId, from, to, at);
+	const { spans, merged } = spanDay(routeId, from, to, at, hit);
 	if (!spans.length) return { open: false, resumes: at + 24 * 3600_000 }; // nothing for days: as good as closed
-	// Days whose service runs into the next (all night, or a gap of under an hour) count as one stretch.
-	const merged: { first: number; last: number }[] = [];
-	for (const s of spans) {
-		const prev = merged.at(-1);
-		if (prev && s.first <= prev.last + 60 * 60_000) prev.last = Math.max(prev.last, s.last);
-		else merged.push({ ...s });
-	}
 	const now = merged.find((s) => at >= s.first && at <= s.last);
 	if (now) return { open: true, last: now.last };
 	const next = merged.find((s) => s.first > at);
