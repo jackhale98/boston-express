@@ -157,7 +157,7 @@ export const ROOMS: Room[] = [
 		opens: { always: true },
 		summary: (s, city, live) => {
 			const t = tierIn(s, city);
-			return [t < 0 ? 'No charter here' : city.ladder[t].name, `$${live.week.toLocaleString('en-US')} this week`];
+			return [t < 0 ? 'No charter' : city.ladder[t].name, `$${live.week.toLocaleString('en-US')} this week`];
 		},
 		attention: () => null
 	},

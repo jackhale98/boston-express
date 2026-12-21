@@ -355,6 +355,30 @@
 		return missChanceOf(s && atCity(s, city), serverNow(), o, spare, live.alerts, c?.crates, city.timezone);
 	}
 	const seasons = $derived(game.day ? seasonsOn(city.id, game.day) : []);
+	// A season as its terms, not a sentence: "parcels and fragile goods +25% · 3 extra jobs a day".
+	const KIND_WORDS: Record<CargoKind, string> = {
+		parcels: 'parcels',
+		newspapers: 'newspapers',
+		programmes: 'programmes',
+		fragile: 'fragile goods',
+		heavy: 'heavy goods',
+		bulk: 'bulk',
+		perishables: 'perishables',
+		vip: 'VIP express',
+		multidrop: 'two-stop jobs',
+		mainline: 'mainline freight',
+		street: 'street routes',
+		harbor: 'harbor freight',
+		mail: 'mail'
+	};
+	function seasonTerms(se: (typeof seasons)[number]): string[] {
+		const byMul = new Map<number, string[]>();
+		for (const [k, m] of Object.entries(se.pay ?? {}) as [CargoKind, number][]) byMul.set(m, [...(byMul.get(m) ?? []), KIND_WORDS[k] ?? k]);
+		const and = (w: string[]) => (w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`);
+		const terms = [...byMul].sort((a, b) => b[0] - a[0]).map(([m, w]) => `${and(w)} +${Math.round((m - 1) * 100)}%`);
+		if (se.jobs) terms.push(`${se.jobs.count} extra jobs a day`);
+		return terms;
+	}
 	// Long contracts: the ones held here, this week's on offer, and the loads ready to take.
 	const heldHere = $derived((s?.bookings ?? []).filter((b) => b.offer.city === city.id));
 	const bookingRoom = $derived(s ? (s.bookings?.length ?? 0) < bookingSlots(unlocked(home, homeTier, 'rules')) : false);
@@ -440,9 +464,7 @@
 						</p>
 					{/if}
 					{#each seasons as se (se.id)}
-						<div class="season">
-							<p><b>{se.name}.</b> {se.blurb}</p>
-						</div>
+						<p class="season"><b>{se.name}</b>{#each seasonTerms(se) as t (t)}<span>{t}</span>{/each}</p>
 					{/each}
 					{#if !seasons.length && upcoming}
 						<p class="small muted">Coming up: {upcoming.season.name}, from {dayWords(upcoming.from)}.</p>
@@ -1318,14 +1340,15 @@
 		margin-top: 0.6em;
 	}
 	.season {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 2px 12px;
 		margin: 0 0 12px;
-		padding: 10px 14px;
+		padding: 8px 12px;
 		border: 2px solid var(--brass);
 		border-left-width: 6px;
 		background: color-mix(in srgb, var(--lamp) 35%, transparent);
-	}
-	.season p {
-		margin: 0;
 	}
 	.would {
 		margin: 12px 0 0;

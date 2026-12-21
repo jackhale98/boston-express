@@ -6,6 +6,12 @@ import type { Alert, LiveSnapshot } from './feed';
 import { unpackLive, unpackTrains, type PackedAlerts, type PackedLive, type PackedTrains } from './livewire';
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+/**
+ * A tag without its weak marker. Cloudflare marks an ETag weak (W/"…") when it compresses the answer on the way,
+ * while /live's body names the alerts by the plain tag: compared as sent they never match, and the alerts would
+ * never count as current.
+ */
+const strong = (tag: string) => tag.replace(/^W\//, '');
 
 export class LiveClient {
 	private trainsTag = '';
@@ -47,8 +53,9 @@ export class LiveClient {
 		}
 		this.trainsTag = res.headers.get('etag') ?? '';
 		this.next = w.next ?? null;
-		if (w.alertsTag !== this.alertsTag) await this.loadAlerts(w.alertsTag);
-		if (w.alertsTag === this.alertsTag) this.alertsAt = w.alertsAt;
+		const named = strong(w.alertsTag);
+		if (named !== this.alertsTag) await this.loadAlerts(named);
+		if (named === this.alertsTag) this.alertsAt = w.alertsAt;
 		return unpackTrains(w, this.alerts, this.alertsAt);
 	}
 
@@ -57,7 +64,7 @@ export class LiveClient {
 		try {
 			const res = await this.ask('/alerts', this.alertsTag);
 			if (res.status === 304 || !res.ok) return;
-			const tag = res.headers.get('etag') ?? named;
+			const tag = strong(res.headers.get('etag') ?? named);
 			this.alerts = ((await res.json()) as PackedAlerts).alerts;
 			this.alertsTag = tag;
 		} catch {

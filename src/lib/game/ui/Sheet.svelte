@@ -7,6 +7,8 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { WIDE } from '#lib/wide.ts';
+	import Refusal from './Refusal.svelte';
+	import { modal } from './modal.svelte.ts';
 
 	let {
 		open,
@@ -36,6 +38,8 @@
 	let docked = $state(false);
 	/** The address of what it shows now. */
 	let lastHref: string | undefined;
+	/** Counted among the modal sheets open (modal.svelte.ts). */
+	let counted = false;
 
 	$effect(() => {
 		if (!dlg) return;
@@ -44,7 +48,11 @@
 			docked = untrack(() => wide.current);
 			lastHref = untrack(() => href);
 			if (docked) dlg.show();
-			else dlg.showModal();
+			else {
+				dlg.showModal();
+				counted = true;
+				modal.open++;
+			}
 			// The sheet itself takes focus, so it reads from the top and no button lights up unasked.
 			dlg.focus();
 			untrack(() =>
@@ -90,7 +98,18 @@
 		addEventListener('popstate', () => setTimeout(() => goto(to)), { once: true });
 		dlg?.close();
 	});
+	// Taken off the page while open (a navigation): no longer counted among the modal sheets.
+	$effect(() => () => {
+		if (counted) {
+			counted = false;
+			modal.open = Math.max(0, modal.open - 1);
+		}
+	});
 	function closed() {
+		if (counted) {
+			counted = false;
+			modal.open = Math.max(0, modal.open - 1);
+		}
 		unpush();
 		if (opener?.isConnected) opener.focus({ preventScroll: true });
 		opener = null;
@@ -125,6 +144,7 @@
 			<button class="btn small" onclick={() => dlg?.close()}>Close</button>
 		</div>
 		{@render children()}
+		{#if !docked}<Refusal inSheet />{/if}
 	{/if}
 </dialog>
 

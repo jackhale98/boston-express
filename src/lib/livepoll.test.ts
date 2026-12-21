@@ -126,4 +126,21 @@ describe('reading /live the light way', () => {
 		await c.get();
 		expect(seen).toEqual([200, 200, 304]);
 	});
+
+	it('counts the alerts current when Cloudflare marks their tag weak on the way (W/"…")', async () => {
+		const s = server();
+		// Cloudflare compresses the answers and marks their ETags weak; the Dispatcher matches weak tags (livebody.ts).
+		const weak = async (u: string, i?: RequestInit) => {
+			const tag = (i?.headers as Record<string, string> | undefined)?.['if-none-match'];
+			const res = await s.fetcher(u, tag ? { ...i, headers: { 'if-none-match': tag.replace(/^W\//, '') } } : i);
+			const etag = res.headers.get('etag');
+			return new Response(res.status === 304 ? null : await res.text(), { status: res.status, headers: etag ? { etag: `W/${etag}` } : {} });
+		};
+		const c = new LiveClient('https://d.example', 'boston', weak);
+		expect((await c.get())?.alertsAt).toBe(T0);
+		s.set({ at: T0 + 15_000, alertsAt: T0 + 15_000 });
+		expect((await c.get())?.alertsAt).toBe(T0 + 15_000);
+		// The alerts were fetched once: the weak tag held matches the one the trains name.
+		expect(s.log.filter((x) => x.path === '/alerts')).toHaveLength(1);
+	});
 });

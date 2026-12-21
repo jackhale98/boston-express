@@ -60,7 +60,8 @@ class Desk {
 	);
 	week = $derived.by(() => {
 		void this.s?.ledger.length;
-		return game.weekProfit();
+		// While the city changes the store has no day for a moment: no week to add up yet.
+		return game.day ? game.weekProfit() : 0;
 	});
 
 	cityOf = (x: { city?: string }) => x.city ?? this.s?.city ?? 'boston';
