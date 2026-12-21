@@ -21,7 +21,7 @@
 
 	export interface Mark {
 		station: string;
-		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here' | 'branch';
+		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here' | 'branch' | 'hq';
 	}
 
 	let {
@@ -36,6 +36,7 @@
 		withBuses = false,
 		line = null,
 		quiet = false,
+		stops = false,
 		follow = null,
 		cargo: cargoLabels = [],
 		cooperative = false
@@ -57,6 +58,9 @@
 		line?: string | null;
 		/** Game view: the network fades back; only marked stations, the planned route and your cargo stand out. */
 		quiet?: boolean;
+		/** Every station drawn at any zoom, to be picked (the map room, where branches open): with `quiet`, the lines
+		 *  stay faded and the trains off, but the stations stand out. */
+		stops?: boolean;
 		/** Keep the view centred on a moving train, or on a station. */
 		follow?: { vehicle?: string; station?: string } | null;
 		/** A map in the middle of a page: one finger scrolls the page, two fingers move the map. */
@@ -423,14 +427,28 @@
 			zoomAt(mx, my, target / view.w);
 		}
 	}
+	/** The station nearest a point on screen, within a fingertip (14 px). */
+	function nearestStation(cx: number, cy: number): string | null {
+		const p = toMap(cx, cy);
+		let best: string | null = null;
+		let d2 = (14 * upp) ** 2;
+		for (const st of stations) {
+			const d = (st.x - p.x) ** 2 + (st.y - p.y) ** 2;
+			if (d < d2) [best, d2] = [st.id, d];
+		}
+		return best;
+	}
 	function up(e: PointerEvent) {
 		pointers.delete(e.pointerId);
 		if (pointers.size < 2) pinch = null;
 		if (pointers.size === 0) twoFinger = false;
 		if (moved < 8 && pointers.size === 0) {
-			const el = (e.target as Element).closest('[data-station],[data-train]');
-			const sid = el?.getAttribute('data-station');
-			const tid = el?.getAttribute('data-train');
+			// What is under the pointer, not the event's target: the map holds the pointer while it can be dragged
+			// (setPointerCapture), and a held pointer's events all land on the map itself. A train under it first;
+			// otherwise the nearest station within reach, since stations' tap areas overlap when zoomed out.
+			const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+			const tid = under.closest('[data-train]')?.getAttribute('data-train');
+			const sid = tid ? null : nearestStation(e.clientX, e.clientY);
 			if (sid) onstation ? onstation(sid) : (location.hash = `#/station/${sid}`);
 			else if (tid) location.hash = `#/train/${tid}`;
 		}
@@ -444,9 +462,11 @@
 
 	const near = $derived(view.w < 36); // close enough to show every station
 	const close = $derived(view.w < 16); // close enough to name every station
-	const markOf = $derived(new Map(marks.filter((m) => m.kind !== 'branch').map((m) => [m.station, m.kind])));
-	// Your branch offices: a small square office drawn behind the station, alongside any other mark.
-	const branchAt = $derived(new Set(marks.filter((m) => m.kind === 'branch').map((m) => m.station)));
+	const markOf = $derived(new Map(marks.filter((m) => m.kind !== 'branch' && m.kind !== 'hq').map((m) => [m.station, m.kind])));
+	// Your branch offices: a small square office drawn behind the station, alongside any other mark; headquarters
+	// a bigger one in brass.
+	const hqAt = $derived(new Set(marks.filter((m) => m.kind === 'hq').map((m) => m.station)));
+	const branchAt = $derived(new Set(marks.filter((m) => m.kind === 'branch' || m.kind === 'hq').map((m) => m.station)));
 	// Station names are placed most important first and skipped where they'd overlap one already placed.
 	const labelled = $derived.by(() => {
 		const want = stations
@@ -464,9 +484,9 @@
 									? 3
 									: line && !s.own
 										? !quiet && close ? 6 : -1
-										: !quiet && near && key
+										: (!quiet || stops) && near && key
 											? 4
-											: s.own || (!quiet && close)
+											: s.own || ((!quiet || stops) && close)
 												? 5
 												: -1;
 				return { s, rank, size: m ? 12.5 : 11.5 };
@@ -577,13 +597,16 @@
 			{@const key = s.hub || terminals.has(s.id)}
 			<!-- On a line page, the other lines' stations step back and wait until the map is zoomed in. -->
 			{@const dim = !!line && !s.own && !m && !branch && selected !== s.id}
-			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || s.own || (!quiet && (dim || s.busOnly ? near : key || near))}
+			<!-- Stations shown only to be picked are pinpricks until the map is zoomed in. -->
+			{@const pin = stops && !near && !m && !branch && selected !== s.id}
+			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || s.own || (stops && (!s.busOnly || near)) || (!quiet && (dim || s.busOnly ? near : key || near))}
 			{#if shown}
 				<g data-station={s.id} class="stn" class:sel={selected === s.id} opacity={dim ? 0.4 : undefined}>
 					{#if branch}
-						<rect x={s.x - 7.5 * upp} y={s.y - 7.5 * upp} width={15 * upp} height={15 * upp} class="mark branch" stroke-width={2 * upp} />
+						{@const half = (hqAt.has(s.id) ? 10 : 7.5) * upp}
+						<rect x={s.x - half} y={s.y - half} width={2 * half} height={2 * half} class="mark branch" class:hq={hqAt.has(s.id)} stroke-width={2 * upp} />
 					{/if}
-					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(key ? 1.5 : 1.1) * upp} />
+					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : pin ? (key ? 2 : 1.4) : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(pin ? 0.7 : key ? 1.5 : 1.1) * upp} />
 					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
 					<!-- Each mark has its own shape, not just its own colour: a plain ring where goods are picked up,
 					     a double ring where they are going, a broken ring where they wait. -->
@@ -749,6 +772,9 @@
 	.mark.branch {
 		fill: var(--paper);
 		stroke: var(--ink);
+	}
+	.mark.branch.hq {
+		fill: var(--brass);
 	}
 	.mark.here {
 		stroke: var(--oxblood);

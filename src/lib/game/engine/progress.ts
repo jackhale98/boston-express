@@ -12,7 +12,7 @@ import type { Ctx, GameState, LedgerEntry, Totals } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 import { CAREER, careerProfit, careerRank, perks } from './career.ts';
 import { settleBookings } from './bookings.ts';
-import { fittings, moveIn } from './building.ts';
+import { fittings, isHeadquarters, moveIn } from './building.ts';
 
 /** How many service days of jobs the ledger keeps line by line. */
 export const LEDGER_KEEP_DAYS = 60;
@@ -172,8 +172,11 @@ export function payUpkeep(s: GameState, ctx: Ctx) {
 	const due = Math.round(totalRent(s) * (1 - perks(s).rent));
 	s.cash -= due;
 	log(s, ctx, 'rent-paid', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
-	while (s.cash < 0 && s.branches.length) {
-		const b = s.branches.pop()!;
+	// The newest branch goes first; never the one headquarters stands at.
+	while (s.cash < 0) {
+		const i = s.branches.findLastIndex((b) => !isHeadquarters(s, b));
+		if (i < 0) break;
+		const [b] = s.branches.splice(i, 1);
 		const back = fittings(s, b, branchCity(s, b));
 		s.cash += back;
 		log(s, ctx, 'branch-lost', `The ${name(ctx, b.station)} branch closed: the rent couldn’t be paid. Its fittings sold for $${back}.`);

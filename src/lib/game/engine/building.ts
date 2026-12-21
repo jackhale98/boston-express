@@ -7,8 +7,9 @@
 import { type CityPack, cityPack, featureTier, stageFor, stageHeld, tierIn, unlocked } from '../meta.ts';
 import { branchCost } from '../company.ts';
 import { dayOf } from './clock.ts';
-import { branchesIn, totalRent } from './pay.ts';
+import { branchCity, branchesIn, totalRent } from './pay.ts';
 import { log, name } from './text.ts';
+import type { Branch } from '../company.ts';
 import type { Building, Ctx, GameState, Stage } from './types.ts';
 
 export type { Building, Stage };
@@ -128,3 +129,9 @@ export function moveDowntown(s: GameState, ctx: Ctx, station?: string): string |
 
 /** What a branch's fittings fetch when rent can't be paid: 40% of what it cost (the old room cost nothing). */
 export const fittings = (s: GameState, b: { old?: boolean }, city: string) => (b.old ? 0 : Math.round(branchCost(branchesIn(s, city).length) * 0.4));
+
+/** Headquarters downtown stands at this branch: it can't be closed, by the player or for unpaid rent. */
+export function isHeadquarters(s: Pick<GameState, 'city' | 'building' | 'offices'>, b: Branch): boolean {
+	const at = buildingIn(s, branchCity(s, b));
+	return at.stage === 3 && at.station === b.station;
+}
