@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildScene } from './scene.mjs';
+import { buildScene } from './scene.round1.mjs';
 
 const U = 3; // px per grid unit
 const INK = '#263238';
