@@ -365,7 +365,7 @@
 		bulk: 'bulk',
 		perishables: 'perishables',
 		vip: 'VIP express',
-		multidrop: 'two-stop parcels',
+		multidrop: 'two-stop jobs',
 		mainline: 'mainline freight',
 		street: 'street routes',
 		harbor: 'harbor freight',
