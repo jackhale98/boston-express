@@ -3,7 +3,7 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { Book } from './book';
 import type { LiveSnapshot } from './feed';
-import { unpackLive, type PackedLive } from './livewire';
+import { LiveClient } from './livepoll';
 
 export const SERVER_URL = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').replace(/\/$/, '');
 
@@ -47,12 +47,17 @@ function readClock(res: Response, sentAt: number) {
 	if (Math.abs(off - clock.offset) > 2000) clock.offset = Math.abs(off) < 2000 ? 0 : Math.round(off);
 }
 
-export async function fetchLive(cityId = 'boston'): Promise<LiveSnapshot> {
-	const sentAt = Date.now();
-	const res = await fetch(`${SERVER_URL}/live?v=2${cityId === 'boston' ? '' : `&city=${encodeURIComponent(cityId)}`}`, { cache: 'no-cache' });
-	if (!res.ok) throw new Error(`Dispatcher ${res.status}`);
-	readClock(res, sentAt);
-	return unpackLive((await res.json()) as PackedLive);
+const liveClients = new Map<string, LiveClient>();
+
+/**
+ * A city's live snapshot (livepoll.ts): null when it is the one already given (`fresh` asks for it anyway),
+ * and when the Dispatcher looks next, by its clock.
+ */
+export async function fetchLive(cityId = 'boston', fresh = false): Promise<{ snap: LiveSnapshot | null; next: number | null }> {
+	let c = liveClients.get(cityId);
+	if (!c) liveClients.set(cityId, (c = new LiveClient(SERVER_URL, cityId, undefined, readClock)));
+	const snap = await c.get(fresh);
+	return { snap, next: c.next };
 }
 
 /** How the trains really ran in a city, measured from the recorded trips (src/lib/game/delays.ts). */

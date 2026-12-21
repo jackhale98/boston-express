@@ -9,10 +9,11 @@ The public site carries **no MBTA key**. With `VITE_SERVER_URL` set (the reposit
 | Data | Source | How often | Where it lives |
 | --- | --- | --- | --- |
 | Network and timetable: routes, stations, stop patterns, shapes, schedules | Static files built in CI (`cities.yml`: `static/data/cities/<city>/network.json` and `schedule.json`), fingerprinted in `data.json` at deploy | When the fingerprint the Dispatcher names changes (`network.svelte.ts`) | IndexedDB (`bx.network`) |
-| Live vehicles and alerts, with each train's next predicted arrivals | Dispatcher `/live` | Every 10 s; paused while the app is hidden | Memory |
+| Live vehicles, with each train's next predicted arrivals | Dispatcher `/live?v=3` | Just after each of the Dispatcher's looks (every 15 s by day, 2 min overnight), with `If-None-Match`; paused while the app is hidden | Memory |
+| Alerts | Dispatcher `/alerts` | Only when the tag `/live` names changes (a few times an hour) | Memory |
 | Station departures | `/mbta/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
 | Scheduled service by hour | `/mbta/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
-| Game save | Local engine, and the Dispatcher when syncing | Actions save at once; ticks batch to one write every 20 s and on hide | IndexedDB (`bx.game`), D1 `saves` |
+| Game save | Local engine, and the Dispatcher when syncing | On the device: actions save at once; ticks batch to one write every 20 s and on hide. Pulled from the Dispatcher on the `/live` cycle, less often while nothing happens (see Sync protocol) | IndexedDB (`bx.game`), D1 `saves` |
 | Ticket book (stamps) | Local, merged across a company's devices | On check-in | localStorage (`bx.passport`), inside the D1 save |
 
 Vehicles that haven't reported for 15 minutes are dropped, so trains that have finished for the night leave the board instead of sitting at their last stop.
@@ -25,24 +26,29 @@ Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on W
 MBTA V3 API ──(vehicles and predictions every 15 s, alerts every 60 s)──> Dispatcher Durable Object
                                                 │  in memory: latest vehicles and alerts, open trips, active players
                                                 │  its own SQLite: network, snapshot (every 60 s), open-trip checkpoint (every 5 min)
-                                                ├──> D1: finished trips, saves, push devices (cold, queryable)
+                                                ├──> D1, one batch a tick: finished trips, saves that are due, last_seen
                                                 ├──> shared game engine settle() for every player with cargo moving
-                                                ├──> Web Push (VAPID, aes128gcm) when cargo runs late, is held or delivered
-                                                └──> GET /live snapshot (5 s cache) ──> every client
+                                                ├──> Web Push (VAPID, aes128gcm) when cargo runs late, is held or delivered, unless the app is open
+                                                └──> GET /live and /alerts, packed once a snapshot, ETag and 304 ──> every client
 ```
 
 - **Fan-out**: with `VITE_SERVER_URL` set, clients read `/live` instead of calling the MBTA (`src/lib/live.svelte.ts`, retrying with back-off after a failure; there is no direct fallback). MBTA traffic is about 9 requests a minute whatever the player count. Vehicles and alerts arrive already normalised to the app's `Vehicle`/`Alert` shapes with parent station ids, via the shared `src/lib/feed.ts`.
+- **`/live` is cheap to serve and to fetch** (`worker/src/livebody.ts`, `src/lib/livewire.ts`, `src/lib/livepoll.ts`, `src/lib/cadence.ts`). The Dispatcher packs each city's answers once per snapshot, not per request, each with a strong ETag (a hash of its bytes); an `If-None-Match` naming it gets a 304. Each Worker isolate keeps a copy for up to 5 s but never past the Dispatcher's next look, and asks for the body only when its ETag is out of date. `/live?v=3` is the trains, the jobs on offer, ferries and the data fingerprint without the alerts; it names the alerts' tag (`alertsTag`) and when the Dispatcher looks next (`next`). The app asks just after `next` (3 s after, so the snapshot is ready; a few seconds more if it isn't yet), sending the ETag it holds, and fetches `GET /alerts` only when `alertsTag` differs from the tag it holds; if that fails it keeps the alerts it has and says how old they are. `/live?v=2` (and `/live` with no version) still answers the old shape with the alerts inside, for apps that haven't reloaded since; it carries an ETag too, so their browsers revalidate. Measured on 13 of staging's daytime snapshots a minute apart (21 Dec, about 300 vehicles and 75 alerts, brotli as Cloudflare sends it): the old shape was 19.5 KB a poll, 7.0 MB an hour at one poll every 10 s; now the trains are 13.4 KB a cycle (240 an hour) and the alerts 6.1 KB each time they change (4 times in the 12 minutes), 3.3 MB an hour, and 3.6 MB if the alerts changed every minute. By day most of the bytes are trains; at night (the audit's 9.9 KB snapshot, 70% of it alerts, and the server looking every two minutes) it falls from 3.6 MB to about 0.15 MB an hour (estimated).
 - **Predictions**: alongside the vehicles, one V3 `/predictions` request for the network's subway, light rail, Commuter Rail and ferry routes (buses are left out), about 80 KB gzipped (1.1 MB of JSON, about 10 ms to parse) at the morning peak. The CDN's `TripUpdates.pb` was measured too: 320 KB gzipped for every route, buses included, and about 40 ms to decode, so V3 is the lighter. Each train carries its next three predicted stations within half an hour (`arrivals`) and the stations its trip skips (`skips`), only for the trip it is running now; cancelled stops are left out. A failed request keeps each train's last ones on the same trip. Platforms the network doesn't map (terminal and railroad tracks such as `Alewife-02` or `NEC-2287-03`) are looked up once with `/stops` and kept (`stopParents:boston`); until then a train whose next stop is one of them gets no arrivals. New York's trains get the same from the trip updates the Dispatcher already reads. In `/live` they add about 1.7 KB gzipped to Boston's snapshot (18 KB, +9%) and 4.8 KB to New York's (21 KB, +23%). The app uses them for where a train is in words, the Telegraph's estimates (`src/lib/game/predicted.ts`) and, through `skips`, holding cargo at a platform trains will run past; it makes no prediction requests of its own.
 - **New York's alerts** come from the MTA's GTFS-realtime subway alerts (`nycAlerts` in `src/lib/gtfsrt.ts`) and are put in the MBTA's terms so the game reads them the same way. The MTA's own alert type (its Mercury extension: "Delays", "Planned - Part Suspended", "Planned - Stops Skipped", "Planned - Reroute"...) decides; without one, the GTFS effect, then the header's words. Suspensions are `SUSPENSION` with the stopped stretch and its ends (marked by the MTA with the direction trains still arrive from, or named in the header; a line-only alert's stretch is found on the line's patterns); delays `DELAY` by how bad; stops skipped both ways `STOP_CLOSURE` at the skipped stations only; reroutes, and stops skipped or suspended one way only, `DETOUR`; express running local `DELAY`; notices `SERVICE_CHANGE`. Planned work counts from all its active periods: in force now, or upcoming within six hours.
 - **One writer**: every player request goes through the single Durable Object, so saves never race the alarm.
-- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm (see docs/GAME.md for the layout and what the server checks) for players with active shipments. A save is written to D1 only when something besides the clock changed (or every 10 minutes).
+- **Settlement**: the same pure `settle()` from `src/lib/game/engine.ts` runs on each alarm (see docs/GAME.md for the layout and what the server checks) for players with active shipments, in the Durable Object's memory. Anything besides the clock moves the company's revision, so open devices see it at their next pull.
+- **Writes** (`worker/src/saving.ts`): the tick's D1 writes go in **one batch** (a few only past 100 statements): the saves that are due, `last_seen` where it is a quarter hour behind, and the trips recorded since the last batch. A save is due at once when something weighty changed: cash, a shipment taken or finished, a log entry worth a notification, and every move of a lot (boarding a train, leaving one, changing, being left behind) with its story beat, so a restart (a deploy) never turns a real trip into the dispatcher's estimate. Other progress (the margin, which train is in sight) waits for an 8-minute checkpoint, and a moved clock alone for 10 minutes; the engine's catch-up settles that again after a restart. Revisions never stand below the clock in seconds, so after a restart the next change still reads as newer than any revision a device was given. A save replaces only an older or equal revision in D1, so a tick's copy never undoes an action written meanwhile. Player actions are written at once, on their own; actions that change nothing (all repeats or refused) write nothing. `players.last_seen` follows device requests, at most every 15 minutes. Measured over a simulated day of three companies (`worker/test/measure.test.ts`, `MEASURE=1`): 206 rows written per hour of cargo moving before, about 18.5 now. A failed batch leaves the saves due and keeps the trips for the next tick.
+- **Memory**: a company with no cargo moving and no device by for 10 minutes leaves the Durable Object's memory at the end of a tick (anything only memory had goes in that tick's batch first); past 1,000 companies, the least recently seen without cargo leave first. Cargo on its way never leaves. The next request reads the company back from D1 with nothing lost. The change key is a 53-bit hash, not a copy of the save as text.
 - **Stop events**: a station is recorded when a train is seen stopped there, or when it is first seen having left it if a poll missed the dwell (`worker/src/trips.ts`, unit-tested). A trip finishes when its vehicle starts a new trip or goes quiet for 10 minutes; then it is written to D1 as **one row**. Once a service day the Dispatcher deletes rows older than 30 days (`TRIPS_KEEP_DAYS`). `foldStats` turns them into each city's measured delays and pace, served by `GET /stats`, which the app's estimates and CI's `scripts/cities/measured-pace.ts` read.
 
 ### HTTP API
 
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /live` | none | The packed live snapshot (format 2: vehicles with their next predicted arrivals and skipped stops, alerts, live job offers, ferries and the data fingerprint), `Cache-Control: max-age=5` |
+| `GET /live?v=3` | none | The packed live snapshot without the alerts (vehicles with their next predicted arrivals and skipped stops, live job offers, ferries, the data fingerprint, `alertsTag` and `next`). Strong `ETag`; `If-None-Match` gets a 304. `Cache-Control: max-age=5` |
+| `GET /alerts` | none | The city's alerts, `{alerts}`, under the ETag `/live?v=3` names as `alertsTag`; 304 on `If-None-Match` |
+| `GET /live?v=2`, `GET /live` | none | The old shape (format 2), alerts inside, for apps that haven't reloaded; ETag and 304 as above |
 | `GET /departures` | none | New York departures built from the MTA's trip updates |
 | `GET /stats` | none | A city's measured delays and pace, folded from the recorded trips |
 | `GET /health` | none | Counters for monitoring |
@@ -70,13 +76,13 @@ CREATE TABLE players (
   id          TEXT PRIMARY KEY,          -- random 128-bit id
   secret_hash TEXT NOT NULL,
   created_at  INTEGER NOT NULL,
-  last_seen   INTEGER NOT NULL
+  last_seen   INTEGER NOT NULL           -- a device's last request, written at most every 15 minutes
 );
 
 -- The whole game state as one compressed blob, with a revision for optimistic concurrency.
 CREATE TABLE saves (
   player_id  TEXT PRIMARY KEY REFERENCES players(id),
-  rev        INTEGER NOT NULL,           -- client sends the rev it read; mismatch = conflict
+  rev        INTEGER NOT NULL,           -- counts up, never below the clock in seconds; only a newer or equal one replaces it
   engine     INTEGER NOT NULL,           -- ENGINE_VERSION, for migrations
   state      BLOB NOT NULL,              -- gzip(JSON); measured December 2026: about 0.7 KB on average, 19 KB for the oldest company
   updated_at INTEGER NOT NULL
@@ -133,12 +139,12 @@ Workers Paid includes 50 million row writes and 25 billion row reads a month. Th
 | Writer | Rows written a day |
 | --- | --- |
 | Finished trips (measured about 18,500 a day across Boston and New York, December 2026) plus their index | ~37,000 |
-| Saves (~20 actions a player, batched) | ~10,000 |
+| Saves: ~20 actions a player, plus about 18.5 rows an hour while its cargo moves (3 hours a day assumed) | ~38,000 |
 | Day results (reserved; not written yet) | 0 |
 | Alarm (`setAlarm` every 15 s) and Durable Object checkpoints | ~7,500 |
-| **Total** | **~54,500** |
+| **Total** | **~82,500** |
 
-At this size that is roughly 1.6 million writes a month, about 3% of the included 50 million. See `audit/03-backend.md` section 6 for costs at larger scales; saves written while cargo moves dominate beyond a few thousand players.
+At this size that is roughly 2.5 million writes a month, about 5% of the included 50 million. (Before the writes were batched and checkpointed, saves were about 200 rows an hour while cargo moved, some 300,000 a day at this size.) See `audit/03-backend.md` section 6 for costs at larger scales; saves written while cargo moves dominate beyond a few thousand players.
 
 ### Accounts across devices
 
@@ -150,9 +156,10 @@ Sync is on by default wherever a Dispatcher is set; a player can turn it off for
 
 1. First time: the device creates a player and uploads its company (`PUT /save` with `baseRev: null`). If the server already has one (another device), the device adopts the server copy.
 2. The server copy is authoritative. Player actions (taking a job, buying, rerouting, chartering, rules, mail routes, branch offices) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.
-3. On open, on returning to the app, and every 15 seconds while it is open, the device pulls `GET /save` and adopts it if the revision changed, which brings in everything the Dispatcher settled while the phone was locked.
-4. The device keeps ticking locally for a responsive screen; the next pull replaces that with the server's result.
+3. On open, on returning to the app, and then on the `/live` cycle while it is open, the device pulls `GET /save?since=` and adopts it if the revision changed, which brings in everything the Dispatcher settled while the phone was locked. The pull rides on each look at `/live`, so the radio wakes once for both (`src/lib/cadence.ts`). While cargo moves and the app is in view, it pulls every cycle however long the player only watches, so no delivery is shown late; otherwise it backs off while nothing happens (every cycle for two minutes, then every minute, then every two) and comes straight back on an action, a touch, a change from the server or the app coming into view. Hidden, it doesn't pull.
+4. The device doesn't tick a server-run company itself: it shows the server's copy, with its own waiting actions laid on top.
 5. The ticket book travels with the company: every save and event carries the device's stamps, the server keeps the union, and devices merge what comes back, so a stamp collected on one phone appears on the others.
+6. **Notifications**: the Dispatcher sends a Web Push for news worth one (`NOTIFY_CODES`) only when none of the company's devices has pulled or sent an action in the last 30 s; when one has, the app is open and its log shows the news already. Settings' test notification is always sent. One VAPID token is kept per push service and reused until an hour before its 12-hour expiry.
 
 ## Almanac data
 

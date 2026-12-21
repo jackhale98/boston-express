@@ -39,7 +39,7 @@ const TIMETABLE_URL = (key: string) => `https://standclear.org/data/cities/nyc/$
 /** Crowding, ferry timetables and train numbers change with the timetable, not by the minute. */
 const EXTRAS_EVERY = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
-const VEHICLE_EVERY = 30_000;
+export const VEHICLE_EVERY = 30_000;
 const ALERT_EVERY = 60_000;
 
 export interface CityLive {

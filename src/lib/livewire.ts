@@ -1,8 +1,13 @@
-// The live snapshot as sent to the app (/live?v=2): the same vehicles in a much smaller shape. Short keys,
-// positions to about ten metres, times in seconds before the snapshot, and anything empty or repeated left out:
-// no null fields, a label only when it differs from the id, and only the cars that report how full they are.
+// The live snapshot as sent to the app: the same vehicles in a much smaller shape. Short keys, positions to
+// about ten metres, times in seconds before the snapshot, and anything empty or repeated left out: no null
+// fields, a label only when it differs from the id, and only the cars that report how full they are.
+//
+// Two shapes. /live?v=2 has everything in one, as apps from before December 2026 read it. /live?v=3 has the
+// trains, the jobs on offer and the rest, but not the alerts (about 70% of the bytes, and they change only now
+// and then): it names the alerts' current tag, and the app fetches /alerts only when that differs from the
+// one it holds. Both carry a strong ETag, so an unchanged answer is a 304.
 // Pure functions: the Worker packs, the app unpacks, and both bundle this file.
-import type { Carriage, LiveSnapshot, Vehicle } from './feed';
+import type { Alert, Carriage, LiveSnapshot, Vehicle } from './feed';
 
 const STATUS = ['STOPPED_AT', 'INCOMING_AT', 'IN_TRANSIT_TO'] as const;
 
@@ -39,6 +44,26 @@ export interface PackedLive {
 	ferries?: LiveSnapshot['ferries'];
 	offers?: LiveSnapshot['offers'];
 	data?: LiveSnapshot['data'];
+}
+
+/** /live?v=3: everything but the alerts. */
+export interface PackedTrains {
+	v: 3;
+	at: number;
+	alertsAt: number;
+	/** The ETag /alerts answers with now: the app fetches the alerts only when this differs from the tag it holds. */
+	alertsTag: string;
+	/** When the server expects to look again (its clock): the app asks just after, not on a timer of its own. */
+	next?: number;
+	vs: PackedVehicle[];
+	ferries?: LiveSnapshot['ferries'];
+	offers?: LiveSnapshot['offers'];
+	data?: LiveSnapshot['data'];
+}
+
+/** /alerts: a city's alerts, apart from the trains. */
+export interface PackedAlerts {
+	alerts: Alert[];
 }
 
 // Four places: about 10 metres, finer than a train drawn on the map.
@@ -83,7 +108,44 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 		v: 2,
 		at: snap.at,
 		alertsAt: snap.alertsAt,
-		vs: snap.vehicles.map((v) => {
+		vs: packVehicles(snap),
+		alerts: snap.alerts,
+		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {}),
+		...(snap.offers ? { offers: snap.offers } : {}),
+		...(snap.data ? { data: snap.data } : {})
+	};
+}
+
+/** The v3 shape: the snapshot without its alerts, naming the alerts' tag and when the server looks next. */
+export function packTrains(snap: LiveSnapshot, alertsTag: string, next?: number): PackedTrains {
+	return {
+		v: 3,
+		at: snap.at,
+		alertsAt: snap.alertsAt,
+		alertsTag,
+		...(next ? { next } : {}),
+		vs: packVehicles(snap),
+		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {}),
+		...(snap.offers ? { offers: snap.offers } : {}),
+		...(snap.data ? { data: snap.data } : {})
+	};
+}
+
+/** A v3 answer and the alerts held for it, as one snapshot. */
+export function unpackTrains(w: PackedTrains, alerts: Alert[], alertsAt = w.alertsAt): LiveSnapshot {
+	return {
+		at: w.at,
+		alertsAt,
+		vehicles: unpackVehicles(w),
+		alerts,
+		...(w.ferries !== undefined ? { ferries: w.ferries } : {}),
+		...(w.offers ? { offers: w.offers } : {}),
+		...(w.data ? { data: w.data } : {})
+	};
+}
+
+function packVehicles(snap: LiveSnapshot): PackedVehicle[] {
+	return snap.vehicles.map((v) => {
 			const p: PackedVehicle = {
 				i: v.id,
 				r: v.routeId,
@@ -110,19 +172,23 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 			if (v.arrivals?.length) p.n = packArrivals(v.arrivals, v.stop, snap.at);
 			if (v.skips?.length) p.k = v.skips;
 			return p;
-		}),
-		alerts: snap.alerts,
-		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {}),
-		...(snap.offers ? { offers: snap.offers } : {}),
-		...(snap.data ? { data: snap.data } : {})
-	};
+		});
 }
 
 export function unpackLive(w: PackedLive): LiveSnapshot {
 	return {
 		at: w.at,
 		alertsAt: w.alertsAt,
-		vehicles: w.vs.map(
+		vehicles: unpackVehicles(w),
+		alerts: w.alerts,
+		...(w.ferries !== undefined ? { ferries: w.ferries } : {}),
+		...(w.offers ? { offers: w.offers } : {}),
+		...(w.data ? { data: w.data } : {})
+	};
+}
+
+function unpackVehicles(w: { at: number; vs: PackedVehicle[] }): Vehicle[] {
+	return w.vs.map(
 			(p): Vehicle => ({
 				id: p.i,
 				label: p.l ?? p.i,
@@ -144,10 +210,5 @@ export function unpackLive(w: PackedLive): LiveSnapshot {
 				...(p.n?.length ? { arrivals: unpackArrivals(p.n, p.t ?? null, w.at) } : {}),
 				...(p.k?.length ? { skips: p.k } : {})
 			})
-		),
-		alerts: w.alerts,
-		...(w.ferries !== undefined ? { ferries: w.ferries } : {}),
-		...(w.offers ? { offers: w.offers } : {}),
-		...(w.data ? { data: w.data } : {})
-	};
+		);
 }

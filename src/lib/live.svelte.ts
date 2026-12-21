@@ -1,9 +1,11 @@
-// Live vehicles, alerts and the jobs they make: one shared, edge-cached /live snapshot from the Dispatcher
-// for every player, read every ten seconds while the app is in view. Only the Dispatcher calls the agencies.
+// Live vehicles, alerts and the jobs they make: one shared /live snapshot from the Dispatcher for every player,
+// read just after each of the Dispatcher's looks (every 15 s by day) while the app is in view, with the alerts
+// fetched apart only when they change (livepoll.ts, cadence.ts). Only the Dispatcher calls the agencies.
 import type { Alert, DataPrint, FerryService, LiveSnapshot, Vehicle } from './feed';
 import { network } from './network.svelte';
 import { city } from './city.svelte';
 import { fetchLive, fetchStats, SERVER_URL, serverNow } from './dispatcher.svelte';
+import { CYCLE_MS, liveDelay } from './cadence';
 import { useDelayStats, type DelayStats } from './game/delays';
 import { bostonClock } from './game/meta';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
@@ -73,12 +75,18 @@ class Live {
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	private ticker: ReturnType<typeof setInterval> | null = null;
 	private listeners = new Set<() => void>();
+	private cycles = new Set<() => void>();
 	private failures = 0;
 
 	/** Called after every refresh (the game updates its view here). */
 	onUpdate(fn: () => void) {
 		this.listeners.add(fn);
 		return () => this.listeners.delete(fn);
+	}
+	/** Called after every look at /live, new or not: other requests ride on the same wake of the radio. */
+	onCycle(fn: () => void) {
+		this.cycles.add(fn);
+		return () => this.cycles.delete(fn);
 	}
 
 	/**
@@ -114,12 +122,13 @@ class Live {
 		} else if (this.running) this.poll();
 	};
 
-	/** Every ten seconds while the app is in view: one shared snapshot from the Dispatcher, for every player. */
+	/** While the app is in view, just after each of the Dispatcher's looks: one shared snapshot for every player. */
 	private async poll() {
 		if (this.timer) clearTimeout(this.timer);
-		let wait = 10_000;
+		let wait = CYCLE_MS;
 		try {
-			await this.refresh();
+			const r = await this.refresh();
+			wait = liveDelay(r.next, serverNow(), r.changed);
 			this.error = '';
 			this.failures = 0;
 		} catch (e) {
@@ -128,6 +137,7 @@ class Live {
 			wait = Math.min(60_000, 10_000 * this.failures);
 		}
 		this.checked = true;
+		for (const fn of this.cycles) fn();
 		if (this.running && !document.hidden) this.timer = setTimeout(() => this.poll(), wait);
 	}
 
@@ -165,17 +175,18 @@ class Live {
 		}
 	}
 
-	async refresh() {
+	/** One look at /live: whether it brought a new snapshot, and when the Dispatcher looks next (its clock). */
+	async refresh(): Promise<{ changed: boolean; next: number | null }> {
 		const net = network.net;
 		const id = city.id;
-		if (!net || (net.city ?? 'boston') !== id) return;
+		if (!net || (net.city ?? 'boston') !== id) return { changed: false, next: null };
 		if (!SERVER_URL) throw new Error('Live trains come through the Dispatcher, and none is set up');
-		const snap = await fetchLive(id);
-		if (id !== city.id) return; // the city changed while we waited: drop this one
-		if (snap.at <= this.updatedAt) return; // nothing new since our last look
-		const next: Record<string, Vehicle> = {};
-		for (const v of snap.vehicles) next[v.id] = v;
-		this.vehicles = next;
+		const { snap, next } = await fetchLive(id, this.updatedAt === 0);
+		if (id !== city.id) return { changed: false, next: null }; // the city changed while we waited: drop this one
+		if (!snap || snap.at <= this.updatedAt) return { changed: false, next }; // nothing new since our last look
+		const byId: Record<string, Vehicle> = {};
+		for (const v of snap.vehicles) byId[v.id] = v;
+		this.vehicles = byId;
 		this.alerts = snap.alerts;
 		this.alertsAt = snap.alertsAt;
 		this.ferries = snap.ferries ?? null;
@@ -187,6 +198,7 @@ class Live {
 		if (snap.data) network.follow(snap.data);
 		this.loadStats(id);
 		for (const fn of this.listeners) fn();
+		return { changed: true, next };
 	}
 }
 export const live = new Live();

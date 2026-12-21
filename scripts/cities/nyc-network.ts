@@ -266,6 +266,36 @@ function build(sys: System) {
 		if (!longest) continue;
 		shapes[r.id] = [longest.stops.flatMap((id) => (stations[id] ? [[stations[id].lon, stations[id].lat] as LngLat] : []))];
 	}
+	// A pattern that leaves its line's track (the E turned to 2 Av over the F during works, say) gets that run drawn
+	// station to station, from the last stop on the track through the stops off it to the next one back on.
+	const OFF_TRACK_KM = 0.5;
+	const nearTrack = (lat: number, lon: number, lines: LngLat[][]) => {
+		for (const pts of lines)
+			for (let i = 0; i < pts.length; i++) {
+				const [x, y] = pts[i];
+				if (haversineKm(lat, lon, y, x) <= OFF_TRACK_KM) return true;
+				if (i + 1 < pts.length) {
+					const [x2, y2] = pts[i + 1];
+					for (const t of [0.25, 0.5, 0.75]) if (haversineKm(lat, lon, y + (y2 - y) * t, x + (x2 - x) * t) <= OFF_TRACK_KM) return true;
+				}
+			}
+		return false;
+	};
+	for (const p of patterns) {
+		const lines = shapes[p.routeId];
+		if (!lines) continue;
+		const base = [...lines];
+		const on = p.stops.map((id) => !stations[id] || nearTrack(stations[id].lat, stations[id].lon, base));
+		for (let i = 0; i < p.stops.length; i++) {
+			if (on[i]) continue;
+			let j = i;
+			while (j + 1 < p.stops.length && !on[j + 1]) j++;
+			const run = p.stops.slice(Math.max(0, i - 1), Math.min(p.stops.length, j + 2));
+			const pts = run.flatMap((id) => (stations[id] ? [[stations[id].lon, stations[id].lat] as LngLat] : []));
+			if (pts.length > 1) lines.push(pts);
+			i = j;
+		}
+	}
 
 	// ---------- passages between linked stations (Times Sq, Fulton St and the rest) ----------
 	const passages: [string, string, number, string][] = [];

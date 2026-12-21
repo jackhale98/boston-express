@@ -5,13 +5,13 @@ CREATE TABLE IF NOT EXISTS players (
   id          TEXT PRIMARY KEY,            -- random 128-bit id, hex
   secret_hash TEXT NOT NULL,               -- SHA-256 of the device-held secret, hex
   created_at  INTEGER NOT NULL,
-  last_seen   INTEGER NOT NULL
+  last_seen   INTEGER NOT NULL           -- a device's last request, written at most every 15 minutes
 );
 
 -- The whole game state as one gzip(JSON) blob with a revision for optimistic concurrency.
 CREATE TABLE IF NOT EXISTS saves (
   player_id  TEXT PRIMARY KEY REFERENCES players(id),
-  rev        INTEGER NOT NULL,
+  rev        INTEGER NOT NULL,           -- counts up, never below the clock in seconds; only a newer or equal one replaces it
   engine     INTEGER NOT NULL,
   state      BLOB NOT NULL,
   active     INTEGER NOT NULL DEFAULT 0,   -- 1 while the player has shipments in flight

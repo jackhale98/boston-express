@@ -78,14 +78,41 @@ export async function encryptPayload(
 	return concat(header, local.publicRaw, cipher);
 }
 
-/** VAPID Authorization header value (RFC 8292). */
-export async function vapidAuth(endpoint: string, publicKey: string, privateKey: string, subject: string): Promise<string> {
+/** A VAPID token lasts 12 hours (RFC 8292 allows up to 24). */
+export const VAPID_TTL_S = 12 * 3600;
+/** A token kept is signed afresh once it has less than this left, so none goes out about to lapse. */
+const VAPID_RENEW_S = 3600;
+/** Tokens by push service (the audience) and key: every message to that service reuses one. */
+const vapidTokens = new Map<string, { value: string; exp: number }>();
+const signingKeys = new Map<string, Promise<CryptoKey>>();
+
+/**
+ * VAPID Authorization header value (RFC 8292). One token per push service (Apple, Google, Mozilla...) and key,
+ * kept and reused for up to 12 hours instead of importing the key and signing for every message.
+ */
+export async function vapidAuth(endpoint: string, publicKey: string, privateKey: string, subject: string, now = Date.now()): Promise<string> {
 	const aud = new URL(endpoint).origin;
+	const id = `${aud}|${subject}|${publicKey}`;
+	const nowS = Math.floor(now / 1000);
+	const kept = vapidTokens.get(id);
+	if (kept && kept.exp - nowS > VAPID_RENEW_S) return kept.value;
 	const header = b64url(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
-	const claims = b64url(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: subject })));
-	const key = await importPrivate(fromB64url(privateKey), fromB64url(publicKey), 'ECDSA');
-	const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(`${header}.${claims}`));
-	return `vapid t=${header}.${claims}.${b64url(sig)}, k=${publicKey}`;
+	const exp = nowS + VAPID_TTL_S;
+	const claims = b64url(enc.encode(JSON.stringify({ aud, exp, sub: subject })));
+	const kid = `${publicKey}|${privateKey}`;
+	let key = signingKeys.get(kid);
+	if (!key) {
+		key = importPrivate(fromB64url(privateKey), fromB64url(publicKey), 'ECDSA');
+		signingKeys.clear();
+		signingKeys.set(kid, key);
+		key.catch(() => signingKeys.delete(kid));
+	}
+	const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await key, enc.encode(`${header}.${claims}`));
+	const value = `vapid t=${header}.${claims}.${b64url(sig)}, k=${publicKey}`;
+	// A handful of push services in practice; a bound in case of many.
+	if (vapidTokens.size >= 64) vapidTokens.clear();
+	vapidTokens.set(id, { value, exp });
+	return value;
 }
 
 export interface PushTarget {
