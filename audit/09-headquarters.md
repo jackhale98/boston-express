@@ -108,7 +108,7 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 
 ### Art kit: one frame, a theme per city (21 Dec)
 
-Theme board on the wireframe canvas ("One frame, a theme per city", with a Night toggle). Three layers:
+Theme board on the wireframe canvas ("One frame, a theme per city", with a Night toggle). The home screen is a **cutaway**: the front is off and the rooms are the view. The closed front is drawn only for moving day (a new stage) and the city switch. Three layers:
 
 1. **Shared frame.** Floor heights, bays (3 a floor), window openings, the cornice band, the sign band, the shopfront, the roof slot and the street strip are fixed for every city. Rooms snap into bays, so room art is drawn once.
 2. **Shared rooms, city accents.** Each room (Porters, Telegraph, Cold room, ...) is one drawing with a few swappable details: the line colours on a wall map, the posters, the view out of the window.
@@ -116,12 +116,13 @@ Theme board on the wireframe canvas ("One frame, a theme per city", with a Night
 
 | Part | Boston | New York |
 |---|---|---|
-| Wall | Brownstone (Back Bay) | Cast iron (SoHo) |
-| Windows | Carved hoods, bow front | Arched, iron pilasters |
-| Cornice | Dark, small dentils | Deep grey, bracketed |
-| Roof | Slate mansard, dormers | Wooden water tower |
-| Sign | Gilt serif on green | Cream on oxblood |
-| Street | Brick sidewalk, gas lamp | Setts, fire escape |
+| Cut walls | Brownstone (Back Bay) | Cast iron (SoHo) |
+| Rooms | Wallpaper, wainscot | Tin ceiling, painted brick, iron columns |
+| Back-wall windows | Square sash | Arched |
+| Roof | Slate mansard with an attic room | Flat, water tower |
+| Sign | Gilt serif on green, a beam across the front | Cream on oxblood |
+| Street | Brick sidewalk, gas lamp | Granite setts |
+| Front (moving day, city switch) | Carved hoods, bow front, dormers | Arched windows, fire escape |
 
 Boston is brownstone and New York cast iron so the two never blur (Brooklyn brownstone would). A new city is a new theme (about six parts and a palette), not a new building. Night swaps the sky and lights the glass with one colour. In code: `frames.ts` holds the themes by city pack; `Building.svelte` draws the frame and asks the theme for each part.
 
