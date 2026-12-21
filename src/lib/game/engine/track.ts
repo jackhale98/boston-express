@@ -1,7 +1,7 @@
 // On track or not, and where the cargo is right now.
 import type { Network } from '../../network.svelte';
 import { cityPack } from '../meta.ts';
-import { type Leg, WALK, boardTiming, doorMinutes, estimateMinutes, lastTrains, rideFor, serviceNow } from '../routing.ts';
+import { type Leg, WALK, boardTiming, doorMinutes, estimateMinutes, lastTrains, legTiming, rideFor, serviceNow } from '../routing.ts';
 import { lastTrainsMinute, NIGHT_END, activeMinutes, bostonMinute, clockWords, endOfServiceWords, lastCall, serviceOver } from './clock.ts';
 import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
@@ -38,7 +38,9 @@ export interface Projection {
 /**
  * Project the delivery from the live state: where each lot is, how much of its current leg is left,
  * the legs after it, handling at each change, and live arrival predictions when the telegraph has them.
- * `predicted` maps a lot id to the predicted arrival time (ms) of its train at the end of its current leg.
+ * `predicted` maps a lot id to a predicted arrival time (ms): for a lot aboard a train, the train's at the end of
+ * its current leg; for one on the platform or changing, its next train's there (game/predicted.ts). Only the app
+ * passes it, for the card: the engine's own projection (checkTrack) goes without, so settling stays deterministic.
  */
 export function projection(
 	s: GameState,
@@ -89,8 +91,15 @@ export function projection(
 			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
 			// On the platform since it was ready: the rest of the wait for its train, not a fresh one every tick.
 			const waited = onFoot ? Math.max(0, (now - (lot.boardedAt ?? now)) / 60_000) : lot.state === 'waiting' ? Math.max(0, (now - lot.readyAt) / 60_000) : 0;
-			const t = boardTiming(cur, now + m * 60_000, sh.service, waited);
-			m += t.wait + t.ride;
+			const from = now + m * 60_000;
+			const t = boardTiming(cur, from, sh.service, waited);
+			// With the telegraph, the next train it can board as the agency predicts it, in place of the timetable's wait
+			// (economy still lets the packed ones go by). Not for a priority railroad train held for it, which goes at once.
+			const p = s.upgrades.telegraph >= 1 && !onFoot ? predicted[lot.id] : undefined;
+			if (p !== undefined && !(sh.service === 'priority' && t.wait === 0)) {
+				m += Math.max(0, (p - from) / 60_000 + t.wait - legTiming(cur, from, waited).wait) + t.ride;
+				live = true;
+			} else m += t.wait + t.ride;
 		}
 		// The rest by the timetable of the hour each leg starts (a railroad's by its next train).
 		for (const l of legs.slice(1)) {

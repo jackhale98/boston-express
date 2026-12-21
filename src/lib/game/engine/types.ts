@@ -344,6 +344,12 @@ export interface VehicleView {
 	leftAt?: number;
 	/** The trip it is running: a new one (turned back short, say) means it isn't the train the cargo boarded. */
 	tripId?: string | null;
+	/**
+	 * Stations its trip is predicted to run through without calling (the agency's SKIPPED), served with it in /live so
+	 * the phone and the server read the same list. Its predicted times are served too but are not part of this view:
+	 * the engine never reads them.
+	 */
+	skips?: string[];
 }
 export interface AlertView {
 	id: string;

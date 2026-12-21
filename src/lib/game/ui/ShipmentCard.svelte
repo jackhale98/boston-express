@@ -42,7 +42,8 @@
 		const after = game.preview({ type: 'reroute', shipmentId: sh.id, avoidRoutes: strandedRoutes });
 		const then = after?.shipments.find((x) => x.id === sh.id);
 		if (!after || !then) return null;
-		const was = p?.spareMin;
+		// Both ways by the timetable: the predicted next train belongs to the way it's on now.
+		const was = game.state ? projection(game.state, sh, Date.now(), live.vehicles).spareMin : undefined;
 		const will = projection(after, then, Date.now(), live.vehicles).spareMin;
 		return { price: Math.max(0, then.tariff - sh.tariff), saves: was === undefined ? 0 : Math.round(will - was) };
 	});
