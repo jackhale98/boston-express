@@ -11,7 +11,7 @@ import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
 import { perks } from './career.ts';
 import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
-import { moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
+import { isHeadquarters, moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
 import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots } from './tuning.ts';
 import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
@@ -217,6 +217,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 		case 'close-branch': {
 			const i = s.branches.findIndex((b) => b.station === ev.station);
 			if (i < 0) break;
+			if (isHeadquarters(s, s.branches[i])) throw new GameError('Headquarters stands at this branch.');
 			s.branches.splice(i, 1);
 			log(s, ctx, 'branch-closed', `Closed the branch office at ${name(ctx, ev.station)}.`);
 			break;
