@@ -285,6 +285,25 @@
 	.drawn-street.dusk {
 		background: linear-gradient(#26334a, #4d5068 70%, #7a6266) top / 100% calc(100% - var(--foot)) no-repeat;
 	}
+	/* Below the pavement, beside the cellar: the ground, cross-hatched, so the depot and wagon yard read as underground. */
+	.drawn-street::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: calc(var(--foot) - 10px);
+		background:
+			repeating-linear-gradient(45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px),
+			repeating-linear-gradient(-45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px),
+			#cdbd9f;
+	}
+	.drawn-street.dusk::before {
+		background:
+			repeating-linear-gradient(45deg, transparent 0 5px, rgb(0 0 0 / 0.3) 5px 6px),
+			repeating-linear-gradient(-45deg, transparent 0 5px, rgb(0 0 0 / 0.3) 5px 6px),
+			#5c5048;
+	}
 	.drawn-street::after {
 		content: '';
 		position: absolute;

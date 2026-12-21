@@ -14,7 +14,7 @@
 	import type { SheetId } from './nav.ts';
 	import Room from './art/Room.svelte';
 	import Roof from './art/Roof.svelte';
-	import Front from './art/Front.svelte';
+	import Skyline from './art/Skyline.svelte';
 	import { sceneOf } from './art/scene.ts';
 	import { isDusk } from './art/sun.ts';
 
@@ -108,10 +108,9 @@
 
 {#if frame.art && sc}
 	<div class="building hqa {frame.art}" class:dusk>
-		<!-- The sky over a building smaller than the screen, the city's taller fronts behind it. -->
+		<!-- The sky over a building smaller than the screen, the city in haze behind it. -->
 		<div class="sky" aria-hidden="true">
-			<div class="behind l"><Front kind="hq" {dusk} lit={1} /></div>
-			<div class="behind r"><Front kind="small" {dusk} lit={2} /></div>
+			<Skyline {dusk} />
 		</div>
 		<div class="top">
 			{#if move}
@@ -480,26 +479,6 @@
 	}
 	.dusk .top {
 		background: #7a6266;
-	}
-	/* At the building's scale: a floor's height (the floors' own) times a front's floors. */
-	.behind {
-		--fl: clamp(64px, calc(8.4vh + 4px), 154px);
-		position: absolute;
-		bottom: -2px;
-		height: calc(var(--fl) * 4);
-		opacity: 0.18;
-		filter: saturate(0.5);
-	}
-	.dusk .behind {
-		opacity: 0.42;
-	}
-	/* Further back than the street: smaller. */
-	.behind.l {
-		left: 2%;
-	}
-	.behind.r {
-		right: 2%;
-		height: calc(var(--fl) * 2.8);
 	}
 	.top {
 		position: relative;
