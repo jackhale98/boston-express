@@ -147,6 +147,8 @@ function forgetLookups() {
 	onSets = new WeakMap();
 	medians = new WeakMap();
 	chains = new WeakMap();
+	chainDepartures = new WeakMap();
+	chainSpans = new WeakMap();
 	bandHeadways = new WeakMap();
 	clockRoutes = new WeakMap();
 }
@@ -184,9 +186,14 @@ class MinuteMemo<T> {
 const clockMemo = new MinuteMemo<{ day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string }>();
 function serviceClock(now: number, zone = DEFAULT_ZONE): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	const minute = Math.floor(now / 60_000);
+	const c = clockAt(minute, zone);
+	return { ...c, hour: c.hour + (now - minute * 60_000) / 3600_000 };
+}
+/** The service clock at the start of a minute (shared: not to be changed). */
+function clockAt(minute: number, zone: string): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	let c = clockMemo.get(zone, minute);
 	if (!c) clockMemo.set(zone, minute, (c = serviceClockOf(minute * 60_000, zone)));
-	return { ...c, hour: c.hour + (now - minute * 60_000) / 3600_000 };
+	return c;
 }
 function serviceClockOf(now: number, zone: string): { day: (typeof SCHEDULE_DAYS)[number]; hour: number; date: string } {
 	let hour = localHour(now, zone);
@@ -207,6 +214,15 @@ function covers(r: RouteSchedule | undefined, date: string): boolean {
 	let set = onSets.get(on);
 	if (!set) onSets.set(on, (set = new Set(on)));
 	return set.has(date);
+}
+/** departuresOn, for the stopping order that serves the two stations (which stands for them): remembered by it. */
+let chainDepartures = new WeakMap<Chain, Map<string, number[]>>();
+function departuresBy(hit: Chain, routeId: string, from: string, to: string, date: string): number[] {
+	let m = chainDepartures.get(hit);
+	if (!m) chainDepartures.set(hit, (m = new Map()));
+	let deps = m.get(date);
+	if (!deps) m.set(date, (deps = departuresOn(routeId, from, to, date)));
+	return deps;
 }
 /** Departures (minutes after the service day's midnight, in order) from one station toward another on a real date. */
 const departures = new Map<string, number[]>();
@@ -232,12 +248,14 @@ function departuresOn(routeId: string, from: string, to: string, date: string): 
  * between those leaving from half an hour before to an hour and a half after; 0 when none is left that day;
  * null when the day isn't listed train by train.
  */
-function realHeadway(routeId: string, from: string, to: string, at: number): number | null {
+function realHeadway(routeId: string, from: string, to: string, at: number, hit?: Chain): number | null {
 	const r = table.get(routeId);
-	const { date, hour } = serviceClock(at, zoneOf(routeId));
+	const minute = Math.floor(at / 60_000);
+	const clock = clockAt(minute, zoneOf(routeId));
+	const { date } = clock;
 	if (!covers(r, date)) return null;
-	const deps = departuresOn(routeId, from, to, date);
-	const m = hour * 60;
+	const deps = hit ? departuresBy(hit, routeId, from, to, date) : departuresOn(routeId, from, to, date);
+	const m = (clock.hour + (at - minute * 60_000) / 3600_000) * 60;
 	// The departures are in order: the next, and those in the window, found by halving.
 	const k = firstFrom(deps, (x) => x >= m);
 	if (k === deps.length) return 0;
@@ -329,13 +347,15 @@ export function bandAt(now: number, zone = DEFAULT_ZONE): number {
 
 /** The direction and stopping order in which a route runs from one station to another, if it does (remembered). */
 type Chain = { dir: string; d: RouteSchedule['d'][string]; c: RouteSchedule['d'][string]['c'][number]; i: number; j: number };
-let chains = new WeakMap<RouteSchedule, Map<string, Chain | null>>();
+let chains = new WeakMap<RouteSchedule, Map<string, Map<string, Chain | null>>>();
 function chainFor(r: RouteSchedule, from: string, to: string, only?: string): Chain | null {
 	let m = chains.get(r);
 	if (!m) chains.set(r, (m = new Map()));
-	const key = `${from}|${to}|${only ?? ''}`;
-	let hit = m.get(key);
-	if (hit === undefined) m.set(key, (hit = findChain(r, from, to, only)));
+	const a = only === undefined ? from : `${from}|${only}`;
+	let tos = m.get(a);
+	if (!tos) m.set(a, (tos = new Map()));
+	let hit = tos.get(to);
+	if (hit === undefined) tos.set(to, (hit = findChain(r, from, to, only)));
 	return hit;
 }
 function findChain(r: RouteSchedule, from: string, to: string, only?: string): Chain | null {
@@ -385,7 +405,7 @@ function headwayOf(routeId: string, from: string, to: string, band: number, at?:
 	const hit = r && chainFor(r, from, to);
 	if (!hit) return null;
 	if (at !== undefined) {
-		const real = realHeadway(routeId, from, to, at);
+		const real = realHeadway(routeId, from, to, at, hit);
 		if (real !== null) return real;
 	}
 	return bandHeadway(r!, hit, from, to, band);
@@ -444,15 +464,24 @@ function calendarDayOf(at: number, zone: string): CalendarDay {
  * The same for every moment of a calendar day, so remembered per route, stations and day (callers only read them).
  */
 type Span = { first: number; last: number };
-const spanMemo = new Map<string, { spans: readonly Span[]; merged: readonly Span[] }>();
+const spanMemo = new Map<string | number, { spans: readonly Span[]; merged: readonly Span[] }>();
+let chainSpans = new WeakMap<Chain, Map<string | number, { spans: readonly Span[]; merged: readonly Span[] }>>();
 function spansAround(routeId: string, from: string, to: string, at: number): readonly Span[] {
 	return spanDay(routeId, from, to, at).spans;
 }
-function spanDay(routeId: string, from: string, to: string, at: number): { spans: readonly Span[]; merged: readonly Span[] } {
+function spanDay(routeId: string, from: string, to: string, at: number, chain?: Chain): { spans: readonly Span[]; merged: readonly Span[] } {
 	const zone = zoneOf(routeId);
 	const { midnight } = calendarDay(at, zone);
-	const key = `${routeId}|${from}|${to}|${midnight}`;
-	let hit = spanMemo.get(key);
+	// Keyed by the stopping order serving the two stations, where the caller has it (it stands for route and stations).
+	let memo: Map<string | number, { spans: readonly Span[]; merged: readonly Span[] }> = spanMemo;
+	let key: string | number = `${routeId}|${from}|${to}|${midnight}`;
+	if (chain) {
+		let m = chainSpans.get(chain);
+		if (!m) chainSpans.set(chain, (m = new Map()));
+		memo = m;
+		key = midnight;
+	}
+	let hit = memo.get(key);
 	if (!hit) {
 		const spans = spansOn(routeId, from, to, midnight, zone);
 		// Days whose service runs into the next (all night, or a gap of under an hour) count as one stretch.
@@ -462,8 +491,8 @@ function spanDay(routeId: string, from: string, to: string, at: number): { spans
 			if (prev && s.first <= prev.last + 60 * 60_000) prev.last = Math.max(prev.last, s.last);
 			else merged.push({ ...s });
 		}
-		if (spanMemo.size > 4000) spanMemo.clear();
-		spanMemo.set(key, (hit = { spans, merged }));
+		if (memo.size > 4000) memo.clear();
+		memo.set(key, (hit = { spans, merged }));
 	}
 	return hit;
 }
@@ -582,7 +611,7 @@ export function running(routeId: string, from: string, to: string, at: number): 
 	const r = table.get(routeId);
 	const hit = r && chainFor(r, from, to);
 	if (!hit || (!hit.d.e[from] && !r?.on)) return null; // no first and last trains listed here
-	const { spans, merged } = spanDay(routeId, from, to, at);
+	const { spans, merged } = spanDay(routeId, from, to, at, hit);
 	if (!spans.length) return { open: false, resumes: at + 24 * 3600_000 }; // nothing for days: as good as closed
 	const now = merged.find((s) => at >= s.first && at <= s.last);
 	if (now) return { open: true, last: now.last };
