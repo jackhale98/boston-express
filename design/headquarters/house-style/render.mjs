@@ -116,6 +116,10 @@ function vector(style, opts = {}) {
     if (h) out.push(shape(pr, `fill="url(#${h})"`));
   };
   for (const g of groups) for (const pr of g.prims) if (!pr.noVec) emit(pr, g);
+  const rp0 = (r) => r.rect ? `M${f(r.rect[0])} ${f(r.rect[1])}h${f(r.rect[2])}v${f(r.rect[3])}h${-f(r.rect[2])}Z` : 'M' + r.pts.map(([x, y]) => f(x) + ' ' + f(y)).join('L') + 'Z';
+  if (!opts.night && groups.rooms && style.dimUnfinished) {
+    out.push(`<path d="${groups.rooms.filter((r) => !r.lit).map(rp0).join(' ')}" fill="#34465A" fill-opacity="0.28"></path>`);
+  }
   if (opts.night) {
     const rp = (r) => r.rect ? `M${f(r.rect[0])} ${f(r.rect[1])}h${f(r.rect[2])}v${f(r.rect[3])}h${-f(r.rect[2])}Z` : 'M' + r.pts.map(([x, y]) => f(x) + ' ' + f(y)).join('L') + 'Z';
     const lit = groups.rooms.filter((r) => r.lit), dark = groups.rooms.filter((r) => !r.lit);
@@ -128,6 +132,16 @@ function vector(style, opts = {}) {
       out.push(`<polygon points="0,591 33,591 24,606 0,606" fill="#E8C97A" fill-opacity="0.18"></polygon>`);
     }
     for (const g of groups) if (g.id === 'sign' || g.id === 'lamp') for (const pr of g.prims) emit(pr, g);
+    // a light edge on rooftop shapes that would vanish against the night sky
+    const EDGE = '#8E9BAA';
+    for (const g of groups) if (['tower', 'tank', 'shedframe', 'bulkhead', 'chimney', 'cresting'].includes(g.id)) for (const pr of g.prims) {
+      if (pr.tex) continue;
+      const pts = (pr.t === 'l' || pr.t === 'p') ? pr.pts.map(([x, y]) => f(x) + ',' + f(y)).join(' ') : null;
+      if (pr.t === 'l') out.push(`<polyline points="${pts}" fill="none" stroke="${EDGE}" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"></polyline>`);
+      else if (pr.t === 'p') out.push(`<polygon points="${pts}" fill="none" stroke="${EDGE}" stroke-width="0.9" stroke-linejoin="round"></polygon>`);
+      else if (pr.t === 'r') out.push(`<rect x="${f(pr.x)}" y="${f(pr.y)}" width="${f(pr.w)}" height="${f(pr.h)}" fill="none" stroke="${EDGE}" stroke-width="0.9"></rect>`);
+      else if (pr.t === 'e') out.push(`<ellipse cx="${f(pr.cx)}" cy="${f(pr.cy)}" rx="${f(pr.rx)}" ry="${f(pr.ry)}" fill="none" stroke="${EDGE}" stroke-width="0.9"></ellipse>`);
+    }
   }
   return `<svg width="360" height="720" viewBox="0 0 360 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${style.aria}">` + (style.defs || '') + out.join('') + `</svg>`;
 }
@@ -200,6 +214,7 @@ const hatchDefs = `<defs>
 </defs>`;
 const HATCH = { stone: 'hD', stoneDk: 'hD', castIron: 'hD', granite: 'hD', slab: 'hX', slabNY: 'hX', earth: 'hE', slate: 'hS' };
 const styleH = {
+  dimUnfinished: true,
   pal: H, dk: Hdk, night: Hnight, aria: 'The company building in cutaway, house style', inkLines: true, defs: hatchDefs,
   strokeW: (pr) => (pr.c === 'person' || pr.ol === 0 || pr.tex) ? 0 : 1.1,
   lineW: (pr) => pr.tex ? (/^line/.test(pr.c) ? 2 : 0.8) : Math.max(1.1, pr.w * U * 0.8),

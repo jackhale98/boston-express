@@ -17,6 +17,13 @@ export function buildScene(opts = {}) {
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 
   // ---------- helpers ----------
+  const shiftGroup = (g, dx) => {
+    for (const pr of g.prims) {
+      if (pr.t === 'r') pr.x += dx;
+      else if (pr.t === 'e') pr.cx += dx;
+      else if (pr.pts) pr.pts = pr.pts.map(([x, y]) => [x + dx, y]);
+    }
+  };
   const tinCeiling = (x, y, w) => {
     R(x, y, w, 2.2, 'tin');
     for (let xx = x + 0.6; xx < x + w - 1; xx += 2) R(xx, y + 0.6, 1, 1, 'tinDk', { tex: 1 });
@@ -233,10 +240,11 @@ export function buildScene(opts = {}) {
   // ---------- rooms ----------
   // TOP FLOOR y 47-79: Parlour (13-79), unfinished (81-113)
   wallFinished(13, 47, 66, 32);
-  windowSash(24, 51); windowSash(58, 51);
+  windowSash(24, 51); windowSash(NY ? 52 : 58, 51);
   // picture in gilt frame between windows
   G('picture', false);
   R(42, 53, 9, 7, 'gilt'); R(43, 54, 7, 5, 'glass', { tex: 1 }); P([[43, 59], [45.5, 56], [47.5, 58], [50, 55.5], [50, 59]], 'green', { tex: 1 });
+  if (NY) shiftGroup(cur, -3);
   // rug
   G('rug', true);
   R(16, 78, 34, 1, 'brick');
@@ -268,7 +276,7 @@ export function buildScene(opts = {}) {
     R(50.6, 78, 1, 1, 'radiatorDk'); R(58.4, 78, 1, 1, 'radiatorDk');
   }
   // palm on a stand
-  G('palm', true);
+  G('palm', true); const palmGroup = cur;
   R(67, 70, 6, 1, 'wood'); R(68, 71, 1, 7, 'woodDk'); R(71, 71, 1, 7, 'woodDk'); R(67.5, 77, 5, 1, 'woodDk');
   R(68, 66, 4, 4, 'pot');
   P([[70, 66], [64, 61], [66, 61.5], [70, 65]], 'leaf');
@@ -277,6 +285,7 @@ export function buildScene(opts = {}) {
   P([[70, 66], [64.5, 65], [66, 63.8]], 'leaf', { sh: 1 });
   P([[70, 66], [75.5, 64.5], [74, 63.5]], 'leaf', { sh: 1 });
 
+  if (NY) shiftGroup(palmGroup, 2.5);
   // unfinished (top right)
   wallBoards(81, 47, 32, 32);
   G('lath', false);
@@ -372,7 +381,7 @@ export function buildScene(opts = {}) {
 
   // LOWER FLOOR y 117-149: Porters (13-79), unfinished (81-113)
   wallFinished(13, 117, 66, 32);
-  windowSash(57, 121);
+  windowSash(NY ? 66 : 57, 121);
   G('pegrail', false);
   R(15, 124, 31, 1.2, 'woodDk');
   for (const x of [19, 26, 33, 40]) {
