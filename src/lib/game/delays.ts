@@ -168,11 +168,18 @@ function histFor(routeId: string, dir: number, kind: 'run' | 'gap', band: number
 }
 
 /** A value from a histogram: a bin by its weight (times `bias`, for gaps a rider is likelier to land in), then a point in it. */
-function draw(row: number[], edges: number[], r: () => number, bias?: (mid: number) => number): number {
+function draw(row: number[], edges: number[], r: () => number, bias?: (mid: number) => number, weights?: Map<number[], { w: number[]; sum: number }>): number {
 	const lo = (i: number) => (i === 0 ? edges[0] * 0.6 : edges[i - 1]);
 	const hi = (i: number) => (i === edges.length ? edges[edges.length - 1] * 1.4 : edges[i]);
-	const w = row.map((n, i) => n * (bias ? bias((lo(i) + hi(i)) / 2) : 1));
-	let pick = r() * w.reduce((a, b) => a + b, 0);
+	// The bins' weights: the same for every draw from a row with the same bias, so a caller may keep them.
+	let ws = weights?.get(row);
+	if (!ws) {
+		const w = row.map((n, i) => n * (bias ? bias((lo(i) + hi(i)) / 2) : 1));
+		ws = { w, sum: w.reduce((a, b) => a + b, 0) };
+		weights?.set(row, ws);
+	}
+	const w = ws.w;
+	let pick = r() * ws.sum;
 	let i = 0;
 	while (i < w.length - 1 && pick > w[i]) pick -= w[i++];
 	return lo(i) + r() * (hi(i) - lo(i));
@@ -240,6 +247,17 @@ export function tripSamples(o: Pick<RouteOption, 'legs'>, c: ChanceOptions, seed
 	const r = rng(seed);
 	const service: Service | undefined = c.service ?? (c.economy ? 'economy' : undefined);
 	const measuredToo = c.measured !== false;
+	// The histograms for each leg, kind and band, looked up once for all the play-outs.
+	const hists: (number[] | null | undefined)[] = [];
+	const hist = (i: number, id: string, dir: number, kind: 'run' | 'gap', band: number) => {
+		const k = (i * BANDS.length + band) * 2 + (kind === 'gap' ? 1 : 0);
+		let h = hists[k];
+		if (h === undefined) h = hists[k] = histFor(id, dir, kind, band, measuredToo);
+		return h;
+	};
+	// Each histogram's bin weights, worked out once: with the rider's bias toward long gaps, and without.
+	const gapWeights = new Map<number[], { w: number[]; sum: number }>();
+	const plainWeights = new Map<number[], { w: number[]; sum: number }>();
 	const out: number[] = [];
 	for (let k = 0; k < n; k++) {
 		const start = c.at + (c.spread ? r() * c.spread * 60_000 : 0);
@@ -260,8 +278,8 @@ export function tripSamples(o: Pick<RouteOption, 'legs'>, c: ChanceOptions, seed
 			const h = legHeadway(l, band, t);
 			let wait = timing.wait;
 			const frequent = h !== null && h < 30;
-			const gaps = frequent ? histFor(id, dir, 'gap', band, measuredToo) : null;
-			const gap = () => (gaps ? draw(gaps, GAP_EDGES, r, (m) => m) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8);
+			const gaps = frequent ? hist(i, id, dir, 'gap', band) : null;
+			const gap = () => (gaps ? draw(gaps, GAP_EDGES, r, (m) => m, gapWeights) : r() < reliability(id) ? 0.8 + r() * 0.4 : 0.5 + r() * 1.8);
 			if (frequent) {
 				// Frequent service: the wait is the rest of whatever gap the cargo lands in.
 				// Packed trains don't leave cargo that fits behind: the engine boards it on the first that comes. A packed
@@ -275,11 +293,11 @@ export function tripSamples(o: Pick<RouteOption, 'legs'>, c: ChanceOptions, seed
 			// A load too big for one train: the last of it goes on a later one, a full spacing (or more) behind.
 			const loads = c.crates && c.space ? trainloads(c.crates, c.space(l)) : 1;
 			for (let k = 1; k < loads; k++) {
-				wait += (h ?? 10) * (gaps ? draw(gaps, GAP_EDGES, r) : 1);
+				wait += (h ?? 10) * (gaps ? draw(gaps, GAP_EDGES, r, undefined, plainWeights) : 1);
 			}
-			const runs = histFor(id, dir, 'run', band, measuredToo);
+			const runs = hist(i, id, dir, 'run', band);
 			// The estimate already runs at the line's usual measured pace: draw around that, not on top of it.
-			let ratio = runs ? draw(runs, RUN_EDGES, r) / measured(id, band) : fallbackRun(id, r);
+			let ratio = runs ? draw(runs, RUN_EDGES, r, undefined, plainWeights) / measured(id, band) : fallbackRun(id, r);
 			if (c.delayed?.has(id)) ratio *= 1.25;
 			if (c.snow) ratio *= 1 + SNOW_SLOW[l.mode];
 			t += (wait + timing.ride * ratio) * 60_000;

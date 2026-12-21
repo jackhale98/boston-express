@@ -5,7 +5,7 @@ import type { ShuttleRun } from '../feed.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
-import { BANDS, bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, useSchedule, zoneOf, zoneOfCity } from '../schedule.ts';
+import { BANDS, bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, scheduleEpoch, useSchedule, zoneOf, zoneOfCity } from '../schedule.ts';
 import {
 	CLASS_RATE,
 	classRates,
@@ -153,10 +153,16 @@ export const WAIT: Record<Mode, number> = { subway: 5, light: 7, commuter: 40, f
  */
 export function legRouteIds(l: Pick<Leg, 'routeId' | 'mode' | 'accept'>): string[] {
 	if (l.routeId === WALK) return [WALK];
+	// Asked for every leg of every play-out of a trip: kept per leg while its route, mode and trains stay the same.
+	const hit = legIds.get(l);
+	if (hit && hit.routeId === l.routeId && hit.mode === l.mode && hit.accept === l.accept && hit.n === (l.accept?.length ?? 0)) return hit.ids.slice();
 	const ids = new Set([l.routeId]);
 	for (const a of l.accept ?? []) if (sameKind(a.routeId, l.mode)) ids.add(a.routeId);
-	return [...ids];
+	const out = [...ids];
+	legIds.set(l, { routeId: l.routeId, mode: l.mode, accept: l.accept, n: l.accept?.length ?? 0, ids: out.slice() });
+	return out;
 }
+const legIds = new WeakMap<object, { routeId: string; mode: Mode; accept: Leg['accept'] | undefined; n: number; ids: string[] }>();
 const sameKind = (routeId: string, mode: Mode) => {
 	const f = isBoatRoute(routeId) ? 'ferry' : isCommuterId(routeId) ? 'commuter' : isBusRoute(routeId) ? 'bus' : 'rapid';
 	return f === (mode === 'subway' || mode === 'light' ? 'rapid' : mode);
@@ -482,8 +488,9 @@ function addWalkLinks(net: Network, g: Graph, radiusM: number) {
 const family = (m: Mode | undefined) => (m === 'subway' || m === 'light' ? 'rapid' : m);
 export function acceptsFor(net: Network, from: string, to: string, mode?: Mode): Accept[] {
 	const out: Accept[] = [];
-	const modeOf = new Map(net.routes.map((r) => [r.id, r.mode]));
-	for (const p of net.patterns) {
+	const { modeOf, at } = patternIndex(net);
+	// Only the patterns that call at the first station, in the network's order.
+	for (const p of at.get(from) ?? []) {
 		// A train leg never boards a bus that happens to stop at both ends, nor a bus leg a train.
 		if (mode && family(modeOf.get(p.routeId)) !== family(mode)) continue;
 		const i = p.stops.indexOf(from);
@@ -493,6 +500,20 @@ export function acceptsFor(net: Network, from: string, to: string, mode?: Mode):
 		out.push({ routeId: p.routeId, direction: p.direction, headsign: p.headsign, stops: p.stops });
 	}
 	return out;
+}
+/** Each route's mode and the patterns calling at each station, in order: worked out once per network (again if its lists change). */
+type PatternIndex = { routes: Network['routes']; patterns: Network['patterns']; sizes: string; modeOf: Map<string, Mode>; at: Map<string, Network['patterns']> };
+const patternIndexes = new WeakMap<Network, PatternIndex>();
+function patternIndex(net: Network): PatternIndex {
+	let x = patternIndexes.get(net);
+	const sizes = `${net.routes.length}|${net.patterns.length}`;
+	if (!x || x.routes !== net.routes || x.patterns !== net.patterns || x.sizes !== sizes) {
+		const at = new Map<string, Network['patterns']>();
+		for (const p of net.patterns) for (const st of new Set(p.stops)) (at.get(st) ?? at.set(st, []).get(st)!).push(p);
+		x = { routes: net.routes, patterns: net.patterns, sizes, modeOf: new Map(net.routes.map((r) => [r.id, r.mode])), at };
+		patternIndexes.set(net, x);
+	}
+	return x;
 }
 
 export function rejectsFor(net: Network, accept: Accept[]): string[] {
@@ -543,6 +564,26 @@ interface Node {
 }
 
 /**
+ * The waits to board that plan() has looked up for one moment (and band): the same for every search from that
+ * moment, and a job's ways are a dozen searches. The last few moments are kept, until the timetables change.
+ */
+const boardWaits = new Map<string, WeakMap<Edge, { at: string; w: number }>>();
+let boardWaitsEpoch = -1;
+function waitsFor(band: number, at: number | undefined): WeakMap<Edge, { at: string; w: number }> {
+	if (boardWaitsEpoch !== scheduleEpoch()) {
+		boardWaits.clear();
+		boardWaitsEpoch = scheduleEpoch();
+	}
+	const k = `${band}|${at ?? ''}`;
+	let m = boardWaits.get(k);
+	if (!m) {
+		if (boardWaits.size >= 8) boardWaits.delete(boardWaits.keys().next().value!);
+		boardWaits.set(k, (m = new WeakMap()));
+	}
+	return m;
+}
+
+/**
  * Dijkstra over (station, current route and direction) so changing trains costs a wait plus handling time.
  * The wait to board is the timetable's for that line, station and part of the week; a typical one where the
  * timetable says nothing.
@@ -551,16 +592,15 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	if (from === to) return null;
 	const handling = o.handlingMinutes ?? 4;
 	const band = o.at === undefined ? MIDDAY : bandAt(o.at, zoneOfCity(net.city));
-	const waits = new Map<string, number>();
+	const waits = waitsFor(band, o.at);
 	const boardWait = (e: Edge, at: string): number => {
 		if (e.routeId === WALK) return 0;
-		const k = `${e.routeId}|${at}|${e.to}`;
-		let w = waits.get(k);
-		if (w === undefined) {
-			const h = headway(e.routeId, at, e.to, band, o.at);
-			w = h === null ? WAIT[e.mode] : h > 0 ? WAIT_SHARE * h : NO_SERVICE_WAIT;
-			waits.set(k, w);
-		}
+		// An edge leaves one station, so it stands for its route, mode and stations; the station is checked all the same.
+		const hit = waits.get(e);
+		if (hit && hit.at === at) return hit.w;
+		const h = headway(e.routeId, at, e.to, band, o.at);
+		const w = h === null ? WAIT[e.mode] : h > 0 ? WAIT_SHARE * h : NO_SERVICE_WAIT;
+		if (!hit) waits.set(e, { at, w });
 		return w;
 	};
 	const key = (n: Node) => `${n.station}|${n.route ?? ''}|${n.dir}`;
@@ -601,7 +641,8 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	let goal: Node | null = null;
 	while (heap.length) {
 		const [d, n] = pop();
-		if (d > (dist.get(key(n)) ?? Infinity)) continue;
+		const kn = key(n);
+		if (d > (dist.get(kn) ?? Infinity)) continue;
 		if (n.station === to && n.route) {
 			goal = n;
 			break;
@@ -618,9 +659,10 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 			if (changing) cost += boardWait(e, n.station) + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
 			const nn: Node = { station: e.to, route: e.routeId, dir };
 			const nd = d + cost;
-			if (nd < (dist.get(key(nn)) ?? Infinity)) {
-				dist.set(key(nn), nd);
-				prev.set(key(nn), { node: n, edge: e });
+			const knn = key(nn);
+			if (nd < (dist.get(knn) ?? Infinity)) {
+				dist.set(knn, nd);
+				prev.set(knn, { node: n, edge: e });
 				push(nd, nn);
 			}
 		}
