@@ -12,8 +12,9 @@ import type { Shipment } from './types.ts';
  * What a beat is. Each beat is `[minute, code, station, ...details]`; the details by code:
  * - `b` boarded a train: route id, train label, crates aboard, how full it was (percent, when its cars said).
  * - `c` went by road: the station it went to, how (`c` porter's cart, `s` replacement buses, `w` wagon), crates.
- * - `x` off a train to change (a trailing 1: the dispatcher's estimate, made while no one watched).
- * - `s` split at boarding: crates that didn't fit and waited for the next train.
+ * - `x` off a train to change (a trailing 1: the dispatcher's estimate, made while no one watched). For the first
+ *   part of a load only: a part split off rides the same way, and its boarding says where it changed.
+ * - `s` split at boarding: crates that didn't fit and waited for later trains (once a station).
  * - `l` left behind by a train that came: why (`f` no room, `e` economy passed up a packed train, `r` the crowd
  *   rule), the last such train's label, how many trains.
  * - `m` a missed connection: a train of its next line pulled out while the porters still had it: its label, and
@@ -32,7 +33,7 @@ export type StoryCode = 'b' | 'c' | 'x' | 's' | 'l' | 'm' | 'h' | 'p' | 'e' | 'r
 export type Beat = [minute: number, code: StoryCode, station: string, ...details: (string | number)[]];
 
 /** Beats kept per shipment, the delivery always among them: a trip with more trouble than this tells its first part. */
-export const STORY_CAP = 24;
+export const STORY_CAP = 20;
 
 /** Minutes since the shipment was taken, whole. */
 const minuteOf = (sh: Pick<Shipment, 'acceptedAt'>, t: number) => Math.max(0, Math.round((t - sh.acceptedAt) / 60_000));
@@ -52,6 +53,24 @@ function lastHere(sh: Shipment, at: string): Beat | undefined {
 		if (b[2] === at) return b;
 	}
 	return undefined;
+}
+
+/** Beats at this station since the cargo last got there (off a train, put off short), newest first. */
+function sinceArrival(sh: Shipment, at: string): Beat[] {
+	const out: Beat[] = [];
+	for (let i = (sh.story?.length ?? 0) - 1; i >= 0; i--) {
+		const b = sh.story![i];
+		if (b[2] !== at) continue;
+		if (b[1] === 'x' || b[1] === 'o') break;
+		out.push(b);
+	}
+	return out;
+}
+
+/** A load split at boarding: once a station, saying how many crates the first train couldn't take. */
+export function splitBeat(sh: Shipment, t: number, at: string, rest: number) {
+	if (sinceArrival(sh, at).some((b) => b[1] === 's')) return;
+	beat(sh, t, 's', at, rest);
 }
 
 /** Held (`h`, `p`, `e`): once for each hold, not again while it lasts. */
@@ -219,7 +238,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				short = 'Changed';
 				break;
 			case 's':
-				text = `Split: ${crates(Number(d[0]))} didn’t fit and waited for the next train`;
+				text = `Split: ${crates(Number(d[0]))} didn’t fit and waited for later trains`;
 				short = 'Split';
 				break;
 			case 'l': {

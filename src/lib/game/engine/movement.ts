@@ -56,7 +56,7 @@ import {
 } from './tuning.ts';
 import { recordDelivery } from './standing.ts';
 import { atCity, levelsIn } from './levels.ts';
-import { arrivedAt, beat, gradeOf, heldBeat, leftBehind, missedBeat } from './story.ts';
+import { arrivedAt, beat, gradeOf, heldBeat, leftBehind, missedBeat, splitBeat } from './story.ts';
 import type { AlertView, Contract, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 
@@ -414,7 +414,7 @@ export function finishLeg(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, when: 
 	}
 	lot.leg++;
 	lot.state = 'handling';
-	beat(sh, when, 'x', lot.at, ...(estimated ? [1] : []));
+	if (lot === sh.lots[0]) beat(sh, when, 'x', lot.at, ...(estimated ? [1] : []));
 	let handling = changeMinutes(s, sh, lot.at);
 	// Economy waits its turn at the freight door (and must make a railroad's or boat's cut-off).
 	handling += doorMinutes(lot.legs[lot.leg], sh.service);
@@ -470,11 +470,12 @@ const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 59)}…` : t);
 /**
  * The trip's story: a train of the lot's next line that pulled out of its station after the cargo got there but
  * before it was ready to board (with priority's hold on a railroad or boat). Only where the feed says when it
- * left: a missed connection is noted once a visit.
+ * left: a missed connection is noted once a visit, for the first part of a load.
  */
 function noteMissed(sh: Shipment, lot: Lot, vehicles: VehicleView[], now: number, holdMs: number) {
 	const leg = lot.legs[lot.leg];
-	if (!leg || leg.routeId === WALK) return;
+	// The first part of a load only: its arrivals are the ones the story notes.
+	if (!leg || leg.routeId === WALK || lot !== sh.lots[0]) return;
 	const since = arrivedAt(sh, lot.at);
 	for (const x of vehicles) {
 		if (x.leftAt === undefined || x.prevStop !== lot.at || x.stop === lot.at || x.leftAt < since || x.leftAt >= lot.readyAt - holdMs) continue;
@@ -930,7 +931,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					const rest: Lot = { ...structuredClone(lot), id: `${lot.id}.${sh.lots.length + 1}`, crates: lot.crates - room };
 					lot.crates = room;
 					sh.lots.push(rest);
-					beat(sh, ctx.now, 's', lot.at, rest.crates);
+					splitBeat(sh, ctx.now, lot.at, rest.crates);
 				}
 				loaded.set(v.id, (loaded.get(v.id) ?? 0) + lot.crates);
 				lot.state = 'riding';

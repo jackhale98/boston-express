@@ -114,10 +114,10 @@ describe('the trip’s story', () => {
 		s = settle(s, tick([veh('b1', 'B', 's6'), veh('b2', 'B', 's3')]), ctx(T0 + 18 * MIN));
 		s = settle(s, tick([veh('b2', 'B', 's6')]), ctx(T0 + 30 * MIN));
 		expect(s.shipments[0].status).toBe('delivered');
-		expect(codes(s)).toBe('sbxbbxabd');
+		expect(codes(s)).toBe('sbxbbabd');
 		const story = s.shipments[0].story!;
 		expect(story.find((b) => b[1] === 'a')).toEqual([18, 'a', 's6', capacity(0)]);
-		expect(storyLines(net, s.shipments[0]).find((l) => l.code === 's')!.text).toBe('Split: 3 crates didn’t fit and waited for the next train');
+		expect(storyLines(net, s.shipments[0]).find((l) => l.code === 's')!.text).toBe('Split: 3 crates didn’t fit and waited for later trains');
 	});
 
 	it('records a train that came and left it behind for want of room, counting the trains', () => {
