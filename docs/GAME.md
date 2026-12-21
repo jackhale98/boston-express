@@ -107,18 +107,18 @@ The cheap option is genuinely slower and often misses full pay. The fast option 
 
 Upgrades help by making the company faster than the reference. Cold storage widens a perishable or VIP job's spare by a quarter a level, and a client's trust of 6 by a fifth. Trouble announced when a job is taken still widens it a little (`disruptionAllowance`); the hour of day no longer does, since the posted deadline already counts the day's timetable, and the porters' share is gone. A line the timetable closes for the day (a planned shutdown) keeps the first balance's deadline. The pay still goes by the best time. The card shows when the chosen way would get in if taken now, beside the deadline: "Live: arrives 3:28–3:36 · Deadline 3:40".
 
-**Upgrade prices** come from a table (`UPGRADE_PRICES`): a level costs about 1 + 0.1 × the charter's place on the ladder days of what a company earns at the charter that opens it, the first of a pair a little less. The first charter's levels keep their old prices, so the first upgrade still lands in the first sitting. All levels: about $100k, against $23k now.
+**Upgrade prices** come from a table (`UPGRADE_PRICES`): a level costs about 1 + 0.1 × the charter's place on the ladder days of what a company earns at the charter that opens it, the first of a pair a little less, then the levels past the first charter's taken down to three quarters (owner, 21 Dec). The first charter's levels keep their old prices, so the first upgrade still lands in the first sitting. All levels in the home city: about $75k (the first balance's: $23k); an office's own levels cost 1.5× (OFFICE_PRICE).
 
 | Upgrade | Level prices |
 | --- | --- |
-| Porters | $72, $180, $1,600, $1,950, $4,950, $6,050 |
-| Depot | $132, $330, $1,600, $1,950, $5,500 |
-| Telegraph office | $96, $240, $1,600, $1,950, $5,500 |
-| Insurance | $108, $270, $1,800 |
-| Wagons | $840, $1,000, $3,100, $3,800 |
-| Freight hoist | $840, $1,000, $3,450 |
-| Cold storage | $3,100, $3,800, $4,600, $5,650 |
-| Charters | $4,950, $6,050, $6,600, $8,050, $7,700 |
+| Porters | $72, $180, $1,200, $1,450, $3,700, $4,550 |
+| Depot | $132, $330, $1,200, $1,450, $4,100 |
+| Telegraph office | $96, $240, $1,200, $1,450, $4,100 |
+| Insurance | $108, $270, $1,350 |
+| Wagons | $650, $750, $2,300, $2,850 |
+| Freight hoist | $650, $750, $2,600 |
+| Cold storage | $2,300, $2,850, $3,450, $4,250 |
+| Charters | $3,700, $4,550, $4,950, $6,050, $5,800 |
 
 **Saves:** engine 13. Nothing is rewritten: a shipment on the move keeps its tariff, deadline and guarantee, and one taken before the switch keeps the old refund (on any late delivery).
 
