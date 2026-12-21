@@ -102,7 +102,7 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 ## The drawing (in code)
 
 - An SVG cross-section in the app's engraved style, matching the station stamps: hatching, a cream ground, the house colours. Each floor is a component with its own height, slotted into a frame (cellar, ground, floors, roof), so any combination draws correctly.
-- The architecture is a Boston commercial block of the 1880s–1900s: granite or cast-iron front, tall windows, a cornice. In New York the building gets a city-appropriate front (cast iron in SoHo, brownstone trim).
+- Boston is a Back Bay brownstone with shops at street level (Newbury Street), a bow front and a slate mansard. New York is a SoHo cast-iron front with a water tower and fire escape.
 - The light is set by the time of day in the city, and lamps come on at dusk. People in rooms are tiny silhouettes, not characters.
 - Performance: static SVG, a few dozen paths per floor. No raster images.
 
@@ -116,14 +116,14 @@ Theme board on the wireframe canvas ("One frame, a theme per city", with a Night
 
 | Part | Boston | New York |
 |---|---|---|
-| Wall | Granite blocks | Cast iron |
-| Windows | Square sash, stone lintels | Arched, iron pilasters |
-| Cornice | Green, small dentils | Deep grey, bracketed |
-| Roof | Tank and chimney | Wooden water tower |
+| Wall | Brownstone (Back Bay) | Cast iron (SoHo) |
+| Windows | Carved hoods, bow front | Arched, iron pilasters |
+| Cornice | Dark, small dentils | Deep grey, bracketed |
+| Roof | Slate mansard, dormers | Wooden water tower |
 | Sign | Gilt serif on green | Cream on oxblood |
-| Street | Cobbles, gas lamp | Setts, fire escape |
+| Street | Brick sidewalk, gas lamp | Setts, fire escape |
 
-A new city is a new theme (about six parts and a palette), not a new building. Night swaps the sky and lights the glass with one colour. In code: `frames.ts` holds the themes by city pack; `Building.svelte` draws the frame and asks the theme for each part.
+Boston is brownstone and New York cast iron so the two never blur (Brooklyn brownstone would). A new city is a new theme (about six parts and a palette), not a new building. Night swaps the sky and lights the glass with one colour. In code: `frames.ts` holds the themes by city pack; `Building.svelte` draws the frame and asks the theme for each part.
 
 ### References and rights
 
