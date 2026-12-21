@@ -27,5 +27,12 @@ const railDoc = await get('/route_patterns', patternParams(rail, 'rail', SHAPES)
 const otherDoc = other.length ? await get('/route_patterns', patternParams(other, 'other', SHAPES)) : null;
 // A fixed date, so an unchanged network builds an identical file (and the same fingerprint).
 const net = buildNetwork(routes, railDoc, otherDoc, { shapes: SHAPES, now: 0 });
+// Every platform and track of the map's stations, not only those its typical trips stop at: a train standing at
+// Alewife's track 2 or South Station's track 3 reports that track as its stop, and a track the map doesn't know
+// reads as a train gone from the station.
+const ids = Object.keys(net.stations).filter((id) => id.startsWith('place-'));
+const kids = await get('/stops', { 'filter[id]': ids.join(','), include: 'child_stops', 'fields[stop]': 'location_type' });
+const platform = new Set<string>((kids.included ?? []).filter((x: any) => x.attributes.location_type === 0).map((x: any) => x.id));
+for (const st of kids.data) for (const c of st.relationships?.child_stops?.data ?? []) if (platform.has(c.id)) net.childToParent[c.id] ??= st.id;
 if (Object.keys(net.stations).length < 100) throw new Error(`only ${Object.keys(net.stations).length} stations: refusing to publish a broken network`);
 process.stdout.write(JSON.stringify({ ...net, city: 'boston' }));

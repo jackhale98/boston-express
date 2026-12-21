@@ -133,7 +133,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			if (!levelsIn(s, ctx.city).charters) throw new GameError(isHome(s, ctx.city) ? 'Buy a charter first.' : `Buy a charter in ${ctx.city.name} first.`);
 			if (!ctx.net.routes.some((r) => r.id === ev.routeId)) throw new GameError('No such line.');
 			setLine(s, ctx.city, ev.routeId);
-			log(s, ctx, 'chartered-line', `Chartered space on the ${routeName(ctx.net, ev.routeId)}.`);
+			log(s, ctx, 'chartered-line', `Leased space on the ${routeName(ctx.net, ev.routeId)}.`);
 			break;
 		case 'rules':
 			if (!unlocked(homeOf(s), homeTier(s), 'rules')) throw new GameError(needsFeature(homeOf(s), 'rules', 'Dispatcher rules'));

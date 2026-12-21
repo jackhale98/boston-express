@@ -170,10 +170,10 @@ export const UPGRADES: Record<UpgradeKey, { name: string; base: number; max: num
 			classRates() ? `Perishable and VIP deadlines leave ${Math.round(l * WINDOW_Q.coldSpare * 100)}% more time to spare` : `Perishable and VIP windows ${Math.round(l * 20)}% longer`
 	},
 	charters: {
-		name: 'Charters',
+		name: 'Leased line',
 		base: 180,
 		max: 5,
-		blurb: (l) => (l ? `${3 * l} extra crates per train and ${6 * l}% off the tariff on your chartered line` : 'Charter a line for extra space and a lower tariff')
+		blurb: (l) => (l ? `${3 * l} extra crates per train and ${6 * l}% off the tariff on your leased line` : 'Lease a line for extra space and a lower tariff')
 	}
 };
 

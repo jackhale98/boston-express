@@ -1171,7 +1171,7 @@
 				</div>
 			{/each}
 			{#if here.charters}
-				<label class="row small" for="charter">Chartered line{cities ? ` in ${city.name}` : ''}</label>
+				<label class="row small" for="charter">Leased line{cities ? ` in ${city.name}` : ''}</label>
 				<select
 					id="charter"
 					value={lineIn(s, city) ?? ''}

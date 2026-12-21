@@ -93,7 +93,7 @@ The cheap option is genuinely slower and often misses full pay. The fast option 
 
 - No 10-crate floor: a class rate goes by the job's value, which already counts its crates.
 - A standard class rate never asks more than 45% of V, however roundabout the way (`CLASS_RATE.maxShare`).
-- A chartered line takes 6% a level off its legs. A reroute costs half the new legs' class rate. Mail goes by the same rule, its value from its rate.
+- A chartered line takes 6% a level off its legs. Players see the improvement as **Leased line** ("Charters" until 21 Dec; the code keeps the key `charters`), so "charter" on screen means only a rung of the ladder. A reroute costs half the new legs' class rate. Mail goes by the same rule, its value from its rate.
 - The card calls it a class rate: same trip, dearer cargo, dearer rate.
 
 **Services:**
