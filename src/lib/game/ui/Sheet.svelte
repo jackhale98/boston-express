@@ -114,12 +114,15 @@
 	.bar {
 		position: sticky;
 		top: 0;
-		z-index: 1;
+		/* Above the map's own layers and controls, and across the sheet's side padding, so nothing shows past it. */
+		z-index: 10;
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 10px 0;
+		margin: 0 -16px;
+		padding: 10px 16px;
 		background: var(--paper);
+		border-bottom: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
 	}
 	.head {
 		flex: 1;

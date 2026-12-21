@@ -1673,6 +1673,10 @@
 	}
 	.sheet-map {
 		margin: 0 -16px 10px;
+		/* The map's layers stay under the sheet's header. */
+		position: relative;
+		z-index: 0;
+		isolation: isolate;
 	}
 	.story-head {
 		display: flex;
