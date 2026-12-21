@@ -80,7 +80,7 @@
 			<table>
 				<thead><tr><th>Car</th><th>Crowding</th></tr></thead>
 				<tbody>
-					{#each v.carriages as c (c.label)}
+					{#each v.carriages as c, i (i)}
 						<tr>
 							<td class="num">{c.label}</td>
 							<td>

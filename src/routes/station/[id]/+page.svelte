@@ -218,7 +218,7 @@
 		return rows.length ? new Array(24).fill(0).map((_, h) => rows.reduce((a, r) => a + (r[h] ?? 0), 0)) : [];
 	});
 	/** The station's lines, for the filter: only worth showing when there's more than one. */
-	const lineChoices = $derived(station ? station.routes.map((r) => routeById(net, r)).filter((r) => !!r) : []);
+	const lineChoices = $derived(station ? [...new Set(station.routes)].map((r) => routeById(net, r)).filter((r) => !!r) : []);
 	let scheduleReady = false;
 	const dayOf = (t: number) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York' });
 	/**
@@ -247,7 +247,8 @@
 				}
 			}
 		}
-		return { timed: timed.sort((a, b) => a.at - b.at), every };
+		// Each line, way and destination once, however many rows the timetable gives it.
+		return { timed: timed.sort((a, b) => a.at - b.at), every: [...new Map(every.map((e) => [e.key, e])).values()] };
 	});
 	const groups = $derived.by(() => {
 		const m = new Map<string, Dep[]>();
@@ -324,7 +325,7 @@
 	<section class="pad"><h1>Unknown station</h1><p><a href="#/timetable">Back to the timetable</a></p></section>
 {:else}
 	<section class="pad">
-		<p class="lines">{#each station.routes as r (r)}<Chip id={r} />{/each}</p>
+		<p class="lines">{#each [...new Set(station.routes)] as r (r)}<Chip id={r} />{/each}</p>
 		<h1>{station.name}</h1>
 		{#if station.area}<p class="where muted">{station.area}{station.borough && station.borough !== station.area ? `, ${station.borough}` : ''}</p>{/if}
 		{#if stamp}
@@ -375,7 +376,7 @@
 							<td><Chip id={g.routeId} /></td>
 							<td>{g.headsign}</td>
 							<td class="num times">
-								{#each g.list as d, i (d.trip)}{i ? ', ' : ''}<span class:sched={d.scheduled} title={d.scheduled ? 'From the timetable' : 'Live prediction'}>{when(d)}</span>{/each}
+								{#each g.list as d, i (i)}{i ? ', ' : ''}<span class:sched={d.scheduled} title={d.scheduled ? 'From the timetable' : 'Live prediction'}>{when(d)}</span>{/each}
 								{#if note}<span class="status">{note}</span>{/if}
 							</td>
 						</tr>
@@ -408,7 +409,7 @@
 				<ul class="alerts">
 					{#each alerts as a (a.id)}
 						<li>
-							{#if !a.stops.includes(id)}<span class="chips">{#each a.routes.filter((r) => station.routes.includes(r)).slice(0, 3) as r (r)}<Chip id={r} />{/each}</span>{/if}
+							{#if !a.stops.includes(id)}<span class="chips">{#each [...new Set(a.routes.filter((r) => station.routes.includes(r)))].slice(0, 3) as r (r)}<Chip id={r} />{/each}</span>{/if}
 							<span>{a.header}</span>
 						</li>
 					{/each}

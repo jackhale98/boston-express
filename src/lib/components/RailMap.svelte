@@ -161,7 +161,8 @@
 	);
 	const cargoText = $derived(new Map(cargoLabels.map((c) => [c.vehicle, c.label])));
 	const trains = $derived(
-		Object.values(live.vehicles)
+		// Each vehicle once, by its id (the map's list is keyed by it).
+		[...new Map(Object.values(live.vehicles).map((v) => [v.id, v])).values()]
 			.filter((v) => routes.some((r) => r.id === v.routeId) || cargo.has(v.id) || cargoText.has(v.id))
 			.map((v) => ({
 				v,
