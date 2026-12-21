@@ -50,6 +50,36 @@
 	});
 </script>
 
+{#snippet wheel(cx: number, cy: number, r: number)}
+	<!-- A spoked wheel: iron tyre, wooden felloe, six spokes, the hub. -->
+	<circle {cx} {cy} r={r - 0.35} fill="none" stroke="#8A5A3C" stroke-width=".7" />
+	{#each [0, 60, 120] as a (a)}
+		{@const dx = Math.cos((a * Math.PI) / 180) * (r - 0.6)}
+		{@const dy = Math.sin((a * Math.PI) / 180) * (r - 0.6)}
+		<path d="M{cx - dx} {cy - dy}L{cx + dx} {cy + dy}" stroke="#8A5A3C" stroke-width=".4" />
+	{/each}
+	<circle {cx} {cy} {r} fill="none" stroke={INK} stroke-width=".45" />
+	<circle {cx} {cy} r=".95" fill="#3B4246" stroke={INK} stroke-width=".25" />
+{/snippet}
+
+{#snippet wagon(x: number)}
+	<!-- An express wagon side-on, facing right: box body on its bed, the driver's seat up front, the shaft. -->
+	<path d="M{x + 14} 24.6l2.6 3.2" stroke="#5E3C28" stroke-width=".7" stroke-linecap="round" />
+	<g stroke={INK} stroke-width=".35">
+		<rect x={x + 0.6} y="15" width="12.4" height="8.6" fill="#2E4A3A" />
+		<rect x={x + 2} y="16.4" width="9.6" height="5.8" fill="none" stroke="#D9B66A" stroke-width=".3" />
+		<path d="M{x + 3.2} 18.6h7.2M{x + 3.2} 20h5" stroke="#D9B66A" stroke-width=".45" />
+		<rect x={x + 0.2} y="14.2" width="13.2" height="0.9" fill="#D9B66A" />
+		<rect x={x} y="23.6" width="14.6" height="1.1" fill="#5E3C28" />
+		<!-- The driver's box: seat raised over the front, a back rail behind it, the footboard below. -->
+		<rect x={x + 9.6} y="12.4" width="4.4" height="1.8" fill="#5E3C28" />
+		<path d="M{x + 9.6} 12.4v-2.6h1" fill="none" stroke="#5E3C28" stroke-width=".6" />
+		<path d="M{x + 13} 18.4l2.8-0.8v-1.6" fill="none" stroke="#5E3C28" stroke-width=".55" />
+	</g>
+	{@render wheel(x + 3.5, 28.1, 3.9)}
+	{@render wheel(x + 11.9, 29, 3)}
+{/snippet}
+
 {#snippet sash(x: number, y: number)}
 	<g stroke={INK} stroke-width=".35">
 		<rect {x} {y} width="11" height="11" fill="#F3F4EC" />
@@ -206,22 +236,12 @@
 	<path d="M-400 2.5H400" stroke="#5E3C28" stroke-width="1.4" />
 {:else if id === 'wagons'}
 	<!-- The yard: a wagon per level, as many as stand in it. -->
-	{@const n = Math.max(1, Math.min(sc.levels.wagons, Math.floor((2 * H) / 17)))}
+	{@const porter = sc.levels.wagons > 0 && sc.wire}
+	{@const n = Math.max(1, Math.min(sc.levels.wagons, Math.floor((2 * H - (porter ? 9 : 0)) / 17)))}
 	{#each Array.from({ length: n }, (_, i) => i) as i (i)}
-		{@const x = -(n * 17) / 2 + i * 17 + 1}
-		<g stroke={INK} stroke-width=".35">
-			<path d="M{x} 15h13l-1 9H{x + 1}Z" fill="#2E4A3A" />
-			<rect x={x - 0.5} y="14" width="14" height="1.2" fill="#D9B66A" />
-			<rect x={x + 2} y="18" width="9" height="3" fill="#D9B66A" stroke="none" opacity=".85" />
-			<path d="M{x + 13} 22.5l4.5 3" stroke="#5E3C28" stroke-width=".7" />
-			<circle cx={x + 3.2} cy="27.6" r="4.2" fill="#8A5A3C" />
-			<circle cx={x + 3.2} cy="27.6" r="1" fill="#3B4246" />
-			<circle cx={x + 10.6} cy="28.8" r="3" fill="#8A5A3C" />
-			<circle cx={x + 10.6} cy="28.8" r=".8" fill="#3B4246" />
-			<path d="M{x + 3.2} 23.6v8M{x - 0.8} 27.6h8M{x + 10.6} 25.8v6M{x + 7.6} 28.8h6" stroke="#5E3C28" stroke-width=".3" />
-		</g>
+		{@render wagon(-(n * 17) / 2 - (porter ? 4.5 : 0) + i * 17 + 0.5)}
 	{/each}
-	{#if sc.levels.wagons > 0 && sc.wire}<Person x={H - 4} pose="carry" />{/if}
+	{#if porter}<Person x={H - 4} pose="carry" />{/if}
 {:else if id === 'porters'}
 	{@const bench = Math.min(2 * H - 4, 30)}
 	{@const seats = Math.max(1, Math.floor(bench / 6.6))}

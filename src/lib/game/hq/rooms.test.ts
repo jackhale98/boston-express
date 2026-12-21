@@ -113,7 +113,7 @@ describe('the rooms registry', () => {
 		expect(ROOM.depot.attention(s, city, live({ depot: [1, 2] }))).toBeNull();
 		expect(ROOM.porters.attention(s, city, live())).toBeNull();
 		expect(ROOM.porters.attention({ ...s, cash: 1_000_000 }, city, live())?.text).toBe('Buy');
-		expect(ROOM.parlour.attention(s, city, live({ waiting: 2 }))?.text).toBe('2 waiting');
+		expect(ROOM.parlour.attention(s, city, live({ waiting: 2 }))?.text).toBe('2 from regulars');
 		const stuck = { stranded: true, lots: [] } as unknown as RoomLive['active'][number];
 		expect(ROOM.dock.attention(s, city, live({ active: [stuck] }))?.text).toBe('1 held');
 		expect(ROOM.dock.summary(s, city, live())).toEqual(['Nothing on the way']);

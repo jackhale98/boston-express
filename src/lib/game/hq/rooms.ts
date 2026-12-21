@@ -241,7 +241,8 @@ export const ROOMS: Room[] = [
 			const n = city.clients.filter((c) => s.clients[c.id]).length;
 			return [`${n} ${n === 1 ? 'client' : 'clients'}`];
 		},
-		attention: (_s, _c, live) => (live.waiting ? { text: `${live.waiting} waiting`, tone: 'warn' } : null)
+		// Work on today's board from clients who pay a premium (trust 3 and up).
+		attention: (_s, _c, live) => (live.waiting ? { text: `${live.waiting} from regulars`, tone: 'good' } : null)
 	}
 ];
 
