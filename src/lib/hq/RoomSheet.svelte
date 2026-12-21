@@ -42,9 +42,9 @@
 	{#if v}
 		{#key v.room.id}
 			<div class="room-body" bind:this={body}>
-				<div class="art" class:unf={!v.finished} aria-hidden="true">
-					{#if !v.finished}<span class="ladder"></span><span class="dust"></span>{/if}
-				</div>
+				{#if !v.finished}
+					<div class="art unf" aria-hidden="true"><span class="ladder"></span><span class="dust"></span></div>
+				{/if}
 				{#if !v.finished}
 					<ToLet room={v.room} onladder={ladder} />
 				{:else if v.room.id === 'counting'}
@@ -84,7 +84,7 @@
 	.room-body {
 		padding-top: 12px;
 	}
-	/* The room's grey box: its drawing comes later. */
+	/* An unfinished room's boarded-up wall; finished rooms get their drawing in step 2. */
 	.art {
 		position: relative;
 		height: 72px;

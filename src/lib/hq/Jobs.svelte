@@ -861,7 +861,8 @@
 		min-width: 1.4em;
 		border-radius: 0.7em;
 		background: var(--brass);
-		color: var(--slate);
+		/* Darker than --slate by day, where slate on brass is 3.2:1. */
+		color: #121a1c;
 		font-size: 0.85rem;
 	}
 	.filter {
