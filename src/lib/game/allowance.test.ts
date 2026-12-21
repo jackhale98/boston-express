@@ -9,7 +9,7 @@ const net = fixtureNet();
 const graph = buildGraph(net);
 const T0 = Date.parse('2026-12-17T15:00:00Z');
 const ctx = (now: number): Ctx => ({ city: BOSTON, net, graph, now });
-const rich = (): GameState => ({ ...newGame(T0), cash: 20_000, charters: chartersTo(BOSTON, tierIndex(BOSTON, 'mainline')) });
+const rich = (): GameState => ({ ...newGame(T0), cash: 20_000, charters: chartersTo(BOSTON, tierIndex(BOSTON, 'mainline')), building: { stage: 2 } });
 const job: Contract = { id: 'd#1', day: '2026-12-17', kind: 'parcels', goods: 'parcels', crates: 4, from: 'a1', to: 'a5', km: 3, bestMin: 20, windowMin: 30, rate: 1.6 };
 const alert = { id: 'al', effect: 'SUSPENSION', severity: 7, routes: ['A'], stops: ['a2', 'a3', 'a4'], short: 'No A trains', lifecycle: 'NEW', active: [] } as never;
 const standard = <T extends { service?: string }>(o: T[]): T => o.find((x) => x.service === 'standard') ?? o[0];

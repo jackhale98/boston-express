@@ -1,20 +1,36 @@
 <script lang="ts">
-	// The company's building, in grey boxes: the Office's home screen and its menu. Each room is a button with its
-	// live state on its face (a finished room) or bare boards and a ladder (an unfinished one, no words on it).
-	// The front counter and the loading dock open their own screens; the rest open as sheets. Arrow keys move
-	// between rooms, Enter opens one.
+	// The company's building: the Office's home screen and its menu. Each room is a button showing what is in it
+	// (a finished room, with its name plate) or bare boards and a ladder (an unfinished one, no words on it). The
+	// front counter and the loading dock open their own screens; the rest open as sheets. Arrow keys move between
+	// rooms, Enter opens one. A city with drawings (Boston) shows the building of its stage, by day or at dusk by
+	// the city's clock, with scaffolding over the roof as the next move nears; the others keep grey boxes.
 	import { goto } from '$app/navigation';
-	import { frameFor, roomsOf, step } from '#lib/game/hq/frames.ts';
+	import { frameFor, roomsOf, spansOf, finishOf, step } from '#lib/game/hq/frames.ts';
 	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { stageIn } from '#lib/game/engine.ts';
 	import { clockWords } from '#lib/game/engine/clock.ts';
 	import { desk } from './desk.svelte.ts';
+	import { nextMove } from './move.ts';
+	import type { SheetId } from './nav.ts';
+	import Room from './art/Room.svelte';
+	import Roof from './art/Roof.svelte';
+	import Front from './art/Front.svelte';
+	import { sceneOf } from './art/scene.ts';
+	import { isDusk } from './art/sun.ts';
 
-	let { live, current, onopen }: { live: RoomLive; current: RoomId | null; onopen: (id: RoomId) => void } = $props();
+	let { live, current, onopen }: { live: RoomLive; current: SheetId | null; onopen: (id: SheetId) => void } = $props();
 
 	const s = $derived(desk.s!);
 	const city = $derived(desk.city);
-	const frame = $derived(frameFor(city));
+	const stage = $derived(stageIn(s, city.id));
+	const frame = $derived(frameFor(city, stage));
 	const views = $derived(Object.fromEntries(roomsOf(frame).map((id) => [id, roomView(ROOM[id], s, city, live)])) as Record<RoomId, ReturnType<typeof roomView>>);
+	const move = $derived(frame.art ? nextMove(s, city) : null);
+	const dusk = $derived(isDusk(live.now, city.center));
+	const sc = $derived(frame.art ? sceneOf(s, city, live, desk.tier, (id) => desk.net?.routes.find((r) => r.id === id)?.color ?? null) : null);
+	// The floors above the pavement and below it.
+	const upper = $derived(frame.floors.filter((f) => !f.below));
+	const lower = $derived(frame.floors.filter((f) => f.below));
 	// One room is in the tab order at a time; the arrows move between them.
 	let focusId = $state<RoomId>('counter');
 	let el = $state<HTMLElement>();
@@ -35,8 +51,99 @@
 	const clock = $derived(clockWords(live.now, city.timezone));
 	// The dock's crates: one square per shipment under way, red where it is held.
 	const crates = $derived(live.active.slice(0, 8).map((sh) => !!sh.stranded));
+	const moveLabel = $derived(
+		move ? `${move.name}, ${move.open ? `offered for $${move.price.toLocaleString('en-US')}` : move.held ? 'moving' : `with the ${move.charter} charter`}` : ''
+	);
 </script>
 
+{#snippet plate(id: RoomId)}
+	{@const v = views[id]}
+	{#if v.finished}
+		<span class="plate">{v.room.short ?? v.room.name}{#if v.room.screen && v.lines[0]}<span class="plate-lead">{v.lines[0]}</span>{/if}</span>
+		<span class="sr-only">{v.lines.join(', ')}</span>
+		{#if v.lines.length}<span class="more" aria-hidden="true">{#each v.lines as l, i (i)}<span>{l}</span>{/each}</span>{/if}
+		{#if v.flag}<span class="a-flag {v.flag.tone}">{v.flag.text}</span>{/if}
+	{:else}
+		<span class="sr-only">{v.room.name}, unfinished</span>
+	{/if}
+{/snippet}
+
+{#snippet floor(f: (typeof frame.floors)[number])}
+	{@const spans = spansOf(frame, f)}
+	<div class="a-floor" class:street={f.street} class:below={f.below} class:attic={f.attic} class:open={f.open} style:--bays={frame.bays}>
+		{#each f.rooms as id, i (id)}
+			{@const v = views[id]}
+			{@const art = { id, span: spans[i], finish: finishOf(f, id), done: v.finished, sc: sc!, dusk, flip: i % 2 === 1 }}
+			{#if v.finished && v.room.screen}
+				<a class="a-room" data-room={id} href={v.room.screen} style:grid-column="span {spans[i]}" tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
+					<Room {...art} />
+					{@render plate(id)}
+				</a>
+			{:else}
+				<button
+					class="a-room"
+					class:unf={!v.finished}
+					class:open={current === id}
+					data-room={id}
+					style:grid-column="span {spans[i]}"
+					tabindex={focusId === id ? 0 : -1}
+					aria-haspopup="dialog"
+					onclick={() => open(id)}
+					onfocus={() => (focusId = id)}
+				>
+					<Room {...art} />
+					{@render plate(id)}
+				</button>
+			{/if}
+		{/each}
+		{#if f.attic}
+			<!-- The mansard's slopes cut the attic's corners. -->
+			<svg class="slopes" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+				<path d="M0 32 4 0H0ZM100 32 96 0H100Z" class="air" />
+				<path d="M0 32 4 0H8.5L5 32ZM100 32 96 0H91.5L95 32Z" fill="#4A4F55" stroke="#263238" stroke-width=".4" vector-effect="non-scaling-stroke" />
+			</svg>
+		{/if}
+	</div>
+{/snippet}
+
+{#if frame.art && sc}
+	<div class="building hqa {frame.art}" class:dusk>
+		<!-- The sky over a building smaller than the screen, the city's taller fronts behind it. -->
+		<div class="sky" aria-hidden="true">
+			<div class="behind l"><Front kind="hq" {dusk} lit={1} /></div>
+			<div class="behind r"><Front kind="small" {dusk} lit={2} /></div>
+		</div>
+		<div class="top">
+			{#if move}
+				<button class="move" class:open={current === 'move'} aria-haspopup="dialog" onclick={() => onopen('move')}>
+					<Roof art={frame.art} near={move.near} />
+					<span class="sr-only">{moveLabel}</span>
+					{#if move.open}<span class="a-flag go">Move</span>{/if}
+				</button>
+			{:else}
+				<Roof art={frame.art} near={0} />
+			{/if}
+			<span class="a-clock num" aria-hidden="true">{clock}</span>
+		</div>
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rooms inside take the keys; this only moves between them) -->
+		<div class="a-frame" role="group" aria-label="Rooms" bind:this={el} onkeydown={keys}>
+			<div class="upper">
+				{#each upper as f (f.id)}
+					{#if f.street}<h1 class="a-sign">The Express Office<span class="sign-city">&nbsp;· {city.name}</span></h1>{/if}
+					{@render floor(f)}
+					{#if f.attic}<div class="cornice" aria-hidden="true"></div>{/if}
+				{/each}
+			</div>
+			<div class="walk" aria-hidden="true"></div>
+			{#if lower.length}
+				<div class="lower">
+					{#each lower as f (f.id)}{@render floor(f)}{/each}
+				</div>
+			{/if}
+			<div class="earth" aria-hidden="true"></div>
+		</div>
+	</div>
+{:else}
 <div class="building">
 	<div class="roof" aria-hidden="true">
 		<span class="pole"><span class="flag"></span></span>
@@ -93,6 +200,7 @@
 	</div>
 	<div class="ground" aria-hidden="true"></div>
 </div>
+{/if}
 
 <style>
 	.building {
@@ -336,5 +444,324 @@
 		height: 8px;
 		margin: 0 -6px;
 		background: var(--ink);
+	}
+	/* The drawn building (src/lib/hq/art/): cut structure hatched, rooms as drawn bays. */
+	.hqa {
+		--stone: repeating-linear-gradient(135deg, #6b4a3b 0 2.2px, #46302a 2.2px 3px);
+		--found: repeating-linear-gradient(135deg, #615747 0 2.2px, #3d372d 2.2px 3px);
+		gap: 0;
+	}
+	.hqa.small {
+		--stone: repeating-linear-gradient(135deg, #8e4a3a 0 2.2px, #5e2e24 2.2px 3px);
+	}
+	.hqa.rented {
+		--stone: repeating-linear-gradient(135deg, #78533b 0 2.2px, #4f3424 2.2px 3px);
+	}
+	.hqa {
+		container-type: inline-size;
+	}
+	.sky {
+		position: relative;
+		flex: 1 1 0;
+		min-height: 0;
+		overflow: hidden;
+	}
+	.sky,
+	.top {
+		background: linear-gradient(#d4e0e2, #eef0e6 70%);
+		background-attachment: local;
+	}
+	.dusk .sky,
+	.dusk .top {
+		background: linear-gradient(#26334a, #4d5068 70%, #7a6266);
+	}
+	.top {
+		background: #eef0e6;
+	}
+	.dusk .top {
+		background: #7a6266;
+	}
+	/* At the building's scale: a floor's height (the floors' own) times a front's floors. */
+	.behind {
+		--fl: clamp(64px, calc(8.4vh + 4px), 154px);
+		position: absolute;
+		bottom: -2px;
+		height: calc(var(--fl) * 4);
+		opacity: 0.18;
+		filter: saturate(0.5);
+	}
+	.dusk .behind {
+		opacity: 0.42;
+	}
+	/* Further back than the street: smaller. */
+	.behind.l {
+		left: 2%;
+	}
+	.behind.r {
+		right: 2%;
+		height: calc(var(--fl) * 2.8);
+	}
+	.top {
+		position: relative;
+	}
+	.move {
+		position: relative;
+		display: block;
+		width: 100%;
+		min-height: 44px;
+		padding: 0;
+		border: 0;
+		background: none;
+		cursor: pointer;
+	}
+	.move:hover {
+		background: color-mix(in srgb, var(--paper-2) 60%, transparent);
+	}
+	.move.open,
+	.move:focus-visible {
+		outline: 3px solid var(--brass);
+		outline-offset: -3px;
+	}
+	.move .a-flag {
+		top: 4px;
+		bottom: auto;
+		left: 50%;
+		transform: translateX(-50%);
+	}
+	.a-clock {
+		position: absolute;
+		right: 2px;
+		top: 2px;
+		padding: 0 5px;
+		border: 1px solid #263238;
+		background: #f7f3e6;
+		color: #263238;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 0.72rem;
+		line-height: 1.35;
+		pointer-events: none;
+	}
+	.a-frame {
+		display: flex;
+		flex-direction: column;
+		flex: 0 1 auto;
+		min-height: 0;
+	}
+	.upper,
+	.lower {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 0 7px;
+		background: var(--stone);
+	}
+	.upper {
+		flex: 1 1 auto;
+		border-top: 2px solid #263238;
+	}
+	.lower {
+		flex: 0 1 auto;
+		padding-top: 4px;
+		background: var(--found);
+	}
+	.a-floor {
+		position: relative;
+		display: grid;
+		grid-template-columns: repeat(var(--bays), minmax(0, 1fr));
+		column-gap: 3px;
+		flex: 1 1 0;
+		min-height: clamp(60px, 8.4vh, 150px);
+	}
+	/* Under the mansard: the name plates stand clear of the slopes. */
+	.a-floor.attic .a-room:first-child .plate,
+	.a-floor.attic .a-room:first-child .a-flag {
+		left: 18%;
+	}
+	.a-floor.attic .a-room:last-child .plate {
+		max-width: 78%;
+	}
+	.a-floor.open {
+		column-gap: 0;
+	}
+	.a-floor.street {
+		flex-grow: 1.4;
+		min-height: clamp(88px, 12.5vh, 210px);
+	}
+	.a-floor.below {
+		min-height: clamp(56px, 8vh, 130px);
+	}
+	.slopes {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: -7px;
+		width: calc(100% + 14px);
+		height: 100%;
+		pointer-events: none;
+	}
+	.slopes .air {
+		fill: #eef0e6;
+	}
+	.dusk .slopes .air {
+		fill: #7a6266;
+	}
+	.cornice {
+		height: 6px;
+		margin: -4px -10px 0;
+		background: #3a2a22;
+		border-bottom: 2px solid #263238;
+		box-shadow: inset 0 -2px 0 #5a3a2a;
+	}
+	.a-sign {
+		margin: 2px -10px 0;
+		padding: 3px 8px;
+		border: 2px solid #263238;
+		background: #2e4a3a;
+		color: #e0c27f;
+		font-size: 1.05rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		text-align: center;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		box-shadow: inset 0 2px 0 #d9b66a, inset 0 -2px 0 #d9b66a;
+	}
+	.walk {
+		height: 10px;
+		margin: 0 -10px;
+		border-top: 2px solid #263238;
+		background: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px);
+	}
+	.earth {
+		height: 6px;
+		margin: 0 -10px;
+		background: repeating-linear-gradient(45deg, #7d6e58 0 3px, #5f5241 3px 4px);
+	}
+	.a-room {
+		position: relative;
+		display: block;
+		min-width: 0;
+		min-height: 44px;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		background: #ede3ca;
+		color: #263238;
+		font: inherit;
+		text-align: left;
+		text-decoration: none;
+		overflow: hidden;
+		cursor: pointer;
+	}
+	.a-room {
+		container-type: inline-size;
+	}
+	.a-room:hover :global(.art) {
+		filter: brightness(1.06);
+	}
+	.a-room.open {
+		box-shadow: inset 0 0 0 3px #d9b66a;
+	}
+	.a-room:focus-visible {
+		outline: 3px solid #f2d88e;
+		outline-offset: -3px;
+		box-shadow: inset 0 0 0 6px #263238;
+		z-index: 1;
+	}
+	.plate {
+		position: absolute;
+		left: 4px;
+		top: 4px;
+		max-width: calc(100% - 8px);
+		padding: 1px 5px;
+		border: 1px solid #263238;
+		background: #f7f3e6;
+		color: #263238;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 0.74rem;
+		line-height: 1.2;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.street .plate {
+		font-size: 0.92rem;
+	}
+	.plate-lead {
+		display: block;
+		font-weight: 600;
+		font-size: 0.8rem;
+	}
+	.more {
+		display: none;
+		position: absolute;
+		left: 4px;
+		right: 4px;
+		bottom: 4px;
+		flex-direction: column;
+		padding: 3px 6px;
+		border: 1px solid #263238;
+		background: #f7f3e6;
+		color: #263238;
+		font-size: 0.75rem;
+		line-height: 1.25;
+		z-index: 2;
+	}
+	.a-room:hover .more,
+	.a-room:focus-visible .more {
+		display: flex;
+	}
+	.a-flag {
+		position: absolute;
+		left: 4px;
+		bottom: 4px;
+		max-width: calc(100% - 8px);
+		padding: 1px 6px;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 0.75rem;
+		line-height: 1.3;
+		color: var(--paper);
+		background: var(--signal);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.a-flag.warn {
+		background: var(--caution);
+	}
+	.a-flag.bad {
+		background: var(--oxblood);
+	}
+	@media (min-width: 700px) and (orientation: portrait) {
+		.plate {
+			font-size: 0.9rem;
+		}
+		.street .plate {
+			font-size: 1.1rem;
+		}
+		.a-sign {
+			font-size: 1.3rem;
+		}
+	}
+	/* A room one bay wide on a phone: smaller plates. */
+	@container (max-width: 84px) {
+		.plate,
+		.a-flag {
+			left: 2px;
+			max-width: calc(100% - 4px);
+			padding: 0 3px;
+			font-size: 0.66rem;
+		}
+		.plate {
+			top: 2px;
+		}
+		.a-flag {
+			bottom: 2px;
+		}
 	}
 </style>

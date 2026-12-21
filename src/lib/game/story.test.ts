@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Network } from '../network.svelte';
 import { BOSTON } from './city/boston';
-import { capacity, handlingMinutes, migrate, newGame, settle, STORY_CAP, storyLegs, storyLines, type AlertView, type Contract, type Ctx, type GameEvent, type GameState, type VehicleView } from './engine';
+import { capacity, ENGINE_VERSION, handlingMinutes, migrate, newGame, settle, STORY_CAP, storyLegs, storyLines, type AlertView, type Contract, type Ctx, type GameEvent, type GameState, type VehicleView } from './engine';
 import { buildGraph, options } from './routing';
 
 // Line A runs s1-s2-s3-s4, line B s3-s5-s6, and line C s1-s7-s5: another way round when A is down.
@@ -249,7 +249,7 @@ describe('the trip’s story', () => {
 		const old = taken();
 		delete old.shipments[0].story;
 		const s = migrate({ ...old, v: 14 }, T0 + MIN);
-		expect(s.v).toBe(15);
+		expect(s.v).toBe(ENGINE_VERSION);
 		expect(s.shipments[0].story).toBeUndefined();
 		expect(storyLines(net, s.shipments[0])).toEqual([]);
 	});

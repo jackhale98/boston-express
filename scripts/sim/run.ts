@@ -7,6 +7,9 @@ import { totalRent } from '../../src/lib/game/engine/pay.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
 	BALANCE,
+	HQ,
+	moveCost,
+	moveOpen,
 	porterShare,
 	WINDOW,
 	PORTER_SHARE,
@@ -57,6 +60,11 @@ if (process.env.WIN_ADD) WINDOW.add = Number(process.env.WIN_ADD);
 if (process.env.PORTER_SHARE) PORTER_SHARE.share = Number(process.env.PORTER_SHARE);
 if (process.env.EARLY_BONUS) EARLY.bonus = Number(process.env.EARLY_BONUS);
 if (process.env.LATE_DROP) LATE_PAY.drop = Number(process.env.LATE_DROP);
+/** OLDROOM=0: no free first branch on the move into the company's own building (engine/building.ts). */
+if (process.env.OLDROOM === '0') HQ.oldRoom = false;
+/** MOVE=0: the bots never buy the move downtown; MOVE=save: they save for it, opening no branch until it's bought. */
+const MOVE = process.env.MOVE !== '0';
+const SAVE_FOR_MOVE = process.env.MOVE === 'save';
 /** LATE=1 adds a short last-call session just before the trains stop. */
 const LATE = process.env.LATE === '1';
 /** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
@@ -209,6 +217,8 @@ interface Result {
 	modes: Record<string, { n: number; onTime: number; profit: number }>;
 	/** Choices made per session (jobs taken + things bought), and sessions with nothing to do. */
 	decisions: number[];
+	/** The day the move downtown was bought, if it was. */
+	movedDay?: number;
 	idleSessions: number;
 }
 
@@ -356,7 +366,14 @@ function play(st: Strategy, seed: number): Result {
 			}
 			// Long game: open branch offices once most upgrades are bought.
 			const upgradesLeft = PRIORITY[st].filter((k) => levelTier(CITY, k, s.upgrades[k]) <= tierIn(s, CITY) && s.upgrades[k] < UPGRADES[k].max).length;
-			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3) {
+			// The move downtown first, once it is offered and most upgrades are bought, keeping a reserve for rent.
+			if (MOVE && upgradesLeft <= 3 && moveOpen(s, CITY) && s.cash - moveCost(CITY) >= 250 + 3 * totalRent(s) && apply({ type: 'move' }, now)) {
+				res.movedDay = d + 1;
+				res.spentOnGoals += moveCost(CITY);
+				today.branches += moveCost(CITY);
+				choose();
+			}
+			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3 && !(SAVE_FOR_MOVE && moveOpen(s, CITY))) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalRent(s, CITY.id);
 				if (s.cash - cost >= reserve) {
@@ -573,6 +590,17 @@ for (const st of strategies) {
 	console.log(`  days with something new: ${r0.news.length} of ${DAYS}; after day 10 longest gap ${Math.max(0, ...lateGaps, DAYS - (late.at(-1)?.day ?? 10))} days`);
 	console.log(`  news (seed 1): ${r0.news.map((n) => `d${n.day} ${n.what}`).join('; ')}`);
 	const wk = (xs: number[]) => Array.from({ length: Math.ceil(xs.length / 7) }, (_, w) => Math.round(xs.slice(w * 7, w * 7 + 7).reduce((a, b) => a + b, 0) / Math.min(7, xs.length - w * 7)));
+	// The move downtown's price: a week of the income at the charter that offers it (audit/09).
+	const at = CITY.ladder.findIndex((t) => t.features?.includes('headquarters'));
+	if (at >= 0)
+		for (const [i, r] of rs.entries()) {
+			const d0 = r.tierDays[at];
+			const week = d0 ? r.daily.slice(d0 - 1, d0 + 6) : [];
+			const perDay = week.length ? Math.round(week.reduce((a, x) => a + x.profit - x.rent, 0) / week.length) : 0;
+			console.log(
+				`  at the move (seed ${SEEDS[i]}): ${CITY.ladder[at].name} on day ${d0 ?? '-'}, then $${perDay} a day for ${week.length} days (a week $${perDay * 7}); price $${moveCost(CITY)}; bought on day ${r.movedDay ?? '-'}`
+			);
+		}
 	console.log(`  per day, week by week (seed 1): profit ${wk(r0.daily.map((x) => x.profit)).join(' ')} | upgrades ${wk(r0.daily.map((x) => x.upgrades)).join(' ')} | branches ${wk(r0.daily.map((x) => x.branches)).join(' ')} | rent ${wk(r0.daily.map((x) => x.rent)).join(' ')}`);
 	console.log(`  branches closed for rent (seed 1): ${r0.daily.reduce((a, x) => a + x.closed, 0)}${AWAY.length === 2 ? `; cash before/after away: $${r0.cash[AWAY[0] - 2]} / $${r0.cash[AWAY[1] - 1]}, branches ${r0.branches[AWAY[0] - 2]} / ${r0.branches[AWAY[1] - 1]}` : ''}`);
 	console.log(`  by mode (seed 1): ${Object.entries(r0.modes).map(([m, e]) => `${m} ${e.n} jobs, ${Math.round((100 * e.onTime) / e.n)}% on time, $${Math.round(e.profit / e.n)} each`).join('; ')}`);

@@ -1,9 +1,12 @@
 // The Office's building at phone, tablet and desktop sizes: open the building, a room, an unfinished room, Jobs
 // and On the way, for each city; check nothing scrolls sideways, rooms keep 44 px targets, the old addresses
-// still land and the arrow keys move between rooms. Screenshots go to SHOTS when it is set.
+// still land and the arrow keys move between rooms. Then Boston's building at each of its three stages, by day
+// and at dusk, played locally (stages.mjs): every room of the stage drawn and reachable, the list naming every
+// room, the next move's sheet and the move downtown on offer. Screenshots go to SHOTS when it is set.
 //
 //   BASE=http://localhost:4173 SHOTS=/tmp/shots node scripts/audit/hq.mjs
 import { chromium } from 'playwright';
+import { frames, playLocally, stageStates, TIMES } from './stages.mjs';
 
 const BASE = (process.env.BASE ?? 'http://localhost:4173').replace(/\/$/, '');
 const SHOTS = process.env.SHOTS;
@@ -141,9 +144,98 @@ for (const [city, name] of Object.entries(CITIES).filter(([c]) => !process.env.C
 	const up = await p.evaluate(() => document.activeElement?.getAttribute('data-room'));
 	await p.keyboard.press('ArrowRight');
 	const right = await p.evaluate(() => document.activeElement?.getAttribute('data-room'));
-	if (up !== 'porters' || right !== 'hoist') fail(`${city}: arrows went ${up}, ${right}`);
+	// A new company is in its first building: the keys follow that building's frame.
+	const f = frames.frameFor({ id: city }, 1);
+	const wantUp = frames.step(f, 'counter', 'ArrowUp');
+	const wantRight = frames.step(f, wantUp, 'ArrowRight');
+	if (up !== wantUp || right !== wantRight) fail(`${city}: arrows went ${up}, ${right} (not ${wantUp}, ${wantRight})`);
 	else ok(`${city} arrow keys`);
 	await ctx.close();
+}
+
+// Boston's three buildings, by day and at dusk.
+if (!process.env.CITY || process.env.CITY === 'boston') {
+	for (const [time, now] of Object.entries(TIMES)) {
+		const states = stageStates(now);
+		for (const stage of [1, 2, 3]) {
+			const ctx = await b.newContext({ viewport: SIZES.phone, deviceScaleFactor: 2 });
+			await ctx.clock.setFixedTime(new Date(now));
+			const p = await ctx.newPage();
+			p.on('pageerror', (e) => fail(`boston stage ${stage} ${time}: page error ${e.message}`));
+			await playLocally(p, BASE, states[stage]);
+			const frame = frames.frameFor({ id: 'boston' }, stage);
+			const want = frames.roomsOf(frame);
+			for (const [size, vp] of Object.entries(SIZES)) {
+				const at = `boston stage ${stage} ${time} ${size}`;
+				await p.setViewportSize(vp);
+				await p.waitForTimeout(500);
+				const got = await p.evaluate(() => [...document.querySelectorAll('[data-room]')].map((r) => r.getAttribute('data-room')));
+				if (got.length !== want.length || want.some((id) => !got.includes(id))) fail(`${at}: rooms drawn ${got.join(',')}`);
+				const small = await p.evaluate(() =>
+					[...document.querySelectorAll('[data-room], button.move')].map((r) => r.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).length
+				);
+				if (small) fail(`${at}: ${small} targets under 44 px`);
+				const dusk = await p.evaluate(() => document.querySelector('.building')?.classList.contains('dusk'));
+				if (dusk !== (time === 'dusk')) fail(`${at}: dusk is ${dusk}`);
+				const w = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+				if (w > 0) fail(`${at}: scrolls sideways (${w} px)`);
+				if (SHOTS) await p.screenshot({ path: `${SHOTS}/boston-stage${stage}-${size}-${time}.png` });
+				ok(at);
+			}
+			await p.setViewportSize(SIZES.phone);
+			// The scaffold over the roof opens the next move; downtown, there is none.
+			const move = p.locator('button.move');
+			if ((await move.count()) !== (stage < 3 ? 1 : 0)) fail(`boston stage ${stage}: the next move's button`);
+			if (stage < 3 && time === 'day') {
+				await move.click();
+				const sheet = p.locator('dialog.sheet[open]');
+				await sheet.waitFor({ timeout: 5000 });
+				if (!(await p.evaluate(() => location.hash.includes('room=move')))) fail(`boston stage ${stage}: the move's address`);
+				if (stage === 2) {
+					const buy = p.getByRole('button', { name: /^Move downtown for \$/ });
+					if (!(await buy.isEnabled().catch(() => false))) fail('boston stage 2: the move downtown is not on offer');
+				}
+				await p.waitForTimeout(400);
+				if (SHOTS) await p.screenshot({ path: `${SHOTS}/boston-stage${stage}-phone-move.png` });
+				await p.keyboard.press('Escape');
+				await p.waitForTimeout(300);
+				ok(`boston stage ${stage} the next move`);
+			}
+			if (time === 'day') {
+				// A finished room and an unfinished one, as sheets with their drawing.
+				await p.locator('[data-room="porters"]').click();
+				await p.locator('dialog.sheet[open] .drawn').waitFor({ timeout: 5000 }).catch(() => fail(`boston stage ${stage}: the room's drawing in its sheet`));
+				await p.waitForTimeout(300);
+				if (SHOTS) await p.screenshot({ path: `${SHOTS}/boston-stage${stage}-phone-room.png` });
+				await p.keyboard.press('Escape');
+				await p.waitForTimeout(300);
+				const unf = p.locator('[data-room].unf').first();
+				if (await unf.count()) {
+					await unf.click();
+					await p.getByText('Opens with').waitFor({ timeout: 3000 }).catch(() => fail(`boston stage ${stage}: the unfinished room's sheet`));
+					await p.waitForTimeout(300);
+					if (SHOTS) await p.screenshot({ path: `${SHOTS}/boston-stage${stage}-phone-unfinished.png` });
+					await p.keyboard.press('Escape');
+					await p.waitForTimeout(300);
+				}
+				// The list names every room, whatever the stage.
+				await p.getByRole('button', { name: 'List', exact: true }).click();
+				await p.waitForTimeout(300);
+				const items = await p.locator('.room-list .item').allInnerTexts();
+				const rooms = items.filter((t) => !/^(A building of your own|Headquarters downtown)/.test(t)).length;
+				if (rooms !== 15) fail(`boston stage ${stage}: the list names ${rooms} rooms`);
+				if ((items.length - rooms) !== (stage < 3 ? 1 : 0)) fail(`boston stage ${stage}: the list's move`);
+				await p.getByRole('button', { name: 'List', exact: true }).click();
+				ok(`boston stage ${stage} rooms, list`);
+				// The keys follow this stage's frame.
+				await p.locator('[data-room="counter"]').focus();
+				await p.keyboard.press('ArrowUp');
+				const up = await p.evaluate(() => document.activeElement?.getAttribute('data-room'));
+				if (up !== frames.step(frame, 'counter', 'ArrowUp')) fail(`boston stage ${stage}: ArrowUp went to ${up}`);
+			}
+			await ctx.close();
+		}
+	}
 }
 await b.close();
 process.exit(failed ? 1 : 0);

@@ -1,16 +1,26 @@
 <script lang="ts">
 	// The building as a plain list, floor by floor, made from the same registry: for screen readers and for
-	// large text, where the drawing's rooms get too small to read.
-	import { frameFor } from '#lib/game/hq/frames.ts';
-	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	// large text, where the drawing's rooms get too small to read. Every room is listed, whatever the stage: those
+	// the building of this stage has no place for yet come last, and the next move after them.
+	import { frameFor, roomsOf } from '#lib/game/hq/frames.ts';
+	import { ROOM, ROOMS, roomView, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { stageIn } from '#lib/game/engine.ts';
 	import { desk } from './desk.svelte.ts';
+	import { nextMove } from './move.ts';
+	import type { SheetId } from './nav.ts';
 
-	let { live, onopen }: { live: RoomLive; onopen: (id: RoomId) => void } = $props();
-	const frame = $derived(frameFor(desk.city));
+	let { live, onopen }: { live: RoomLive; onopen: (id: SheetId) => void } = $props();
+	const frame = $derived(frameFor(desk.city, stageIn(desk.s!, desk.city.id)));
+	const floors = $derived.by(() => {
+		const placed = new Set(roomsOf(frame));
+		const rest = ROOMS.map((r) => r.id).filter((id) => !placed.has(id));
+		return rest.length ? [...frame.floors, { id: 'later', name: 'In a bigger building', rooms: rest }] : frame.floors;
+	});
+	const move = $derived(nextMove(desk.s!, desk.city));
 </script>
 
 <div class="room-list">
-	{#each frame.floors as f (f.id)}
+	{#each floors as f (f.id)}
 		<h2 class="floor-name small">{f.name}</h2>
 		<ul>
 			{#each f.rooms as id (id)}
@@ -33,6 +43,18 @@
 			{/each}
 		</ul>
 	{/each}
+	{#if move}
+		<h2 class="floor-name small">Moving</h2>
+		<ul>
+			<li>
+				<button class="item" aria-haspopup="dialog" onclick={() => onopen('move')}>
+					<b>{move.name}</b>
+					<span class="small">{move.price ? '$' + move.price.toLocaleString('en-US') : 'Free'} · {move.charter} charter</span>
+					{#if move.open}<span class="flag">Offered</span>{/if}
+				</button>
+			</li>
+		</ul>
+	{/if}
 </div>
 
 <style>

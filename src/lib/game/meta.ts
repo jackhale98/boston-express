@@ -44,7 +44,8 @@ export const homeOf = (s: { city?: string }) => cityPack(s.city);
 export interface HoldsCharters {
 	city?: string;
 	charters?: TierId[];
-	offices?: Record<string, { charters?: TierId[] }>;
+	offices?: Record<string, { charters?: TierId[]; building?: { stage: 1 | 2 | 3 } }>;
+	building?: { stage: 1 | 2 | 3 };
 }
 
 /**
@@ -81,10 +82,32 @@ export function tierIn(s: HoldsCharters, city: CityPack): number {
 /** The company's charter in its home city, as a position on that ladder. */
 export const homeTier = (s: HoldsCharters) => tierIn(s, cityPack(s.city));
 
-/** A copy of a company holding the charters up to `tier` in a city (for "what if" questions and tests). */
+/**
+ * A copy of a company holding the charters up to `tier` in a city (for "what if" questions and tests), in the
+ * building those charters bring without buying anything (stageFor): it never stands in a stage it has passed.
+ */
 export function withTier<S extends HoldsCharters>(s: S, city: CityPack, tier: number): S {
-	if (city.id === (s.city ?? DEFAULT_CITY)) return { ...s, charters: chartersTo(city, tier) };
-	return { ...s, offices: { ...s.offices, [city.id]: { ...s.offices?.[city.id], charters: chartersTo(city, tier) } } };
+	const raise = (b: { stage: 1 | 2 | 3 } | undefined) => {
+		const stage = stageFor(city, tier);
+		return stage > (b?.stage ?? 1) ? { building: { ...b, stage } } : {};
+	};
+	if (city.id === (s.city ?? DEFAULT_CITY)) return { ...s, charters: chartersTo(city, tier), ...raise(s.building) };
+	const o = s.offices?.[city.id];
+	return { ...s, offices: { ...s.offices, [city.id]: { ...o, charters: chartersTo(city, tier), ...raise(o?.building) } } };
+}
+
+/**
+ * The company's building a company holding `tier` charters in a city stands in without buying anything
+ * (engine/building.ts): its own building once it holds the charter that opens branch offices, the rented room
+ * above a shop before. Headquarters downtown is bought.
+ */
+export function stageFor(city: CityPack, tier: number): 1 | 2 {
+	return unlocked(city, tier, 'branches') ? 2 : 1;
+}
+
+/** The stage held charters alone allow: headquarters too where the charter that offers it is held (a migration's rule). */
+export function stageHeld(city: CityPack, tier: number): 1 | 2 | 3 {
+	return unlocked(city, tier, 'headquarters') ? 3 : stageFor(city, tier);
 }
 
 export const clientById = (city: CityPack, id: string) => city.clients.find((c) => c.id === id);

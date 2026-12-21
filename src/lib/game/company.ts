@@ -35,6 +35,8 @@ export interface Branch {
 	day: string; // service day it opened
 	/** The city it stands in; the company's home city when absent (engine 11 on). */
 	city?: string;
+	/** The old rented room, kept on as the first branch when the company moved into its own building: it cost nothing (engine 16). */
+	old?: boolean;
 }
 
 // ---------- line medals ----------

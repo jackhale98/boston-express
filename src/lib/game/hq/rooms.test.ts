@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { newGame, type GameState } from '../engine';
-import { CITIES, withTier, featureTier } from '../meta.ts';
+import { CITIES, withTier, featureTier, stageFor, cityPack } from '../meta.ts';
 import { ROOMS, ROOM, gateTier, ladderOf, finished, needs, roomView, isRoomId, type RoomLive } from './rooms.ts';
-import { FRAMES, frameFor, roomsOf, step } from './frames.ts';
+import { FRAMES, frameFor, roomsOf, spansOf, step, placeOf } from './frames.ts';
+import type { Stage } from '../engine/types.ts';
 
 const NOW = Date.parse('2026-12-21T15:00:00Z');
 const live = (over: Partial<RoomLive> = {}): RoomLive => ({
@@ -55,10 +56,40 @@ describe('the rooms registry', () => {
 			}
 		});
 
-		it(`has a frame for ${city.name} that holds every room exactly once`, () => {
-			const ids = roomsOf(frameFor(city));
-			expect([...ids].sort()).toEqual(ROOMS.map((r) => r.id).sort());
-			for (const f of frameFor(city).floors) expect(frameFor(city).bays % f.rooms.length).toBe(0);
+		it(`has frames for ${city.name} that hold each room at most once, every room from the second stage`, () => {
+			for (const stage of [1, 2, 3] as Stage[]) {
+				const frame = frameFor(city, stage);
+				const ids = roomsOf(frame);
+				expect(new Set(ids).size, `stage ${stage}`).toBe(ids.length);
+				if (stage > 1) expect([...ids].sort()).toEqual(ROOMS.map((r) => r.id).sort());
+				for (const f of frame.floors) {
+					expect(spansOf(frame, f).reduce((a, b) => a + b, 0), `${stage} ${f.id}`).toBe(frame.bays);
+					expect(spansOf(frame, f).every((n) => Number.isInteger(n) && n > 0)).toBe(true);
+				}
+				// The counter and the dock stay at the foot: on the street floor, the last above ground.
+				const street = frame.floors.findIndex((f) => f.street);
+				expect(frame.floors[street].rooms).toEqual(expect.arrayContaining(['counter', 'dock']));
+				expect(frame.floors.slice(street + 1).every((f) => f.below)).toBe(true);
+			}
+		});
+
+		// The owner's rule: no feature is ever hidden or blocked by the stage. Walk the ladder, as the home city and
+		// as an office of a company whose home holds every charter, at every stage the charters allow (a company that
+		// never buys the move downtown stays in the second): every room that is finished has a place to tap.
+		it(`keeps every finished room in ${city.name} reachable at every stage`, () => {
+			const other = Object.values(CITIES).find((c) => c.id !== city.id)!;
+			for (let tier = 0; tier < city.ladder.length; tier++) {
+				const home = withTier(company(city.id), city, tier);
+				const abroad = withTier(withTier(company(other.id), other, other.ladder.length - 1), city, tier);
+				for (const s of [home, abroad])
+					for (const stage of [1, 2, 3] as Stage[]) {
+						if (stage < stageFor(city, tier)) continue;
+						const frame = frameFor(city, stage);
+						for (const room of ROOMS.filter((r) => finished(r, s, city)))
+							expect(placeOf(frame, room.id), `${city.name} tier ${tier} stage ${stage} ${s.city === city.id ? 'home' : 'office'}: ${room.id}`).not.toBeNull();
+					}
+			}
+			expect(cityPack(city.id)).toBe(city);
 		});
 	}
 
@@ -90,7 +121,7 @@ describe('the rooms registry', () => {
 	});
 
 	it('moves between rooms with the arrow keys', () => {
-		const f = FRAMES.boston;
+		const f = FRAMES.boston[3];
 		expect(step(f, 'counter', 'ArrowRight')).toBe('dock');
 		expect(step(f, 'dock', 'ArrowRight')).toBe('dock');
 		expect(step(f, 'counter', 'ArrowUp')).toBe('porters');
@@ -99,5 +130,15 @@ describe('the rooms registry', () => {
 		expect(step(f, 'trophy', 'ArrowUp')).toBe('trophy');
 		expect(step(f, 'wagons', 'ArrowDown')).toBe('wagons');
 		expect(step(f, 'hoist', 'ArrowUp')).toBe('telegraph');
+		// Rooms of different widths: the room above that holds this one's centre.
+		const small = FRAMES.boston[2];
+		expect(step(small, 'counter', 'ArrowUp')).toBe('counting');
+		expect(step(small, 'hoist', 'ArrowUp')).toBe('telegraph');
+		expect(step(small, 'dock', 'ArrowUp')).toBe('porters');
+		expect(step(small, 'line', 'ArrowUp')).toBe('mail');
+		const rented = FRAMES.boston[1];
+		expect(step(rented, 'counter', 'ArrowUp')).toBe('counting');
+		expect(step(rented, 'hoist', 'ArrowDown')).toBe('wagons');
+		expect(step(rented, 'parlour', 'ArrowDown')).toBe('depot');
 	});
 });

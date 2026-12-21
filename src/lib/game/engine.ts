@@ -26,3 +26,4 @@ export { CAREER, careerProfit, careerRank, perks, type CareerRank } from './engi
 export { PLAYER_EVENTS } from './engine/verify.ts';
 export { charterReached, goodDays, logbookFor, probationOf, probationWords, entryWords, dayNumber, type LogbookLine } from './engine/standing.ts';
 export { LOGBOOK, PROBATION_DAYS, type LogbookEntry } from './engine/tuning.ts';
+export { HQ, HQ_PRICE, buildingIn, stageIn, stageFor, stageHeld, moveTier, moveCost, moveOpen, nearness, busiestStation, type Building, type Stage } from './engine/building.ts';
