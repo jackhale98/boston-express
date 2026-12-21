@@ -10,7 +10,7 @@ import { NO_UPGRADES } from './tuning.ts';
 
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 16;
+export const ENGINE_VERSION = 17;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -246,6 +246,27 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 			if (!o || id === s.city) continue;
 			const b = set(id, o.charters, branches);
 			if (b) o.building = b;
+		}
+		return s;
+	},
+	// Version 17: New York offers the move downtown too (its Railroads charter; headquarters step 4). A company
+	// already holding that charter there never had the offer, so it takes headquarters as version 16 gave Boston's:
+	// free, in its oldest branch in New York if it has one. No branch is opened, and nothing else changes.
+	16: (s) => {
+		const city = 'nyc';
+		const pack = CITIES[city];
+		if (!pack) return s;
+		const raise = (b: any, charters: unknown) => {
+			if (!Array.isArray(charters) || stageHeld(pack, heldIndex(pack, charters as string[])) < 3 || (b?.stage ?? 1) >= 3) return undefined;
+			const at = (Array.isArray(s.branches) ? s.branches : []).find((x: { city?: string }) => (x.city ?? s.city) === city)?.station;
+			return { ...b, stage: 3, ...(at ? { station: at } : {}) };
+		};
+		if (s.city === city) {
+			const b = raise(s.building, s.charters);
+			if (b) s.building = b;
+		} else if (s.offices?.[city]) {
+			const b = raise(s.offices[city].building, s.offices[city].charters);
+			if (b) s.offices[city].building = b;
 		}
 		return s;
 	}

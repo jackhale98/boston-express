@@ -1,9 +1,9 @@
 // The company's building in each city (audit/09-headquarters.md): a rented room above a shop on the first day, a
 // small building of its own with the charter that opens branch offices (free and automatic; the old room stays on
-// as the first branch), and headquarters downtown, bought with the charter after it (Mainline in Boston). The
-// city pack says which charters: `branches` moves the company into its own building, `headquarters` offers the
-// move downtown. A city whose pack has no `headquarters` charter (New York, until its own frames are drawn) stops
-// at the second stage. Nothing here hides or blocks a feature: the stage only says which building is drawn.
+// as the first branch), and headquarters downtown, bought with the charter after it (Mainline in Boston, Railroads
+// in New York). The city pack says which charters: `branches` moves the company into its own building,
+// `headquarters` offers the move downtown. A city whose pack has no `headquarters` charter stops at the second
+// stage. Nothing here hides or blocks a feature: the stage only says which building is drawn.
 import { type CityPack, cityPack, featureTier, stageFor, stageHeld, tierIn, unlocked } from '../meta.ts';
 import { branchCost } from '../company.ts';
 import { dayOf } from './clock.ts';
@@ -15,7 +15,8 @@ export type { Building, Stage };
 
 /**
  * The move downtown: about a week of a company's income when the charter that offers it arrives (Boston's
- * Mainline), from the simulator (scripts/sim/run.ts, its "at the move" line): see audit/09-headquarters.md.
+ * Mainline, New York's Railroads), from the simulator (scripts/sim/run.ts, its "at the move" line, run for each
+ * city): see audit/09-headquarters.md.
  */
 export const HQ_PRICE = 14_000;
 

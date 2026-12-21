@@ -1,11 +1,13 @@
 <script lang="ts">
 	// The next move, opened from the scaffold over the roof: the building it goes to, what brings it and what it
-	// costs. The move downtown is bought here, into one of the company's branches in the city.
+	// costs, with the city's own fronts for moving day. The move downtown is bought here, into one of the company's
+	// branches in the city.
 	import { game } from '#lib/game/store.svelte.ts';
 	import { branchesIn } from '#lib/game/engine.ts';
 	import { desk } from '../desk.svelte.ts';
 	import type { NextMove } from '../move.ts';
-	import Front from '../art/Front.svelte';
+	import Front, { FRONT_HEIGHT } from '../art/Front.svelte';
+	import { artFor, frameFor } from '#lib/game/hq/frames.ts';
 
 	let { move, onladder }: { move: NextMove; onladder: () => void } = $props();
 	const s = $derived(desk.s!);
@@ -13,12 +15,17 @@
 	let at = $state<string | null>(null);
 	const station = $derived(at ?? branches[0]?.station ?? null);
 	const short = $derived(Math.max(0, move.price - s.cash));
+	const theme = $derived(frameFor(desk.city, move.to).theme);
+	// The two fronts to scale, the taller filling the space; the old one stepped back.
+	const from = $derived(artFor(desk.city, move.from));
+	const to = $derived(artFor(desk.city, move.to));
+	const tall = $derived(Math.max(FRONT_HEIGHT[from], FRONT_HEIGHT[to]));
 </script>
 
-<div class="fronts" aria-hidden="true">
-	<div class="f from"><Front kind={move.from === 1 ? 'rented' : 'small'} /></div>
+<div class="fronts" class:nyc={theme === 'nyc'} aria-hidden="true">
+	<div class="f from" style:height="{(100 * FRONT_HEIGHT[from]) / tall}%"><Front kind={from} /></div>
 	<svg class="arrow" viewBox="0 0 24 24"><path d="M3 12h16M13 6l6 6-6 6" /></svg>
-	<div class="f to"><Front kind={move.to === 2 ? 'small' : 'hq'} /></div>
+	<div class="f to" style:height="{(100 * FRONT_HEIGHT[to]) / tall}%"><Front kind={to} /></div>
 </div>
 <div class="near" role="meter" aria-label="Scaffold" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(move.near * 100)}>
 	<span style:width="{Math.round(move.near * 100)}%"></span>
@@ -73,13 +80,15 @@
 		padding: 8px 0 0;
 		border-bottom: 6px solid #8e4a3a;
 	}
+	.fronts.nyc {
+		border-bottom-color: #7d8790;
+	}
 	.f {
 		height: 100%;
 		display: flex;
 		align-items: flex-end;
 	}
 	.f.from {
-		height: 52%;
 		opacity: 0.7;
 	}
 	.arrow {

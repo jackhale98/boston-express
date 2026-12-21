@@ -7,6 +7,7 @@ import { makeDispatcher } from './support/harness';
 import { buildGraph } from '../../src/lib/game/routing';
 import { HQ_PRICE, newGame, type GameState } from '../../src/lib/game/engine';
 import { BOSTON } from '../../src/lib/game/city/boston';
+import { NEW_YORK } from '../../src/lib/game/city/nyc';
 import { withTier } from '../../src/lib/game/meta';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -14,6 +15,9 @@ const T0 = Date.parse('2026-12-14T15:00:00Z');
 const net = JSON.parse(readFileSync(`${root}static/data/cities/boston/network.json`, 'utf8'));
 const graph = buildGraph(net);
 const MAINLINE = BOSTON.ladder.findIndex((t) => t.id === 'mainline');
+const nycNet = JSON.parse(readFileSync(`${root}static/data/cities/nyc/network.json`, 'utf8'));
+const nycGraph = buildGraph(nycNet);
+const RAILROADS = NEW_YORK.ladder.findIndex((t) => t.id === 'trunk');
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -27,6 +31,9 @@ async function company(state: GameState) {
 	priv.net = net;
 	priv.graph = graph;
 	priv.refresh = async () => {};
+	priv.nyc.net = nycNet;
+	priv.nyc.graph = nycGraph;
+	priv.nyc.refresh = async () => {};
 	const p = await d.createPlayer();
 	const auth = `Bearer ${p.id}.${p.secret}`;
 	const up = await d.putSave(auth, { state, baseRev: null });
@@ -85,6 +92,49 @@ describe('the building on the Dispatcher', () => {
 		s.v = 15;
 		const { up } = await company(s);
 		expect(up.building).toEqual({ stage: 3, station: 'place-dwnxg' });
+		expect(up.cash).toBe(2_000);
+		expect(up.branches).toHaveLength(1);
+	});
+});
+
+/** A New York company holding Railroads, in its own building, with a branch at Union Square. */
+function atRailroads(cash: number): GameState {
+	const s = withTier(newGame(T0 - 20 * 86_400_000, 'nyc'), NEW_YORK, RAILROADS);
+	s.cash = cash;
+	s.branches = [{ station: 'nyc:R20', openedAt: T0 - 86_400_000, day: '2026-12-13' }];
+	s.upkeepDay = '2026-12-13';
+	return s;
+}
+
+describe('New York’s building on the Dispatcher', () => {
+	it('sells the move downtown with Railroads through the action path', async () => {
+		const { d, auth, up } = await company(atRailroads(HQ_PRICE + 500));
+		expect(up.building).toEqual({ stage: 2 });
+		const r = await d.events(auth, { device: 'device-abcdef', events: [{ type: 'move' }], seqs: [1] });
+		expect(r.errors).toEqual([]);
+		const s = r.state as GameState;
+		expect(s.building).toEqual({ stage: 3, station: 'nyc:R20' });
+		expect(s.cash).toBeLessThanOrEqual(500);
+		expect(s.log.some((e) => e.code === 'moved')).toBe(true);
+	});
+
+	it('refuses it before Railroads, and keeps an upload to what its charters give', async () => {
+		const early = withTier(newGame(T0, 'nyc'), NEW_YORK, RAILROADS - 1);
+		early.cash = 50_000;
+		const e = await company(early);
+		expect(e.up.building).toEqual({ stage: 2 });
+		const r = await e.d.events(e.auth, { device: 'device-abcdef', events: [{ type: 'move' }], seqs: [1] });
+		expect(r.errors[0]).toMatch(/comes with the Railroads charter/);
+		const claimed = { ...early, building: { stage: 3 as const, station: 'nyc:R20' } };
+		const c = await company(claimed);
+		expect(c.up.building).toEqual({ stage: 2 });
+	});
+
+	it('gives a save from before New York’s headquarters the stage its charters earned', async () => {
+		const s = atRailroads(2_000) as GameState & { v: number };
+		s.v = 16;
+		const { up } = await company(s);
+		expect(up.building).toEqual({ stage: 3, station: 'nyc:R20' });
 		expect(up.cash).toBe(2_000);
 		expect(up.branches).toHaveLength(1);
 	});

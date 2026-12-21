@@ -2,8 +2,8 @@
 	// The company's building: the Office's home screen and its menu. Each room is a button showing what is in it
 	// (a finished room, with its name plate) or bare boards and a ladder (an unfinished one, no words on it). The
 	// front counter and the loading dock open their own screens; the rest open as sheets. Arrow keys move between
-	// rooms, Enter opens one. A city with drawings (Boston) shows the building of its stage, by day or at dusk by
-	// the city's clock, with scaffolding over the roof as the next move nears; the others keep grey boxes.
+	// rooms, Enter opens one. A city with drawings (Boston, New York) shows the building of its stage, by day or at
+	// dusk by the city's clock, with scaffolding over the roof as the next move nears; any other keeps grey boxes.
 	import { goto } from '$app/navigation';
 	import { frameFor, roomsOf, spansOf, finishOf, step } from '#lib/game/hq/frames.ts';
 	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
@@ -81,7 +81,7 @@
 	<div class="a-floor" class:street={f.street} class:below={f.below} class:attic={f.attic} class:open={f.open} style:--bays={frame.bays}>
 		{#each f.rooms as id, i (id)}
 			{@const v = views[id]}
-			{@const art = { id, span: spans[i], finish: finishOf(f, id), done: v.finished, sc: sc!, dusk, flip: i % 2 === 1 }}
+			{@const art = { id, span: spans[i], finish: finishOf(f, id), done: v.finished, sc: sc!, dusk, flip: i % 2 === 1, theme: frame.theme }}
 			{#if v.finished && v.room.screen}
 				<a class="a-room" data-room={id} href={v.room.screen} style:grid-column="span {spans[i]}" tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
 					<Room {...art} />
@@ -117,10 +117,10 @@
 {/snippet}
 
 {#if frame.art && sc}
-	<div class="building hqa {frame.art}" class:dusk>
+	<div class="building hqa {frame.art} {frame.theme ?? ''}" class:dusk>
 		<!-- The sky over a building smaller than the screen, the city in haze behind it. -->
 		<div class="sky" aria-hidden="true">
-			<Skyline {dusk} />
+			<Skyline {dusk} city={frame.theme} />
 		</div>
 		<div class="top">
 			{#if move}
@@ -466,6 +466,20 @@
 	.hqa.rented {
 		--stone: repeating-linear-gradient(135deg, #78533b 0 2.2px, #4f3424 2.2px 3px);
 	}
+	/* New York: a tenement's dark brick, the loft's red brick, iron painted to pass for stone; the cellars run out
+	   under the sidewalk in vaults of the same brick. */
+	.hqa.walkup {
+		--stone: repeating-linear-gradient(135deg, #7d3a2d 0 2.2px, #4e2219 2.2px 3px);
+	}
+	.hqa.loft {
+		--stone: repeating-linear-gradient(135deg, #9a4e36 0 2.2px, #62301f 2.2px 3px);
+	}
+	.hqa.castiron {
+		--stone: repeating-linear-gradient(135deg, #a39b84 0 2.2px, #5f5a4c 2.2px 3px);
+	}
+	.hqa.nyc {
+		--found: repeating-linear-gradient(135deg, #6a655b 0 2.2px, #403d36 2.2px 3px);
+	}
 	.hqa {
 		container-type: inline-size;
 	}
@@ -622,6 +636,17 @@
 		margin: 0 -10px;
 		border-top: 2px solid #263238;
 		background: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px);
+	}
+	/* New York's sidewalk: bluestone flags, a granite curb along its edge. */
+	.nyc .walk {
+		background:
+			linear-gradient(transparent 6px, #4d5459 6px 7px, #a3a196 7px) 0 0 / 100% 100% no-repeat,
+			repeating-linear-gradient(90deg, #7d8790 0 28px, #4d5459 28px 29px);
+	}
+	.nyc .a-sign {
+		background: #6e2420;
+		color: #f1e6c8;
+		box-shadow: inset 0 2px 0 #f1e6c8, inset 0 -2px 0 #f1e6c8;
 	}
 	.earth {
 		height: 6px;
