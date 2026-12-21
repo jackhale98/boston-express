@@ -2,6 +2,7 @@
 	// The loading dock: the work under way, what was delivered lately, and the telegraph's log. Moved from the
 	// Office's old In transit tab (and the Ledger's telegraph). On a wide screen the list and the map sit side by side.
 	import { MediaQuery } from 'svelte/reactivity';
+	import { goto } from '$app/navigation';
 	import { clockWords } from '#lib/feed.ts';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
 	import type { Leg } from '#lib/game/routing.ts';
@@ -197,7 +198,7 @@
 				{marks}
 				route={inTransitRoute}
 				focus={mapFocus}
-				onstation={(id) => (location.hash = `#/station/${id}`)}
+				onstation={(id) => goto(`#/station/${id}`)}
 				quiet
 				cooperative
 				withCommuter
@@ -265,7 +266,7 @@
 							marks={openedMapMarks}
 							route={openedRoute}
 							focus={openedFocus}
-							onstation={(id) => (location.hash = `#/station/${id}`)}
+							onstation={(id) => goto(`#/station/${id}`)}
 							quiet
 							cooperative
 							withCommuter
