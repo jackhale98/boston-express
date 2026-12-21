@@ -6,12 +6,15 @@ import './shim';
 import { DurableObject } from 'cloudflare:workers';
 import {
 	ALERT_PARAMS,
+	attachPredictions,
 	ferriesOff,
 	ferryService,
+	keepPredictions,
 	normalizeAlerts,
 	normalizeShuttles,
 	normalizeTimetable,
 	normalizeVehicles,
+	predictionParams,
 	serviceDayOf,
 	shuttledRoutes,
 	shuttleParams,
@@ -127,6 +130,8 @@ export class Dispatcher extends DurableObject<Env> {
 	private alerts: Alert[] = [];
 	private at = 0;
 	private alertsAt = 0;
+	/** When the MBTA's predictions last came in (they ride on the vehicles). */
+	private predictionsAt = 0;
 	private liveJson = '';
 	private trips = new Map<string, OpenTrip>();
 	/** New York's trips in progress, kept apart so each city's checkpoint stays small. */
@@ -312,10 +317,25 @@ export class Dispatcher extends DurableObject<Env> {
 		await this.ensureData(now);
 		if (!this.net) throw new Error(`no Boston network yet: ${this.dataError}`);
 		const net = this.net;
-		const vdoc = await mbtaGet('/vehicles', vehicleParams(net), key);
+		// The predictions alongside the trains, for everyone at once: a failure there keeps the trains (and each train's
+		// last predictions, on the same trip) rather than failing the tick.
+		const pparams = predictionParams(net);
+		const [vdoc, pdoc] = await Promise.all([
+			mbtaGet('/vehicles', vehicleParams(net), key),
+			pparams
+				? mbtaGet('/predictions', pparams, key).catch((e) => {
+						console.warn('predictions refresh failed', e);
+						return null;
+					})
+				: null
+		]);
 		// Only reported vehicles carry over: boats placed from the timetable are worked out afresh each time.
 		const reported = Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => !v.source));
 		this.vehicles = normalizeVehicles(vdoc, net, reported);
+		if (pdoc) {
+			attachPredictions(this.vehicles, pdoc, net, now);
+			this.predictionsAt = now;
+		} else keepPredictions(this.vehicles, reported, now);
 		this.at = now;
 		if (now - this.alertsAt >= 55_000) {
 			try {
@@ -571,6 +591,7 @@ export class Dispatcher extends DurableObject<Env> {
 			at: this.at,
 			alertsAt: this.alertsAt,
 			vehicles: Object.keys(this.vehicles).length,
+			predictions: { at: this.predictionsAt, vehicles: Object.values(this.vehicles).filter((v) => v.arrivals || v.skips).length },
 			alerts: this.alerts.length,
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,

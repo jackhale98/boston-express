@@ -1,0 +1,126 @@
+// The MBTA's predictions laid on the trains the Dispatcher serves (feed.ts): each train's next arrivals and the
+// stations its trip skips, in the shape the V3 API answers with.
+import { describe, expect, it } from 'vitest';
+import { attachPredictions, keepPredictions, predictionParams, type FeedDoc, type FeedNet, type Vehicle } from './feed';
+
+const NOW = Date.parse('2026-12-21T14:15:00Z');
+const net: FeedNet = {
+	routes: [
+		{ id: 'Orange', mode: 'subway' },
+		{ id: 'Green-E', mode: 'light' },
+		{ id: 'CR-Worcester', mode: 'commuter' },
+		{ id: 'Boat-F1', mode: 'ferry' },
+		{ id: '39', mode: 'bus' }
+	],
+	stations: Object.fromEntries(['place-bbsta', 'place-masta', 'place-rugg', 'place-rcmnl', 'place-jaksn'].map((id) => [id, { lat: 42.3, lon: -71.1, routes: ['Orange'] }])),
+	childToParent: { '70014': 'place-bbsta', '70012': 'place-masta', '70010': 'place-rugg', '70008': 'place-rcmnl', '70006': 'place-jaksn', '70015': 'place-bbsta' }
+};
+const train = (id: string, tripId: string | null, extra: Partial<Vehicle> = {}): Vehicle => ({
+	id,
+	label: id,
+	routeId: 'Orange',
+	direction: 0,
+	lat: 42.3,
+	lon: -71.1,
+	bearing: 0,
+	status: 'IN_TRANSIT_TO',
+	stop: 'place-bbsta',
+	prevStop: null,
+	headsign: 'Forest Hills',
+	tripId,
+	updatedAt: NOW,
+	carriages: [],
+	occupancy: null,
+	...extra
+});
+const iso = (ms: number) => new Date(ms).toISOString();
+const pred = (vehicle: string | null, trip: string, stop: string, at: number | null, rel: string | null = null, dep?: number) => ({
+	id: `prediction-${trip}-${stop}`,
+	type: 'prediction',
+	attributes: { arrival_time: at === null ? null : iso(at), departure_time: dep ? iso(dep) : at === null ? null : iso(at + 30_000), schedule_relationship: rel },
+	relationships: {
+		route: { data: { id: 'Orange', type: 'route' } },
+		stop: { data: { id: stop, type: 'stop' } },
+		trip: { data: { id: trip, type: 'trip' } },
+		vehicle: { data: vehicle ? { id: vehicle, type: 'vehicle' } : null }
+	}
+});
+
+describe('the predictions request', () => {
+	it('asks for the rail and boat routes only, and only the fields used', () => {
+		const p = predictionParams(net)!;
+		expect(p['filter[route]']).toBe('Orange,Green-E,CR-Worcester,Boat-F1');
+		expect(p['fields[prediction]']).toBe('arrival_time,departure_time,schedule_relationship');
+		expect(predictionParams({ ...net, routes: [{ id: '39', mode: 'bus' }] })).toBeNull();
+	});
+});
+
+describe('predictions on the trains', () => {
+	it('gives a train its next three stations in the order it reaches them, by parent station', () => {
+		const vs = { o1: train('o1', 't1') };
+		const doc: FeedDoc = {
+			data: [
+				pred('o1', 't1', '70010', NOW + 200_000),
+				pred('o1', 't1', '70014', NOW + 20_000),
+				pred('o1', 't1', '70015', NOW + 25_000), // the same station's other platform
+				pred('o1', 't1', '70012', NOW + 90_000),
+				pred('o1', 't1', '70008', NOW + 300_000)
+			]
+		};
+		attachPredictions(vs, doc, net, NOW);
+		expect(vs.o1.arrivals).toEqual([
+			['place-bbsta', NOW + 20_000],
+			['place-masta', NOW + 90_000],
+			['place-rugg', NOW + 200_000]
+		]);
+		expect(vs.o1.skips).toBeUndefined();
+	});
+
+	it('keeps skipped stations apart, and leaves out cancelled ones and other trips', () => {
+		const vs = { o1: train('o1', 't1'), o2: train('o2', 't2') };
+		const doc: FeedDoc = {
+			data: [
+				pred('o1', 't1', '70014', null, 'SKIPPED'),
+				pred('o1', 't1', '70012', NOW + 60_000),
+				pred('o1', 't1', '70010', NOW + 120_000, 'CANCELLED'),
+				pred('o1', 't9', '70008', NOW + 30_000), // the trip it runs next
+				pred(null, 't2', '70008', NOW + 30_000) // a trip no train has started
+			]
+		};
+		attachPredictions(vs, doc, net, NOW);
+		expect(vs.o1.arrivals).toEqual([['place-masta', NOW + 60_000]]);
+		expect(vs.o1.skips).toEqual(['place-bbsta']);
+		expect(vs.o2.arrivals).toBeUndefined();
+	});
+
+	it('drops arrivals well behind, unless the train is still standing there, and those too far ahead', () => {
+		const vs = { o1: train('o1', 't1', { status: 'STOPPED_AT' }) };
+		const doc: FeedDoc = {
+			data: [
+				pred('o1', 't1', '70006', NOW - 300_000, null, NOW - 280_000), // left long ago
+				pred('o1', 't1', '70008', NOW - 120_000, null, NOW + 15_000), // arrived two minutes ago, leaving soon
+				pred('o1', 't1', '70014', NOW + 45 * 60_000)
+			]
+		};
+		attachPredictions(vs, doc, net, NOW);
+		expect(vs.o1.arrivals).toEqual([['place-rcmnl', NOW - 120_000]]);
+	});
+
+	it('replaces what a train had, and clears it when the train has none', () => {
+		const vs = { o1: train('o1', 't1', { arrivals: [['place-jaksn', NOW]], skips: ['place-rugg'] }) };
+		attachPredictions(vs, { data: [] }, net, NOW);
+		expect('arrivals' in vs.o1 || 'skips' in vs.o1).toBe(false);
+	});
+
+	it('keeps the last ones, on the same trip, when the predictions could not be fetched', () => {
+		const prev = {
+			o1: train('o1', 't1', { arrivals: [['place-bbsta', NOW - 90_000], ['place-masta', NOW + 30_000]], skips: ['place-rugg'] }),
+			o2: train('o2', 't2', { arrivals: [['place-masta', NOW + 30_000]] })
+		};
+		const vs = { o1: train('o1', 't1'), o2: train('o2', 't3') };
+		keepPredictions(vs, prev, NOW);
+		expect(vs.o1.arrivals).toEqual([['place-masta', NOW + 30_000]]);
+		expect(vs.o1.skips).toEqual(['place-rugg']);
+		expect(vs.o2.arrivals).toBeUndefined(); // a new trip: last time's aren't its
+	});
+});
