@@ -20,7 +20,7 @@
 	import RoomSheet from '#lib/hq/RoomSheet.svelte';
 	import Defs from '#lib/hq/art/Defs.svelte';
 	import Front from '#lib/hq/art/Front.svelte';
-	import { frameFor } from '#lib/game/hq/frames.ts';
+	import { artFor, frameFor, type Art } from '#lib/game/hq/frames.ts';
 	import { stageIn } from '#lib/game/engine.ts';
 	import { isDusk } from '#lib/hq/art/sun.ts';
 
@@ -74,8 +74,16 @@
 		if (jump.branch && s) untrack(() => (room = 'maproom'));
 	});
 	const latest = $derived(s?.log[0]);
-	// Drawn cities: the neighbours along the street on a wide screen, their foot on the building's pavement.
+	// Drawn cities: the neighbours along the street on a wide screen, their foot on the building's pavement: the
+	// city's own three fronts, each as tall in floors as it is drawn.
 	const drawn = $derived(!!(s && frameFor(desk.city, stageIn(s, desk.city.id)).art));
+	const theme = $derived(s ? frameFor(desk.city, stageIn(s, desk.city.id)).theme : undefined);
+	const neighbours = $derived.by(() => {
+		const [one, two, three] = ([1, 2, 3] as const).map((st) => artFor(desk.city, st));
+		const floors: Record<Art, number> = { rented: 2.9, small: 4.1, hq: 5.8, walkup: 5.1, loft: 4.8, castiron: 6.9 };
+		const order = theme === 'nyc' ? [two, three, one, two, three, one, two, three] : [two, three, one, three, two, three, one, two];
+		return order.map((k) => ({ kind: k, floors: floors[k] }));
+	});
 	const dusk = $derived(isDusk(now, desk.city.center));
 	let officeEl = $state<HTMLElement>();
 	let footGap = $state(60);
@@ -129,10 +137,10 @@
 		{#if wide.current}
 			<!-- The street runs on past the neighbours' fronts. -->
 			{#if drawn}
-				<div class="street drawn-street" class:dusk aria-hidden="true" style:--foot="{footGap}px">
-					{#each ['small', 'hq', 'rented', 'hq', 'small', 'hq', 'rented', 'small'] as const as k, i (i)}
-						<div class="nb">
-							<Front kind={k} {dusk} lit={i} />
+				<div class="street drawn-street {theme ?? ''}" class:dusk aria-hidden="true" style:--foot="{footGap}px">
+					{#each neighbours as n, i (i)}
+						<div class="nb" style:--floors={n.floors}>
+							<Front kind={n.kind} {dusk} lit={i} />
 						</div>
 					{/each}
 				</div>
@@ -298,6 +306,10 @@
 			repeating-linear-gradient(-45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px),
 			#cdbd9f;
 	}
+	/* New York's sidewalk: bluestone flags. */
+	.drawn-street.nyc::after {
+		background: repeating-linear-gradient(90deg, #7d8790 0 28px, #4d5459 28px 29px);
+	}
 	.drawn-street.dusk::before {
 		background:
 			repeating-linear-gradient(45deg, transparent 0 5px, rgb(0 0 0 / 0.3) 5px 6px),
@@ -319,22 +331,13 @@
 	.nb {
 		--fl: calc(0.9 * clamp(64px, calc(8.4vh + 4px), 154px));
 		flex: none;
-		height: calc(var(--fl) * 4.1);
+		height: calc(var(--fl) * var(--floors));
 		max-height: calc(100% - var(--foot));
 		margin-bottom: var(--foot);
 		display: flex;
 		align-items: flex-end;
 		opacity: 0.34;
 		filter: saturate(0.5);
-	}
-	.nb:nth-child(2),
-	.nb:nth-child(4),
-	.nb:nth-child(6) {
-		height: calc(var(--fl) * 5.8);
-	}
-	.nb:nth-child(3),
-	.nb:nth-child(7) {
-		height: calc(var(--fl) * 2.9);
 	}
 	.front {
 		flex: 1;

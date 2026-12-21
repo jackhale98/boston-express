@@ -42,7 +42,8 @@
 			finish: f ? finishOf(f, v.room.id) : frame.floors[0].finish,
 			done: v.finished,
 			sc: sceneOf(desk.s, desk.city, live, desk.tier, (r) => desk.net?.routes.find((x) => x.id === r)?.color ?? null),
-			dusk: isDusk(live.now, desk.city.center)
+			dusk: isDusk(live.now, desk.city.center),
+			theme: frame.theme
 		};
 	});
 	let body = $state<HTMLElement>();

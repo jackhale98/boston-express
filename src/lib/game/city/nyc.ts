@@ -56,14 +56,15 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'trunk',
 			name: 'Railroads',
-			blurb: 'Long hauls on the LIRR and Metro-North',
-			rule: 'The Long Island Rail Road and Metro-North take your freight out to the suburbs: long hauls from Penn Station, Grand Central and Jamaica, fast once moving but with trains far apart. And lease space on one line and its tariff drops.',
+			blurb: 'Long hauls on the LIRR and Metro-North, and headquarters downtown',
+			rule: 'The Long Island Rail Road and Metro-North take your freight out to the suburbs: long hauls from Penn Station, Grand Central and Jamaica, fast once moving but with trains far apart. Lease space on one line and its tariff drops. And the company may move its headquarters downtown.',
 			need: { deliveries: 60, repTotal: 40 },
 			days: 7,
 			logbook: ['rush'],
 			kinds: ['mainline'],
 			upgrades: ['charters'],
-			modes: ['commuter']
+			modes: ['commuter'],
+			features: ['headquarters']
 		},
 		{
 			id: 'harbor',

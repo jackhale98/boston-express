@@ -3,11 +3,13 @@
 	// to either side as its span allows. Coordinates are the room's own: x from the middle, the floor at y 32. What
 	// is drawn reads the company as it is (Scene): porters on the bench by their level, crates on the dock for the
 	// work under way, the telegraph lamp lit while it is busy, a client in the parlour's chair.
+	import type { Theme } from '#lib/game/hq/frames.ts';
 	import type { RoomId } from '#lib/game/hq/rooms.ts';
 	import Person from './Person.svelte';
 	import type { Scene } from './scene.ts';
 
-	let { id, span, sc }: { id: RoomId; span: number; sc: Scene } = $props();
+	let { id, span, sc, theme = 'boston' }: { id: RoomId; span: number; sc: Scene; theme?: Theme } = $props();
+	const ny = $derived(theme === 'nyc');
 	const H = $derived(9 * span);
 	const INK = '#263238';
 	// The line colours on maps and charts, as the house style draws them.
@@ -89,6 +91,19 @@
 {/snippet}
 
 {#snippet sash(x: number, y: number)}
+	{#if ny}
+		<!-- New York's back windows: arched heads, a fanlight over two panes. -->
+		<g stroke={INK} stroke-width=".35">
+			<path d="M{x} {y + 11}V{y + 5.5}a5.5 5.5 0 0 1 11 0V{y + 11}Z" fill="#F3F4EC" />
+			<path class="g" d="M{x + 1} {y + 5.5}a4.5 4.5 0 0 1 9 0Z" stroke="none" />
+			<rect class="g" x={x + 1} y={y + 6.3} width="4" height="3.9" stroke="none" />
+			<rect class="g" x={x + 6} y={y + 6.3} width="4" height="3.9" stroke="none" />
+			<path d="M{x + 5.5} {y + 1}V{y + 5.5}" stroke="#F3F4EC" stroke-width=".6" />
+			<path d="M{x + 1.6} {y + 8.6} {x + 3.6} {y + 6.8}M{x + 6.6} {y + 8.6} {x + 8.6} {y + 6.8}" stroke="#E6EEEC" stroke-width=".5" />
+			<path d="M{x - 0.6} {y + 5.5}a6.1 6.1 0 0 1 12.2 0" fill="none" stroke="#8E8774" stroke-width=".7" />
+			<rect x={x - 1} y={y + 11} width="13" height="1" fill="#C9BFAD" />
+		</g>
+	{:else}
 	<g stroke={INK} stroke-width=".35">
 		<rect {x} {y} width="11" height="11" fill="#F3F4EC" />
 		<rect class="g" x={x + 1} y={y + 1} width="4" height="4" stroke="none" />
@@ -98,6 +113,7 @@
 		<path d="M{x + 1.6} {y + 3.6} {x + 3.6} {y + 1.6}M{x + 6.6} {y + 3.6} {x + 8.6} {y + 1.6}" stroke="#E6EEEC" stroke-width=".5" />
 		<rect x={x - 1} y={y + 11} width="13" height="1" fill="#F3F4EC" />
 	</g>
+	{/if}
 {/snippet}
 
 {#snippet crate(x: number, y: number, w: number, h: number, held = false)}
@@ -354,7 +370,13 @@
 	{@const w = Math.min(2 * H - 6, 40)}
 	<g stroke={INK} stroke-width=".3">
 		<rect x={-w / 2} y="2.5" width={w} height="17" fill="#F7F3E6" />
-		<path d="M{-w / 2 + 2} 16C{-w / 4} 12 {-w / 8} 15 0 10S{w / 4} 6 {w / 2 - 2} 5" stroke="#9FB7BA" stroke-width="2.2" fill="none" />
+		{#if ny}
+			<!-- New York: the island between its two rivers, the harbor at its foot. -->
+			<path d="M{-w / 2} 19.5V15C{-w / 4} 13 {-w / 6} 17 {-w / 12} 19.5Z" fill="#9FB7BA" stroke="none" />
+			<path d="M{-w / 6} 2.5C{-w / 8} 8 {-w / 14} 13 {-w / 20} 19.5M{w / 14} 2.5C{w / 12} 9 {w / 9} 14 {w / 7} 19.5" stroke="#9FB7BA" stroke-width="1.8" fill="none" />
+		{:else}
+			<path d="M{-w / 2 + 2} 16C{-w / 4} 12 {-w / 8} 15 0 10S{w / 4} 6 {w / 2 - 2} 5" stroke="#9FB7BA" stroke-width="2.2" fill="none" />
+		{/if}
 		{#each [-1, 0, 1, 2] as k (k)}
 			<path d="M{-w / 2 + 1} {6 + k * 3.4 + 2}L{w / 2 - 1} {5 + k * 3}" stroke={LINES[k + 1]} stroke-width=".5" fill="none" />
 		{/each}

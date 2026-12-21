@@ -33,8 +33,9 @@ export function serviceAlerts(alerts: Alert[], routeId?: string): Alert[] {
 	return alerts.filter((a) => {
 		if (!SERVICE.has(a.effect) || a.lifecycle === 'UPCOMING') return false;
 		if (routeId && !a.routes.includes(routeId)) return false;
-		if (seen.has(a.header)) return false;
+		if (seen.has(a.header) || seen.has(`id:${a.id}`)) return false;
 		seen.add(a.header);
+		seen.add(`id:${a.id}`);
 		return true;
 	});
 }
@@ -218,7 +219,11 @@ export function routeHealth(alerts: Alert[], routeId: string): Health {
 }
 
 export function elevatorOutages(alerts: Alert[], stationId?: string) {
-	return alerts.filter(
-		(a) => a.effect === 'ELEVATOR_CLOSURE' && (!stationId || a.stops.includes(stationId))
-	);
+	// Each alert once: the lists that show them are keyed by its id.
+	const seen = new Set<string>();
+	return alerts.filter((a) => {
+		if (a.effect !== 'ELEVATOR_CLOSURE' || (stationId && !a.stops.includes(stationId)) || seen.has(a.id)) return false;
+		seen.add(a.id);
+		return true;
+	});
 }

@@ -6,13 +6,27 @@
 // No feature is ever hidden by the stage: every room a company can have finished at a stage has a place in that
 // stage's frame (the test walks both cities' ladders). Where a building has no room to spare, two share one: the
 // rented room is one open room with a desk in each corner, and the small building puts the dispatcher's and the
-// mail clerk's desks side by side.
+// mail clerk's desks side by side. Boston is brownstone and New York cast iron and brick, so the two never blur.
 import type { CityPack } from '../city/pack.ts';
 import type { Stage } from '../engine/types.ts';
 import type { RoomId } from './rooms.ts';
 
-/** What a room's walls are: wallpaper and panelling downtown, paint in the small building, old paper in the rented room. */
-export type Finish = 'paper' | 'paint' | 'rented' | 'shop' | 'brick' | 'cellar' | 'yard';
+/**
+ * What a room's walls are. Boston: wallpaper and panelling downtown, paint in the small building, old paper in the
+ * rented room. New York: painted plaster under a pressed-tin ceiling downtown (`tin`), painted brick under the
+ * joists in the loft building (`loftbrick`), a tenement's trellis paper in the walk-up (`tenement`) over a shop
+ * lined in pressed tin (`tinshop`).
+ */
+export type Finish = 'paper' | 'paint' | 'rented' | 'shop' | 'brick' | 'cellar' | 'yard' | 'tin' | 'loftbrick' | 'tenement' | 'tinshop';
+
+/**
+ * A city's building at a stage, as drawn (src/lib/hq/art/). Boston: the rented room over a shop, the small brick
+ * building, the brownstone. New York: the room in a tenement walk-up, the brick loft building, the cast-iron front.
+ */
+export type Art = 'rented' | 'small' | 'hq' | 'walkup' | 'loft' | 'castiron';
+
+/** The city's accents on shared rooms: Boston's square sash windows, New York's arched ones. */
+export type Theme = 'boston' | 'nyc';
 
 export interface Floor {
 	id: string;
@@ -38,8 +52,10 @@ export interface Frame {
 	/** Bays across every floor: a floor's rooms share them by their spans. */
 	bays: number;
 	floors: Floor[];
-	/** The drawing for this frame: a city's building at this stage. None: grey boxes (New York, until step 4). */
-	art?: 'rented' | 'small' | 'hq';
+	/** The drawing for this frame: a city's building at this stage. None: grey boxes. */
+	art?: Art;
+	/** The city's accents on the rooms it shares with every city. */
+	theme?: Theme;
 }
 
 const STREET_FINISH: Partial<Record<RoomId, Finish>> = { dock: 'brick', hoist: 'brick', wagons: 'yard' };
@@ -52,6 +68,7 @@ const HQ: Frame = {
 	stage: 3,
 	bays: 6,
 	art: 'hq',
+	theme: 'boston',
 	floors: [
 		{ id: 'attic', name: 'Attic', rooms: ['trophy', 'maproom'], attic: true, finish: 'paper' },
 		{ id: 'third', name: 'Third floor', rooms: ['parlour', 'dispatcher', 'mail'], finish: 'paper' },
@@ -71,6 +88,7 @@ const SMALL: Frame = {
 	stage: 2,
 	bays: 6,
 	art: 'small',
+	theme: 'boston',
 	floors: [
 		{ id: 'second', name: 'Second floor', rooms: ['maproom', 'dispatcher', 'mail', 'parlour', 'trophy'], spans: [2, 1, 1, 1, 1], finish: 'paint' },
 		{ id: 'first', name: 'First floor', rooms: ['counting', 'telegraph', 'line', 'porters'], spans: [2, 1, 1, 2], finish: 'paint' },
@@ -89,6 +107,7 @@ const RENTED: Frame = {
 	stage: 1,
 	bays: 6,
 	art: 'rented',
+	theme: 'boston',
 	floors: [
 		{ id: 'upstairs', name: 'The rented room', rooms: ['counting', 'telegraph', 'mail', 'dispatcher', 'trophy'], spans: [2, 1, 1, 1, 1], open: true, finish: 'rented' },
 		{ id: 'street', name: 'The shop', rooms: ['counter', 'parlour', 'dock', 'hoist'], spans: [2, 1, 2, 1], street: true, finish: 'shop', finishes: STREET_FINISH },
@@ -96,16 +115,75 @@ const RENTED: Frame = {
 	]
 };
 
-/** New York's single frame from step 1 (its own stages come with its drawing): grey boxes, every room in it. */
-const GREY: Frame = { ...HQ, art: undefined };
+// New York's three buildings: the same rooms and the same rule (the counter and the dock on the street floor, at the
+// foot), in its own architecture and its own order.
+const NY_STREET: Partial<Record<RoomId, Finish>> = { dock: 'brick', hoist: 'brick', wagons: 'yard' };
+
+/**
+ * New York headquarters downtown: a cast-iron front of four floors over the street floor, its cellar running out
+ * in vaults under the sidewalk. The map room and the trophy case have the top floor under the skylights; the
+ * front office (counting house, parlour) the third; the hoist rises by the dock.
+ */
+const NY_HQ: Frame = {
+	stage: 3,
+	bays: 6,
+	art: 'castiron',
+	theme: 'nyc',
+	floors: [
+		{ id: 'fifth', name: 'Fifth floor', rooms: ['maproom', 'trophy'], spans: [4, 2], finish: 'tin' },
+		{ id: 'fourth', name: 'Fourth floor', rooms: ['dispatcher', 'mail', 'line'], finish: 'tin' },
+		{ id: 'third', name: 'Third floor', rooms: ['parlour', 'counting', 'telegraph'], finish: 'tin' },
+		{ id: 'second', name: 'Second floor', rooms: ['cold', 'porters'], spans: [2, 4], finish: 'tin' },
+		{ id: 'street', name: 'Street floor', rooms: ['counter', 'dock', 'hoist'], spans: [2, 3, 1], street: true, finish: 'tin', finishes: NY_STREET },
+		{ id: 'cellar', name: 'Cellar and vaults', rooms: ['depot', 'wagons'], spans: [3, 3], below: true, finish: 'cellar', finishes: NY_STREET }
+	]
+};
+
+/**
+ * New York's own small building, the second stage: a narrow brick loft of three floors and a cellar. The map room
+ * and the parlour share the top floor with the desks; the counting house and the wire are on the first; the
+ * cold room is in the cellar beside the depot.
+ */
+const NY_LOFT: Frame = {
+	stage: 2,
+	bays: 6,
+	art: 'loft',
+	theme: 'nyc',
+	floors: [
+		{ id: 'second', name: 'Second floor', rooms: ['parlour', 'trophy', 'dispatcher', 'mail', 'maproom'], spans: [1, 1, 1, 1, 2], finish: 'loftbrick' },
+		{ id: 'first', name: 'First floor', rooms: ['porters', 'line', 'telegraph', 'counting'], spans: [2, 1, 1, 2], finish: 'loftbrick' },
+		{ id: 'street', name: 'Street floor', rooms: ['counter', 'dock', 'hoist'], spans: [2, 3, 1], street: true, finish: 'loftbrick', finishes: NY_STREET },
+		{ id: 'cellar', name: 'Cellar and vault', rooms: ['wagons', 'depot', 'cold'], spans: [2, 3, 1], below: true, finish: 'cellar', finishes: NY_STREET }
+	]
+};
+
+/**
+ * New York's first stage: a rented room on the first floor of a tenement walk-up, over a shop. One open room with
+ * the desks around it, the shop's counter and a chair by its window below, the dock through the side hall, and a
+ * corner of the cellar.
+ */
+const NY_WALKUP: Frame = {
+	stage: 1,
+	bays: 6,
+	art: 'walkup',
+	theme: 'nyc',
+	floors: [
+		{ id: 'upstairs', name: 'The rented room', rooms: ['trophy', 'mail', 'counting', 'dispatcher', 'telegraph'], spans: [1, 1, 2, 1, 1], open: true, finish: 'tenement' },
+		{ id: 'street', name: 'The shop', rooms: ['counter', 'parlour', 'hoist', 'dock'], spans: [2, 1, 1, 2], street: true, finish: 'tinshop', finishes: NY_STREET },
+		{ id: 'cellar', name: 'Cellar and yard', rooms: ['wagons', 'porters', 'depot'], spans: [2, 1, 3], below: true, finish: 'cellar', finishes: NY_STREET }
+	]
+};
 
 /** Each city's frames, by stage. */
 export const FRAMES: Record<string, Record<Stage, Frame>> = {
 	boston: { 1: RENTED, 2: SMALL, 3: HQ },
-	nyc: { 1: { ...GREY, stage: 1 }, 2: { ...GREY, stage: 2 }, 3: GREY }
+	nyc: { 1: NY_WALKUP, 2: NY_LOFT, 3: NY_HQ }
 };
 
 export const frameFor = (city: Pick<CityPack, 'id'>, stage: Stage = 3): Frame => (FRAMES[city.id] ?? FRAMES.nyc)[stage];
+
+/** The drawing of a city's building at a stage (moving day's fronts, the neighbours along the street). */
+export const artFor = (city: Pick<CityPack, 'id'>, stage: Stage): Art => frameFor(city, stage).art ?? 'hq';
 
 /** Every room in a frame, top to bottom and left to right: the keyboard's order. */
 export const roomsOf = (f: Frame): RoomId[] => f.floors.flatMap((x) => x.rooms);

@@ -1,6 +1,6 @@
 // The company's building (engine/building.ts): the free move into its own building with the charter that opens
-// branch offices, the old room kept as the first branch, the move downtown bought with the next, and saves from
-// before buildings.
+// branch offices, the old room kept as the first branch, the move downtown bought with the next, in Boston and in
+// New York, and saves from before buildings and from before New York's headquarters.
 import { describe, expect, it } from 'vitest';
 import { BOSTON } from './city/boston';
 import { NEW_YORK } from './city/nyc';
@@ -16,6 +16,7 @@ const graph = buildGraph(net);
 const T0 = Date.parse('2026-12-21T15:00:00Z');
 const ctx = (now = T0, city = BOSTON): Ctx => ({ city, net, graph, now });
 const tier = (id: string) => tierIndex(BOSTON, id);
+const nyTier = (id: string) => tierIndex(NEW_YORK, id);
 const line = (from: string, to: string, i: number): LedgerEntry => ({ contractId: `d#${i}`, day: '2026-12-20', kind: 'parcels', payout: 50, tariff: 10, minutes: 20, onTime: true, routes: ['A'], from, to });
 /** A company that has just been granted the Perishables charter, with a ledger that uses a3 most. */
 const arriving = (): GameState => ({
@@ -33,8 +34,11 @@ describe('the building', () => {
 		expect(stageFor(BOSTON, 0)).toBe(1);
 		expect(stageFor(BOSTON, tier('perishables'))).toBe(2);
 		expect(stageHeld(BOSTON, tier('mainline'))).toBe(3);
-		// New York's pack doesn't offer the move downtown yet: its frames come later.
-		expect(stageHeld(NEW_YORK, NEW_YORK.ladder.length - 1)).toBe(2);
+		// New York's stages come with its own charters: Perishables brings the building, Railroads offers the move.
+		expect(stageFor(NEW_YORK, nyTier('perishables'))).toBe(2);
+		expect(stageHeld(NEW_YORK, nyTier('perishables'))).toBe(2);
+		expect(stageHeld(NEW_YORK, nyTier('trunk'))).toBe(3);
+		expect(stageHeld(NEW_YORK, NEW_YORK.ladder.length - 1)).toBe(3);
 	});
 
 	it('moves into its own building with the branches charter, and keeps the old room as the first branch, free', () => {
@@ -88,10 +92,13 @@ describe('the building', () => {
 		expect(settle({ ...held(1e6), branches: [] }, { type: 'move' }, ctx()).building).toEqual({ stage: 3 });
 	});
 
-	it('keeps the stage city by city, and offers no move where the city doesn’t yet', () => {
-		const nyc = withTier(newGame(T0, 'nyc'), NEW_YORK, NEW_YORK.ladder.length - 1);
+	it('keeps the stage city by city, and offers no move where a city’s pack doesn’t', () => {
+		// A city whose ladder has no headquarters charter stops at its own building.
+		const plain = { ...NEW_YORK, ladder: NEW_YORK.ladder.map(({ features, ...t }) => ({ ...t, features: features?.filter((f) => f !== 'headquarters') })) };
+		const nyc = withTier(newGame(T0, 'nyc'), plain, plain.ladder.length - 1);
 		expect(stageIn(nyc, 'nyc')).toBe(2);
-		expect(() => settle({ ...nyc, cash: 1e6 }, { type: 'move' }, ctx(T0, NEW_YORK))).toThrow(/isn’t offered in New York yet/);
+		expect(stageHeld(plain, plain.ladder.length - 1)).toBe(2);
+		expect(() => settle({ ...nyc, cash: 1e6 }, { type: 'move' }, ctx(T0, plain))).toThrow(/isn’t offered in New York yet/);
 		// A Boston company's New York office starts again in a rented room, and moves there on New York's ladder.
 		const office = withTier(withTier(newGame(T0, 'boston'), BOSTON, BOSTON.ladder.length - 1), NEW_YORK, 0);
 		expect(stageIn(office, 'boston')).toBe(2);
@@ -109,6 +116,102 @@ describe('the building', () => {
 		const offered = { ...withTier(s, BOSTON, tier('mainline')), cash: HQ_PRICE / 2 };
 		expect(nearness(offered, BOSTON, 100)).toBeCloseTo(0.8, 5);
 		expect(nearness({ ...offered, building: { stage: 3 } }, BOSTON, 100)).toBe(0);
+	});
+});
+
+describe('the building in New York', () => {
+	const nyCtx = (now = T0) => ctx(now, NEW_YORK);
+	/** A New York company just granted Perishables, with a ledger that uses b2 most. */
+	const nyArriving = (): GameState => ({
+		...newGame(T0, 'nyc'),
+		cash: 500,
+		charters: chartersTo(NEW_YORK, nyTier('perishables')),
+		ledger: [line('b2', 'a3', 1), line('a5', 'b2', 2), line('b2', 'a1', 3)]
+	});
+
+	it('starts in a rented room, and moves into its own building with Perishables, free, the old room its first branch', () => {
+		const early = withTier(newGame(T0, 'nyc'), NEW_YORK, nyTier('heavy'));
+		expect(stageIn(settle(early, { type: 'catchup' }, nyCtx()), 'nyc')).toBe(1);
+		const s = settle(nyArriving(), { type: 'catchup' }, nyCtx());
+		expect(s.building).toEqual({ stage: 2 });
+		expect(s.branches).toEqual([{ station: 'b2', openedAt: T0, day: '2026-12-21', old: true }]);
+		expect(s.cash).toBe(500);
+		expect(s.log[0].text).toMatch(/building of its own in New York\. The old room at B2 stays on as your first branch/);
+	});
+
+	it('sells the move downtown with the Railroads charter, at the same price', () => {
+		const own = settle(nyArriving(), { type: 'catchup' }, nyCtx());
+		expect(() => settle({ ...own, cash: 1e6 }, { type: 'move' }, nyCtx())).toThrow(/comes with the Railroads charter/);
+		const held = (cash: number) => ({ ...withTier(own, NEW_YORK, nyTier('trunk')), cash });
+		expect(stageIn(held(0), 'nyc')).toBe(2);
+		expect(() => settle(held(HQ_PRICE - 1), { type: 'move' }, nyCtx())).toThrow(/costs \$14,000/);
+		const s = settle(held(HQ_PRICE + 3), { type: 'move' }, nyCtx());
+		expect(s.building).toEqual({ stage: 3, station: 'b2' });
+		expect(s.cash).toBe(3);
+		expect(() => settle(s, { type: 'move' }, nyCtx())).toThrow(/already downtown/);
+	});
+
+	it('raises the scaffolding toward Perishables, then Railroads, then the price', () => {
+		const s = newGame(T0, 'nyc');
+		const need = (id: string) => NEW_YORK.ladder[nyTier(id)].need.deliveries!;
+		expect(nearness(s, NEW_YORK, need('perishables'))).toBe(1);
+		const own = withTier(s, NEW_YORK, nyTier('perishables'));
+		expect(nearness(own, NEW_YORK, need('trunk') / 2)).toBeCloseTo(0.3, 5);
+		const offered = { ...withTier(s, NEW_YORK, nyTier('trunk')), cash: HQ_PRICE / 2 };
+		expect(nearness(offered, NEW_YORK, 0)).toBeCloseTo(0.8, 5);
+		expect(nearness({ ...offered, building: { stage: 3 } }, NEW_YORK, 0)).toBe(0);
+	});
+
+	it('moves a Boston company’s New York office through New York’s own stages', () => {
+		const office = withTier(withTier(newGame(T0, 'boston'), BOSTON, BOSTON.ladder.length - 1), NEW_YORK, nyTier('trunk'));
+		expect(stageIn(office, 'nyc')).toBe(2);
+		const s = settle({ ...office, cash: HQ_PRICE }, { type: 'move' }, nyCtx());
+		expect(stageIn(s, 'nyc')).toBe(3);
+		expect(stageIn(s, 'boston')).toBe(2);
+		expect(s.offices.nyc.building).toEqual({ stage: 3 });
+	});
+});
+
+describe('saves from before New York’s headquarters (engine 17)', () => {
+	const v16 = (s: GameState) => ({ ...s, v: 16 }) as unknown as GameState;
+
+	it('gives a New York company already holding Railroads its headquarters, free, in its oldest branch there', () => {
+		const branches = [
+			{ station: 'nyc:R20', openedAt: 1, day: '2026-12-01' },
+			{ station: 'nyc:631', openedAt: 2, day: '2026-12-02' }
+		];
+		const held = { ...withTier(newGame(T0, 'nyc'), NEW_YORK, nyTier('harbor')), cash: 321, branches };
+		const s = migrate(v16(held), T0);
+		expect(s.v).toBe(ENGINE_VERSION);
+		expect(s.building).toEqual({ stage: 3, station: 'nyc:R20' });
+		expect(s.cash).toBe(321);
+		expect(s.branches).toEqual(branches);
+		// Without a branch, headquarters all the same; without Railroads, nothing moves.
+		expect(migrate(v16({ ...held, branches: [] }), T0).building).toEqual({ stage: 3 });
+		expect(migrate(v16(withTier(newGame(T0, 'nyc'), NEW_YORK, nyTier('perishables'))), T0).building).toEqual({ stage: 2 });
+		expect(migrate(v16(newGame(T0, 'nyc')), T0).building).toBeUndefined();
+	});
+
+	it('leaves Boston’s move on offer, and raises a Boston company’s New York office', () => {
+		const boston = withTier(newGame(T0, 'boston'), BOSTON, tier('mainline'));
+		expect(migrate(v16(boston), T0).building).toEqual({ stage: 2 });
+		const office = withTier(withTier(newGame(T0, 'boston'), BOSTON, tier('harbor')), NEW_YORK, nyTier('trunk'));
+		const s = migrate(v16({ ...office, branches: [{ station: 'place-dwnxg', openedAt: 1, day: '2026-12-01' }, { station: 'nyc:R20', openedAt: 2, day: '2026-12-02', city: 'nyc' }] }), T0);
+		expect(s.offices.nyc.building).toEqual({ stage: 3, station: 'nyc:R20' });
+		expect(s.building).toEqual({ stage: 2 });
+	});
+
+	it('gives a New York save from before buildings the stage its charters earned', () => {
+		const old = { ...withTier(newGame(T0, 'nyc'), NEW_YORK, nyTier('trunk')), v: 15 } as unknown as GameState & { building?: unknown };
+		delete old.building;
+		expect(migrate(old, T0).building).toEqual({ stage: 3 });
+	});
+
+	it('takes an uploaded New York headquarters only with Railroads', () => {
+		const own = withTier(newGame(T0, 'nyc'), NEW_YORK, nyTier('perishables'));
+		expect(checkUpload({ ...own, building: { stage: 3, station: 'x' } }, T0).building).toEqual({ stage: 2 });
+		const top = withTier(own, NEW_YORK, nyTier('trunk'));
+		expect(checkUpload({ ...top, building: { stage: 3, station: 'nyc:R20' } }, T0).building).toEqual({ stage: 3, station: 'nyc:R20' });
 	});
 });
 
