@@ -1,0 +1,53 @@
+name: Check the live site
+
+# After each deploy to standclear.org (the site) or of the Dispatcher (the server): the live site as a player meets
+# it (scripts/audit/live.mjs). It waits for the deployed commit to be served, then checks the Board, alerts and
+# Almanac in both cities and the Office with a change of city. It only reads. A failure fails this run, and GitHub
+# emails it like any other failed run.
+on:
+  workflow_run:
+    workflows: [Deploy, Deploy the Dispatcher (Cloudflare Worker)]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-${{ github.event.workflow_run.name || 'manual' }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - name: What to wait for
+        env:
+          RUN: ${{ github.event.workflow_run.name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$RUN" = "Deploy" ]; then echo "EXPECT=${SHA:0:7}" >> "$GITHUB_ENV"; fi
+          if [ -n "$RUN" ] && [ "$RUN" != "Deploy" ]; then echo "EXPECT_SERVER=${SHA:0:7}" >> "$GITHUB_ENV"; fi
+      - name: Check the live site
+        env:
+          BASE: https://standclear.org
+          SERVER: ${{ vars.SERVER_URL }}
+          SHOTS: shots
+        run: mkdir -p shots && node scripts/audit/live.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: live-site
+          path: shots
