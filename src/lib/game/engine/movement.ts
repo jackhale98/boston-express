@@ -287,6 +287,24 @@ export function boardable(v: VehicleView, leg: Leg, at: string, readyAt?: number
 }
 
 /**
+ * Has train `v` run past station `at` without calling? Its last stop was before `at` on the leg's pattern and it
+ * is now heading for, or at, one after. Only for subway and light rail: their feed names each next station for
+ * the whole run to it, so a call isn't missed between polls, where a bus's close stops or a railroad's expresses
+ * would look the same without being a closure.
+ */
+export function passedBy(v: VehicleView, leg: Leg, at: string): boolean {
+	if (leg.mode !== 'subway' && leg.mode !== 'light') return false;
+	const pat = vehicleServes(v, leg);
+	if (!pat || !v.stop || !v.prevStop) return false;
+	const i = pat.stops.indexOf(at);
+	const a = pat.stops.indexOf(v.prevStop);
+	const b = pat.stops.indexOf(v.stop);
+	return i > 0 && a >= 0 && a < i && b > i;
+}
+/** Trains seen running past a waiting lot's station before it is held there as not served (passedBy). */
+export const PASSED_TO_HOLD = 2;
+
+/**
  * Second balance: does economy freight pass this train up as too full? Where its cars say how full, above
  * ECONOMY_CROWD.pct; where they don't, a fixed draw per train and station (the same on the server and in the
  * app) passes up about half the trains at rush and a few off-peak (economySkips). Railroads and boats never: economy
@@ -728,6 +746,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 			: Math.round(tariffFor(ctx.net, legs, charter) * 0.5);
 		lot.legs = legs;
 		lot.leg = 0;
+		lot.passed = undefined;
 		changed++;
 	}
 	if (!changed) return false;
@@ -812,6 +831,17 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					strandedBy = `${routeName(ctx.net, leg.routeId)}: ${block.short}`;
 					continue;
 				}
+				// Trains running past without calling (a platform closed with no alert to say so): note each one; a train
+				// that calls clears them. Enough of them and the station is held as closed that way.
+				if (vehicles.some((x) => boardable(x, leg, lot.at))) lot.passed = undefined;
+				else
+					for (const x of vehicles)
+						if (passedBy(x, leg, lot.at) && !lot.passed?.includes(x.id)) lot.passed = [...(lot.passed ?? []), x.id].slice(-PASSED_TO_HOLD);
+				if ((lot.passed?.length ?? 0) >= PASSED_TO_HOLD) {
+					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set([leg.routeId]), new Set(), true)) continue;
+					strandedBy = `${routeName(ctx.net, leg.routeId)}: trains are running past ${name(ctx, lot.at)} without stopping`;
+					continue;
+				}
 				if (heavy && !s.upgrades.hoist) {
 					if (elevatorOut(lot.at, alerts) && !hasBranch(s, lot.at)) {
 						strandedBy = `Elevator out at ${name(ctx, lot.at)}; heavy freight can’t be loaded there`;
@@ -854,6 +884,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				lot.boardedDir = v.direction;
 				if (v.tripId) lot.boardedTrip = v.tripId;
 				lot.seen = [lot.at];
+				lot.passed = undefined;
 				log(s, ctx, 'loaded', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
 			} else if (lot.state === 'riding') {
 				const leg = lot.legs[lot.leg];
@@ -958,7 +989,7 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): boolean {
 	const leg = lot.legs[lot.leg];
 	if (leg.routeId === WALK) return false;
-	if (legBlocked(leg, alerts)) return true;
+	if (legBlocked(leg, alerts) || (lot.state === 'waiting' && (lot.passed?.length ?? 0) >= PASSED_TO_HOLD)) return true;
 	return sh.contract.kind === 'heavy' && !s.upgrades.hoist && !hasBranch(s, lot.at) && elevatorOut(lot.at, alerts);
 }
 

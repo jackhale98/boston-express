@@ -111,6 +111,12 @@ export interface Lot {
 	/** Stations this ride's train was seen at or heading for, so a stop it ran through isn't counted as reached. */
 	seen?: string[];
 	/**
+	 * Waiting on a subway or light rail platform: trains of its leg seen running past without calling (their last
+	 * stop before this station, their next after it). Two of them and the station is taken as not served that way
+	 * (a platform closed with no alert to say so): the cargo is held, like a closure. Cleared by a train that calls.
+	 */
+	passed?: string[];
+	/**
 	 * When its train was last seen in the feed (refreshed about once a minute while it is, so a tick doesn't
 	 * rewrite the save), and the first tick it was missing. Together they say whether the train was watched
 	 * leaving the feed or went while nobody looked. Absent in saves from before this rule: boarding time.

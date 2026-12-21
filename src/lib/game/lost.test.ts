@@ -277,3 +277,41 @@ describe('catching up by the planner’s ride times (F2)', () => {
 		expect(s.shipments[0].deliveredAt).toBe(boarded + 10 * MIN);
 	});
 });
+
+describe('trains running past a platform without calling', () => {
+	/** A 4-crate job from a2 to a5 on line A, waiting on the platform at a2. */
+	function waiting(): { s: GameState; t: number } {
+		let s = newGame(T0, 'boston');
+		s.cash = 1000;
+		const o = options(net, graph, 'a2', 'a5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 1)!;
+		s = settle(s, { type: 'accept', contract: job('2026-12-15#2', 'a2', 'a5'), option: o }, ctx(T0));
+		const t = T0 + 10 * MIN;
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [] }, ctx(t));
+		expect(s.shipments[0].lots[0].state).toBe('waiting');
+		return { s, t };
+	}
+	// Last seen at a1, now heading for a3: it never called at a2.
+	const past = (id: string) => veh(id, 'a3', 'IN_TRANSIT_TO', 'a1');
+
+	it('holds the cargo once two trains have gone by, with no alert to say the platform is shut', () => {
+		let { s, t } = waiting();
+		s = settle(s, { type: 'tick', vehicles: [past('T1')], alerts: [] }, ctx((t += 30_000)));
+		expect(s.shipments[0].stranded).toBeUndefined();
+		s = settle(s, { type: 'tick', vehicles: [past('T1')], alerts: [] }, ctx((t += 30_000)));
+		expect(s.shipments[0].stranded).toBeUndefined(); // the same train, seen again
+		s = settle(s, { type: 'tick', vehicles: [past('T2')], alerts: [] }, ctx((t += 30_000)));
+		expect(s.shipments[0].stranded).toMatch(/running past A2 without stopping/i);
+		expect(s.log.some((e) => e.code === 'held')).toBe(true);
+	});
+
+	it('forgets them when a train calls, and boards it', () => {
+		let { s, t } = waiting();
+		s = settle(s, { type: 'tick', vehicles: [past('T1')], alerts: [] }, ctx((t += 30_000)));
+		s = settle(s, { type: 'tick', vehicles: [veh('T3', 'a2', 'STOPPED_AT', 'a1')], alerts: [] }, ctx((t += 30_000)));
+		const lot = s.shipments[0].lots[0];
+		expect(lot.state).toBe('riding');
+		expect(lot.passed).toBeUndefined();
+		s = settle(s, { type: 'tick', vehicles: [past('T2')], alerts: [] }, ctx((t += 30_000)));
+		expect(s.shipments[0].stranded).toBeUndefined();
+	});
+});
