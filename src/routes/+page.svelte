@@ -1136,7 +1136,7 @@
 					{#if view.id === home.id}
 						The Telegraph office and Insurance serve every city. The rest are {home.name}’s own; an office elsewhere buys its own at {OFFICE_PRICE}× the price.
 					{:else}
-						The rest are {city.name}’s own, opened by your charters here, at {OFFICE_PRICE}× the {home.name} price. The Telegraph office and Insurance serve every city.
+						The Telegraph office and Insurance serve every city. The rest are {city.name}’s own, opened by your charters here, at {OFFICE_PRICE}× the {home.name} price.
 					{/if}
 				</p>
 			{/if}
