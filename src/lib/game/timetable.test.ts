@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { firstBalance } from './firstBalance';
 import { clearSchedules, type Schedule, useSchedule } from '../schedule';
 import { fixtureNet } from './fixtures';
 import { BOSTON } from './city/boston';
@@ -64,6 +65,7 @@ describe('trips timed by the real timetable', () => {
 	});
 
 	it('times economy from when its turn at the door is over: a train leaving in 2 minutes is gone, so the next one', () => {
+		firstBalance();
 		const net = { ...fixtureNet(), schedule };
 		const g = buildGraph(net, { modes: ['subway', 'commuter'] });
 		const legs = plan(net, g, 'a5', 'a1', { modeWeight: { subway: 10 } })!;
@@ -100,6 +102,7 @@ describe('trips timed by the real timetable', () => {
 	});
 
 	it('gives a job taken on a Sunday the extra time its sparser timetable needs, and says so', () => {
+		firstBalance();
 		const net = { ...fixtureNet(), schedule };
 		const graph = buildGraph(net);
 		const sunday = Date.parse('2026-12-20T12:00:00-05:00');

@@ -1,6 +1,7 @@
 // The long game and route trade-offs: service levels, branches, medals, milestones, live jobs.
 import { BOSTON } from './city/boston';
 import { describe, expect, it } from 'vitest';
+import { firstBalance } from './firstBalance';
 import { cityNet } from '../../../scripts/sim/city';
 import { haversineKm } from '../geo';
 import { branchTier, branchCost, MILESTONES, totalUpkeep } from './company';
@@ -105,6 +106,7 @@ describe('service levels', () => {
 	const pick = (service: string) => options(net, graph, 'a1', 'a5').find((o) => o.service === service && o.legs.length === 1 && o.legs[0].routeId === 'A')!;
 
 	it('economy costs less but waits its turn at the freight door', () => {
+		firstBalance();
 		const eco = pick('economy');
 		const std = pick('standard');
 		expect(eco.tariff).toBeLessThan(std.tariff);
@@ -118,6 +120,7 @@ describe('service levels', () => {
 	});
 
 	it('priority loading boards a packed train and changes trains in a minute', () => {
+		firstBalance();
 		const pri = options(net, graph, 'a1', 'b5').find((o) => o.service === 'priority' && o.legs.length === 2)!;
 		const std = options(net, graph, 'a1', 'b5').find((o) => o.service === 'standard' && o.legs.length === 2);
 		if (std) expect(pri.tariff).toBeGreaterThan(std.tariff);

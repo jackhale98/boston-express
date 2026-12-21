@@ -582,11 +582,12 @@ export function postedWindow(
 	const tight = !!c.open || WINDOW_Q.tightKinds.includes(c.kind);
 	const generous = !!c.consignment || WINDOW_Q.generousKinds.includes(c.kind);
 	const q = tight ? WINDOW_Q.tight : generous ? WINDOW_Q.generous : WINDOW_Q.normal;
-	const ref = { upgrades: { ...NO_UPGRADES, porters: WINDOW_Q.porters }, charterLine: null };
+	const porters = WINDOW_Q.earlyKinds.includes(c.kind) ? WINDOW_Q.earlyPorters : WINDOW_Q.porters;
+	const ref = { upgrades: { ...NO_UPGRADES, porters }, charterLine: null };
 	const crowd = combine(conditions(at, [], zone)).capacityMul;
 	const xs = tripSamples(
 		{ legs },
-		{ at, handling: handlingMinutes(WINDOW_Q.porters), service: 'standard', crates: c.crates, space: (l) => trainSpace(ref, l, 'standard', crowd), measured: false, spread: spreadMin, samples: 240 },
+		{ at, handling: handlingMinutes(porters), service: 'standard', crates: c.crates, space: (l) => trainSpace(ref, l, 'standard', crowd), measured: false, spread: spreadMin, samples: 240 },
 		hash(`deadline|${c.id}`)
 	);
 	// The published records run tighter than the lines really do (the measured histograms spread wider), so the

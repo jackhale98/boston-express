@@ -2,6 +2,7 @@
 // itself: each claim in docs/GAME.md ("Trouble on the network", service levels, upgrades) plays out here
 // through settle(), on a toy network, with the trains and alerts placed by hand.
 import { describe, expect, it } from 'vitest';
+import { firstBalance } from './firstBalance';
 import type { Network } from '../network.svelte';
 import { BOSTON } from './city/boston';
 import {
@@ -224,6 +225,7 @@ describe('packed trains and service levels', () => {
 	});
 
 	it('economy costs 0.55 of the tariff and waits at the freight door first; priority adds a tenth of the pay, paid back if late', () => {
+		firstBalance();
 		const opts = optionsForContract(company(), ctx(), job('parcels'));
 		const of = (svc: string) => opts.find((o) => o.service === svc && o.legs.map((l) => l.routeId).join() === 'A,B')!;
 		const std = of('standard');
@@ -257,6 +259,7 @@ describe('priority loading', () => {
 	});
 
 	it('pays its surcharge back when the delivery misses full pay, and not when it makes it', () => {
+		firstBalance();
 		for (const late of [false, true]) {
 			const s = take(company(), job('parcels'), { service: 'priority' });
 			const sh = s.shipments[0];
@@ -271,6 +274,7 @@ describe('priority loading', () => {
 
 describe('a job as the company sees it', () => {
 	it('goes by the company\'s own quickest way where that beats the board\'s: window and pay shrink, never grow', () => {
+		firstBalance();
 		const slow = job('parcels', { bestMin: 200, windowMin: 230 });
 		const seen = forCompany(company(), ctx(), slow);
 		expect(seen.bestMin).toBeLessThan(200);
@@ -307,6 +311,7 @@ describe('weather and the hour', () => {
 	});
 
 	it('snow pays 20% more and gives a quarter longer', () => {
+		firstBalance();
 		const snow = [alert('OTHER_EFFECT', [], [], 'Snow emergency in effect')];
 		const s = take(company(), job('parcels'), { alerts: snow });
 		expect(s.shipments[0].payMul).toBeCloseTo(1.2);
@@ -314,6 +319,7 @@ describe('weather and the hour', () => {
 	});
 
 	it('late at night pays 10% more; the extra time comes from the timetable, not a flat tenth', () => {
+		firstBalance();
 		const late = Date.parse('2026-12-18T03:30:00Z'); // 10:30 pm Thursday
 		const s = take(company(), job('parcels'), { now: late });
 		expect(s.shipments[0].payMul).toBeCloseTo(1.1);
@@ -333,6 +339,7 @@ describe('pay', () => {
 	});
 
 	it('a trusted client pays 10%, then 20% more and gives a tenth longer', () => {
+		firstBalance();
 		expect([trustBonus(2), trustBonus(3), trustBonus(6)]).toEqual([0, 0.1, 0.2]);
 		const s = company();
 		s.clients = { ...s.clients, test: { trust: 6, delivered: 12 } };
@@ -354,6 +361,7 @@ describe('pay', () => {
 	});
 
 	it('cold storage gives perishables a fifth longer per level', () => {
+		firstBalance();
 		const sh = take(company({ cold: 2 }), job('perishables')).shipments[0];
 		expect(sh.window).toBe(Math.round(40 * 1.4 + SLOW_PORTERS));
 	});

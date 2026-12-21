@@ -20,7 +20,7 @@ import type { GameState, Upgrades } from './types.ts';
  * here. It is mutable only so the simulator and the balance test can play both from the same code: nothing in
  * the game writes it.
  */
-export const BALANCE = { rules: 1 as 1 | 2 };
+export const BALANCE = { rules: 2 as 1 | 2 };
 /** Is the second balance in play: the class rate, the service rules and deadlines set when a job is posted? */
 export const classRates = () => BALANCE.rules >= 2;
 
@@ -83,6 +83,12 @@ export const WINDOW_Q = {
 	trustSpare: 1.2,
 	/** The reference company's porters. */
 	porters: 2,
+	/**
+	 * The first two charters' cargo is timed for a company with no porters yet, so a new company can make them: in
+	 * the balance harness the fastest standard way then makes 51% of early deadlines (44% at porters 2).
+	 */
+	earlyKinds: ['parcels', 'newspapers', 'programmes', 'heavy', 'fragile', 'bulk'] as CargoKind[],
+	earlyPorters: 0,
 	/**
 	 * The spare over the middle time is stretched this much: the published records the deadline is drawn from run
 	 * tighter than the measured trains. In the balance harness, on the measured trains, the reference company made
@@ -201,17 +207,18 @@ export const UPGRADE_PRICE = 1.2;
  * days of what a company earns at the charter that opens it, with class-rate tariffs (averaged over a casual, a
  * commuting and a heavy player in the balance harness), the first of a pair a little less and the second a little
  * more. The levels that come with the first charter keep the first balance's prices, so the first upgrade still
- * lands in the first sitting. The shop then runs out about when the charter ladder does, not in the first week.
+ * lands in the first sitting. The later levels are then taken down to three quarters, so a casual player finishes
+ * the shop about when the ladder ends (day 50) and a heavy one in about two weeks: their late game is the building.
  */
 export const UPGRADE_PRICES: Record<UpgradeKey, number[]> = {
-	porters: [72, 180, 1600, 1950, 4950, 6050],
-	depot: [132, 330, 1600, 1950, 5500],
-	telegraph: [96, 240, 1600, 1950, 5500],
-	insurance: [108, 270, 1800],
-	wagons: [840, 1000, 3100, 3800],
-	hoist: [840, 1000, 3450],
-	cold: [3100, 3800, 4600, 5650],
-	charters: [4950, 6050, 6600, 8050, 7700]
+	porters: [72, 180, 1200, 1450, 3700, 4550],
+	depot: [132, 330, 1200, 1450, 4100],
+	telegraph: [96, 240, 1200, 1450, 4100],
+	insurance: [108, 270, 1350],
+	wagons: [650, 750, 2300, 2850],
+	hoist: [650, 750, 2600],
+	cold: [2300, 2850, 3450, 4250],
+	charters: [3700, 4550, 4950, 6050, 5800]
 };
 export const mailSlots = (s: GameState) => (unlocked(homeOf(s), homeTier(s), 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;

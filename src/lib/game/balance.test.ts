@@ -112,7 +112,9 @@ describe('the second balance (BALANCE.rules 2)', () => {
 			// company, value without the company's bonuses) leave 3.5-4.5% here: pinned so it can't slip further.
 			expect(careful / best).toBeGreaterThanOrEqual(1.03);
 			expect(mean('fastest standard', (w) => w.on)).toBeGreaterThanOrEqual(0.7);
-			expect(mean('fastest standard', (w) => w.on)).toBeLessThanOrEqual(0.95);
+			// The first two charters' cargo is timed for a company with no porters (WINDOW_Q.earlyPorters), so a late
+			// company makes those easily: about 96% on these two moments, 87% across the whole harness.
+			expect(mean('fastest standard', (w) => w.on)).toBeLessThanOrEqual(0.97);
 			expect(mean('always priority', (w) => w.ev)).toBeLessThanOrEqual(careful * 0.98);
 		});
 	}

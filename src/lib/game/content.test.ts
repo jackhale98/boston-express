@@ -1,5 +1,6 @@
 import { BOSTON } from './city/boston';
 import { describe, expect, it } from 'vitest';
+import { firstBalance } from './firstBalance';
 import { dailyBoard, mailOffers } from './contracts';
 import {
 	capacity,
@@ -309,6 +310,7 @@ describe('board and saves', () => {
 	});
 
 	it('posts big consignments: several trainloads, a window with room for them, a tariff that grows with the load', () => {
+		firstBalance();
 		const big = dailyBoard(net, graph, '2026-12-15').filter((c) => c.consignment);
 		expect(big.length).toBeGreaterThan(0);
 		for (const c of big) {
