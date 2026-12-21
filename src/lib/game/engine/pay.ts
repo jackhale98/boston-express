@@ -5,6 +5,7 @@ import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, t
 import { type Leg, plan, WALK } from '../routing.ts';
 import { forCompany, graphFor } from './movement.ts';
 import { CARGO, crackShare, EARLY, LATE, NO_UPGRADES, onTimeBonus, payFloor, refundShare } from './tuning.ts';
+import { levelsIn } from './levels.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
 // ---------- pay ----------
@@ -59,7 +60,7 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const tf = timeFactor(minutes, sh.window, onTimeBonus(s.upgrades.telegraph), floor, spec.decay);
 	const local = stamps && (stamps.has(sh.contract.from) || stamps.has(sh.contract.to)) ? 0.1 : 0;
 	const trust = sh.contract.client ? trustBonus(s.clients[sh.contract.client]?.trust ?? 0) : 0;
-	const cracks = (1 - crackShare(s.upgrades.porters)) ** (sh.cracks ?? 0) * Math.max(0, 1 - (sh.cracked ?? 0) / Math.max(1, sh.contract.crates));
+	const cracks = (1 - crackShare(levelsIn(s, sh.city ?? s.city).porters)) ** (sh.cracks ?? 0) * Math.max(0, 1 - (sh.cracked ?? 0) / Math.max(1, sh.contract.crates));
 	const onTime = minutes <= sh.window;
 	const branch = (s.branches ?? []).some((b) => b.station === sh.contract.from || b.station === sh.contract.to) ? BRANCH_PAY : 0;
 	const medals = medalBonus(s, routes);

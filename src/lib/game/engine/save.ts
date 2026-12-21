@@ -1,6 +1,7 @@
 // A new company, and bringing an older save up to the current engine.
 import { BOSTON } from '../city/boston.ts';
-import { CITIES, DEFAULT_CITY, chartersTo, cityPack, tierIndex, tierReached } from '../meta.ts';
+import { CITIES, DEFAULT_CITY, chartersTo, cityPack, heldIndex, tierIndex, tierReached } from '../meta.ts';
+import { CITY_UPGRADES, levelsAllowed } from './levels.ts';
 import { careerProfit, careerRank } from './career.ts';
 import { progressOf } from './progress.ts';
 import { backfill } from './standing.ts';
@@ -8,7 +9,7 @@ import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 13;
+export const ENGINE_VERSION = 14;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -182,7 +183,45 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// guarantee, and with no record of the trouble known at acceptance (Shipment.known) its Priority refund
 	// stays the old one, on any late delivery. A contract or booking without the reference company's middle
 	// time (refMin) measures its spare from the best time.
-	12: (s) => s
+	12: (s) => s,
+	// Version 14: improvements city by city (levels.ts). The Telegraph office and Insurance stay the company's, in
+	// `upgrades`; porters, depot, wagons, hoist, cold storage and charters become each city's own, opened by the
+	// charters held there. Until now every office used the company's levels, so:
+	// - the home city keeps every level it had (`upgrades` is now the home city's, plus the company-wide two);
+	// - each office keeps those same levels as far as the charters it holds there allow (levelsAllowed: what that
+	//   city's ladder would have let it buy); any level above that stays with the home city alone, and the office
+	//   buys it again, there, when its charters open it;
+	// - a line chartered in an office's city (a route id with that city's prefix, as for branches in version 11)
+	//   becomes that office's chartered line, and the home city's is cleared: it did nothing there.
+	// Nothing is charged and no cash moves.
+	13: (s, st) => {
+		const kept: string[] = [];
+		for (const [id, o] of Object.entries<any>(s.offices ?? {})) {
+			if (!o || !CITIES[id] || id === s.city) continue;
+			const city = cityPack(id);
+			const tier = heldIndex(city, o.charters);
+			const ups: Record<string, number> = {};
+			for (const k of CITY_UPGRADES) {
+				const n = Math.min(s.upgrades?.[k] ?? 0, levelsAllowed(city, k, tier));
+				if (n > 0) ups[k] = n;
+			}
+			if (Object.keys(ups).length) o.upgrades = ups;
+			kept.push(city.name);
+		}
+		if (typeof s.charterLine === 'string') {
+			const p = /^([a-z]+):/.exec(s.charterLine)?.[1];
+			const at = p && Object.hasOwn(CITIES, p) ? p : DEFAULT_CITY;
+			if (at !== s.city && s.offices?.[at]) {
+				s.offices[at].charterLine = s.charterLine;
+				s.charterLine = null;
+			}
+		}
+		if (kept.length)
+			st.notes.push(
+				`Porters, the depot, wagons, the freight hoist, cold storage and charters are now held city by city: ${cityPack(s.city).name} keeps every level it had, and the office in ${kept.join(' and ')} keeps the levels its charters there allow. The Telegraph office and Insurance serve the whole company.`
+			);
+		return s;
+	}
 };
 
 /** Bring an older save up to date without losing anything the player earned. */

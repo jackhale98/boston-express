@@ -4,6 +4,7 @@
 import { CITIES, type CityPack, tierIndex } from '../meta.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
+import { companyWide } from './levels.ts';
 import { GameError } from './errors.ts';
 import { replanOption } from './planning.ts';
 import { loadFromState } from './bookings.ts';
@@ -134,6 +135,13 @@ export function checkUpload(raw: unknown, now: number): GameState {
 		const city = CITIES[id];
 		if (!city || id === s.city) bad(`it has an office in an unknown city`);
 		if (!o || !charters(o.charters, city)) bad(`its ${city.name} charter is unknown`);
+		// An office's own levels (engine 14): only a city's own improvements, each within its levels.
+		if (o.upgrades !== undefined) {
+			if (!o.upgrades || typeof o.upgrades !== 'object' || Array.isArray(o.upgrades)) bad(`its ${city.name} improvements are damaged`);
+			for (const [k, lvl] of Object.entries(o.upgrades))
+				if (!isUpgrade(k) || companyWide(k) || !Number.isInteger(lvl) || lvl! < 0 || lvl! > UPGRADES[k].max) bad(`its ${city.name} improvements are damaged`);
+		}
+		if (o.charterLine !== undefined && (typeof o.charterLine !== 'string' || o.charterLine.length > 60)) bad(`its ${city.name} chartered line is damaged`);
 	}
 	for (const k of Object.keys(UPGRADES) as (keyof typeof UPGRADES)[]) {
 		const lvl = s.upgrades?.[k] ?? 0;

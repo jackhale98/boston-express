@@ -8,6 +8,7 @@ import { missChance, tripSamples, type ChanceOptions } from '../delays.ts';
 import { lastCall } from './clock.ts';
 import { changeMinutes, forCompany, graphFor, trainSpace, weatherOf, windowFor } from './movement.ts';
 import { classRates, handlingMinutes, NO_UPGRADES } from './tuning.ts';
+import { atCity, levelsIn, withLevel } from './levels.ts';
 import { basePay, jobValue } from './pay.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
@@ -30,17 +31,18 @@ export function routeOptionsFor(
 	// Cargo that can't be loaded where it starts (a closed station, or heavy freight at a broken elevator
 	// with no hoist) has no route: offering one would only strand it at the door.
 	if (noHandling.has(from)) return [];
+	const here = atCity(s, ctx.city);
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
 	const o: PlanOptions & { charterLine: string | null; charterLevel: number; alerts: AlertView[]; weather: Weather; all: boolean; pay?: number; crates?: number; value?: number; km?: number } = {
 		avoidRoutes,
 		avoidStops,
 		avoidEnds,
 		noHandling,
-		handlingMinutes: handlingMinutes(s.upgrades.porters),
+		handlingMinutes: handlingMinutes(here.upgrades.porters),
 		// Timed by the timetable of the hour it leaves: an evening trip waits longer than a rush-hour one.
 		at: ctx.now,
-		charterLine: s.charterLine,
-		charterLevel: s.upgrades.charters,
+		charterLine: here.charterLine,
+		charterLevel: here.upgrades.charters,
 		alerts: riskAlerts,
 		weather: weatherOf(ctx.now, alerts),
 		all,
@@ -80,13 +82,14 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
 	const ends = new Map<string, Set<string>>();
 	const inner = new Map<string, Set<string>>();
 	const add = (m: Map<string, Set<string>>, r: string, x: string) => (m.get(r) ?? m.set(r, new Set()).get(r)!).add(x);
+	const here = levelsIn(s, ctx.city);
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2) continue;
 		if (!['SUSPENSION', 'SHUTTLE', 'DETOUR'].includes(a.effect)) continue;
 		// Wagons or shuttle buses bridge the gap. Where the MBTA's shuttle timetable is known, the trains are
 		// planned around and the buses' own runs (graphFor) take their place; otherwise a shuttled stretch is
 		// planned as if the trains ran and timed as a bus ride when the cargo gets there.
-		if (a.effect === 'SHUTTLE' && !a.shuttle?.length && (s.upgrades.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus'))) continue;
+		if (a.effect === 'SHUTTLE' && !a.shuttle?.length && (here.wagons > 0 || modesFor(ctx.city, tierIn(s, ctx.city)).includes('bus'))) continue;
 		if (a.effect === 'DETOUR') {
 			// Detoured buses skip some stops; other lines run as usual.
 			for (const r of a.routes) if (ctx.net.routes.find((x) => x.id === r)?.mode === 'bus') a.stops.forEach((x) => (avoidStops.get(r) ?? avoidStops.set(r, new Set()).get(r)!).add(x));
@@ -109,7 +112,7 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING') continue;
 		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
-		if (kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
+		if (kind === 'heavy' && !here.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 	}
 	for (const b of s.branches ?? []) noHandling.delete(b.station); // your own clerks carry it up the stairs
 	return { avoidRoutes, avoidStops, avoidEnds, noHandling };
@@ -124,15 +127,16 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, c.kind);
 	if (noHandling.has(c.from)) return null;
 	const g = graphFor(s, ctx);
-	const o = { avoidRoutes, avoidStops, avoidEnds, noHandling, handlingMinutes: handlingMinutes(s.upgrades.porters) };
+	const here = atCity(s, ctx.city);
+	const o = { avoidRoutes, avoidStops, avoidEnds, noHandling, handlingMinutes: handlingMinutes(here.upgrades.porters) };
 	const a = plan(ctx.net, g, c.from, c.via ?? c.to, o);
 	const b = c.via ? plan(ctx.net, g, c.via, c.to, { ...o, noHandling: new Set([...noHandling].filter((x) => x !== c.via)) }) : [];
 	if (!a || !b) return null;
 	const opt = makeOption(ctx.net, [...a, ...b], {
 		...o,
 		at: o2.midday ? undefined : ctx.now,
-		charterLine: s.charterLine,
-		charterLevel: s.upgrades.charters,
+		charterLine: here.charterLine,
+		charterLevel: here.upgrades.charters,
 		service: 'standard',
 		weather: weatherOf(ctx.now, alerts),
 		value: jobValue(c),
@@ -155,12 +159,13 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 	if (!legs || legs[0].from !== c.from || legs[legs.length - 1].to !== c.to) return null;
 	if (c.via && !legs.slice(1).some((l) => l.from === c.via)) return null;
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
-	const handling = handlingMinutes(s.upgrades.porters);
+	const here = atCity(s, ctx.city);
+	const handling = handlingMinutes(here.upgrades.porters);
 	const opt = makeOption(ctx.net, legs, {
 		handlingMinutes: handling,
 		at: ctx.now,
-		charterLine: s.charterLine,
-		charterLevel: s.upgrades.charters,
+		charterLine: here.charterLine,
+		charterLevel: here.upgrades.charters,
 		alerts: riskAlerts,
 		weather: weatherOf(ctx.now, alerts),
 		service,
@@ -186,7 +191,7 @@ export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: 
 	const extra = disruptionAllowance(s, ctx, c, alerts)?.minutes ?? 0;
 	return choose(
 		ways,
-		ways.map((o) => missChanceOf(s, ctx.now, o, windowFor(s, job, o, conds) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
+		ways.map((o) => missChanceOf(atCity(s, ctx.city), ctx.now, o, windowFor(s, job, o, conds, ctx.city.id) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
 	);
 }
 /** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */
@@ -359,12 +364,13 @@ function closedOnTheWay(opts: RouteOption[], handling: number, now: number): Set
 function withLoads(s: GameState, ctx: Ctx, opts: RouteOption[], crates?: number): RouteOption[] {
 	if (!crates) return opts;
 	const crowd = combine(conditions(ctx.now, [], ctx.city.timezone)).capacityMul;
+	const here = atCity(s, ctx.city);
 	for (const o of opts) {
 		let extra = 0;
 		let most = 1;
 		for (const l of o.legs) {
 			if (l.routeId === WALK) continue;
-			const loads = Math.ceil(crates / trainSpace(s, l, o.service, crowd));
+			const loads = Math.ceil(crates / trainSpace(here, l, o.service, crowd));
 			if (loads <= 1) continue;
 			most = Math.max(most, loads);
 			const h = headway(l.routeId, l.from, l.to, bandAt(ctx.now, zoneOf(l.routeId)), ctx.now) || WAIT[l.mode] * 2;
@@ -438,7 +444,8 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 	const line = (id: string) => net.routes.find((r) => r.id === id)?.name ?? id;
 	const tier = tierIn(s, ctx.city);
 	const atTier = (t: number): GameState => withTier(s, ctx.city, t);
-	const withWagons = (x: GameState): GameState => ({ ...x, upgrades: { ...x.upgrades, wagons: Math.max(1, x.upgrades.wagons) } });
+	const here = levelsIn(s, ctx.city);
+	const withWagons = (x: GameState): GameState => withLevel(x, ctx.city, 'wagons', Math.max(1, levelsIn(x, ctx.city).wagons));
 	const carts = (o: RouteOption) => o.legs.flatMap((l, i) => (l.mode === 'walk' && !passageBetween(l.from, l.to, net) ? [i] : []));
 	const live = alerts.filter((a) => a.lifecycle !== 'UPCOMING');
 
@@ -447,7 +454,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 		for (const end of [c.from, c.to]) {
 			if (!a.stops.includes(end)) continue;
 			const closed = a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE';
-			const lift = end === c.from && c.kind === 'heavy' && !s.upgrades.hoist && a.effect === 'ELEVATOR_CLOSURE';
+			const lift = end === c.from && c.kind === 'heavy' && !here.hoist && a.effect === 'ELEVATOR_CLOSURE';
 			if (!closed && !lift) continue;
 			const option = waysFor(s, ctx, c, alerts.filter((x) => x !== a))[0];
 			return {
@@ -461,7 +468,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 	}
 
 	// Something to buy: carts between nearby stations come with Wagons.
-	if (!s.upgrades.wagons) {
+	if (!here.wagons) {
 		const option = waysFor(withWagons(s), ctx, c, alerts)[0];
 		if (option) {
 			const legs = carts(option);
@@ -490,7 +497,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 				? `The only way is by ${MODE_WORDS[leg.mode] ?? leg.mode} on the ${line(leg.routeId)}, which comes with the ${name} charter.`
 				: `The only way opens with the ${name} charter.`,
 			option,
-			blocked: { legs: [...legs, ...(plain || s.upgrades.wagons ? [] : carts(option))].sort((a, b) => a - b), stations: [], tag: `${name} charter` }
+			blocked: { legs: [...legs, ...(plain || here.wagons ? [] : carts(option))].sort((a, b) => a - b), stations: [], tag: `${name} charter` }
 		};
 	}
 

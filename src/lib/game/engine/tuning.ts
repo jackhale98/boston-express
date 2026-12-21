@@ -196,10 +196,29 @@ export const crackChance = (porters: number, service?: string) =>
 	Math.min(0.6, Math.max(0.06, 0.3 - 0.04 * porters) * (service === 'priority' ? 0.5 : service === 'economy' ? 1.3 : 1));
 /**
  * What the next level of an improvement costs. The first balance: each level compounds 25% on the last, times the
- * level number, so late levels are a real goal. The second: the price table (UPGRADE_PRICES).
+ * level number, so late levels are a real goal. The second: the price table (UPGRADE_PRICES). `away`: a level of a
+ * city's own improvement bought in an office city, not the home city, costs OFFICE_PRICE times as much.
  */
-export const upgradeCost = (k: UpgradeKey, lvl: number) =>
-	classRates() ? UPGRADE_PRICES[k][Math.min(lvl, UPGRADE_PRICES[k].length - 1)] : Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl));
+export const upgradeCost = (k: UpgradeKey, lvl: number, away = false) =>
+	Math.round(
+		(classRates() ? UPGRADE_PRICES[k][Math.min(lvl, UPGRADE_PRICES[k].length - 1)] : Math.round(UPGRADES[k].base * UPGRADE_PRICE * 1.25 ** lvl * (1 + lvl))) *
+			(away && !COMPANY_WIDE.includes(k) ? OFFICE_PRICE : 1)
+	);
+/**
+ * Improvements that belong to the whole company, wherever it works: they are bought once, on the home city's ladder,
+ * at the home price. Every other improvement (porters, depot, wagons, hoist, cold storage, charters and the chartered
+ * line) is a city's own: each city's levels are bought there, opened by the charters held there (engine 14, levels.ts).
+ */
+export const COMPANY_WIDE: readonly UpgradeKey[] = ['telegraph', 'insurance'];
+/**
+ * A city's own improvements cost this many times the home price in any city but the home one (any office, in any
+ * city: home against away, never one city against another). Cash is shared, so the first city's profits pay for the
+ * next; the premium keeps a company far along at home from buying a new city to the top in its first days there.
+ * Under the second balance a city's own levels come to about $67k at home and $100k away (the first two charters'
+ * levels: $3.5k and $5.3k), and the levels further up still wait on that city's own charters. Provisional, like
+ * the office's own price: to be tuned in the simulator.
+ */
+export const OFFICE_PRICE = 1.5;
 /** All improvements, scaled together: raised by a fifth when rush jobs added about that much to a day’s earnings. */
 export const UPGRADE_PRICE = 1.2;
 /**
@@ -220,6 +239,7 @@ export const UPGRADE_PRICES: Record<UpgradeKey, number[]> = {
 	cold: [2300, 2850, 3450, 4250],
 	charters: [3700, 4550, 4950, 6050, 5800]
 };
+/** Mail routes run in the home city, so its depot (`s.upgrades`, the home city's levels) sets how many. */
 export const mailSlots = (s: GameState) => (unlocked(homeOf(s), homeTier(s), 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
 export const MAIL_SIGNING_FEE = 120;
 
