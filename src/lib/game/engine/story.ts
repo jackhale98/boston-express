@@ -202,7 +202,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 			minute: 0,
 			code: 'k',
 			station: sh.contract.from,
-			text: sh.carry ? `Picked up at ${nm(sh.contract.from)}` : `Taken in at ${nm(sh.contract.from)}`,
+			text: sh.carry ? 'Picked up' : 'Taken in',
 			short: sh.carry ? 'Picked up' : 'Taken in',
 			tone: 'info'
 		}
@@ -313,7 +313,9 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 		const gap = out[i + 1].minute - x.minute;
 		if (gap > 0) {
 			x.lasted = gap;
-			x.text += `, for ${mins(gap)}`;
+			// "Held 8 min: Orange Line, …", "Left behind 3 min: …", "Stopped for the night, for 6 hours".
+			const colon = x.text.indexOf(':');
+			x.text = x.code === 'n' ? `${x.text}, for ${gap >= 120 ? `${Math.round(gap / 60)} hours` : mins(gap)}` : `${x.text.slice(0, colon)} ${mins(gap)}${x.text.slice(colon)}`;
 		}
 	}
 	return out;

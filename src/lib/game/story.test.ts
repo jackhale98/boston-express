@@ -92,7 +92,8 @@ describe('the trip’s story', () => {
 		// In words, starting with the job taken in.
 		const lines = storyLines(net, sh);
 		expect(lines.map((l) => l.code).join('')).toBe('kbxmbd');
-		expect(lines[0].text).toBe('Taken in at S1');
+		expect(lines[0].text).toBe('Taken in');
+		expect(lines[0].station).toBe('s1');
 		expect(lines[1].text).toMatch(/Boarded A Line a1 \(busy, 60% full\)/);
 		expect(lines[3].text).toMatch(/Just missed train b1/);
 		expect(lines.at(-1)!.tone).toBe(sh.onTime ? 'good' : 'warn');
@@ -132,7 +133,7 @@ describe('the trip’s story', () => {
 		// a9 had room: it boarded. Before it, a1 came and went full.
 		expect(sh.story!.map((b) => b[1]).join('')).toBe('lb');
 		expect(sh.story![0]).toEqual([1, 'l', 's1', 'f', 'a1', 1]);
-		expect(storyLines(net, sh)[1].text).toMatch(/^Left behind: no room on a train \(a1\), for 1 min/);
+		expect(storyLines(net, sh)[1].text).toBe('Left behind 1 min: no room on a train (a1)');
 	});
 
 	it('records a hold by an alert once, a reroute, and the ride the other way', () => {
@@ -154,7 +155,7 @@ describe('the trip’s story', () => {
 		expect(s.shipments[0].status).toBe('delivered');
 		expect(codes(s)).toBe('hrbxbd');
 		const lines = storyLines(net, s.shipments[0]);
-		expect(lines[1].text).toBe('Held: A Line, No A trains: signal problem, for 4 min');
+		expect(lines[1].text).toBe('Held 4 min: A Line, No A trains: signal problem');
 		expect(lines[2].text).toMatch(/^You rerouted it/);
 	});
 

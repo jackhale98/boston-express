@@ -10,6 +10,7 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
 	import MarginChart from '#lib/game/ui/MarginChart.svelte';
+	import TripStory from '#lib/game/ui/TripStory.svelte';
 	import RouteLadder from '#lib/components/RouteLadder.svelte';
 	import StationPicker from '#lib/components/StationPicker.svelte';
 	import MessengerDesk from '#lib/game/ui/MessengerDesk.svelte';
@@ -58,7 +59,9 @@
 		goodDays,
 		logbookFor,
 		probationOf,
-		PROBATION_DAYS
+		PROBATION_DAYS,
+		storyLines,
+		type StoryLine
 	} from '#lib/game/engine.ts';
 	import { chanceWords, quantile } from '#lib/game/delays.ts';
 	import { clockWords as clockIn } from '#lib/game/engine/clock.ts';
@@ -421,6 +424,17 @@
 	const cardSh = $derived.by(() => (opened ? (lastOpened = opened) : lastOpened));
 	// The legs of the lot still travelling (or the last one delivered), each a stretch of its real line.
 	const openedLot = $derived(opened ? (opened.lots.find((l) => l.state !== 'delivered') ?? opened.lots[0]) : null);
+	// The trip's story so far, station by station, for the marks on the route.
+	const openedMarks = $derived.by(() => {
+		const m: Record<string, StoryLine[]> = {};
+		if (opened) for (const l of storyLines(net, opened)) if (l.code !== 'k') (m[l.station] ??= []).push(l);
+		return m;
+	});
+	/** A finished shipment's story told again, opened from Recently delivered or the telegraph (one at a time). */
+	let storyOpen = $state<string | null>(null);
+	const toggleStory = (key: string) => (storyOpen = storyOpen === key ? null : key);
+	/** A delivery the telegraph reports, still kept, in the city on screen: its story can be told again. */
+	const replayable = (id: string | undefined) => (id ? s?.shipments.find((x) => x.id === id && x.status === 'delivered' && cityOf(x) === view.id && !!x.story?.length) : undefined);
 	let ledgerEl = $state<HTMLElement>();
 	let pinned = $state(false);
 	$effect(() => {
@@ -734,6 +748,7 @@
 							legs={openedLot.legs}
 							cargo={openedLot.state === 'delivered' ? null : { leg: openedLot.leg, at: openedLot.at, vehicleId: openedLot.state === 'riding' ? openedLot.vehicleId : undefined }}
 							blocked={miss && miss.lot === openedLot.id ? { legs: [miss.leg], stations: [], tag: `Next ${clockWords(miss.resumesAt)}` } : null}
+							marks={openedMarks}
 						/>
 					{/if}
 				{/if}
@@ -743,8 +758,12 @@
 				<ul class="done">
 					{#each done as sh (sh.id)}
 						<li>
-							<CargoIcon kind={sh.contract.kind} size={20} />
-							<span>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></span>
+							<button class="done-row" onclick={() => toggleStory(`done:${sh.id}`)} aria-expanded={storyOpen === `done:${sh.id}`}>
+								<CargoIcon kind={sh.contract.kind} size={20} />
+								<span>{sh.contract.goods} to {name(sh.contract.to)}: <b class="num">${sh.payout}</b> <span class="muted">{sh.onTime ? 'on time' : 'late'}</span></span>
+								<span class="the-trip small">{storyOpen === `done:${sh.id}` ? 'Close' : 'The trip'}</span>
+							</button>
+							{#if storyOpen === `done:${sh.id}`}<TripStory {sh} />{/if}
 						</li>
 					{/each}
 				</ul>
@@ -1384,9 +1403,14 @@
 			{/if}
 			<ol class="wirelog">
 				{#each s.log.slice(0, 20) as m, i (i)}
+					{@const trip = m.code === 'delivered' || m.code === 'delivered-late' ? replayable(m.shipment) : undefined}
 					<li class={m.kind}>
 						<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
 						{m.text}
+						{#if trip}
+							<button class="wire-trip" onclick={() => toggleStory(`log:${m.id}`)} aria-expanded={storyOpen === `log:${m.id}`}>{storyOpen === `log:${m.id}` ? 'Close' : 'The trip'}</button>
+							{#if storyOpen === `log:${m.id}`}<div class="wire-story"><TripStory sh={trip} /></div>{/if}
+						{/if}
 					</li>
 				{/each}
 			</ol>
@@ -2175,7 +2199,49 @@
 		margin-top: 6px;
 	}
 	.done {
-		padding-left: 1.1em;
+		list-style: none;
+		padding-left: 0;
+	}
+	.done li {
+		display: block;
+		border-bottom: 1px solid var(--rule);
+	}
+	.done-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		padding: 6px 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.the-trip,
+	.wire-trip {
+		margin-left: auto;
+		white-space: nowrap;
+		text-decoration: underline;
+		text-decoration-color: var(--brass);
+		text-underline-offset: 3px;
+	}
+	.wire-trip {
+		margin-left: 6px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.wire-story {
+		margin: 6px -4px 4px;
+		padding: 8px 10px;
+		background: var(--paper);
+		color: var(--ink);
+		border: 1px solid #c9b471;
 	}
 	.objectives {
 		list-style: none;

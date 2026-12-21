@@ -9,9 +9,11 @@
 	import { haversineKm } from '../../geo';
 	import { placeWords } from '../../trainplace.ts';
 	import { game } from '../store.svelte';
-	import { activeMinutes, CARGO, projection, SERVICE, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, beatClock, CARGO, projection, SERVICE, STORY_LEGEND, storyLines, trackWords, vehicleServes, whereIs, type Shipment, type StoryCode } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
+	import StoryGlyph from './StoryGlyph.svelte';
+	import StoryStrip, { placeLines } from './StoryStrip.svelte';
 
 	let { sh, now, onfollow }: { sh: Shipment; now: number; onfollow: (f: { vehicle?: string; station?: string }) => void } = $props();
 
@@ -27,6 +29,20 @@
 		return sh.lots.map((l) => ({ lot: l, w: whereIs(net, sh, l, live.vehicles, now) }));
 	});
 	const route = $derived(lots[0]?.w.stations ?? []);
+	// The trip's story so far, marked on the route where each thing happened. A reroute lays a new way from where
+	// the cargo was: the stations of the story before it come first.
+	const story = $derived(storyLines(net, sh));
+	const zone = $derived(cityPack(sh.city ?? game.state?.city).timezone);
+	const before = $derived.by(() => {
+		const out: string[] = [];
+		for (const l of story) if (!route.includes(l.station) && !out.includes(l.station)) out.push(l.station);
+		return out;
+	});
+	const path = $derived([...before, ...route]);
+	const placed = $derived(placeLines(path, story));
+	let picked = $state<number | null>(null);
+	const pickedLines = $derived(picked === null ? [] : story.filter((l, k) => placed[k] === picked && l.code !== 'k'));
+	const legend = $derived([...new Set(story.filter((l) => l.code !== 'k').map((l) => l.code))].map((code) => ({ code: code as StoryCode, line: story.find((l) => l.code === code)! })));
 	const client = $derived(sh.contract.client ? clientById(cityPack(sh.city ?? game.state?.city), sh.contract.client) : undefined);
 	const elapsed = $derived(Math.round(activeMinutes(sh, now)));
 	const strandedRoutes = $derived([...new Set(sh.lots.filter((l) => l.state === 'waiting' || l.state === 'handling').map((l) => l.legs[l.leg].routeId))]);
@@ -217,18 +233,33 @@
 
 	<MarginChart points={sh.margin ?? []} size="card" />
 
-	<!-- The route as a row of stations, with each lot marked where it is. -->
-	{#if route.length > 1 && !sh.carry}
-		<div class="strip" role="img" aria-label="Route progress: {lots.map((x) => x.w.text).join('. ')}">
-			<div class="rail"></div>
-			{#each route as st, i (st + i)}
-				<span class="stop" class:end={i === 0 || i === route.length - 1} class:via={st === sh.contract.via} style:left="{(i / (route.length - 1)) * 100}%" title={name(st)}></span>
-			{/each}
-			{#each lots as { lot, w } (lot.id)}
-				<span class="crate" class:moving={lot.state === 'riding'} style:left="{(w.index / Math.max(1, route.length - 1)) * 100}%" title="{lot.crates} crates"></span>
-			{/each}
-		</div>
-		<div class="ends small muted"><a class="stn" href="#/station/{route[0]}">{name(route[0])}</a><a class="stn" href="#/station/{route[route.length - 1]}">{name(route[route.length - 1])}</a></div>
+	<!-- The route as a row of stations, with each lot where it is and the trip's story marked where it happened. -->
+	{#if path.length > 1 && !sh.carry}
+		<StoryStrip
+			stations={path}
+			{name}
+			lines={story}
+			crates={lots.map(({ lot, w }) => ({ index: before.length + w.index, moving: lot.state === 'riding', title: `${lot.crates} crates` }))}
+			via={sh.contract.via}
+			{picked}
+			onpick={(i) => (picked = picked === i ? null : i)}
+			label="Route progress: {lots.map((x) => x.w.text).join('. ')}"
+		/>
+		{#if pickedLines.length}
+			<ul class="told" aria-live="polite">
+				{#each pickedLines as l, k (k)}
+					<li><StoryGlyph line={l} size={14} /><span><span class="num muted">{beatClock(l, zone)}</span> {name(l.station)}: {l.text}.</span></li>
+				{/each}
+			</ul>
+		{/if}
+		{#if legend.length}
+			<details class="legend">
+				<summary class="small muted">What the marks mean</summary>
+				<ul>
+					{#each legend as g (g.code)}<li><StoryGlyph line={g.line} size={14} />{STORY_LEGEND[g.code]}</li>{/each}
+				</ul>
+			</details>
+		{/if}
 	{/if}
 
 	<ul class="lots" hidden={!!sh.carry}>
@@ -388,53 +419,42 @@
 	.track .small {
 		color: var(--ink-2);
 	}
-	.strip {
-		position: relative;
-		height: 22px;
-		margin: 4px 8px 0;
+	.told {
+		list-style: none;
+		padding: 0;
+		margin: 2px 0 4px;
 	}
-	.rail {
-		position: absolute;
-		left: 0;
-		right: 0;
-		top: 10px;
-		height: 3px;
-		background: var(--ink-2);
-	}
-	.stop {
-		position: absolute;
-		top: 7px;
-		width: 9px;
-		height: 9px;
-		margin-left: -4.5px;
-		border-radius: 50%;
-		background: var(--paper);
-		border: 2px solid var(--ink-2);
-	}
-	.stop.end {
-		border-color: var(--ink);
-		width: 11px;
-		height: 11px;
-		margin-left: -5.5px;
-		top: 6px;
-	}
-	.stop.via {
-		background: var(--brass);
-	}
-	.crate {
-		position: absolute;
-		top: 2px;
-		width: 14px;
-		height: 14px;
-		margin-left: -7px;
-		background: var(--brass);
-		border: 2px solid var(--slate);
-		transition: left 8s linear;
-	}
-	.ends {
+	.told li {
 		display: flex;
-		justify-content: space-between;
-		margin-bottom: 4px;
+		align-items: flex-start;
+		gap: 6px;
+		padding: 2px 0;
+		font-size: 0.9rem;
+		line-height: 1.3;
+	}
+	.told :global(.glyph),
+	.legend :global(.glyph) {
+		margin-top: 2px;
+	}
+	.legend {
+		margin: 0 0 4px;
+	}
+	.legend summary {
+		cursor: pointer;
+	}
+	.legend ul {
+		list-style: none;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 14px;
+		padding: 0;
+		margin: 4px 0 0;
+		font-size: 0.85rem;
+	}
+	.legend li {
+		display: flex;
+		align-items: flex-start;
+		gap: 5px;
 	}
 	.lots {
 		list-style: none;
@@ -464,10 +484,5 @@
 	.held {
 		color: var(--oxblood);
 		font-style: italic;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.crate {
-			transition: none;
-		}
 	}
 </style>

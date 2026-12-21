@@ -7,13 +7,16 @@
 	import { WALK, cartWords } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
+	import type { StoryLine } from '#lib/game/engine.ts';
+	import StoryGlyph, { TONE_INK } from '#lib/game/ui/StoryGlyph.svelte';
 
 	let {
 		legs,
 		cargo,
 		labelFrom = 'Load here',
 		labelTo = 'Deliver here',
-		blocked = null
+		blocked = null,
+		marks = {}
 	}: {
 		legs: Leg[];
 		/** Where the cargo is now: an index into `legs`, the station it's at, and the train it rides, if any. */
@@ -22,7 +25,14 @@
 		labelTo?: string;
 		/** A route that can't run yet: these legs (indices into `legs`) and stations are why, named by `tag`. */
 		blocked?: { legs: number[]; stations: string[]; tag: string } | null;
+		/** The trip's story so far, station by station: a small mark for each thing that happened there. */
+		marks?: Record<string, StoryLine[]>;
 	} = $props();
+	/** The marks at a station, one of each kind (the latest). */
+	const marksAt = (id: string | undefined) => {
+		const all = (id && marks[id]) || [];
+		return all.filter((l, i) => !all.slice(i + 1).some((x) => x.code === l.code));
+	};
 	const legBlocked = (i: number) => !!blocked?.legs.includes(i);
 	const stationBlocked = (id: string | undefined) => !!id && !!blocked?.stations.includes(id);
 
@@ -230,6 +240,11 @@
 						<a class="name" href="#/station/{c.id}">{name(c.id!)}</a>
 						{#if stationBlocked(c.id)}<span class="tag">{blocked?.tag}</span>{/if}
 						{#if c.note}<span class="note">{c.note}</span>{/if}
+						{#if c.kind !== 'faded' && marksAt(c.id).length}
+							<span class="marks">
+								{#each marksAt(c.id) as l (l.code)}<span class="mk" title={l.text} style:color={l.tone === 'info' ? undefined : TONE_INK[l.tone]}><StoryGlyph line={l} size={13} />{l.short}{#if l.lasted}, {l.lasted} min{/if}</span>{/each}
+							</span>
+						{/if}
 						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}
 					{/if}
 				</div>
@@ -437,6 +452,21 @@
 	}
 	.note {
 		font-size: 0.8rem;
+		color: var(--ink-2);
+	}
+	/* The trip's story at this station: small marks with a word or two each. */
+	.marks {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 8px;
+		margin-top: 1px;
+	}
+	.mk {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		font-size: 0.75rem;
+		line-height: 1.3;
 		color: var(--ink-2);
 	}
 	.fold-btn {
