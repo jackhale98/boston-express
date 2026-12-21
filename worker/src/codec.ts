@@ -23,6 +23,23 @@ export async function sha256Hex(text: string): Promise<string> {
 	return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 }
 
+/**
+ * A quick 53-bit hash of a string (cyrb53), as hex: for telling whether something changed, not for security.
+ * Synchronous, so it can stand in for keeping the whole text.
+ */
+export function hashText(text: string, seed = 0): string {
+	let h1 = 0xdeadbeef ^ seed;
+	let h2 = 0x41c6ce57 ^ seed;
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		h1 = Math.imul(h1 ^ c, 2654435761);
+		h2 = Math.imul(h2 ^ c, 1597334677);
+	}
+	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+	return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
 export function randomHex(bytes = 16): string {
 	return hex(crypto.getRandomValues(new Uint8Array(bytes)));
 }

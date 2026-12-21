@@ -41,7 +41,7 @@ import type { Book } from '../../src/lib/book';
 import { mergeStamps, stampableStations } from './stamps';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
-import { gunzipJson, gzipJson, randomHex, sha256Hex } from './codec';
+import { gunzipJson, gzipJson, hashText, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { mbtaGet, setMbtaBase } from './network';
 import { emptyStats, foldDay, STATS_VERSION, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
@@ -64,6 +64,10 @@ const MAX_EVENTS = 100;
 const MAX_BATCH = 100;
 /** Trip rows kept for the next tick when a batch fails, at most. */
 const MAX_QUEUED = 5000;
+/** A company with no cargo moving and no device by for this long leaves memory; the next request reads it from D1. */
+const IDLE_MS = 10 * 60_000;
+/** The most companies kept in memory: past it, the least recently seen without cargo leave first. Cargo never leaves mid-trip. */
+const MAX_PLAYERS = 1000;
 
 interface PlayerDoc {
 	rev: number;
@@ -71,7 +75,7 @@ interface PlayerDoc {
 	stamps: string[];
 	/** The ticket book (full stamps), shared by the company's devices. */
 	book: Book;
-	/** JSON of the state with lastTick blanked, when rev last moved: a change to anything but the clock moves it again. */
+	/** Hash of the state with lastTick blanked, when rev last moved: a change to anything but the clock moves it again. */
 	key: string;
 	/** The revision D1 holds. One past it is news only memory has, written at the next checkpoint (saving.ts). */
 	savedRev: number;
@@ -103,7 +107,8 @@ export class HttpError extends Error {
 	}
 }
 
-const stableKey = (s: GameState) => JSON.stringify({ ...s, lastTick: 0 });
+/** A hash of the state with the clock left out: what changed, without keeping a second copy of the save as text. */
+const stableKey = (s: GameState) => hashText(JSON.stringify({ ...s, lastTick: 0 }));
 const hasCargo = (s: GameState) => s.shipments.some((x) => x.status === 'active');
 
 function blobBytes(v: unknown): Uint8Array {
@@ -163,6 +168,9 @@ export class Dispatcher extends DurableObject<Env> {
 	private swept: { day: string; trips: number; companies?: number } | null = null;
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
+	private maxPlayers = MAX_PLAYERS;
+	/** Companies dropped from memory since this object started (idle, or past the cap), for /health. */
+	private evicted = 0;
 	/** Companies being read from D1 now, so two requests at once share one read and one copy. */
 	private loading = new Map<string, Promise<PlayerDoc | null>>();
 	/** Recorded trips waiting for the tick's batch. */
@@ -643,7 +651,7 @@ export class Dispatcher extends DurableObject<Env> {
 			alerts: this.alerts.length,
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
-			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length },
+			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length, evicted: this.evicted },
 			writes: this.writes,
 			network: this.net ? this.net.fetchedAt : 0,
 			data: this.print,
@@ -1113,13 +1121,16 @@ export class Dispatcher extends DurableObject<Env> {
 		const saves: { id: string; marks: Pick<PlayerDoc, 'savedRev' | 'savedWeight' | 'savedTick'> }[] = [];
 		const seen: { id: string; at: number }[] = [];
 		const stmts: D1PreparedStatement[] = [];
+		const leaving = this.leaving(now);
 		for (const [id, doc] of this.players) {
-			if (saveDue(doc, now)) {
+			const going = leaving.has(id);
+			// One leaving memory takes everything memory has with it.
+			if (going ? doc.rev !== doc.savedRev : saveDue(doc, now)) {
 				const { stmt, marks } = await this.saveStatement(id, doc, now);
 				stmts.push(stmt);
 				saves.push({ id, marks });
 			}
-			if (seenDue(doc.touchedAt, doc.seenAt)) {
+			if (seenDue(doc.touchedAt, doc.seenAt, going)) {
 				stmts.push(this.env.DB.prepare('UPDATE players SET last_seen = ? WHERE id = ?').bind(doc.touchedAt, id));
 				seen.push({ id, at: doc.touchedAt });
 			}
@@ -1127,7 +1138,7 @@ export class Dispatcher extends DurableObject<Env> {
 		const trips = this.tripRows;
 		this.tripRows = [];
 		stmts.push(...trips);
-		if (!stmts.length) return;
+		if (!stmts.length) return this.evict(leaving);
 		try {
 			for (let i = 0; i < stmts.length; i += MAX_BATCH) {
 				await this.env.DB.batch(stmts.slice(i, i + MAX_BATCH));
@@ -1146,6 +1157,40 @@ export class Dispatcher extends DurableObject<Env> {
 		for (const s of seen) {
 			const doc = this.players.get(s.id);
 			if (doc) doc.seenAt = Math.max(doc.seenAt, s.at);
+		}
+		this.evict(leaving);
+	}
+
+	/**
+	 * Who leaves memory this tick: companies with no cargo moving that no device has asked about for IDLE_MS,
+	 * then, past maxPlayers, the least recently seen of the rest without cargo. Cargo on its way never leaves (the
+	 * tick settles it), nor a company with a request under way. Taken with what each looked like, so evict() can
+	 * tell if anything happened to it while the batch was out.
+	 */
+	private leaving(now: number): Map<string, { doc: PlayerDoc; touchedAt: number }> {
+		const out = new Map<string, { doc: PlayerDoc; touchedAt: number }>();
+		const free: [string, PlayerDoc][] = [];
+		for (const [id, doc] of this.players) if (!hasCargo(doc.state) && !this.locks.has(id)) free.push([id, doc]);
+		const take = ([id, doc]: [string, PlayerDoc]) => out.set(id, { doc, touchedAt: doc.touchedAt });
+		for (const f of free) if (now - f[1].touchedAt > IDLE_MS) take(f);
+		const over = this.players.size - out.size - this.maxPlayers;
+		if (over > 0) {
+			free.filter(([id]) => !out.has(id))
+				.sort((a, b) => a[1].touchedAt - b[1].touchedAt)
+				.slice(0, over)
+				.forEach(take);
+		}
+		return out;
+	}
+
+	/** Drop the leaving companies whose copies D1 now holds in full and that nothing has touched since. */
+	private evict(leaving: Map<string, { doc: PlayerDoc; touchedAt: number }>) {
+		for (const [id, was] of leaving) {
+			const doc = this.players.get(id);
+			if (doc !== was.doc || doc.touchedAt !== was.touchedAt || doc.rev !== doc.savedRev || doc.seenAt < doc.touchedAt || hasCargo(doc.state) || this.locks.has(id)) continue;
+			this.players.delete(id);
+			this.secrets.delete(id);
+			this.evicted++;
 		}
 	}
 
