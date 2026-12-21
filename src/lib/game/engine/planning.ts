@@ -184,15 +184,23 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
  * sure to miss full pay is offered only when there is nothing better.
  */
 export function optionsForContract(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) {
+	return gaugedOptions(s, ctx, c, alerts, all).options;
+}
+
+/**
+ * optionsForContract, with the gauge each way on the shortlist was chosen by: its chance of missing full pay at
+ * `ctx.now` with `spare` minutes in hand (missChanceOf). The card shows these, so it needn't play the ways out again.
+ */
+export function gaugedOptions(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false): { options: RouteOption[]; gauges: { miss: number; spare: number }[] } {
 	const ways = waysFor(s, ctx, c, alerts, true);
-	if (all || !ways.length) return ways;
+	if (all || !ways.length) return { options: ways, gauges: [] };
 	const conds = conditions(ctx.now, alerts, ctx.city.timezone);
 	const job = forCompany(s, ctx, c);
 	const extra = disruptionAllowance(s, ctx, c, alerts)?.minutes ?? 0;
-	return choose(
-		ways,
-		ways.map((o) => missChanceOf(atCity(s, ctx.city), ctx.now, o, windowFor(s, job, o, conds, ctx.city.id) + extra - o.minutes, alerts, c.crates, ctx.city.timezone))
-	);
+	const spares = ways.map((o) => windowFor(s, job, o, conds, ctx.city.id) + extra - o.minutes);
+	const miss = ways.map((o, i) => missChanceOf(atCity(s, ctx.city), ctx.now, o, spares[i], alerts, c.crates, ctx.city.timezone));
+	const options = choose(ways, miss);
+	return { options, gauges: options.map((o) => ({ miss: miss[ways.indexOf(o)], spare: spares[ways.indexOf(o)] })) };
 }
 /** A job's ways, tagged by the planner's own risk: for the engine's own uses, which need no gauge. */
 const waysFor = (s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], all = false) =>

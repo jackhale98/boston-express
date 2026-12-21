@@ -15,7 +15,7 @@ import {
 	notifies,
 	migrate,
 	newGame,
-	optionsForContract,
+	gaugedOptions,
 	forCompany,
 	disruptionAllowance,
 	type Allowance,
@@ -255,9 +255,14 @@ class Game {
 	}
 
 	options(contract: Contract): RouteOption[] {
+		return this.gaugedOptions(contract).options;
+	}
+
+	/** A job's ways, with the gauge each was shortlisted by (engine gaugedOptions) and the moment it was read. */
+	gaugedOptions(contract: Contract): { options: RouteOption[]; gauges: { miss: number; spare: number }[]; at: number } {
 		const c = this.ctx();
-		if (!c || !this.state) return [];
-		return optionsForContract(this.state, c, contract, live.alerts);
+		if (!c || !this.state) return { options: [], gauges: [], at: 0 };
+		return { ...gaugedOptions(this.state, c, contract, live.alerts), at: c.now };
 	}
 
 	/** A job's quickest standard trip today: minutes door to door and the tariff. */

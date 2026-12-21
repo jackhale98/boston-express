@@ -10,8 +10,8 @@ import { fixtureNet } from './fixtures';
 import { BOSTON } from './city/boston';
 import { dailyBoard } from './contracts';
 import { useDelayStats } from './delays';
-import { atCity, disruptionAllowance, forCompany, missChanceOf, newGame, optionsForContract, quickTrip, quotedPay, tripsOf, windowFor, type Ctx } from './engine';
-import { withTier } from './meta';
+import { atCity, disruptionAllowance, forCompany, gaugedOptions, missChanceOf, newGame, optionsForContract, quickTrip, quotedPay, tripsOf, windowFor, type Ctx } from './engine';
+import { conditions, withTier } from './meta';
 import { acceptsFor, buildGraph, legRouteIds, plan, waitFor } from './routing';
 
 const every = (n: number) => Array.from({ length: 10 }, () => n);
@@ -101,6 +101,25 @@ describe('real Boston jobs, remembered or worked out afresh', () => {
 			};
 		});
 	}
+
+	it("give the card each way's gauge as the shortlist read it", { timeout: 60_000 }, () => {
+		useDelayStats(stats);
+		const net = { ...raw };
+		const graph = buildGraph(net);
+		const now = Date.parse('2026-12-21T17:45:00-05:00');
+		const s = { ...withTier(newGame(now - 3600_000, 'boston'), BOSTON, 8), cash: 1e6 };
+		const ctx = { city: BOSTON, net, graph, now, stamps: new Set<string>() } as Ctx;
+		for (const c of dailyBoard(net, graph, '2026-12-21').slice(0, 6)) {
+			const { options, gauges } = gaugedOptions(s, ctx, c, []);
+			expect(options).toEqual(optionsForContract(s, ctx, c, []));
+			const job = forCompany(s, ctx, c);
+			const extra = disruptionAllowance(s, ctx, c, [])?.minutes ?? 0;
+			options.forEach((o, i) => {
+				const spare = windowFor(s, job, o, conditions(now, [], BOSTON.timezone), 'boston') + extra - o.minutes;
+				expect(gauges[i]).toEqual({ spare, miss: missChanceOf(atCity(s, BOSTON), now, o, spare, [], c.crates, BOSTON.timezone) });
+			});
+		}
+	});
 
 	it('plan, price and gauge the same, in any order', { timeout: 60_000 }, () => {
 		useDelayStats(stats);
