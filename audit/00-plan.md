@@ -68,7 +68,7 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - Symmetric: home city versus office city, never Boston versus New York, so a company founded in New York climbs again in Boston.
    - Existing offices keep the levels their charters there allow; the home city keeps all of its own, and a line chartered in an office's city moves to that office.
    - Each city's depot now holds its own work.
-2. ⬜ **The trip's story.**
+2. ✅ **The trip's story** (`b38eeeb`, `fa18c14`, `c31d1b4`, `3547a90`; engine 15, `engine/story.ts`, documented in `docs/GAME.md`). About 2 to 3 KB gzipped on a busy save (~13%).
    - Each shipment records what happened to it on the way, compactly and deterministically, from the engine (phone and server alike), each with its station and time:
      - loaded;
      - boarded (which train, how crowded);
