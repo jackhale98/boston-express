@@ -36,7 +36,7 @@ describe('the feature checklist', () => {
 			}
 			const text = PANEL[f.where].map(read).join('\n');
 			for (const m of f.marks) expect(text.includes(m), `${f.feature} (${m}) in ${PANEL[f.where].join(', ')}`).toBe(true);
-			for (const frame of Object.values(FRAMES)) expect(roomsOf(frame)).toContain(f.where);
+			for (const frames of Object.values(FRAMES)) expect(roomsOf(frames[3])).toContain(f.where);
 		});
 	}
 

@@ -224,6 +224,18 @@ export interface Office {
 	upgrades?: Partial<Upgrades>;
 	/** The line chartered in that city, as GameState.charterLine is the home city's. */
 	charterLine?: string;
+	/** The company's building in that city (engine 16); a rented room when absent. */
+	building?: Building;
+}
+
+/** A building's stage: a rented room above a shop, the company's own small building, headquarters downtown. */
+export type Stage = 1 | 2 | 3;
+
+/** The company's building in a city (engine 16; engine/building.ts). */
+export interface Building {
+	stage: Stage;
+	/** Headquarters' station: the branch it moved into (stage 3). */
+	station?: string;
 }
 
 export interface Rules {
@@ -342,6 +354,8 @@ export interface GameState {
 	rank?: number;
 	/** Standing with the Commission, city by city: good days, the logbook and probation (engine 12). */
 	standing?: Record<string, Standing>;
+	/** The company's building in its home city (engine 16; engine/building.ts); a rented room when absent. */
+	building?: Building;
 }
 
 export interface VehicleView {
@@ -427,6 +441,8 @@ export type GameEvent = (
 	| { type: 'close-branch'; station: string }
 	/** Open an office in another city, where the company starts on that city's first charter. */
 	| { type: 'open-office'; at: string }
+	/** Buy the move downtown in the city being played: headquarters in one of the company's branches there (the oldest, unless named). */
+	| { type: 'move'; station?: string }
 	/** Start over: erase the company and open a new one. */
 	| { type: 'reset'; home?: string }
 ) & { city?: string };

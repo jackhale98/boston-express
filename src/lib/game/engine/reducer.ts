@@ -11,6 +11,7 @@ import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
 import { perks } from './career.ts';
 import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
+import { moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
 import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots } from './tuning.ts';
 import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
@@ -198,6 +199,19 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			s.cash -= cost;
 			s.offices[ev.at] = { charters: [there.ladder[0].id], openedAt: ctx.now };
 			log(s, ctx, 'office-opened', `Opened an office in ${there.name} for $${cost.toLocaleString('en-US')}. Work there starts on the ${there.ladder[0].name} charter and climbs ${there.name}'s own ladder.`);
+			break;
+		}
+		case 'move': {
+			// The move downtown, bought in the city being played (building.ts).
+			const city = ctx.city;
+			if (tierIn(s, city) < 0) throw new GameError(`Open an office in ${city.name} first.`);
+			if (stageIn(s, city.id) >= 3) throw new GameError('Headquarters is already downtown.');
+			if (!moveOpen(s, city)) {
+				const at = moveTier(city);
+				throw new GameError(at < 0 ? `The move downtown isn’t offered in ${city.name} yet.` : `The move downtown comes with the ${city.ladder[at].name} charter.`);
+			}
+			const refused = moveDowntown(s, ctx, typeof ev.station === 'string' ? ev.station : undefined);
+			if (refused) throw new GameError(refused);
 			break;
 		}
 		case 'close-branch': {

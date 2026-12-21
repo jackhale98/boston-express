@@ -1,15 +1,16 @@
 // A new company, and bringing an older save up to the current engine.
 import { BOSTON } from '../city/boston.ts';
-import { CITIES, DEFAULT_CITY, chartersTo, cityPack, heldIndex, tierIndex, tierReached } from '../meta.ts';
+import { CITIES, DEFAULT_CITY, chartersTo, cityPack, heldIndex, stageHeld, tierIndex, tierReached } from '../meta.ts';
 import { CITY_UPGRADES, levelsAllowed } from './levels.ts';
 import { careerProfit, careerRank } from './career.ts';
 import { progressOf } from './progress.ts';
 import { backfill } from './standing.ts';
 import { LOG_CODES, type LogCode } from './text.ts';
 import { NO_UPGRADES } from './tuning.ts';
+
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
-export const ENGINE_VERSION = 15;
+export const ENGINE_VERSION = 16;
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -224,7 +225,30 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	},
 	// Version 15: the trip's story (Shipment.story, story.ts). Optional: shipments from before it have no story,
 	// and nothing is rewritten.
-	14: (s) => s
+	14: (s) => s,
+	// Version 16: the company's building in each city (building.ts). A company starts at the stage its charters
+	// there already hold: its own building with the charter that opens branches, headquarters downtown, without
+	// paying, with the charter that offers the move (it never had the offer). Headquarters goes into its oldest
+	// branch there, if it has one. No branch is opened for anyone: a company already holding that charter moved
+	// in its own time, and its branches (or none) are its own choice.
+	15: (s) => {
+		const set = (city: string, charters: unknown, branches: { station: string; city?: string }[]) => {
+			if (!CITIES[city] || !Array.isArray(charters)) return undefined;
+			const stage = stageHeld(cityPack(city), heldIndex(cityPack(city), charters as string[]));
+			if (stage < 2) return undefined;
+			const at = stage === 3 ? branches.find((b) => (b.city ?? s.city) === city)?.station : undefined;
+			return { stage, ...(at ? { station: at } : {}) };
+		};
+		const branches = Array.isArray(s.branches) ? s.branches : [];
+		const home = set(s.city, s.charters, branches);
+		if (home) s.building = home;
+		for (const [id, o] of Object.entries<any>(s.offices ?? {})) {
+			if (!o || id === s.city) continue;
+			const b = set(id, o.charters, branches);
+			if (b) o.building = b;
+		}
+		return s;
+	}
 };
 
 /** Bring an older save up to date without losing anything the player earned. */

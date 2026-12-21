@@ -6,7 +6,11 @@ import type { CargoKind, UpgradeKey } from '../meta.ts';
 /** Kinds of service a company books cargo on (walking between platforms is always allowed). */
 export type PackMode = 'subway' | 'light' | 'commuter' | 'bus' | 'ferry';
 /** Things a charter can open besides cargo kinds and services. */
-export type Feature = 'branches' | 'mail' | 'rules' | 'rescue' | 'offices';
+/**
+ * Things a charter can open besides cargo kinds and services. `branches` also moves the company out of its rented
+ * room into a building of its own; `headquarters` offers the move downtown (engine/building.ts).
+ */
+export type Feature = 'branches' | 'mail' | 'rules' | 'rescue' | 'offices' | 'headquarters';
 
 export interface Progress {
 	deliveries: number;

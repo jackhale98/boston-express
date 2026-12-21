@@ -85,7 +85,7 @@ describe('saves', () => {
 		expect(() => settle(early, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/Dispatcher rules charter/);
 		const poor: GameState = { ...newGame(T0), cash: 100, charters: chartersTo(BOSTON, rulesTier) };
 		expect(() => settle(poor, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON))).toThrow(/costs \$50,000/);
-		let s: GameState = { ...newGame(T0), cash: 100_000, charters: chartersTo(BOSTON, rulesTier) };
+		let s: GameState = { ...newGame(T0), cash: 100_000, charters: chartersTo(BOSTON, rulesTier), building: { stage: 2 } };
 		s = settle(s, { type: 'open-office', at: 'testville' }, ctxIn(BOSTON));
 		expect(s.offices.testville).toEqual({ charters: [TESTVILLE.ladder[0].id], openedAt: T0 });
 		expect(s.cash).toBe(50_000);

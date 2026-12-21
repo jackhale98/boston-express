@@ -1,10 +1,10 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
-import { MEDAL_PAY, MILESTONES, type MilestoneStats, branchCost, medalLines, medalReward } from '../company.ts';
+import { MEDAL_PAY, MILESTONES, type MilestoneStats, medalLines, medalReward } from '../company.ts';
 import { type CityPack, DEFAULT_CITY, type Progress, chartersTo, homeOf, objectiveOpen, tierIn, weekOf } from '../meta.ts';
 import { charterReached, onProbation } from './standing.ts';
 import { PROBATION_DAYS } from './tuning.ts';
-import { branchCity, branchesIn, totalRent } from './pay.ts';
+import { branchCity, totalRent } from './pay.ts';
 import { WALK, isBoatRoute, isBusRoute } from '../routing.ts';
 import { dayOf, hash } from './clock.ts';
 import { log, name } from './text.ts';
@@ -12,6 +12,7 @@ import type { Ctx, GameState, LedgerEntry, Totals } from './types.ts';
 import { isCommuterId } from '../../netbuild.ts';
 import { CAREER, careerProfit, careerRank, perks } from './career.ts';
 import { settleBookings } from './bookings.ts';
+import { fittings, moveIn } from './building.ts';
 
 /** How many service days of jobs the ledger keeps line by line. */
 export const LEDGER_KEEP_DAYS = 60;
@@ -127,6 +128,8 @@ export function afterChange(s: GameState, ctx: Ctx, changed = true) {
 			: '';
 		log(s, ctx, 'new-charter', `New charter: ${city.ladder[tier].name}. ${city.ladder[tier].rule}${prob}`);
 	}
+	// The charter that opens branch offices moves the company out of its rented room (building.ts).
+	moveIn(s, ctx);
 	// Daily objectives pay out as soon as they are met.
 	const day = dayOf(ctx.now, city.timezone);
 	for (const o of objectivesFor(city, day, tier)) {
@@ -171,7 +174,7 @@ export function payUpkeep(s: GameState, ctx: Ctx) {
 	log(s, ctx, 'rent-paid', `Branch rent paid: $${due} for ${s.branches.length} office${s.branches.length === 1 ? '' : 's'}.`);
 	while (s.cash < 0 && s.branches.length) {
 		const b = s.branches.pop()!;
-		const back = Math.round(branchCost(branchesIn(s, branchCity(s, b)).length) * 0.4);
+		const back = fittings(s, b, branchCity(s, b));
 		s.cash += back;
 		log(s, ctx, 'branch-lost', `The ${name(ctx, b.station)} branch closed: the rent couldn’t be paid. Its fittings sold for $${back}.`);
 	}

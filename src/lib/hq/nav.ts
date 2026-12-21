@@ -10,15 +10,18 @@ export function pathOf(hash: string): string {
 	return p || '/';
 }
 
+/** What opens over the building: a room, or the next move (the scaffold over the roof). */
+export type SheetId = RoomId | 'move';
+
 /** The room an address opens over the building, if any. */
-export function roomOf(hash: string): RoomId | null {
+export function roomOf(hash: string): SheetId | null {
 	if (pathOf(hash) !== '/') return null;
 	const q = /\?([^#]*)/.exec(hash.replace(/^#/, ''));
 	const id = q ? new URLSearchParams(q[1]).get('room') : null;
-	return isRoomId(id) ? id : null;
+	return isRoomId(id) || id === 'move' ? id : null;
 }
 
-export const roomHref = (id: RoomId) => `#/?room=${id}`;
+export const roomHref = (id: SheetId) => `#/?room=${id}`;
 
 export const JOBS = '#/jobs';
 export const ON_THE_WAY = '#/on-the-way';
