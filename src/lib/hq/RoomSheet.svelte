@@ -1,10 +1,18 @@
 <script lang="ts">
-	// A room opened over the building: its name and live state, its grey box (the drawing comes later) and the
-	// panel it holds, or what it needs while it is unfinished. On a wide screen it docks beside the building.
+	// A room opened over the building: its name and live state, its drawing and the panel it holds, or what it needs
+	// while it is unfinished; or the next move, from the scaffold over the roof. On a wide screen it docks beside
+	// the building.
 	import Sheet from '#lib/game/ui/Sheet.svelte';
 	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
 	import { desk } from './desk.svelte.ts';
-	import { roomHref } from './nav.ts';
+	import { frameFor, finishOf } from '#lib/game/hq/frames.ts';
+	import { stageIn } from '#lib/game/engine.ts';
+	import { roomHref, type SheetId } from './nav.ts';
+	import { nextMove } from './move.ts';
+	import Room from './art/Room.svelte';
+	import { sceneOf } from './art/scene.ts';
+	import { isDusk } from './art/sun.ts';
+	import MoveSheet from './rooms/MoveSheet.svelte';
 	import CountingHouse from './rooms/CountingHouse.svelte';
 	import UpgradeRoom from './rooms/UpgradeRoom.svelte';
 	import LeasedLine from './rooms/LeasedLine.svelte';
@@ -15,13 +23,28 @@
 	import Parlour from './rooms/Parlour.svelte';
 	import ToLet from './rooms/ToLet.svelte';
 
-	let { id, live, onclose, onroom }: { id: RoomId | null; live: RoomLive; onclose: () => void; onroom: (id: RoomId) => void } = $props();
+	let { id, live, onclose, onroom }: { id: SheetId | null; live: RoomLive; onclose: () => void; onroom: (id: RoomId) => void } = $props();
 
 	// The sheet keeps the last room while it closes.
-	let last: RoomId | null = null;
+	let last: SheetId | null = null;
 	const shown = $derived.by(() => (id ? (last = id) : last));
-	const v = $derived(shown && desk.s ? roomView(ROOM[shown], desk.s, desk.city, live) : null);
-	const label = $derived(v ? `${v.room.name}${v.finished ? '' : ', unfinished'}` : 'Room');
+	const v = $derived(shown && shown !== 'move' && desk.s ? roomView(ROOM[shown], desk.s, desk.city, live) : null);
+	const move = $derived(shown === 'move' && desk.s ? nextMove(desk.s, desk.city) : null);
+	const label = $derived(v ? `${v.room.name}${v.finished ? '' : ', unfinished'}` : move ? move.name : 'Room');
+	// The room's drawing, as it stands in the building (where the city has drawings).
+	const frame = $derived(desk.s ? frameFor(desk.city, stageIn(desk.s, desk.city.id)) : null);
+	const drawn = $derived.by(() => {
+		if (!v || !frame?.art || !desk.s) return null;
+		const f = frame.floors.find((x) => x.rooms.includes(v.room.id));
+		return {
+			id: v.room.id,
+			span: 2,
+			finish: f ? finishOf(f, v.room.id) : frame.floors[0].finish,
+			done: v.finished,
+			sc: sceneOf(desk.s, desk.city, live, desk.tier, (r) => desk.net?.routes.find((x) => x.id === r)?.color ?? null),
+			dusk: isDusk(live.now, desk.city.center)
+		};
+	});
 	let body = $state<HTMLElement>();
 	async function ladder() {
 		onroom('counting');
@@ -37,12 +60,21 @@
 				<b class="room-name">{v.room.name}</b>
 				<span class="small muted">{[desk.city.name, ...(v.finished ? v.lines : ['unfinished'])].join(' · ')}</span>
 			</div>
+		{:else if move}
+			<div class="room-head">
+				<b class="room-name">{move.name}</b>
+				<span class="small muted">{desk.city.name}{move.open ? ' · offered' : ''}</span>
+			</div>
 		{/if}
 	{/snippet}
-	{#if v}
+	{#if move}
+		<div class="room-body"><MoveSheet {move} onladder={ladder} /></div>
+	{:else if v}
 		{#key v.room.id}
 			<div class="room-body" bind:this={body}>
-				{#if !v.finished}
+				{#if drawn}
+					<div class="drawn hqa" class:dusk={drawn.dusk} aria-hidden="true"><Room {...drawn} /></div>
+				{:else if !v.finished}
 					<div class="art unf" aria-hidden="true"><span class="ladder"></span><span class="dust"></span></div>
 				{/if}
 				{#if !v.finished}
@@ -84,7 +116,14 @@
 	.room-body {
 		padding-top: 12px;
 	}
-	/* An unfinished room's boarded-up wall; finished rooms get their drawing in step 2. */
+	.drawn {
+		position: relative;
+		height: clamp(110px, 18vh, 170px);
+		margin-bottom: 8px;
+		border: 2px solid #263238;
+		overflow: hidden;
+	}
+	/* An unfinished room's boarded-up wall, where the city has no drawings yet. */
 	.art {
 		position: relative;
 		height: 72px;

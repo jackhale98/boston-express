@@ -1,0 +1,72 @@
+<script lang="ts">
+	// An unfinished room: bare plaster with the city's paper half hung (a strip torn), lath where the plaster is
+	// off, the panelling half fitted over bare boards; a ladder, a dust sheet over something, a pot of paint. No
+	// words: the sheet says what it needs. Mirrored for every other room so a floor of them doesn't repeat.
+	import type { Finish } from '#lib/game/hq/frames.ts';
+
+	let { finish, span, flip = false }: { finish: Finish | 'tile'; span: number; flip?: boolean } = $props();
+	const half = $derived(9 * span);
+	const papered = $derived(finish === 'paper' || finish === 'paint' || finish === 'rented' || finish === 'shop');
+	const paper = $derived(finish === 'rented' ? 'url(#hq-sprig)' : finish === 'paint' ? '#E4DAC0' : finish === 'shop' ? '#DCD3BC' : 'url(#hq-paper)');
+</script>
+
+<g transform={flip ? 'scale(-1 1)' : undefined}>
+	{#if papered}
+		<rect x="-400" y="-400" width="800" height="432" fill="#C9BFAD" />
+		<!-- Three strips hung, the third torn at the foot with its corner curling. -->
+		<rect x={-half - 1} y="-400" width="7" height="422" fill={paper} />
+		<rect x={-half + 6} y="-400" width="6" height="422" fill={paper} />
+		<path d="M{-half + 12}-400h6v410l-2 2-2-1.5-2 2.5-2-1z" fill={paper} stroke="#263238" stroke-width=".25" />
+		<path d="M{-half + 16} 12l2-2 .8 3.4-2 .9z" fill="#F7F1E0" stroke="#263238" stroke-width=".25" />
+		<rect x={half - 13} y="4" width="8" height="6" fill="url(#hq-lath)" />
+		<!-- Bare boards at the foot, half panelled. -->
+		<rect x="-400" y="22" width="800" height="10" fill="url(#hq-boards)" />
+		{#if finish === 'paper'}
+			<rect x={-half - 2} y="23" width={half + 2} height="9" fill="url(#hq-wainscot)" />
+			<rect x={-half - 2} y="22.4" width={half + 2} height="1" fill="#78533B" />
+		{:else}
+			<rect x={-half - 2} y="21" width={half + 2} height="11" fill={finish === 'paint' ? 'url(#hq-match)' : '#8A5A3C'} />
+		{/if}
+	{:else if finish === 'yard'}
+		<rect x="-400" y="-400" width="800" height="428" fill="url(#hq-stone)" />
+		<rect x="-400" y="28" width="800" height="4" fill="#B8AD94" />
+	{:else if finish === 'tile'}
+		<rect x="-400" y="-400" width="800" height="432" fill="#C9BFAD" />
+		<rect x={-half - 2} y="14" width={half} height="18" fill="url(#hq-tile)" />
+	{:else}
+		<rect x="-400" y="-400" width="800" height="432" fill="url(#hq-brick)" />
+	{/if}
+
+	<!-- The ladder, leaning on the wall. -->
+	<g stroke="#263238" stroke-width=".3" fill="#C9B184">
+		<path d="M{-half + 4} 32 {-half + 6.4} 6.5h1.2L{-half + 5.2} 32Z" />
+		<path d="M{-half + 8.2} 32 {-half + 10.6} 6.5h1.2L{-half + 9.4} 32Z" />
+		{#each [9, 13, 17, 21, 25, 29] as y (y)}
+			{@const k = (32 - y) / 25.5}
+			<rect x={-half + 4.6 + 2.4 * k} y={y - 0.35} width="4.4" height=".7" />
+		{/each}
+	</g>
+	{#if span >= 2}
+		<!-- A dust sheet over the furniture that hasn't been unpacked. -->
+		<path
+			d="M{half - 15} 32 {half - 14} 26.5 {half - 12.4} 22.8 {half - 8} 22 {half - 4.2} 23 {half - 2.2} 27 {half - 1} 32Z"
+			fill="#FBFBF7"
+			stroke="#263238"
+			stroke-width=".37"
+			stroke-linejoin="round"
+		/>
+		<path d="M{half - 5.4} 22.6 {half - 2.2} 27 {half - 1} 32H{half - 4.8}Z" fill="#C4C8C2" />
+		<path d="M{half - 11} 23.3 {half - 11.8} 32M{half - 8} 22.3V32" stroke="#D6D4C6" stroke-width=".4" />
+	{/if}
+	{#if span >= 3}
+		<!-- Planks against the wall and a pair of steps. -->
+		<path d="M{-4} 32 0 12h1.4L-2.6 32Z" fill="#D8C9A6" stroke="#263238" stroke-width=".3" />
+		<path d="M3 32 6.8 14.5M10 32 6.2 14.5M3.9 27.5H8.9M4.8 23H8" stroke="#C9B184" stroke-width=".8" fill="none" />
+	{/if}
+	<!-- A pot of paint. -->
+	<g transform="translate({span >= 2 ? half - 19 : half - 5} 0)">
+		<rect y="29" width="3" height="3" fill="#3B4246" stroke="#263238" stroke-width=".3" />
+		<rect y="29" width="3" height=".8" fill="#CCC2AA" />
+		<path d="M.3 29 1.5 27.5 2.7 29" fill="none" stroke="#3B4246" stroke-width=".3" />
+	</g>
+</g>

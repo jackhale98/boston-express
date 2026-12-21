@@ -1,7 +1,7 @@
 // The server's check on what the app sends. The app plans jobs and routes itself so play feels instant,
 // but only what was really on offer counts: with an Authority in the context, settle() swaps in the
 // server's own copy of the contract and re-plans the route, so a doctored job, fare or leg changes nothing.
-import { CITIES, type CityPack, tierIndex } from '../meta.ts';
+import { CITIES, type CityPack, heldIndex, stageHeld, tierIndex } from '../meta.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
 import { companyWide } from './levels.ts';
@@ -34,6 +34,7 @@ export const PLAYER_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['
 	'open-branch',
 	'close-branch',
 	'open-office',
+	'move',
 	'reset'
 ]);
 
@@ -107,6 +108,18 @@ export function cleanRules(r: Partial<Rules> | undefined): Rules {
 	};
 }
 
+/**
+ * A building as uploaded: a stage of 1 to 3, no further than the charters held there allow (a stage can't be
+ * claimed that wasn't reached or held), and a short station id. Null when it is damaged.
+ */
+function cleanBuilding(raw: unknown, city: CityPack, charters: string[]): GameState['building'] | null {
+	const b = raw as { stage?: unknown; station?: unknown } | null;
+	if (!b || typeof b !== 'object' || Array.isArray(b) || !Number.isInteger(b.stage) || (b.stage as number) < 1 || (b.stage as number) > 3) return null;
+	if (b.station !== undefined && (typeof b.station !== 'string' || b.station.length > 60)) return null;
+	const stage = Math.min(b.stage as number, stageHeld(city, heldIndex(city, charters))) as 1 | 2 | 3;
+	return { stage, ...(typeof b.station === 'string' && stage === 3 ? { station: b.station } : {}) };
+}
+
 export const isUpgrade = (k: unknown): k is keyof typeof UPGRADES => typeof k === 'string' && Object.hasOwn(UPGRADES, k);
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -142,7 +155,9 @@ export function checkUpload(raw: unknown, now: number): GameState {
 				if (!isUpgrade(k) || companyWide(k) || !Number.isInteger(lvl) || lvl! < 0 || lvl! > UPGRADES[k].max) bad(`its ${city.name} improvements are damaged`);
 		}
 		if (o.charterLine !== undefined && (typeof o.charterLine !== 'string' || o.charterLine.length > 60)) bad(`its ${city.name} chartered line is damaged`);
+		if (o.building !== undefined) o.building = cleanBuilding(o.building, city, o.charters) ?? bad(`its ${city.name} building is damaged`);
 	}
+	if (s.building !== undefined) s.building = cleanBuilding(s.building, home, s.charters) ?? bad('its building is damaged');
 	for (const k of Object.keys(UPGRADES) as (keyof typeof UPGRADES)[]) {
 		const lvl = s.upgrades?.[k] ?? 0;
 		if (!Number.isInteger(lvl) || lvl < 0 || lvl > UPGRADES[k].max) bad(`${UPGRADES[k].name.toLowerCase()} is at an impossible level`);

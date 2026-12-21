@@ -1,0 +1,56 @@
+// What each room's drawing shows of the company this minute: porters on the bench by their level, crates on
+// the dock for the work under way, a lamp lit in the telegraph room while the wire is busy, a client waiting in
+// the parlour. Read from what the screen already knows (RoomLive) and the save; never an invented movement.
+import type { CityPack } from '#lib/game/city/pack.ts';
+import type { GameState } from '#lib/game/engine/types.ts';
+import { levelsIn, lineIn } from '#lib/game/engine/levels.ts';
+import { branchesIn } from '#lib/game/engine/pay.ts';
+import type { RoomLive } from '#lib/game/hq/rooms.ts';
+
+export interface Scene {
+	/** Customers at the counter: jobs on offer, a few at most. */
+	queue: number;
+	/** The dock's crates, one a shipment under way (true where it is held up). */
+	crates: boolean[];
+	/** A porter carrying, while something is being loaded. */
+	loading: boolean;
+	levels: { porters: number; depot: number; telegraph: number; wagons: number; hoist: number; cold: number; charters: number };
+	/** Depot places in use, of those it has. */
+	depot: [number, number];
+	/** The wire is busy: work under way. */
+	wire: boolean;
+	/** The chartered line's colour, if one is chosen. */
+	line: string | null;
+	branches: number;
+	medals: number;
+	records: number;
+	/** Dispatcher rules on: rerouting, lifts, skipping crowded trains. */
+	rules: [boolean, boolean, boolean];
+	mail: number;
+	/** A regular client has work on the board. */
+	waiting: boolean;
+	/** The charter held here, by its place on the ladder. */
+	tier: number;
+}
+
+export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: number, lineColor: (id: string) => string | null): Scene {
+	const lv = levelsIn(s, city);
+	const lots = live.active.flatMap((sh) => sh.lots);
+	const id = lineIn(s, city);
+	return {
+		queue: Math.min(2, live.jobs ? 1 + Math.floor(live.jobs / 6) : 0),
+		crates: live.active.slice(0, 8).map((sh) => !!sh.stranded),
+		loading: lots.some((l) => l.state === 'handling'),
+		levels: { porters: lv.porters, depot: lv.depot, telegraph: lv.telegraph, wagons: lv.wagons, hoist: lv.hoist, cold: lv.cold, charters: lv.charters },
+		depot: live.depot,
+		wire: live.active.length > 0,
+		line: id ? lineColor(id) : null,
+		branches: branchesIn(s, city.id).length,
+		medals: s.medals.length,
+		records: s.milestones.length,
+		rules: [s.rules.reroute, s.rules.liftOut, s.rules.crowdLimit !== null],
+		mail: s.city === city.id ? s.mail.length : 0,
+		waiting: live.waiting > 0,
+		tier
+	};
+}

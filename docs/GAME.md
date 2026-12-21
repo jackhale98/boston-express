@@ -2,7 +2,7 @@
 
 A slow freight game played against the live MBTA. You run an express company in the 1890s style; your crates ride the real trains that are running now, so a broken elevator, a shuttle-bus diversion or a packed rush-hour train is your problem too. It is played in real time, a few minutes at a time, and it keeps running while you're away when the company is synced to the Dispatcher.
 
-The engine is one pure function, `settle(state, event, ctx)`, exported from `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, `reset` (start over) and `catchup` after time away (with the trains and alerts the app has, when it has them).
+The engine is one pure function, `settle(state, event, ctx)`, exported from `src/lib/game/engine.ts`. The phone, the Cloudflare Dispatcher and the balance simulator all run the same code. Events: `tick` (live vehicles and alerts), `accept`, `buy`, `reroute`, `charter`, `rules`, `sign-mail`, `drop-mail`, branch actions, `move` (headquarters downtown), `reset` (start over) and `catchup` after time away (with the trains and alerts the app has, when it has them).
 
 ### How the engine is laid out
 
@@ -57,6 +57,14 @@ The engine is one pure function, `settle(state, event, ctx)`, exported from `src
 4. **Get paid.** Pay follows an OpenTTD-style time factor: full pay inside the window with an on-time bonus, then falling with lateness to an insurance floor. Clients remember you: trust 3 adds 10%, trust 6 adds 20% and roomier windows. Stations in your ticket book add 10% to jobs that start or end there. The board shows a job's pay on time with all of these counted (`quotedPay` in `engine/pay.ts`, which asks `payAt` itself), and its $ a minute from that.
 
 **Where it is played** (headquarters step 1, 21 Dec; `audit/09-headquarters.md`). The bottom bar is Office, Network and Passport; Settings is the gear. The Office is the company's building, drawn from one registry of rooms (`src/lib/game/hq/rooms.ts`: what opens each room on the city's ladder, what its face says, what flag it raises) and a frame per city (`frames.ts`). The front counter opens Jobs (`#/jobs`: the board, long contracts and carrying it yourself, with the day's objectives as filters); the loading dock opens On the way (`#/on-the-way`: work under way, recently delivered, the telegraph). Every other room opens as a sheet with its own address (`#/?room=depot`), docked beside the building on a wide screen; a room whose charter isn't held yet is unfinished and its sheet names the charter. A plain list of the same rooms stands in for the drawing. Network is the Board, Timetable and Almanac as three views, each at its old address.
+
+**The company's building** (headquarters steps 2 and 3, 21 Dec, Boston; engine 16). Each city has a building in one of three stages (`building: { stage, station? }`, on the company for the home city and in each office's record; `src/lib/game/engine/building.ts`):
+
+1. **A rented room above a shop**, from the first day.
+2. **A building of its own**, three floors and a cellar, free and at once with the charter that opens branch offices (Perishables in Boston). The old room becomes the company's first branch: a branch at the station the company has used most in that city (from the kept ledger), opened at no cost and paying rent like any other. A company that already has a branch in that city gets no second one, and the old room's fittings sell for nothing if rent can't be paid. The move is logged (`moved`).
+3. **Headquarters downtown**, full height, bought with the charter after it (Mainline in Boston) for $14,000 (`HQ_PRICE`): about a week of a company's income when it reaches Mainline (the simulator's "at the move" line: $13,600 to $16,200 a week across strategies and seeds). It is the `move` action, applied by the server like any other; headquarters goes into one of the company's branches in the city (the oldest unless the player names another), and the stage records its station. A city whose pack has no `headquarters` charter (New York until its frames are drawn) stops at stage 2.
+
+The stage only chooses which building is drawn. **No feature is hidden or blocked by it**: every room a company can have finished at a stage has a place in that stage's frame (`frames.ts`; a test walks both cities' ladders, home and away), the list view always names every room (those the building has no place for yet under "In a bigger building") and the next move. Nothing else changes with the stage: headquarters brings no pay, perks or speed, and its price is a goal, not power. Saves from before engine 16 take the stage their charters earned (Perishables or later: 2; Mainline or later: 3, in the oldest branch there, free) and are given no branch. An upload can't claim a stage its charters don't give.
 
 ## Prices
 
@@ -212,6 +220,7 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
   - Work through a branch pays 15% more and changes there take a minute.
   - Rent is due only for days the company does business (takes a job, buys, signs or opens something). Days away cost nothing, so a week off never closes an office.
   - If rent can't be paid, the newest branch closes and returns 40% of its cost, so cash can never lock the game.
+- **Headquarters downtown** (above), $14,000 in Boston with the Mainline charter: a long goal with nothing to buy but the building.
 - **Line medals:** serve every station on a line, subway or Commuter Rail. A city's charters count that city's medals and reputation only, and "every station on the network" counts the medals on the network being played. A medal pays a bonus and adds 5% to jobs that ride that line, up to 20% across all your medals.
 - **Company history:** 34 dated milestones, ending with "every station on the network".
 - **Live jobs from the news,** the same for every company for the same alert on the same day:

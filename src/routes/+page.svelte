@@ -9,16 +9,20 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import { progressOf } from '#lib/game/engine.ts';
 	import { clockWords } from '#lib/game/engine/clock.ts';
-	import type { RoomId } from '#lib/game/hq/rooms.ts';
-	import PasskeyNudge from '#lib/components/PasskeyNudge.svelte';
+		import PasskeyNudge from '#lib/components/PasskeyNudge.svelte';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from '#lib/hq/desk.svelte.ts';
-	import { ON_THE_WAY, roomOf } from '#lib/hq/nav.ts';
+	import { ON_THE_WAY, roomOf, type SheetId } from '#lib/hq/nav.ts';
 	import Building from '#lib/hq/Building.svelte';
 	import RoomList from '#lib/hq/RoomList.svelte';
 	import RoomSheet from '#lib/hq/RoomSheet.svelte';
+	import Defs from '#lib/hq/art/Defs.svelte';
+	import Front from '#lib/hq/art/Front.svelte';
+	import { frameFor } from '#lib/game/hq/frames.ts';
+	import { stageIn } from '#lib/game/engine.ts';
+	import { isDusk } from '#lib/hq/art/sun.ts';
 
 	const s = $derived(desk.s);
 	const wide = new MediaQuery(WIDE, false);
@@ -52,7 +56,7 @@
 	});
 	const live = $derived(desk.roomLive(now));
 
-	let room = $state<RoomId | null>(null);
+	let room = $state<SheetId | null>(null);
 	// An address with a room in it (a link, a reload): the room opens over the building. The address goes back to
 	// the building's own first, so the sheet's entry sits above it and Close or back leaves the building.
 	function fromAddress() {
@@ -70,13 +74,34 @@
 		if (jump.branch && s) untrack(() => (room = 'maproom'));
 	});
 	const latest = $derived(s?.log[0]);
+	// Drawn cities: the neighbours along the street on a wide screen, their foot on the building's pavement.
+	const drawn = $derived(!!(s && frameFor(desk.city, stageIn(s, desk.city.id)).art));
+	const dusk = $derived(isDusk(now, desk.city.center));
+	let officeEl = $state<HTMLElement>();
+	let footGap = $state(60);
+
+	$effect(() => {
+		if (!wide.current || !officeEl) return;
+		const at = officeEl;
+		const measure = () => {
+			const walk = at.querySelector<HTMLElement>('.walk');
+			if (walk) footGap = Math.max(0, at.getBoundingClientRect().bottom - walk.getBoundingClientRect().top);
+		};
+		const ro = new ResizeObserver(measure);
+		ro.observe(at);
+		const hq = at.querySelector('.hq');
+		if (hq) ro.observe(hq);
+		measure();
+		return () => ro.disconnect();
+	});
 	const tier = $derived(desk.tier);
 </script>
 
 {#if !s}
 	<section class="pad"><p class="muted">Opening the express office…</p></section>
 {:else}
-	<div class="office" class:wide={wide.current}>
+	<Defs />
+	<div class="office" class:wide={wide.current} bind:this={officeEl}>
 		<div class="hq">
 			<div class="ledger">
 				<div><span class="big num">${s.cash.toLocaleString('en-US')}</span><span class="small muted">cash</span></div>
@@ -102,12 +127,22 @@
 			<PasskeyNudge deliveries={progressOf(s).deliveries} />
 		</div>
 		{#if wide.current}
-			<!-- The street runs on past the neighbours' fronts (their drawing comes with the building's). -->
-			<div class="street" aria-hidden="true">
-				{#each [0.78, 0.62, 0.86] as h, i (i)}
-					<div class="front" style:height="{h * 100}%"><span class="windows"></span></div>
-				{/each}
-			</div>
+			<!-- The street runs on past the neighbours' fronts. -->
+			{#if drawn}
+				<div class="street drawn-street" class:dusk aria-hidden="true" style:--foot="{footGap}px">
+					{#each ['small', 'hq', 'rented', 'hq', 'small', 'hq', 'rented', 'small'] as const as k, i (i)}
+						<div class="nb">
+							<Front kind={k} {dusk} lit={i} />
+						</div>
+					{/each}
+				</div>
+			{:else}
+				<div class="street" aria-hidden="true">
+					{#each [0.78, 0.62, 0.86] as h, i (i)}
+						<div class="front" style:height="{h * 100}%"><span class="windows"></span></div>
+					{/each}
+				</div>
+			{/if}
 		{/if}
 	</div>
 	<RoomSheet id={room} {live} onclose={() => (room = null)} onroom={(id) => (room = id)} />
@@ -123,6 +158,11 @@
 		gap: 8px;
 		max-width: 900px;
 		margin: 0 auto;
+		/* The screen's height at least: a small building stands at the foot, the counter and dock always low. */
+		min-height: calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - env(safe-area-inset-bottom) - 12px);
+	}
+	.hq > :global(.building.hqa) {
+		flex: 1;
 	}
 	/* Tablet landscape and desktop (src/lib/wide.ts): the building in the left third at full height, the street
 	   beyond it; a room docks on the right. */
@@ -227,6 +267,74 @@
 		opacity: 0.45;
 		border-bottom: 8px solid var(--ink);
 		margin-bottom: 60px;
+	}
+	/* The drawn neighbours: paler than the building, standing on its pavement. */
+	.drawn-street {
+		gap: 0;
+		overflow: hidden;
+		padding: 24px 0 0;
+		opacity: 1;
+		border-bottom: 0;
+		margin-bottom: 0;
+		position: relative;
+	}
+	/* The building's sky runs on over the street, to the pavement. */
+	.drawn-street {
+		background: linear-gradient(#d4e0e2, #eef0e6 70%) top / 100% calc(100% - var(--foot)) no-repeat;
+	}
+	.drawn-street.dusk {
+		background: linear-gradient(#26334a, #4d5068 70%, #7a6266) top / 100% calc(100% - var(--foot)) no-repeat;
+	}
+	/* Below the pavement, beside the cellar: the ground, cross-hatched, so the depot and wagon yard read as underground. */
+	.drawn-street::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: calc(var(--foot) - 10px);
+		background:
+			repeating-linear-gradient(45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px),
+			repeating-linear-gradient(-45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px),
+			#cdbd9f;
+	}
+	.drawn-street.dusk::before {
+		background:
+			repeating-linear-gradient(45deg, transparent 0 5px, rgb(0 0 0 / 0.3) 5px 6px),
+			repeating-linear-gradient(-45deg, transparent 0 5px, rgb(0 0 0 / 0.3) 5px 6px),
+			#5c5048;
+	}
+	.drawn-street::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: calc(var(--foot) - 10px);
+		height: 10px;
+		border-top: 2px solid #263238;
+		background: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px);
+		opacity: 0.55;
+	}
+	/* At the building's own scale (a floor is the building's floor height, src/lib/hq/Building.svelte). */
+	.nb {
+		--fl: calc(0.9 * clamp(64px, calc(8.4vh + 4px), 154px));
+		flex: none;
+		height: calc(var(--fl) * 4.1);
+		max-height: calc(100% - var(--foot));
+		margin-bottom: var(--foot);
+		display: flex;
+		align-items: flex-end;
+		opacity: 0.34;
+		filter: saturate(0.5);
+	}
+	.nb:nth-child(2),
+	.nb:nth-child(4),
+	.nb:nth-child(6) {
+		height: calc(var(--fl) * 5.8);
+	}
+	.nb:nth-child(3),
+	.nb:nth-child(7) {
+		height: calc(var(--fl) * 2.9);
 	}
 	.front {
 		flex: 1;

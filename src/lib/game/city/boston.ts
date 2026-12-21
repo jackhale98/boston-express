@@ -54,8 +54,8 @@ export const BOSTON: CityPack = {
 	{
 		id: 'perishables',
 		name: 'Perishables',
-		blurb: 'Fish, flowers, VIP express and two-stop parcels',
-		rule: 'Fish and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way.',
+		blurb: 'Fish, flowers, VIP express, two-stop parcels and a building of your own',
+		rule: 'Fish and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way. Branch offices open, and the company moves into a building of its own.',
 		need: { deliveries: 45, onTime: 32 },
 		days: 4,
 		kinds: ['perishables', 'vip', 'multidrop'],
@@ -65,14 +65,15 @@ export const BOSTON: CityPack = {
 	{
 		id: 'mainline',
 		name: 'Mainline',
-		blurb: 'Long hauls by Commuter Rail',
-		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high.',
+		blurb: 'Long hauls by Commuter Rail, and headquarters downtown',
+		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high. And the company may move its headquarters downtown.',
 		need: { deliveries: 90, repTotal: 50 },
 		days: 7,
 		logbook: ['rush'],
 		kinds: ['mainline'],
 		upgrades: ['charters'],
-		modes: ['commuter']
+		modes: ['commuter'],
+		features: ['headquarters']
 	},
 	{
 		id: 'harbor',

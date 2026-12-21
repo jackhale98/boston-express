@@ -14,6 +14,7 @@ describe('the app’s addresses', () => {
 	it('open a room over the building, and only a real one', () => {
 		expect(roomOf(roomHref('porters'))).toBe('porters');
 		expect(roomOf('#/?room=maproom&x=1')).toBe('maproom');
+		expect(roomOf(roomHref('move'))).toBe('move');
 		expect(roomOf('#/?room=attic')).toBeNull();
 		expect(roomOf('#/?room=constructor')).toBeNull();
 		expect(roomOf('#/jobs?room=porters')).toBeNull();
