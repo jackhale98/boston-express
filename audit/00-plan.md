@@ -54,12 +54,12 @@ Branch: `claude/busy-dijkstra-6hr45z`. **Merged to `main` and live on 19 Dec (`6
    - (a) the fixes that need no balance decision: M1 economy wait order, M2 rush capacity (F3), M3 the gauge-only "left behind", double-counted pace, M6 one risk model for "Safest", M7 the board's pay figure, M9 the in-transit projection;
    - (b) the Dispatcher's gap-histogram coverage;
    - (c) `quote.ts`, swapping callers one at a time;
-   - (d) value tariffs and service rules behind a flag;
-   - (e) the window rule;
-   - (f) expected pay on the card;
-   - (g) nightly calibration.
+   - (d) value tariffs and service rules: done, live 21 Dec (second balance, `c98767d`);
+   - (e) the window rule: done, live 21 Dec (deadlines posted from the timetable, `WINDOW_Q`);
+   - (f) expected pay on the card: not built (no decision needed);
+   - (g) nightly calibration: not built (no decision needed).
 
-   Owner decisions are needed before (d) and (e).
+   Still open for the owner: whether Commuter Rail gets a role inside the city (07 question 5).
 3. ⬜ Phase 0 leftovers: push suppression while the app is open; the cheap scale fixes (batched saves, idle eviction, `/live` at 15 s with an ETag and alerts split out, pull back-off).
 4. ✅ Phase 3.1: the server fetches the MBTA's predictions (V3 `/predictions`, lighter than `TripUpdates.pb`; item 2b below).
 5. ⬜ Phases 2, 4 and 5 as planned.
