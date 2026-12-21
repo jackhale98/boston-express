@@ -197,6 +197,19 @@ describe('the remembered lookups', () => {
 		expect(later.map(ask)).toEqual(afresh);
 	});
 
+	it('read the trains of a stopping order in the order listed, as ever', () => {
+		// Listed in order, the next is found by halving; a list out of order is read from the start, as before.
+		const railroad = (x: number[]) =>
+			({ ...built, on: undefined, r: { Rail: { pace: [], d: { '0': { c: [{ s: ['p', 'q'], t: [0, 1200], x: [x, [], []] }], h: {}, e: {} } } } } }) as Schedule;
+		const wed = (hhmm: string) => at(`2026-12-16T${hhmm}:00-05:00`);
+		useSchedule(railroad([470, 530, 600]));
+		expect(nextTrain('Rail', 'p', 'q', wed('07:40'))!.dep).toBe(wed('07:50'));
+		expect(nextTrain('Rail', 'p', 'q', wed('08:51'))!.dep).toBe(wed('10:00'));
+		expect(nextTrain('Rail', 'p', 'q', wed('07:50'))!.dep).toBe(wed('07:50'));
+		useSchedule(railroad([530, 470, 600]));
+		expect(nextTrain('Rail', 'p', 'q', wed('07:40'))!.dep).toBe(wed('08:50'));
+	});
+
 	it('are forgotten when a new timetable comes in', () => {
 		useSchedule(built);
 		const noon = at('2026-12-16T12:00:00-05:00');

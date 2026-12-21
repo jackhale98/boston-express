@@ -561,6 +561,17 @@ interface Node {
 	route: string | null;
 	/** Which way the train aboard runs: going back the other way, or onto another branch through a junction, is a change. */
 	dir: number;
+	/** "station|route|dir", the search's key for it. */
+	key: string;
+}
+/** The key of the node an edge arrives at: the same every time the edge is followed, so worked out once per edge. */
+const arrivals = new WeakMap<Edge, { to: string; routeId: string; dir: number | undefined; key: string }>();
+function arrivalKey(e: Edge): string {
+	const hit = arrivals.get(e);
+	if (hit && hit.to === e.to && hit.routeId === e.routeId && hit.dir === e.dir) return hit.key;
+	const key = `${e.to}|${e.routeId}|${e.dir ?? 0}`;
+	arrivals.set(e, { to: e.to, routeId: e.routeId, dir: e.dir, key });
+	return key;
 }
 
 /**
@@ -603,10 +614,10 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 		if (!hit) waits.set(e, { at, w });
 		return w;
 	};
-	const key = (n: Node) => `${n.station}|${n.route ?? ''}|${n.dir}`;
+	const key = (n: Node) => n.key;
 	const dist = new Map<string, number>();
 	const prev = new Map<string, { node: Node; edge: Edge | null }>();
-	const start: Node = { station: from, route: null, dir: 0 };
+	const start: Node = { station: from, route: null, dir: 0, key: `${from}||0` };
 	dist.set(key(start), 0);
 	const heap: [number, Node][] = [[0, start]];
 	const push = (d: number, n: Node) => {
@@ -657,7 +668,7 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 			if (e.routeId === WALK && n.route === WALK) continue;
 			let cost = e.minutes * (o.penalty?.get(e.routeId) ?? 1) * (o.modeWeight?.[e.mode] ?? 1);
 			if (changing) cost += boardWait(e, n.station) + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
-			const nn: Node = { station: e.to, route: e.routeId, dir };
+			const nn: Node = { station: e.to, route: e.routeId, dir, key: arrivalKey(e) };
 			const nd = d + cost;
 			const knn = key(nn);
 			if (nd < (dist.get(knn) ?? Infinity)) {

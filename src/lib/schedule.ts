@@ -142,6 +142,8 @@ function forgetLookups() {
 	bandMemo.clear();
 	dayMemo.clear();
 	spanMemo.clear();
+	callsMemo.clear();
+	ordered = new WeakMap();
 	onSets = new WeakMap();
 	medians = new WeakMap();
 	chains = new WeakMap();
@@ -527,26 +529,49 @@ export function nextTrain(routeId: string, from: string, to: string, at: number)
 	const today = serviceDay(at, zone);
 	const days = [today, serviceDay(today.midnight + 36 * 3600_000, zone)];
 	let best: { dep: number; arr: number } | null = null;
-	for (const d of Object.values(r.d)) {
-		for (const c of d.c) {
-			const i = c.s.indexOf(from);
-			if (i < 0) continue;
-			const j = c.s.indexOf(to, i + 1);
-			if (j < 0) continue;
-			for (const sd of days) {
-				// That day's own trains where it's listed train by train; otherwise its kind of day's.
-				const starts = covers(r, sd.date) ? (c.y?.[sd.date] ?? []) : (c.x?.[SCHEDULE_DAYS.indexOf(sd.day)] ?? []);
-				for (const start of starts) {
-					const dep = sd.midnight + start * 60_000 + c.t[i] * 1000;
-					if (dep < at) continue;
-					if (!best || dep < best.dep) best = { dep, arr: sd.midnight + start * 60_000 + c.t[j] * 1000 };
-					break; // starts are in order: the first that hasn't gone is this pattern's next
-				}
-				if (best && best.dep < sd.midnight + 30 * 3600_000) break;
+	for (const { c, i, j } of stoppingOrders(r, routeId, from, to)) {
+		for (const sd of days) {
+			// That day's own trains where it's listed train by train; otherwise its kind of day's.
+			const starts = covers(r, sd.date) ? (c.y?.[sd.date] ?? []) : (c.x?.[SCHEDULE_DAYS.indexOf(sd.day)] ?? []);
+			// The first that hasn't gone is this pattern's next: found by halving where the starts are in order, as they are listed.
+			const k = inOrder(starts) ? firstFrom(starts, (start) => sd.midnight + start * 60_000 + c.t[i] * 1000 >= at) : starts.findIndex((start) => sd.midnight + start * 60_000 + c.t[i] * 1000 >= at);
+			if (k >= 0 && k < starts.length) {
+				const dep = sd.midnight + starts[k] * 60_000 + c.t[i] * 1000;
+				if (!best || dep < best.dep) best = { dep, arr: sd.midnight + starts[k] * 60_000 + c.t[j] * 1000 };
 			}
+			if (best && best.dep < sd.midnight + 30 * 3600_000) break;
 		}
 	}
 	return best;
+}
+/** The stopping orders that run from one station on to another, with where each calls at them: remembered. */
+type Calls = { c: RouteSchedule['d'][string]['c'][number]; i: number; j: number }[];
+const callsMemo = new Map<string, Calls>();
+function stoppingOrders(r: RouteSchedule, routeId: string, from: string, to: string): Calls {
+	const key = `${routeId}|${from}|${to}`;
+	let out = callsMemo.get(key);
+	if (!out) {
+		out = [];
+		for (const d of Object.values(r.d))
+			for (const c of d.c) {
+				const i = c.s.indexOf(from);
+				if (i < 0) continue;
+				const j = c.s.indexOf(to, i + 1);
+				if (j >= 0) out.push({ c, i, j });
+			}
+		callsMemo.set(key, out);
+	}
+	return out;
+}
+/** Is a list of numbers in order (each no smaller than the one before)? Remembered per list. */
+let ordered = new WeakMap<number[], boolean>();
+function inOrder(xs: number[]): boolean {
+	let ok = ordered.get(xs);
+	if (ok === undefined) {
+		ok = xs.every((x, k) => k === 0 || x >= xs[k - 1]);
+		ordered.set(xs, ok);
+	}
+	return ok;
 }
 
 /**
