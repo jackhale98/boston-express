@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newGame, type GameState } from '../engine';
 import { CITIES, withTier, featureTier, stageFor, cityPack } from '../meta.ts';
 import { ROOMS, ROOM, gateTier, ladderOf, finished, needs, roomView, isRoomId, type RoomLive } from './rooms.ts';
-import { FRAMES, frameFor, roomsOf, spansOf, step, placeOf } from './frames.ts';
+import { FRAMES, artFor, frameFor, roomsOf, spansOf, step, placeOf } from './frames.ts';
 import type { Stage } from '../engine/types.ts';
 
 const NOW = Date.parse('2026-12-21T15:00:00Z');
@@ -92,6 +92,18 @@ describe('the rooms registry', () => {
 			expect(cityPack(city.id)).toBe(city);
 		});
 	}
+
+	it('draws each city’s three buildings in its own architecture', () => {
+		const arts = Object.values(CITIES).flatMap((c) => ([1, 2, 3] as Stage[]).map((st) => artFor(c, st)));
+		expect(new Set(arts).size).toBe(arts.length);
+		for (const c of Object.values(CITIES))
+			for (const st of [1, 2, 3] as Stage[]) expect(frameFor(c, st).theme, `${c.id} ${st}`).toBe(c.id === 'nyc' ? 'nyc' : 'boston');
+		const ny = FRAMES.nyc[3];
+		expect(step(ny, 'counter', 'ArrowUp')).toBe('cold');
+		expect(step(ny, 'dock', 'ArrowUp')).toBe('porters');
+		expect(step(ny, 'hoist', 'ArrowDown')).toBe('wagons');
+		expect(step(FRAMES.nyc[1], 'counter', 'ArrowUp')).toBe('mail');
+	});
 
 	it('opens the map room before the office in a second city', () => {
 		for (const city of Object.values(CITIES)) expect(featureTier(city, 'branches')).toBeLessThanOrEqual(featureTier(city, 'offices'));

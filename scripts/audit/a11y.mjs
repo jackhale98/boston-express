@@ -1,12 +1,12 @@
 // Accessibility check with axe-core across the app's pages, both themes, both cities, and the Office: the
-// building and its list, a room and an unfinished one, Jobs with a job open, and On the way; and Boston's building
-// at each of its three stages, by day and at dusk, with the next move's sheet.
+// building and its list, a room and an unfinished one, Jobs with a job open, and On the way; and each city's
+// building at each of its three stages, by day and at dusk, with the next move's sheet.
 // Fails on any serious or critical finding, the viewport's zoom included: pinch zoom stays on.
 //
 //   BASE=http://localhost:4173 node scripts/audit/a11y.mjs
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
-import { playLocally, stageStates, TIMES } from './stages.mjs';
+import { DRAWN, playLocally, stageStates, TIMES } from './stages.mjs';
 
 const BASE = (process.env.BASE ?? 'http://localhost:4173').replace(/\/$/, '');
 const axe = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
@@ -98,21 +98,21 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 		await p.close();
 	}
 }
-// Boston's three buildings, by day and at dusk, in both themes.
-if (!process.env.CITY || process.env.CITY === 'boston') {
+// Each city's three buildings, by day and at dusk, in both themes.
+for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === process.env.CITY)) {
 	for (const [time, now] of Object.entries(TIMES)) {
-		const states = stageStates(now);
+		const states = stageStates(now, city);
 		for (const theme of ['day', 'night'])
 			for (const stage of [1, 2, 3]) {
 				const ctx = await b.newContext({ viewport: { width: 390, height: 800 } });
 				await ctx.clock.setFixedTime(new Date(now));
 				const p = await ctx.newPage();
 				await playLocally(p, BASE, states[stage], theme);
-				await check(p, `boston stage ${stage} ${time} ${theme} building`);
+				await check(p, `${city} stage ${stage} ${time} ${theme} building`);
 				if (stage < 3) {
 					await p.locator('button.move').click();
 					await p.waitForTimeout(600);
-					await check(p, `boston stage ${stage} ${time} ${theme} the next move`);
+					await check(p, `${city} stage ${stage} ${time} ${theme} the next move`);
 				}
 				await ctx.close();
 			}

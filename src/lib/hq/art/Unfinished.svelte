@@ -6,26 +6,39 @@
 
 	let { finish, span, flip = false }: { finish: Finish | 'tile'; span: number; flip?: boolean } = $props();
 	const half = $derived(9 * span);
-	const papered = $derived(finish === 'paper' || finish === 'paint' || finish === 'rented' || finish === 'shop');
-	const paper = $derived(finish === 'rented' ? 'url(#hq-sprig)' : finish === 'paint' ? '#E4DAC0' : finish === 'shop' ? '#DCD3BC' : 'url(#hq-paper)');
+	const PAPER: Partial<Record<Finish, string>> = {
+		paper: 'url(#hq-paper)',
+		paint: '#E4DAC0',
+		rented: 'url(#hq-sprig)',
+		shop: '#DCD3BC',
+		tin: '#E2DCC4',
+		loftbrick: 'url(#hq-pbrick)',
+		tenement: 'url(#hq-trellis)',
+		tinshop: '#E6E0CC'
+	};
+	// What goes under the dado rail once it's fitted, and the bare wall behind (raw brick in the loft, plaster elsewhere).
+	const LOW: Partial<Record<Finish, string>> = { paint: 'url(#hq-match)', tin: 'url(#hq-bead)', loftbrick: 'url(#hq-pbrick-low)', tinshop: 'url(#hq-beadwood)' };
+	const papered = $derived(finish in PAPER);
+	const paper = $derived(PAPER[finish as Finish] ?? 'url(#hq-paper)');
+	const bare = $derived(finish === 'loftbrick' ? 'url(#hq-rawbrick)' : '#C9BFAD');
 </script>
 
 <g transform={flip ? 'scale(-1 1)' : undefined}>
 	{#if papered}
-		<rect x="-400" y="-400" width="800" height="432" fill="#C9BFAD" />
+		<rect x="-400" y="-400" width="800" height="432" fill={bare} />
 		<!-- Three strips hung, the third torn at the foot with its corner curling. -->
 		<rect x={-half - 1} y="-400" width="7" height="422" fill={paper} />
 		<rect x={-half + 6} y="-400" width="6" height="422" fill={paper} />
 		<path d="M{-half + 12}-400h6v410l-2 2-2-1.5-2 2.5-2-1z" fill={paper} stroke="#263238" stroke-width=".25" />
 		<path d="M{-half + 16} 12l2-2 .8 3.4-2 .9z" fill="#F7F1E0" stroke="#263238" stroke-width=".25" />
-		<rect x={half - 13} y="4" width="8" height="6" fill="url(#hq-lath)" />
+		{#if finish !== 'loftbrick'}<rect x={half - 13} y="4" width="8" height="6" fill="url(#hq-lath)" />{/if}
 		<!-- Bare boards at the foot, half panelled. -->
 		<rect x="-400" y="22" width="800" height="10" fill="url(#hq-boards)" />
 		{#if finish === 'paper'}
 			<rect x={-half - 2} y="23" width={half + 2} height="9" fill="url(#hq-wainscot)" />
 			<rect x={-half - 2} y="22.4" width={half + 2} height="1" fill="#78533B" />
 		{:else}
-			<rect x={-half - 2} y="21" width={half + 2} height="11" fill={finish === 'paint' ? 'url(#hq-match)' : '#8A5A3C'} />
+			<rect x={-half - 2} y="21" width={half + 2} height="11" fill={LOW[finish as Finish] ?? '#8A5A3C'} />
 		{/if}
 	{:else if finish === 'yard'}
 		<rect x="-400" y="-400" width="800" height="428" fill="url(#hq-stone)" />

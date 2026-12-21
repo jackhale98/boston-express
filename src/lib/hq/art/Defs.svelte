@@ -44,6 +44,40 @@
 			<rect width="3" height="3" fill="#EEF0EA" />
 			<path d="M0 .1H3M.1 0V3" stroke="#C9D1CF" stroke-width=".25" />
 		</pattern>
+		<!-- New York. A pressed-tin ceiling: square panels with a boss, painted pale. -->
+		<pattern id="hq-tin" width="3" height="3" patternUnits="userSpaceOnUse">
+			<rect width="3" height="3" fill="#D9D6C8" />
+			<rect x=".35" y=".35" width="2.3" height="2.3" fill="none" stroke="#B3AF9E" stroke-width=".22" />
+			<circle cx="1.5" cy="1.5" r=".45" fill="#BCB8A6" />
+		</pattern>
+		<!-- Beadboard below the dado rail, painted bottle green (downtown) or left in its varnish (the shop). -->
+		<pattern id="hq-bead" width="2" height="10" patternUnits="userSpaceOnUse">
+			<rect width="2" height="10" fill="#4F6352" />
+			<rect width=".3" height="10" fill="#3B4C3E" />
+		</pattern>
+		<pattern id="hq-beadwood" width="2" height="10" patternUnits="userSpaceOnUse">
+			<rect width="2" height="10" fill="#A8774F" />
+			<rect width=".3" height="10" fill="#7E5638" />
+		</pattern>
+		<!-- The loft's brick, painted cream above and slate green below; bare red where the painters haven't been. -->
+		<pattern id="hq-pbrick" width="6" height="3" patternUnits="userSpaceOnUse">
+			<rect width="6" height="3" fill="#E6DECA" />
+			<path d="M0 .15H6M0 1.65H6M.15 0V1.5M3.15 1.5V3" stroke="#CBC1A8" stroke-width=".25" />
+		</pattern>
+		<pattern id="hq-pbrick-low" width="6" height="3" patternUnits="userSpaceOnUse">
+			<rect width="6" height="3" fill="#8D9A86" />
+			<path d="M0 .15H6M0 1.65H6M.15 0V1.5M3.15 1.5V3" stroke="#737F6D" stroke-width=".25" />
+		</pattern>
+		<pattern id="hq-rawbrick" width="6" height="3" patternUnits="userSpaceOnUse">
+			<rect width="6" height="3" fill="#B9775F" />
+			<path d="M0 .15H6M0 1.65H6M.15 0V1.5M3.15 1.5V3" stroke="#D8C3AA" stroke-width=".3" />
+		</pattern>
+		<!-- A tenement's paper: a trellis of thin lines on a dusty pink ground, a dot in each diamond. -->
+		<pattern id="hq-trellis" width="5" height="5" patternUnits="userSpaceOnUse">
+			<rect width="5" height="5" fill="#E8D6C2" />
+			<path d="M0 2.5 2.5 0 5 2.5 2.5 5Z" fill="none" stroke="#C9AE96" stroke-width=".3" />
+			<circle cx="2.5" cy="2.5" r=".4" fill="#A8826A" />
+		</pattern>
 		<!-- Bare boards and plaster, where a room isn't finished. -->
 		<pattern id="hq-boards" width="3" height="10" patternUnits="userSpaceOnUse">
 			<rect width="3" height="10" fill="#E3DCCA" />
