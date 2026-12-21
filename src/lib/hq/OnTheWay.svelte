@@ -218,8 +218,6 @@
 					{#if anyWaiting}
 						<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-wait" stroke-dasharray="4 2.6" /></svg>Waiting to board</li>
 					{/if}
-				{:else}
-					<li class="muted">Take a job and its route across the city shows here.</li>
 				{/if}
 			</ul>
 		</div>
