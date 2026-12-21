@@ -22,8 +22,44 @@ A long-game goal: a building downtown at the player's chosen station, drawn as a
 - **Rooms show live state and take one-tap actions (3b):** porters busy, crates on the dock, a lamp in the telegraph room, a client waiting in the parlour; buy the next level or claim a charter from the room's sheet. Still no artificial package moves.
 - **One building per city (proposed, pending the owner's reaction to the wireframe):** each city's own rooms (porters, depot, wagons, hoist, cold room, leased line) in that city's building, in that city's architecture from its pack; company-wide rooms (counting house, trophy case, telegraph) at headquarters in the home city; a second city starts again as a rented room. Code: a room registry (floor, gate, scope city/company, drawing, panel, attention check); a plain list view generated from it.
 - **Locked rooms (owner, 21 Dec):** an unfinished room is drawn as artwork only (bare boards, a ladder, a dust sheet), with no text on the building; tapping it opens a sheet with what it needs (the charter, what it brings, its first price).
-- **Growth (proposed 21 Dec, awaiting the owner):** a few moves, not a floor at a time: (1) a rented room above a shop on day one; (2) the company's own small building with the branches charter (three floors and a cellar, some rooms unfinished; the old room becomes the first branch); (3) downtown headquarters with the Mainline charter, at full height, its rooms finishing as charters are won. Inside a stage the frame is complete and rooms move from unfinished to finished. Scaffolding over the roof rises as the next move nears. The counter and dock stay at the foot of the screen in every stage.
+- **Growth: three stages (owner, 21 Dec).** (1) A rented room above a shop on day one; (2) the company's own small building with the branches charter (Perishables in Boston), **free**: three floors and a cellar, some rooms unfinished, and the old room becomes the first branch; (3) downtown headquarters with the Mainline charter (Railroads in New York), **for a price** (about a week's income at that stage, set in the simulator): full height, its rooms finishing as charters are won. Inside a stage the frame is complete and rooms move from unfinished to finished. Scaffolding over the roof rises as the next move nears. The counter and dock stay at the foot of the screen in every stage. **New York (and any later city) goes through the same three stages**, in its own architecture.
 - **Wireframe:** claude.ai artifact "Stand Clear headquarters wireframe" (six phone screens, clickable).
+
+## Plan for the build (draft, 21 Dec)
+
+**Where today's features go.**
+
+| Today | New home |
+|---|---|
+| Office › Contracts: today's jobs, rush, long contracts, carry it yourself | Front counter → Jobs screen: objectives as filter chips; Board · Contracts · Carry it as three views |
+| Office › In transit: under way, recently delivered | Loading dock → On the way screen, with the telegraph log |
+| Ledger: today's objectives | Jobs screen, top |
+| Ledger: rank, this week, company history | Counting house (company-wide; a small counter in other cities for that city's week) |
+| Ledger: the telegraph | On the way screen, and the strip under the building |
+| Company: charters (the ladder) | Counting house, and each unfinished room's sheet links to its charter |
+| Company: upgrades | Each in its room: porters' room, depot (cellar), telegraph room, wagon yard, hoist shaft, cold room, leased line (a wall map in the dispatcher's office, or its own room) |
+| Company: branch offices, other cities | Map room |
+| Company: line medals, milestones | Trophy case |
+| Company: Dispatcher rules | Dispatcher's office |
+| Company: mail routes | Mail room |
+| Company: clients | Parlour |
+| Board, Timetable, Almanac (bottom bar) | One Network tab with three views |
+| Passport | Stays a tab |
+| Settings | The gear in the header, as now |
+
+**Code.**
+- `src/lib/game/hq/rooms.ts`: the room registry. Each room: `id`, `scope` (`city` | `company`), `stage` (1–3, the earliest stage with space for it), `opens` (a charter, feature or upgrade, read from the city pack), `attention(state, city)` (a short flag or none), `panel` (a Svelte component shown in the sheet) and `art` (a Svelte SVG component for a bay of a fixed size, finished and unfinished).
+- `src/lib/game/hq/frames.ts`: each stage's frame per city pack (bays per floor, where each room sits, the front's style), so a new city brings a frame and art, not code.
+- `Building.svelte` draws a frame with its rooms; `RoomSheet.svelte` opens a room's panel in the existing `Sheet`; a plain list view comes from the same registry.
+- Routes: `/` the building; `/jobs`, `/on-the-way` full screens with a back arrow; `/network` with three views; rooms are sheets over `/` (deep-linkable as `/#room=porters`). This also splits today's 2,500-line Office page by screen (Phase 2.6).
+- Save: `building?: { stage: 1|2|3; station?: string; items?: string[] }` per city (home on the company, offices in their office record); engine version bump. The stage-2 move is free and automatic with the branches charter; the stage-3 move is bought.
+
+**Order.**
+1. Restructure without new art: the registry, the routes, Jobs and On the way screens, room sheets holding today's panels, with grey-box rooms like the wireframe. Ship this first: it fixes the endless scroll on its own.
+2. The drawing: frames and room art for Boston, stage by stage (the owner's AI style rounds and the public-domain references first).
+3. Stages and moves in the engine (the save field, the free move, the bought move), and the scaffold.
+4. New York's frames and art.
+5. The working floors (cellar store, wagon yard, map room, boardroom) one at a time, through the simulator.
 
 ## Principles (owner)
 
