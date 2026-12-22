@@ -20,6 +20,8 @@
 <div class="tally" role="meter" aria-label="Showpieces installed" aria-valuemin="0" aria-valuemax={ROOMS.length} aria-valuenow={n}>
 	{#each ROOMS as r, i (r.id)}<span class:on={i < n}></span>{/each}
 </div>
+<!-- Some sound like equipment (a crane, a conveyor): said before the prices, so nobody buys one for what it does. -->
+<p class="show">For show only: they don’t change pay or speed.</p>
 <ul class="pieces">
 	{#each ids as id (id)}<li><PieceCard {id} {live} /></li>{/each}
 </ul>
@@ -37,6 +39,9 @@
 	}
 	.tally .on {
 		background: var(--brass);
+	}
+	.show {
+		margin: 0 0 14px;
 	}
 	.pieces {
 		display: grid;
