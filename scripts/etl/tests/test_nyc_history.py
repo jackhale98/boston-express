@@ -1,5 +1,7 @@
 """New York's almanac summaries: line labels map to the network, weighting is by riders, busiest path wins."""
+import re
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -45,6 +47,25 @@ def test_runtimes_take_the_busiest_path():
     assert d["toId"] == "nyc:A55"
     assert set(d["periods"]) == {"am_peak", "overnight"}
     assert d["periods"]["am_peak"]["p50"] == 70
+
+
+def test_riders_are_added_up_a_few_days_at_a_time():
+    asked = []
+
+    def ask(_, p):
+        asked.append(p["$where"])
+        if "station_complex," in p["$select"]:
+            return [{"station_complex_id": "1", "station_complex": "One", "borough": "Bronx", "lat": "40.8", "lon": "-73.9"}]
+        # Ten riders at eight every morning, all the days in the span.
+        first, after = (date.fromisoformat(x) for x in re.findall(r"'(\d{4}-\d\d-\d\d)T", p["$where"]))
+        return [{"station_complex_id": "1", "t": f"{first + timedelta(days=i)}T08:00:00.000", "riders": "10"} for i in range((after - first).days)]
+
+    # Monday 2 November, nine days: spans of 4, 4 and 1, then both ends again for the names.
+    daily, stations, hourly = N.gather_riders(ask, date(2026, 11, 2), 9)
+    assert len(asked) == 5
+    assert [d["day"] for d in daily] == [f"2026-11-{d:02d}" for d in range(2, 11)]
+    assert stations[0]["station_complex"] == "One" and stations[0]["riders"] == 90
+    assert hourly == [{"station_complex_id": "1", "hour": 8, "riders": 70}]  # the weekend left out
 
 
 def test_riders_average_weekday_hours():
