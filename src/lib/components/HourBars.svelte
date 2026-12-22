@@ -10,7 +10,8 @@
 		bw = (W - pad) / hours.length;
 	let hover = $state<number | null>(null);
 	const fmt = (h: number) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
-	const ticks = $derived([0, Math.ceil(max / 2), max]);
+	// Zero, half and the top, each once: with one train at the busiest hour, half is the top.
+	const ticks = $derived([...new Set([0, Math.ceil(max / 2), max])]);
 </script>
 
 <figure>
