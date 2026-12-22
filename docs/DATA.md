@@ -251,6 +251,26 @@ Outputs, all small JSON (sizes are kept under about 200 KB each):
 
 The app sums segment medians for any two stations on a line; the range combines segment spreads as independent (square root of the sum of squares), which is an approximation. The workflow caches downloaded days between runs, so a nightly run fetches only the newest day. History files are committed to `main` each night, which grows the repository by a few hundred kilobytes a day; moving them to a separate data branch is an easy later change if that matters.
 
+### New York's almanac
+
+`scripts/etl/nyc_history.py` runs in the same nightly job, from the MTA's datasets on [data.ny.gov](https://data.ny.gov) (listed at the top of the script). Each part is fetched on its own: one that can't be had leaves last night's file in place. Two of them rank what riders put up with:
+
+| Source | Used for |
+| --- | --- |
+| `r7qk-6tcy` Customer Journey-Focused Metrics (line, month) | `waits.json`: minutes on the platform beyond the timetable ("additional platform time"), peak and off-peak together by riders |
+| `s666-h6b7` Wait Assessment (line, month, kind of day) | `waits.json`: share of gaps between trains no more than a quarter longer than the timetable's |
+| `rc78-7x78` Elevator and Escalator Availability (machine, month) | `elevators.json`: hours out of service and outages. The MTA leaves time shut for rebuilding out of its availability, so it is kept apart in `works`. Elevators run by others (numbers ending in X) report no outages even when shut |
+| `nyct_ene_equipments.json` (no key) | `elevators.json`: the station each elevator serves and what it joins |
+
+| File, under `data/cities/nyc/history/` | Contents |
+| --- | --- |
+| `waits.json` | Per line, the last 13 months: `[month, extra minutes, share of gaps close to plan]` (about 8 KB) |
+| `elevators.json` | The 25 elevators out longest over 12 months and the 25 out longest in the latest month: hours out, hours being rebuilt and outages, month by month (about 8 KB) |
+
+The elevator records are for the subway; the railroads publish theirs only by branch, so they aren't ranked.
+
+The Plan part needs no file of its own. Trips are worked out on the phone (`src/lib/almanac/trip.ts`) from the city's timetable with the game's route search, for each hour of a service day: the typical trip, one with every change lucky and one with every change just missed. The spacing between trains comes from the Dispatcher's `GET /departures`, or the timetable when that can't be reached.
+
 ### Month by month
 
 The 90-day files are rebuilt from scratch every night. `history/months.json` is different: it only grows, so the Almanac can compare a month with the same month a year earlier.
