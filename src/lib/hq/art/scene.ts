@@ -16,7 +16,7 @@ export interface Scene {
 	crates: boolean[];
 	/** A porter carrying, while something is being loaded. */
 	loading: boolean;
-	levels: { porters: number; depot: number; telegraph: number; wagons: number; hoist: number; cold: number; charters: number };
+	levels: { porters: number; depot: number; telegraph: number; wagons: number; hoist: number; cold: number; charters: number; insurance: number };
 	/** Depot places in use, of those it has. */
 	depot: [number, number];
 	/** The wire is busy: work under way. */
@@ -45,7 +45,7 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 		queue: Math.min(2, live.jobs ? 1 + Math.floor(live.jobs / 6) : 0),
 		crates: live.active.slice(0, 8).map((sh) => !!sh.stranded),
 		loading: lots.some((l) => l.state === 'handling'),
-		levels: { porters: lv.porters, depot: lv.depot, telegraph: lv.telegraph, wagons: lv.wagons, hoist: lv.hoist, cold: lv.cold, charters: lv.charters },
+		levels: { porters: lv.porters, depot: lv.depot, telegraph: lv.telegraph, wagons: lv.wagons, hoist: lv.hoist, cold: lv.cold, charters: lv.charters, insurance: lv.insurance },
 		depot: live.depot,
 		wire: live.active.length > 0,
 		line: id ? lineColor(id) : null,
