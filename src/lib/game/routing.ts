@@ -735,9 +735,10 @@ export const runnable = (l: Pick<Leg, 'routeId' | 'accept'>) => l.routeId === WA
  * The legs a player chose, laid again on this graph: each on its own line, from where the last one left
  * off, by stops that line really runs between, within the day's limits (lines out, stops closed, stations
  * where cargo can't be handled). Null when any part isn't possible here. The server uses it to take a way
- * its own search didn't happen to list, at its own times and prices.
+ * its own search didn't happen to list, at its own times and prices. `drop` is a two-stop job's first stop:
+ * cargo comes off there, so the ride ends there even where the same line goes on.
  */
-export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | 'from' | 'to'>[], o: PlanOptions = {}): Leg[] | null {
+export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | 'from' | 'to'>[], o: PlanOptions = {}, drop?: string): Leg[] | null {
 	if (!Array.isArray(given) || !given.length || given.length > 8) return null;
 	// Two legs in a row on the same line are one ride (the cargo stays aboard): join them.
 	const sent: Pick<Leg, 'routeId' | 'from' | 'to'>[] = [];
@@ -745,7 +746,7 @@ export function relayLegs(net: Network, g: Graph, given: Pick<Leg, 'routeId' | '
 		if (typeof x?.routeId !== 'string' || typeof x.from !== 'string' || typeof x.to !== 'string' || x.from === x.to) return null;
 		const last = sent[sent.length - 1];
 		if (last && x.from !== last.to) return null;
-		if (last && last.routeId === x.routeId && x.routeId !== WALK) last.to = x.to;
+		if (last && last.routeId === x.routeId && x.routeId !== WALK && x.from !== drop) last.to = x.to;
 		else sent.push({ routeId: x.routeId, from: x.from, to: x.to });
 	}
 	const legs: Leg[] = [];

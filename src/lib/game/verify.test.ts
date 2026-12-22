@@ -20,6 +20,7 @@ import {
 	type GameState
 } from './engine';
 import { chartersTo, kindTier, tierIn, weekOf } from './meta';
+import { replanOption } from './engine/planning';
 import { OfferBook } from './offers';
 import { buildGraph, relayLegs } from './routing';
 
@@ -168,6 +169,22 @@ describe('the server checks what the app sends', () => {
 		// A line that doesn't run between those stations is refused.
 		const bogus = { ...o, legs: o.legs.map((l, i) => (i === 0 ? { ...l, routeId: 'Imaginary' } : l)) };
 		expect(() => settle(s0, { type: 'accept', contract: c, option: bogus }, strict(s0))).toThrow(/can’t be run right now/);
+	});
+
+	it('takes every way it offers for a two-stop job, the same line on from the first drop included', () => {
+		// The drop ends a ride even where the next one is on the same line: joined into one, the stop was lost and
+		// the job refused.
+		const s0: GameState = { ...newGame(T0), charters: chartersTo(BOSTON, 9), cash: 5000 };
+		let onward = 0;
+		for (let d = 15; d < 22; d++)
+			for (const c of dailyBoard(net, graph, `2026-12-${d}`))
+				for (const o of c.via ? optionsForContract(s0, plain, c) : []) {
+					const again = replanOption(s0, plain, c, o);
+					expect(again && optionKey(again), `${c.from} by ${c.via} to ${c.to}`).toBe(optionKey(o));
+					expect(again!.tariff).toBe(o.tariff);
+					if (o.legs.some((l, i) => i > 0 && l.from === c.via && l.routeId === o.legs[i - 1].routeId)) onward++;
+				}
+		expect(onward).toBeGreaterThan(5);
 	});
 
 	it('trusts the device when it plays alone', () => {
