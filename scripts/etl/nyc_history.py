@@ -417,6 +417,37 @@ def query(dataset: str, params: dict, page: int = 50000) -> list[dict]:
         offset += page
 
 
+def gather_riders(ask, start: date, days: int, step: int = 4) -> tuple[list[dict], list[dict], list[dict]]:
+    """The ridership of `days` days from `start`, for build_riders: by day, by station, and by station and weekday
+    hour. The portal can't add up three months of it in one query, so it is asked a few days at a time (few enough
+    that every station's hours fit one page) and added up here."""
+    by_day: dict[str, float] = {}
+    by_station: dict[str, float] = {}
+    by_hour: dict[tuple[str, int], float] = {}
+    places: dict[str, dict] = {}
+    spans = []
+    for i in range(0, days, step):
+        first, after = start + timedelta(days=i), start + timedelta(days=min(i + step, days))
+        spans.append(f"transit_timestamp >= '{first}T00:00:00' AND transit_timestamp < '{after}T00:00:00'")
+    for span in spans:
+        for r in ask(RIDERS, {"$select": "station_complex_id, transit_timestamp as t, sum(ridership) as riders", "$where": span, "$group": "station_complex_id, t", "$order": "station_complex_id, t"}):
+            code, day, n = r["station_complex_id"], r["t"][:10], num(r.get("riders")) or 0
+            by_day[day] = by_day.get(day, 0) + n
+            by_station[code] = by_station.get(code, 0) + n
+            if date.fromisoformat(day).weekday() < 5:
+                k = (code, int(r["t"][11:13]))
+                by_hour[k] = by_hour.get(k, 0) + n
+    # Names and places, from both ends of it: a station can close for works, or open, in between.
+    for span in dict.fromkeys((spans[0], spans[-1])):
+        for r in ask(RIDERS, {"$select": "station_complex_id, station_complex, borough, avg(latitude) as lat, avg(longitude) as lon", "$where": span, "$group": "station_complex_id, station_complex, borough"}):
+            places[r["station_complex_id"]] = r
+    return (
+        [{"day": d, "riders": n} for d, n in sorted(by_day.items())],
+        [{**places[c], "riders": n} for c, n in by_station.items() if c in places],
+        [{"station_complex_id": c, "hour": h, "riders": n} for (c, h), n in by_hour.items()],
+    )
+
+
 def fetch_json(url: str):
     with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=120) as res:
         return json.load(res)
@@ -509,21 +540,7 @@ def main(argv=None) -> int:
         last = query(RIDERS, {"$select": "max(transit_timestamp) as t"})[0]["t"][:10]
         end = date.fromisoformat(last)
         start = end - timedelta(days=a.days - 1)
-        span = f"transit_timestamp >= '{start}T00:00:00' AND transit_timestamp < '{end + timedelta(days=1)}T00:00:00'"
-        daily = query(RIDERS, {"$select": "date_trunc_ymd(transit_timestamp) as day, sum(ridership) as riders", "$where": span, "$group": "day"})
-        stations = query(
-            RIDERS,
-            {
-                "$select": "station_complex_id, station_complex, borough, avg(latitude) as lat, avg(longitude) as lon, sum(ridership) as riders",
-                "$where": span,
-                "$group": "station_complex_id, station_complex, borough",
-            },
-        )
-        weekday_span = span + " AND date_extract_dow(transit_timestamp) between 1 and 5"
-        hourly = query(
-            RIDERS,
-            {"$select": "station_complex_id, date_extract_hh(transit_timestamp) as hour, sum(ridership) as riders", "$where": weekday_span, "$group": "station_complex_id, hour"},
-        )
+        daily, stations, hourly = gather_riders(query, start, a.days)
         weekdays = sum(1 for i in range(a.days) if (start + timedelta(days=i)).weekday() < 5)
         riders = build_riders(daily, stations, hourly, weekdays)
         save("riders.json", riders)
