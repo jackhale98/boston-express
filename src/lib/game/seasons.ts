@@ -45,7 +45,7 @@ export const SEASONS: Season[] = [
 		blurb: 'Shops and households are sending parcels before Christmas: parcels and fragile goods pay a quarter more, with extra parcel work each day.',
 		span: (y) => [iso(y, 12, 1), iso(y, 12, 24)],
 		pay: { parcels: 1.25, fragile: 1.25, multidrop: 1.25 },
-		jobs: { kind: 'parcels', count: 3, goods: ['wrapped parcels', 'crated toys', 'boxes of ornaments', 'hampers of preserves'], bonus: 1.2, km: [2, 9] }
+		jobs: { kind: 'parcels', count: 3, goods: ['wrapped parcels', 'crated toys', 'boxes of ornaments', 'hampers of preserves'], bonus: 1.5, km: [2, 9] }
 	},
 	{
 		id: 'newyear',
@@ -68,7 +68,7 @@ export const SEASONS: Season[] = [
 		blurb: 'Kitchens are filling up for Thursday: perishables pay a third more, with extra food deliveries.',
 		span: (y) => [shift(thanksgiving(y), -3), thanksgiving(y)],
 		pay: { perishables: 1.3, bulk: 1.15 },
-		jobs: { kind: 'perishables', count: 2, goods: ['crates of turkeys', 'barrels of cranberries', 'baskets of pies', 'sacks of potatoes'], bonus: 1.2, km: [2, 9] }
+		jobs: { kind: 'perishables', count: 2, goods: ['crates of turkeys', 'barrels of cranberries', 'baskets of pies', 'sacks of potatoes'], bonus: 1.5, km: [2, 9] }
 	},
 	{
 		id: 'valentine',
@@ -76,7 +76,7 @@ export const SEASONS: Season[] = [
 		blurb: 'Florists and confectioners are busy: perishables and express parcels pay a quarter more.',
 		span: (y) => [iso(y, 2, 13), iso(y, 2, 14)],
 		pay: { perishables: 1.25, vip: 1.25 },
-		jobs: { kind: 'perishables', count: 2, goods: ['red roses', 'boxes of chocolates', 'cut carnations'], bonus: 1.2, km: [2, 8] }
+		jobs: { kind: 'perishables', count: 2, goods: ['red roses', 'boxes of chocolates', 'cut carnations'], bonus: 1.5, km: [2, 8] }
 	},
 	{
 		id: 'marathon',

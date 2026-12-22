@@ -1,7 +1,7 @@
 // The company's career: a rank earned by lifetime profit, from Clerk to Chairman, that never resets.
 // Every rank brings a title, and most bring a small lasting advantage. The steps roughly double, so the
 // first come in days and the last after months of play.
-import { MEDAL_PAY_CAP } from '../company.ts';
+import { MEDAL_PAY } from '../company.ts';
 import type { GameState } from './types.ts';
 
 export interface CareerRank {
@@ -16,8 +16,8 @@ export interface CareerRank {
 	rush?: number;
 	/** Branch rent taken off, as a share. */
 	rent?: number;
-	/** The ceiling on line-medal pay. */
-	medalCap?: number;
+	/** What each line medal adds on a job that rides its line, as a share. */
+	medalPay?: number;
 }
 
 export const CAREER: CareerRank[] = [
@@ -29,8 +29,8 @@ export const CAREER: CareerRank[] = [
 	{ name: 'General superintendent', min: 30_000, perk: 'Rush jobs pay 20% more', rush: 0.2 },
 	{ name: 'Traffic manager', min: 60_000, perk: 'Branch rent 20% lower', rent: 0.2 },
 	{ name: 'Vice president', min: 120_000, perk: 'The depot holds one more shipment', depot: 1 },
-	{ name: 'President', min: 250_000, perk: 'Line medals pay up to 25% more', medalCap: 0.25 },
-	{ name: 'Chairman', min: 500_000, perk: 'Line medals pay up to 30% more, and rush jobs 30% more', medalCap: 0.3, rush: 0.3 }
+	{ name: 'President', min: 250_000, perk: 'Jobs on a medal line pay 6% more', medalPay: 0.06 },
+	{ name: 'Chairman', min: 500_000, perk: 'Jobs on a medal line pay 7% more, and rush jobs 30% more', medalPay: 0.07, rush: 0.3 }
 ];
 
 /** Lifetime profit: every delivery's pay less its tariff, from the folded totals and the kept ledger. */
@@ -55,6 +55,6 @@ export function perks(s: GameState) {
 		depot: held.reduce((a, r) => a + (r.depot ?? 0), 0),
 		rush: Math.max(0, ...held.map((r) => r.rush ?? 0)),
 		rent: Math.max(0, ...held.map((r) => r.rent ?? 0)),
-		medalCap: Math.max(MEDAL_PAY_CAP, ...held.map((r) => r.medalCap ?? 0))
+		medalPay: Math.max(MEDAL_PAY, ...held.map((r) => r.medalPay ?? 0))
 	};
 }

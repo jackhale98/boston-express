@@ -1,6 +1,6 @@
 // The company over time: rent, medals, history, objectives and the weekly ledger.
 import type { Network } from '../../network.svelte';
-import { MEDAL_PAY, MILESTONES, type MilestoneStats, medalLines, medalReward } from '../company.ts';
+import { MILESTONES, type MilestoneStats, medalLines, medalReward } from '../company.ts';
 import { type CityPack, DEFAULT_CITY, type Progress, chartersTo, homeOf, objectiveOpen, tierIn, weekOf } from '../meta.ts';
 import { charterReached, onProbation } from './standing.ts';
 import { PROBATION_DAYS } from './tuning.ts';
@@ -199,7 +199,7 @@ export function awardMedals(s: GameState, ctx: Ctx) {
 		const reward = medalReward(l.stations.length);
 		s.medals.push({ routeId: l.id, t: ctx.now });
 		s.cash += reward;
-		log(s, ctx, 'medal', `Line medal: every station on the ${l.name} served. Bonus $${reward}, and jobs on the line pay ${Math.round(MEDAL_PAY * 100)}% more.`);
+		log(s, ctx, 'medal', `Line medal: every station on the ${l.name} served. Bonus $${reward}, and jobs on the line pay ${Math.round(perks(s).medalPay * 100)}% more.`);
 	}
 }
 

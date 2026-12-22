@@ -1,5 +1,5 @@
 // What a delivery pays.
-import { BRANCH_PAY, type Branch, MEDAL_PAY, MEDAL_PAY_CAP, branchUpkeep } from '../company.ts';
+import { BRANCH_PAY, type Branch, MEDAL_PAY_LINES, branchUpkeep } from '../company.ts';
 import { perks } from './career.ts';
 import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { type Leg, plan, WALK } from '../routing.ts';
@@ -112,7 +112,8 @@ export function quotedPay(s: GameState, ctx: Ctx, c: Contract, o: { legs?: Leg[]
 /** Line medals pay a little extra on every job that rides those lines. */
 export function medalBonus(s: GameState, routes: string[]): number {
 	const won = new Set((s.medals ?? []).map((m) => m.routeId));
-	return Math.min(won.size ? perks(s).medalCap : MEDAL_PAY_CAP, routes.filter((r) => won.has(r)).length * MEDAL_PAY);
+	const ridden = won.size ? routes.filter((r) => won.has(r)).length : 0;
+	return ridden ? Math.min(MEDAL_PAY_LINES, ridden) * perks(s).medalPay : 0;
 }
 
 /** The city a branch stands in. */
