@@ -137,6 +137,9 @@ for (const city of Object.keys(CITIES)) {
 	if (/real train/i.test(text)) ok(`the front page shows a live train (${(await page.locator('#b-count').textContent())?.trim()})`);
 	else if (hour >= 6 && hour < 23) fail(`the front page shows no live train at ${hour}:00 in Boston: "${text}"`);
 	else note(`the front page: "${text}" (night in Boston)`);
+	const rooms = await page.locator('.home svg').count();
+	if (rooms > 10) ok('the front page has its pictures');
+	else fail('the front page was built without its pictures (scripts/welcome/art.mjs)');
 	await shot('welcome');
 }
 

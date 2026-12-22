@@ -7,7 +7,7 @@
 <meta name="description" content="A slow freight game played on a city’s live trains. Take a job, pick the train, beat the clock. Broken elevators and shuttle buses are your problem too." />
 <meta property="og:title" content="Stand Clear" />
 <meta property="og:description" content="The trains are real. The freight is yours. A freight game played on a city’s live trains." />
-<meta property="og:image" content="https://standclear.org/welcome/map.jpg?v=3" />
+<meta property="og:image" content="https://standclear.org/welcome/share.jpg" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="theme-color" content="#2f3b3f" />
 <link rel="icon" href="../icon.svg" type="image/svg+xml" />
@@ -41,224 +41,142 @@
 	html { -webkit-text-size-adjust: 100%; }
 	body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.55 var(--body); font-variant-numeric: tabular-nums; }
 	a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-	a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
-	h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 0.95; margin: 0; }
+	a:focus-visible, summary:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+	h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1; margin: 0; }
 	p { margin: 0; }
-	.wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
+	.wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px; }
 
-	.top { background: var(--slate); color: var(--lamp); position: relative; z-index: 2; }
+	.top { background: var(--slate); color: var(--lamp); position: relative; z-index: 3; }
 	.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
 	.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 800 1.4rem/1 var(--display); }
 	.brand svg { width: 42px; height: 42px; flex: none; }
-	.door { font: 700 1.02rem/1 var(--display); color: var(--slate); background: var(--lamp); border-radius: 3px; padding: 11px 15px; text-decoration: none; white-space: nowrap; }
-
-	.btn {
-		display: inline-block;
-		font: 800 1.4rem/1 var(--display);
-		background: var(--ink);
-		color: var(--paper);
-		padding: 18px 28px 17px;
-		border-radius: 3px;
-		text-decoration: none;
-		box-shadow: 4px 4px 0 var(--brass);
-	}
+	.door { font: 700 1.02rem/1 var(--display); color: var(--slate); background: var(--lamp); border-radius: 3px; padding: 14px 15px 13px; text-decoration: none; white-space: nowrap; }
+	.btn { display: inline-block; font: 800 1.4rem/1 var(--display); background: var(--ink); color: var(--paper); padding: 18px 28px 17px; border-radius: 3px; text-decoration: none; box-shadow: 4px 4px 0 var(--brass); }
 	.btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--brass); }
 
-	/* Hero: the claim, then the 1903 survey with today's lines, a live way-bill pinned to it. */
-	.hero { padding: 46px 0 0; }
-	.hero h1 { text-wrap: balance; font-size: clamp(3.4rem, 9vw, 7rem); font-weight: 900; line-height: 0.96; letter-spacing: 0; max-width: 9em; }
+	/* The opening: the claim, the way-bill of a train running now, and that train at the stop below. The pictures are
+	   the game's own, drawn in when the site is built (scripts/welcome/art.mjs). --u is one of their units. */
+	.hero { position: relative; overflow: hidden; --u: 2.9px; background: linear-gradient(#d4e0e2, #eef0e6 75%); padding-bottom: calc(var(--u) * 56 + 26px); }
+	.claim { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 26px 44px; align-items: start; padding-top: 44px; }
+	.hero h1 { font-size: clamp(3rem, 5.2vw, 4.6rem); font-weight: 900; line-height: 0.98; white-space: nowrap; }
 	.hero h1 span { display: block; }
-	.hero .sub { font-size: 1.2rem; margin: 22px 0 28px; max-width: 27em; }
-	.plate { position: relative; margin-top: 44px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); background: var(--paper-2); }
-	.plate img { display: block; width: 100%; height: clamp(300px, 52vw, 560px); object-fit: cover; object-position: 50% 45%; }
-	.plate .credit { position: absolute; left: 12px; bottom: 8px; font: italic 0.78rem/1 var(--body); color: var(--ink-2); background: color-mix(in srgb, var(--paper) 80%, transparent); padding: 4px 6px; }
-	.plate .wrap { position: absolute; inset: 0; pointer-events: none; }
-	.plate .bill { pointer-events: auto; }
+	.hero .btn { position: relative; z-index: 2; justify-self: start; }
+	.haze { position: absolute; inset: auto 0 10px; height: calc(var(--u) * 78); opacity: 0.6; }
+	.road { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--u) * 56 + 8px); border-bottom: 10px solid transparent; border-image: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px) 10; box-shadow: inset 0 -2px 0 #263238; z-index: 1; --stop: calc(max(50vw - 590px, 0px) + 22px + 46 * var(--u)); }
+	.road svg { display: block; width: 100%; height: 100%; overflow: visible; }
+	.wire { position: absolute; left: 0; right: 0; bottom: calc(var(--u) * 47.4 - 1px); border-top: 1px solid #263238; }
+	.who { position: absolute; bottom: 0; left: calc(var(--u) * -26); width: calc(var(--u) * 52); height: calc(var(--u) * 48); }
+	.car { position: absolute; bottom: -1px; left: calc(var(--stop) - 44 * var(--u)); width: calc(var(--u) * 88); height: calc(var(--u) * 48); color: #ed8b00; }
+	.stop { position: absolute; left: calc(var(--stop) + 52 * var(--u)); bottom: 0; display: flex; flex-direction: column; align-items: center; }
+	.stop .post { width: 3px; height: calc(var(--u) * 28); background: #33403f; }
+	.stop .plate { border: 2px solid #263238; background: #f7f3e6; padding: 3px 10px 4px; font: 700 1.1rem/1.25 var(--display); text-align: center; white-space: nowrap; }
+	.stop .plate * { display: block; overflow: hidden; text-overflow: ellipsis; }
+	.stop .plate span { font-size: 0.95rem; }
 
-	.bill {
-		position: absolute;
-		right: 22px;
-		bottom: 40px;
-		width: 340px;
-		background: var(--paper);
-		border: 2px solid var(--ink);
-		padding: 14px 16px 12px;
-		transform: rotate(1.6deg);
-		box-shadow: 6px 6px 0 color-mix(in srgb, var(--ink) 22%, transparent);
-	}
+	/* The way-bill, first of all: the train standing outside, and what it carries. */
+	.bill { position: relative; z-index: 2; grid-column: 2; grid-row: 1 / 3; margin: 4px 0 0; background: var(--paper); border: 2px solid var(--ink); padding: 13px 18px 11px; transform: rotate(0.8deg); box-shadow: 6px 6px 0 color-mix(in srgb, var(--ink) 22%, transparent); }
 	.bill::before { content: ''; position: absolute; inset: 4px; border: 1px solid var(--ink); pointer-events: none; }
-	.bill header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px double var(--ink); padding-bottom: 6px; margin-bottom: 4px; }
-	.bill h2 { font-size: 1.7rem; }
-	.bill .no { font: 700 1rem/1 var(--display); color: var(--oxblood); }
+	.bill header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px double var(--ink); padding-bottom: 4px; }
+	.bill h2 { font-size: 1.3rem; }
+	.bill .no { font: 700 1.05rem/1 var(--display); color: var(--oxblood); }
+	.bill .run { font: 800 1.65rem/1.15 var(--display); padding: 7px 0 5px; }
 	.bill dl { margin: 0; }
-	.bill .f { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px dotted var(--ink-2); font-size: 0.95rem; }
-	.bill dt { font: 700 0.9rem/1.2 var(--display); color: var(--ink-2); flex: none; width: 5.6em; }
+	.bill .f { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; border-top: 1px dotted var(--ink-2); font-size: 0.98rem; }
+	.bill dt { font: 700 0.95rem/1.2 var(--display); color: var(--ink-2); flex: none; width: 5em; }
 	.bill dd { margin: 0; line-height: 1.3; min-width: 0; }
-	.bill .foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font: italic 0.8rem/1.3 var(--body); color: var(--ink-2); }
-	.chip { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; box-sizing: border-box; font: 800 0.75rem/1 var(--display); color: #fff; padding: 0 7px; border-radius: 11px; margin-right: 6px; vertical-align: middle; }
-	.lamp { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--lamp); border: 2px solid var(--slate); margin-right: 6px; }
+	.bill .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; padding-top: 4px; border-top: 1px dotted var(--ink-2); font: italic 0.85rem/1.4 var(--body); color: var(--ink-2); }
+	.chip { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; box-sizing: border-box; font: 800 0.85rem/1 var(--display); color: #fff; padding: 0 7px; border-radius: 13px; margin-right: 7px; vertical-align: middle; }
+	.bill .chip { position: relative; top: -2px; }
+	.lamp { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--lamp); border: 2px solid var(--slate); margin-right: 6px; }
 	.lamp.tick { animation: tick 1.2s ease-out; }
 	@keyframes tick { 0% { background: var(--brass); } 100% { background: var(--lamp); } }
 
-	/* How a job plays: three beats, each with a piece of the real interface. */
-	.beats { padding: 84px 0 70px; }
-	.beats ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px; counter-reset: beat; }
-	.beats li { counter-increment: beat; }
-	.beats h2 { font-size: 2.6rem; margin-bottom: 8px; }
-	.beats h2::before { content: counter(beat); display: inline-block; font: 900 1.1rem/1 var(--display); color: var(--paper); background: var(--oxblood); width: 1.7em; height: 1.7em; line-height: 1.75em; text-align: center; border-radius: 50%; margin-right: 10px; vertical-align: 0.55em; }
-	.beats p { margin-bottom: 18px; max-width: 22em; }
+	/* How it plays: a job on the map, in three steps. */
+	.play { background: var(--paper-2); border-top: 2px solid var(--ink); padding-bottom: 60px; }
+	.map { position: relative; border-bottom: 2px solid var(--ink); }
+	.map img { display: block; width: 100%; height: 340px; object-fit: cover; object-position: 50% 42%; }
+	.map .credit { position: absolute; left: 12px; top: 10px; font: italic 0.78rem/1 var(--body); color: var(--ink-2); background: color-mix(in srgb, var(--paper) 85%, transparent); padding: 4px 6px; }
+	.steps { list-style: none; padding: 0; margin: -56px auto 0; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; counter-reset: beat; }
+	.steps li { counter-increment: beat; background: var(--paper); border: 2px solid var(--ink); padding: 16px 16px 18px; }
+	.steps h2 { font-size: 2rem; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 3px double var(--ink); }
+	.steps h2::before { content: counter(beat); display: inline-block; font: 900 1.1rem/1.75em var(--display); color: var(--paper); background: var(--oxblood); width: 1.75em; height: 1.75em; text-align: center; border-radius: 50%; margin-right: 10px; vertical-align: 0.2em; }
+	.row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+	.steps h3 { font-size: 1.5rem; }
+	.pay { font: 800 1.7rem/1 var(--display); color: var(--signal); }
+	.muted { color: var(--ink-2); }
+	.steps p { font-size: 0.95rem; margin-top: 6px; }
+	.opt { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 8px; font: 700 1.1rem/1.2 var(--display); }
+	.opt + .opt { border-top: 1px solid var(--rule); }
+	.opt.pick { background: color-mix(in srgb, var(--lamp) 55%, transparent); }
+	.late { display: flex; align-items: center; gap: 8px; font-weight: 600; color: color-mix(in srgb, var(--caution) 70%, var(--ink)); }
+	.late::before { content: ''; width: 11px; height: 11px; background: var(--caution); flex: none; }
+	.strip { position: relative; height: 22px; margin: 18px 8px 0; }
+	.rail { position: absolute; left: 0; right: 0; top: 10px; height: 3px; background: var(--ink-2); }
+	.strip .stop { display: block; bottom: auto; position: absolute; top: 7px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-2); }
+	.strip .stop.end { border-color: var(--ink); width: 11px; height: 11px; margin-left: -5.5px; top: 6px; }
+	.crate { position: absolute; top: 2px; width: 16px; height: 16px; margin-left: -8px; background: var(--brass); border: 2px solid var(--slate); }
+	.ends { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--ink-2); }
 
-	.ui { background: var(--paper); border: 2px solid var(--ink); border-radius: 3px; padding: 14px; font-size: 0.95rem; }
-	.ui .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-	.ui h3 { font-size: 1.4rem; }
-	.ui .pay { font: 800 1.5rem/1 var(--display); }
-	.ui .muted { color: var(--ink-2); }
-	.ui .opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--rule); }
-	.ui .opt:first-of-type { border-top: 0; padding-top: 2px; }
-	.ui .opt b { font: 700 1.05rem/1.2 var(--display); }
-	.ui .opt .n { font: 700 1.05rem/1.2 var(--display); text-align: right; }
-	.ui .opt small { grid-column: 1 / -1; color: var(--ink-2); font-size: 0.82rem; }
-	.ui .opt.pick { background: color-mix(in srgb, var(--lamp) 45%, transparent); margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+	.big { font-size: clamp(2.3rem, 5vw, 3.6rem); font-weight: 900; text-wrap: balance; }
+	.grow { border-top: 2px solid var(--ink); background: var(--slate); }
+	.grow .big { color: var(--lamp); padding-top: 34px; padding-bottom: 30px; }
+	/* Headquarters cut open, beside the cities. --fl is a floor of the building. */
+	.grown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.office { --fl: 92px; --cellar: calc(var(--fl) + 10px); position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding: 26px 22px 0; background: linear-gradient(#d4e0e2, #eef0e6 75%); }
+	.home { position: relative; width: 100%; max-width: 520px; margin: 0 auto; }
+	.earth { position: absolute; inset: auto 0 0; height: var(--cellar); background: repeating-linear-gradient(45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px), repeating-linear-gradient(-45deg, transparent 0 5px, rgb(38 50 56 / 0.28) 5px 6px), #cdbd9f; }
+	.earth::before { content: ''; position: absolute; inset: -10px 0 auto; height: 10px; border-top: 2px solid #263238; background: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px); }
 
-	/* The shipment card exactly as the office draws it. */
-	.card { border: 2px solid var(--ink); border-left-width: 6px; border-left-color: var(--caution); padding: 10px 12px 12px; background: var(--paper); font-size: 0.95rem; }
-	.card header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-	.card h3 { font-size: 1.4rem; margin: 0 0 4px; }
-	.card .muted { color: var(--ink-2); }
-	.card .small { font-size: 0.82rem; }
-	.card .trip { margin-bottom: 6px; }
-	.card .track { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 8px; color: color-mix(in srgb, var(--caution) 70%, var(--ink)); }
-	.card .track b { font-weight: 600; }
-	.card .track .small { color: var(--ink-2); }
-	.card .flag { width: 10px; height: 10px; border-radius: 1px; background: var(--caution); flex: none; align-self: center; }
-	.card .margin { margin: 2px 0 10px; }
-	.card .margin figcaption { margin-bottom: 4px; }
-	.card .margin .plot { position: relative; }
-	.card .margin svg { display: block; width: 100%; height: 44px; overflow: visible; }
-	.card .margin .ahead { fill: color-mix(in srgb, var(--signal) 20%, transparent); }
-	.card .margin .behind { fill: color-mix(in srgb, var(--oxblood) 22%, transparent); }
-	.card .margin .deadline { stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 1; stroke-dasharray: 3 3; }
-	.card .margin .trace { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
-	.card .margin .dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--caution); }
-	.card .margin .now { margin-top: 4px; text-align: right; color: var(--ink-2); }
-	.card .strip { position: relative; height: 22px; margin: 4px 8px 0; }
-	.card .rail { position: absolute; left: 0; right: 0; top: 10px; height: 3px; background: var(--ink-2); }
-	.card .stop { position: absolute; top: 7px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-2); box-sizing: border-box; }
-	.card .stop.end { border-color: var(--ink); width: 11px; height: 11px; margin-left: -5.5px; top: 6px; }
-	.card .crate { position: absolute; top: 2px; width: 14px; height: 14px; margin-left: -7px; background: var(--brass); border: 2px solid var(--slate); box-sizing: border-box; }
-	.card .ends { display: flex; justify-content: space-between; margin: 2px 0 6px; }
-	.card .lot { font-size: 0.9rem; }
-	.card u { text-decoration-color: var(--brass); text-underline-offset: 3px; white-space: nowrap; }
+	/* The ticket book: stamps, and the back of one. */
+	.book { border-top: 2px solid var(--ink); padding: 52px 0; }
+	.book .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 270px); gap: 40px; align-items: center; }
+	.book p { margin-top: 10px; }
+	.stamps { display: flex; gap: 10px; }
+	.stamps svg { width: 128px; height: 128px; }
+	.back { background: var(--paper); border: 2px solid var(--ink); padding: 14px 16px; transform: rotate(2deg); box-shadow: 5px 5px 0 color-mix(in srgb, var(--ink) 20%, transparent); }
+	.back h3 { font-size: 1.5rem; }
+	.back .opened { font: 700 1rem/1.2 var(--display); color: color-mix(in srgb, var(--brass) 60%, var(--ink)); margin: 4px 0 6px; }
+	.back p { font-size: 0.92rem; line-height: 1.45; }
 
-	/* Two cities: a terminus board for each, the way each city marks its lines. */
-	.cities { padding: 72px 0 76px; border-top: 2px solid var(--ink); }
-	.cities h2 { font-size: clamp(2.6rem, 5vw, 3.6rem); margin-bottom: 12px; }
-	.cities .lead { max-width: 34em; margin-bottom: 32px; }
-	.boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
-	.terminus { background: var(--slate); color: var(--paper); border: 2px solid var(--ink); padding: 20px 22px 18px; }
-	.terminus h3 { font-size: clamp(2.2rem, 4vw, 3rem); color: var(--lamp); margin-bottom: 14px; }
-	.terminus .marks { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 16px; min-height: 26px; }
-	.mark { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 7px; box-sizing: border-box; border-radius: 13px; font: 800 0.85rem/1 var(--display); }
-	.cities .now { font: 700 1.25rem/1.3 var(--display); margin: -14px 0 24px; }
-	.terminus dl { margin: 0; }
-	.terminus .f { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid rgba(240, 220, 156, 0.2); font-size: 0.95rem; }
-	.terminus dt { font: 700 0.95rem/1.3 var(--display); color: var(--lamp); }
-	.terminus dd { margin: 0; color: #d9dcc9; }
+	footer { background: var(--slate); color: #d9dcc9; padding: 44px 0 40px; border-top: 2px solid var(--ink); }
+	.last { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 30px; }
+	.last .btn { background: var(--lamp); color: var(--slate); }
+	.last details { flex: 1 1 20em; max-width: 34em; font-size: 0.95rem; }
+	.last summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+	.last details p { margin-top: 4px; }
+	.small { margin-top: 30px; max-width: 64em; font-size: 0.82rem; }
 
-	/* Growth: tiers along a line. */
-	.grow { background: var(--slate); color: var(--paper); padding: 70px 0; }
-	.grow .wrap { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 48px; align-items: start; }
-	.grow h2 { font-size: clamp(2.6rem, 5vw, 3.6rem); color: var(--lamp); margin-bottom: 14px; }
-	.grow p.lead { max-width: 24em; color: #d9dcc9; }
-	.line { list-style: none; margin: 0; padding: 0; position: relative; }
-	.line::before { content: ''; position: absolute; left: 8px; top: 8px; bottom: 8px; width: 5px; background: var(--brass); }
-	.line li { position: relative; padding: 0 0 14px 38px; }
-	.line li::before { content: ''; position: absolute; left: 2px; top: 5px; width: 13px; height: 13px; border-radius: 50%; background: var(--slate); border: 3px solid var(--lamp); }
-	.line b { font: 800 1.35rem/1.1 var(--display); color: var(--lamp); margin-right: 8px; }
-	.line span { color: #c9ccb8; font-size: 0.95rem; }
-
-
-	/* The ticket book. */
-	.book { padding: 76px 0; border-top: 2px solid var(--ink); }
-	.book .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 0.8fr); gap: 36px; align-items: center; }
-	.book h2 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); margin-bottom: 16px; }
-	.bookcopy p + p { margin-top: 12px; }
-	.bookcopy h2 { margin-bottom: 16px; }
-	.page { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--paper-2); border: 2px solid var(--ink); padding: 16px; }
-	.page svg { width: 100%; height: auto; aspect-ratio: 1; }
-	.page .ghost { color: var(--ink-2); opacity: 0.4; }
-	.back { background: var(--paper); border: 2px solid var(--ink); padding: 18px; transform: rotate(2deg); box-shadow: 5px 5px 0 color-mix(in srgb, var(--ink) 20%, transparent); }
-	.back h3 { font-size: 1.6rem; }
-	.back .opened { font: 700 1rem/1.2 var(--display); color: color-mix(in srgb, var(--brass) 60%, var(--ink)); margin: 4px 0 10px; }
-	.back p { font-size: 0.95rem; }
-	.back .muted { color: var(--ink-2); font-style: italic; margin-top: 10px; }
-	.deps { width: 100%; padding: 14px 18px; display: grid; gap: 8px; }
-	.deps span { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--ink-2); padding-bottom: 4px; }
-	.deps b { font: 700 1.1rem/1 var(--display); }
-	.deps i { font: 800 1.1rem/1 var(--display); font-style: normal; color: var(--oxblood); }
-
-	/* The bonus kit. */
-	.kit { padding: 72px 0 76px; border-top: 2px solid var(--ink); }
-	.kit h2 { font-size: clamp(2.4rem, 4.6vw, 3.4rem); margin-bottom: 32px; }
-	.kit .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-	.kit figure { margin: 0; }
-	.kit .pic { height: 210px; border: 2px solid var(--ink); background: var(--paper-2); overflow: hidden; }
-	.kit .pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 40%; }
-	.kit figcaption { padding-top: 14px; }
-	.kit h3 { font-size: 1.7rem; margin-bottom: 4px; }
-	.kit .strip-pic { display: flex; align-items: center; justify-content: center; }
-	.kit .redline { width: 100%; height: 100%; max-width: 340px; padding: 6px 0; }
-	.kit .redline .st { font: 400 15px var(--body); fill: var(--ink); }
-	.kit .redline .no { font: 400 12px var(--body); fill: var(--ink-2); }
-	.kit .where { font: 700 1.05rem/1 var(--display); color: var(--lamp); margin-bottom: 10px; }
-	.kit .depart { background: var(--slate); padding: 14px 16px; }
-	.depart ol, .chart ol { list-style: none; margin: 0; padding: 0; }
-	.depart li { display: flex; align-items: center; gap: 4px; padding: 7px 0; border-top: 1px solid rgba(240, 220, 156, 0.2); color: var(--paper); }
-	.depart li:first-child { border-top: 0; }
-	.depart b { font: 600 1rem/1 var(--body); flex: 1; }
-	.depart i { font: 800 1.15rem/1 var(--display); font-style: normal; color: var(--lamp); }
-	.chart { padding: 14px 16px; }
-	.chart .where { color: var(--ink); }
-	.chart li { display: grid; grid-template-columns: 9.4em minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.9rem; }
-	.chart li b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-	.chart li span { display: flex; align-items: center; gap: 6px; }
-	.chart li span::before { content: ''; display: block; height: 16px; width: calc(var(--w) * 0.72); background: var(--brass); border-radius: 0 3px 3px 0; }
-	.chart li i { font: 800 1rem/1 var(--display); font-style: normal; color: var(--ink); }
-	.tally { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 0.95rem; }
-	.tally b { font: 900 1.6rem/1 var(--display); }
-	.meter { flex: 1; max-width: 160px; height: 8px; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; }
-	.meter i { display: block; height: 100%; background: var(--oxblood); min-width: 4px; }
-
-	.last { border-top: 2px solid var(--ink); padding: 64px 0 56px; text-align: center; }
-	.last h2 { font-size: clamp(2.4rem, 6vw, 4.2rem); margin: 0 auto 26px; max-width: 12em; }
-	.last details { margin: 26px auto 0; max-width: 30em; text-align: left; font-size: 0.95rem; }
-	.last summary { cursor: pointer; text-align: center; font-weight: 600; }
-	.last details p { margin-top: 10px; }
-
-	footer { padding: 24px 0 52px; font-size: 0.82rem; color: var(--ink-2); }
-	footer p { max-width: 60em; }
-
-	@media (max-width: 900px) {
-		.beats ol { grid-template-columns: 1fr; gap: 46px; }
-		.kit .cols { grid-template-columns: 1fr; gap: 40px; }
-		.grow .wrap, .book .wrap { grid-template-columns: 1fr; gap: 30px; }
-		.boards { grid-template-columns: 1fr; gap: 22px; }
-		.terminus .f { grid-template-columns: 5.6em minmax(0, 1fr); }
-		.back { max-width: 22em; }
-		.plate .wrap { position: static; padding: 0; }
-		.bill { position: relative; right: auto; bottom: auto; width: auto; margin: -64px 18px 0; transform: rotate(-1deg); }
-		.plate { margin-bottom: 0; }
-		.plate img { height: 300px; object-position: 22% 45%; }
-		.plate .credit { top: 8px; bottom: auto; }
-		.beats { padding-top: 58px; }
+	@media (max-width: 1000px) {
+		/* The train pulls in over its way-bill. */
+		.hero { --u: min(2.1px, 0.5vw); padding-bottom: 26px; }
+		.claim { display: block; padding-top: 24px; }
+		.hero h1 { font-size: clamp(2rem, 11vw, 4.6rem); white-space: normal; }
+		.haze { display: none; }
+		.road { position: relative; margin: 12px -22px 0; --stop: calc(46 * var(--u) + 14px); }
+		.who { display: none; }
+		.stop { left: auto; right: 22px; }
+		.stop .post { height: calc(var(--u) * 26); }
+		.stop .plate { max-width: 180px; font-size: 1rem; }
+		.stop .plate span { font-size: 0.9rem; }
+		.bill { margin: 0 0 20px; transform: none; max-width: 600px; }
+		.grown { grid-template-columns: minmax(0, 1fr); }
+		.office { --fl: 60px; }
+		.map img { height: 230px; object-position: 22% 45%; }
+		.map { border-bottom: 0; }
+		.steps { grid-template-columns: minmax(0, 1fr); margin-top: -28px; gap: 16px; }
+		.play { padding-bottom: 36px; }
+		.book { padding: 40px 0; }
+		.book .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+		.stamps { justify-content: space-between; }
+		.stamps svg { width: 31%; height: auto; aspect-ratio: 1; }
 	}
 	@media (max-width: 420px) {
 		.brand span { font-size: 1.2rem; }
-		.door { padding: 10px 11px; font-size: 0.95rem; }
-		.hero h1 { font-size: 3.5rem; }
+		.door { padding: 14px 11px 13px; font-size: 0.95rem; }
 	}
 	@media (prefers-reduced-motion: reduce) { .lamp.tick { animation: none; } .btn:active { transform: none; } }
 </style>
+<!-- art:styles -->
 </head>
 <body>
 <header class="top">
@@ -281,177 +199,100 @@
 </header>
 
 <main>
-	<section class="hero">
-		<div class="wrap">
+	<!-- art:defs -->
+	<section class="hero hqa">
+		<div class="haze" aria-hidden="true"><!-- art:skyline --></div>
+		<div class="wrap claim">
 			<h1><span>The trains are real.</span> <span>The freight is yours.</span></h1>
-			<p class="sub">Every crate rides a train that’s actually running. Broken elevators and shuttle buses are your problem too.</p>
-			<a class="btn" href="../">Take your first job</a>
-		</div>
-		<div class="plate">
-			<img src="map.jpg?v=3" srcset="map-small.jpg?v=3 763w, map.jpg?v=3 1526w, map-wide.jpg?v=3 3052w" sizes="100vw" alt="Today’s subway, Silver Line and ferries drawn over the U.S. Geological Survey map of Boston from 1903, with a job’s route marked on the B branch from Government Center to Babcock Street" />
-			<span class="credit">Today’s lines on the 1903 survey of Boston</span>
-			<div class="wrap">
-				<article class="bill" aria-live="polite" aria-label="A sample job on a train running now">
-					<header><h2>Way-bill</h2><span class="no" id="b-no">No. 1468</span></header>
-					<dl>
-						<div class="f"><dt>Carried by</dt><dd id="b-train"><span class="chip" style="background:#ed8b00">OL</span>Orange Line, car 1468</dd></div>
-						<div class="f"><dt>Bound for</dt><dd id="b-dest">Oak Grove</dd></div>
-						<div class="f"><dt>Right now</dt><dd id="b-now"><span class="lamp"></span>pulling into Haymarket</dd></div>
-						<div class="f"><dt>Goods</dt><dd id="b-goods">4 crates of oysters</dd></div>
-						<div class="f"><dt>For</dt><dd id="b-to">Hollis and Daughters, fishmongers</dd></div>
-					</dl>
-					<div class="foot"><span id="b-note">An example way-bill.</span><span id="b-count"></span></div>
-				</article>
+			<div class="road" aria-hidden="true">
+				<div class="wire"></div>
+				<div class="who" data-pace="9" data-at="0.45"><!-- art:walk:goose --></div>
+				<div class="who" data-pace="-7" data-at="0.8"><!-- art:walk:gent --></div>
+				<div class="who" data-pace="-5" data-at="0.58"><!-- art:walk:pram --></div>
+				<div class="stop"><div class="plate"><b id="s-stop">Haymarket</b><span id="s-car">Orange Line car 1468</span></div><div class="post"></div></div>
+				<div class="car" id="car"><!-- art:car --></div>
 			</div>
+			<article class="bill" aria-label="A sample job on a train running now">
+				<header><h2>Way-bill</h2><span class="no" id="b-no">No. 1468</span></header>
+				<p class="run"><span id="b-train"><span class="chip" style="background:#ed8b00">OL</span>Orange Line</span> to <span id="b-dest">Oak Grove</span></p>
+				<dl>
+					<div class="f"><dt>Right now</dt><dd id="b-now"><span class="lamp"></span>pulling into Haymarket</dd></div>
+					<div class="f"><dt>Carrying</dt><dd><span id="b-goods">4 crates of oysters</span> for <span id="b-to">Hollis and Daughters, fishmongers</span></dd></div>
+				</dl>
+				<div class="foot"><span id="b-note">An example way-bill.</span><span id="b-count"></span></div>
+			</article>
+			<a class="btn" href="../">Take your first job</a>
 		</div>
 	</section>
 
-	<section class="beats">
+	<section class="play" aria-label="How it plays">
+		<div class="map">
+			<img src="map.jpg?v=3" srcset="map-small.jpg?v=3 763w, map.jpg?v=3 1526w, map-wide.jpg?v=3 3052w" sizes="100vw" alt="Today’s subway, Silver Line and ferries drawn over the U.S. Geological Survey map of Boston from 1903, with a job’s route marked on the B branch from Government Center to Babcock Street" />
+			<span class="credit">Today’s lines on the 1903 survey of Boston</span>
+		</div>
 		<div class="wrap">
-			<ol>
+			<ol class="steps">
 				<li>
 					<h2>Take the job</h2>
-					<p>A new board every morning.</p>
-					<div class="ui" aria-hidden="true">
-						<div class="row"><h3>5 hat boxes</h3><span class="pay">$42</span></div>
-						<p class="muted">Government Center to <b>Babcock Street</b>. Full pay within 44 min.</p>
-						<p class="muted" style="margin-top:6px;font-size:.85rem">For Beacon Hill Milliners, hatters.</p>
-					</div>
+					<div class="row"><h3>5 hat boxes</h3><span class="pay">$42</span></div>
+					<p>Government Center to <b>Babcock Street</b></p>
+					<p class="muted">Full pay within 44 min</p>
 				</li>
 				<li>
 					<h2>Pick the train</h2>
-					<p>Fast costs more. Cheap risks delays.</p>
-					<div class="ui" aria-hidden="true">
-						<div class="opt pick"><b><span class="chip" style="background:#00843d">B</span>Straight out on the B</b><span class="n">38 min</span><small>$13, no changes, Green B runs late most</small></div>
-						<div class="opt"><b><span class="chip" style="background:#da291c">RL</span>Red, then a C car</b><span class="n">31 min</span><small>$21, one change at Park Street</small></div>
-						<div class="opt"><b><span class="chip" style="background:#00843d">C</span>A C car, then a B</b><span class="n">34 min</span><small>$15, one change at Kenmore</small></div>
-					</div>
+					<div class="opt pick"><span><span class="chip" style="background:#00843d">B</span>No changes</span><span>38 min</span><span>$13</span></div>
+					<div class="opt"><span><span class="chip" style="background:#00843d">C</span>then a B</span><span>34 min</span><span>$15</span></div>
+					<div class="opt"><span><span class="chip" style="background:#da291c">RL</span>then a C</span><span>31 min</span><span>$21</span></div>
 				</li>
 				<li>
 					<h2>Sweat the clock</h2>
-					<p>Follow your crates stop by stop as the real trains move.</p>
-					<article class="card close" aria-hidden="true">
-						<header><h3>5 hat boxes</h3><span class="muted small">Parcels</span></header>
-						<p class="trip">Government Center to <b>Babcock Street</b>. <span class="muted">For Beacon Hill Milliners.</span></p>
-						<p class="track close"><span class="flag"></span><b>Cutting it close, about 4 min to spare.</b> <span class="small">Arrives in 14 to 19 min. 25 of 44 min used.</span></p>
-						<figure class="margin">
-							<figcaption class="small muted">Time to spare, since it was taken</figcaption>
-							<div class="plot">
-								<svg viewBox="0 0 100 40" preserveAspectRatio="none"><defs><clipPath id="m-up"><rect x="0" y="0" width="100" height="20"/></clipPath><clipPath id="m-down"><rect x="0" y="20" width="100" height="20"/></clipPath></defs><path class="ahead" clip-path="url(#m-up)" d="M0.00 2.61L8.00 2.61L16.00 4.54L24.00 6.47L32.00 10.34L36.00 14.20L40.00 18.07L44.00 21.93L48.00 23.86L52.00 21.93L56.00 18.07L64.00 16.14L72.00 14.20L80.00 14.20L88.00 12.27L100.00 12.27L100.00 20L0.00 20Z"/><path class="behind" clip-path="url(#m-down)" d="M0.00 2.61L8.00 2.61L16.00 4.54L24.00 6.47L32.00 10.34L36.00 14.20L40.00 18.07L44.00 21.93L48.00 23.86L52.00 21.93L56.00 18.07L64.00 16.14L72.00 14.20L80.00 14.20L88.00 12.27L100.00 12.27L100.00 20L0.00 20Z"/><line class="deadline" x1="0" x2="100" y1="20" y2="20" vector-effect="non-scaling-stroke"/><path class="trace" vector-effect="non-scaling-stroke" d="M0.00 2.61L8.00 2.61L16.00 4.54L24.00 6.47L32.00 10.34L36.00 14.20L40.00 18.07L44.00 21.93L48.00 23.86L52.00 21.93L56.00 18.07L64.00 16.14L72.00 14.20L80.00 14.20L88.00 12.27L100.00 12.27"/></svg>
-								<span class="dot" style="left:100%;top:30.7%"></span>
-							</div>
-							<p class="now small">4 min to spare</p>
-						</figure>
-						<div class="strip"><div class="rail"></div><span class="stop end" style="left:0.00%" title="Government Center"></span><span class="stop" style="left:9.09%" title="Park Street"></span><span class="stop" style="left:18.18%" title="Boylston"></span><span class="stop" style="left:27.27%" title="Arlington"></span><span class="stop" style="left:36.36%" title="Copley"></span><span class="stop" style="left:45.45%" title="Hynes Convention Center"></span><span class="stop" style="left:54.55%" title="Kenmore"></span><span class="stop" style="left:63.64%" title="Blandford Street"></span><span class="stop" style="left:72.73%" title="Boston University East"></span><span class="stop" style="left:81.82%" title="Boston University Central"></span><span class="stop" style="left:90.91%" title="Amory Street"></span><span class="stop end" style="left:100.00%" title="Babcock Street"></span><span class="crate" style="left:59.09%"></span></div>
-						<div class="ends small muted"><span>Government Center</span><span>Babcock Street</span></div>
-						<p class="lot">Aboard Green Line B toward Boston College, between Kenmore and Blandford Street. Next stop Blandford Street, 4 stops to go. <u>Show on map</u></p>
-					</article>
+					<p class="late">Cutting it close, about 4 min to spare</p>
+					<div class="strip"><div class="rail"></div><span class="stop end" style="left:0.00%" title="Government Center"></span><span class="stop" style="left:9.09%" title="Park Street"></span><span class="stop" style="left:18.18%" title="Boylston"></span><span class="stop" style="left:27.27%" title="Arlington"></span><span class="stop" style="left:36.36%" title="Copley"></span><span class="stop" style="left:45.45%" title="Hynes Convention Center"></span><span class="stop" style="left:54.55%" title="Kenmore"></span><span class="stop" style="left:63.64%" title="Blandford Street"></span><span class="stop" style="left:72.73%" title="Boston University East"></span><span class="stop" style="left:81.82%" title="Boston University Central"></span><span class="stop" style="left:90.91%" title="Amory Street"></span><span class="stop end" style="left:100.00%" title="Babcock Street"></span><span class="crate" style="left:59.09%"></span></div>
+					<div class="ends"><span>Government Center</span><span>Babcock Street</span></div>
 				</li>
 			</ol>
-		</div>
-	</section>
-
-	<section class="cities">
-		<div class="wrap">
-			<h2>Start at home, then branch out</h2>
-			<p class="lead">Found your express company in your own city and learn its trains. Once your dispatcher runs itself, open an office in the next city and climb its ladder from the bottom. Cash, improvements and rules go with you.</p>
-			<p class="now" id="cities-now"></p>
-			<div class="boards" id="boards"></div>
 		</div>
 	</section>
 
 	<section class="grow">
-		<div class="wrap">
-			<div>
-				<h2>Start with parcels. End up running the network.</h2>
-				<p class="lead">Every tier brings a new kind of freight with its own rules. Hire porters, build a telegraph office, lease your favourite line and move into headquarters downtown. Each city has a ladder of its own; this is Boston’s.</p>
+		<h2 class="big wrap">Start with parcels. End up running the network.</h2>
+		<div class="grown">
+			<div class="office hqa">
+				<div class="earth"></div>
+				<div class="home" role="img" aria-label="An express company’s headquarters cut open: a trophy case and map room under the roof, the dispatcher, mail room and counting house below, porters at billiards, and a front counter and loading dock on the street"><!-- art:house --></div>
 			</div>
-			<ol class="line">
-				<li><b>City cartage</b><span>parcels, papers, theatre programmes</span></li>
-				<li><b>Heavy freight</b><span>needs working elevators</span></li>
-				<li><b>Street routes</b><span>the Silver Line and the big bus routes</span></li>
-				<li><b>Perishables</b><span>oysters won’t wait</span></li>
-				<li><b>Mainline</b><span>Commuter Rail, and headquarters downtown</span></li>
-				<li><b>Harbor</b><span>ferries: slow, cheap, enormous loads</span></li>
-				<li><b>Mail routes</b><span>earn while you’re away</span></li>
-				<li><b>Dispatcher rules</b><span>the office runs itself</span></li>
-				<li><b>Rescue division</b><span>first call when a line breaks</span></li>
-			</ol>
+			<!-- art:growth -->
 		</div>
 	</section>
 
 	<section class="book">
 		<div class="wrap">
-			<div class="bookcopy">
-				<h2>Collect every station</h2>
-				<p>Check in on the platform and your ticket book gets that station’s stamp. Every city has a book of its own. How many can you get?</p>
-				<p>Every station you stamp becomes a local agent for your company: jobs that start or end there pay 10% more.</p>
-				<p class="tally"><b>3</b> of 256 collected <span class="meter"><i style="width:1.2%"></i></span></p>
+			<div>
+				<h2 class="big">Collect every station</h2>
+				<p>Check in on the platform for its stamp. Jobs there pay 10% more.</p>
 			</div>
-			<div class="page" aria-label="A page of the ticket book: three stamps collected, three still hidden">
-				<svg class="real" viewBox="0 0 200 200" role="img" aria-label="South Station stamp" style="color:#7d2121;transform:rotate(-4deg)"><defs><path id="t-sstat" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-sstat" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-sstat" startOffset="50%" text-anchor="middle">SOUTH STATION</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-sstat" startOffset="50%" text-anchor="middle">OCT 3, 2026</textPath></text><g transform="translate(61.9 61.9) scale(1.190)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M22 58 V24 L32 10 L42 24 V58 Z M18 58 H46"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M32 28 V32 L35 34 M28 46 H36 V58 H28 Z"/></g></svg><svg class="real" viewBox="0 0 200 200" role="img" aria-label="Park Street stamp" style="color:#00843d;transform:rotate(3deg)"><defs><path id="t-pktrm" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-pktrm" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-pktrm" startOffset="50%" text-anchor="middle">PARK STREET</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-pktrm" startOffset="50%" text-anchor="middle">NOV 14, 2026</textPath></text><g transform="translate(62.3 62.3) scale(1.178)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M8 30 L16 18 H48 L56 30 Z M12 30 V56 H52 V30 M6 56 H58 M24 56 V40 H40 V56 M18 36 V48 M46 36 V48 M30 18 V12 H34 V18"/></g></svg><svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg><svg class="real" viewBox="0 0 200 200" role="img" aria-label="Alewife stamp" style="color:#da291c;transform:rotate(-2deg)"><defs><path id="t-alfcl" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-alfcl" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-alfcl" startOffset="50%" text-anchor="middle">ALEWIFE</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-alfcl" startOffset="50%" text-anchor="middle">DEC 1, 2026</textPath></text><g transform="translate(61.9 61.9) scale(1.190)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M10 32 C20 18 38 18 48 32 C38 46 20 46 10 32 Z M48 32 L58 22 L58 42 Z"/><circle cx="20" cy="29" r="2.4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M30 24 C33 30 33 34 30 40"/></g></svg><svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg><svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="7 9"/><text x="100" y="114" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="40" fill="currentColor">?</text></svg>
-			</div>
-			<div class="back" aria-label="The back of the South Station stamp">
+			<div class="stamps"><svg class="real" viewBox="0 0 200 200" role="img" aria-label="South Station stamp" style="color:#7d2121;transform:rotate(-4deg)"><defs><path id="t-sstat" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-sstat" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-sstat" startOffset="50%" text-anchor="middle">SOUTH STATION</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-sstat" startOffset="50%" text-anchor="middle">OCT 3, 2026</textPath></text><g transform="translate(61.9 61.9) scale(1.190)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M22 58 V24 L32 10 L42 24 V58 Z M18 58 H46"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M32 28 V32 L35 34 M28 46 H36 V58 H28 Z"/></g></svg>
+<svg class="real" viewBox="0 0 200 200" role="img" aria-label="Park Street stamp" style="color:#00843d;transform:rotate(3deg)"><defs><path id="t-pktrm" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-pktrm" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-pktrm" startOffset="50%" text-anchor="middle">PARK STREET</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-pktrm" startOffset="50%" text-anchor="middle">NOV 14, 2026</textPath></text><g transform="translate(62.3 62.3) scale(1.178)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M8 30 L16 18 H48 L56 30 Z M12 30 V56 H52 V30 M6 56 H58 M24 56 V40 H40 V56 M18 36 V48 M46 36 V48 M30 18 V12 H34 V18"/></g></svg>
+<svg class="real" viewBox="0 0 200 200" role="img" aria-label="Alewife stamp" style="color:#da291c;transform:rotate(-2deg)"><defs><path id="t-alfcl" d="M 34 100 A 66 66 0 0 1 166 100"/><path id="b-alfcl" d="M 40 104 A 60 60 0 0 0 160 104"/></defs><circle cx="100" cy="100" r="92" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="100" cy="100" r="46" fill="none" stroke="currentColor" stroke-width="1.6"/><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="21" letter-spacing="1.3" fill="currentColor"><textPath href="#t-alfcl" startOffset="50%" text-anchor="middle">ALEWIFE</textPath></text><text font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="700" font-size="12" letter-spacing="1.4" fill="currentColor"><textPath href="#b-alfcl" startOffset="50%" text-anchor="middle">DEC 1, 2026</textPath></text><g transform="translate(61.9 61.9) scale(1.190)"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M10 32 C20 18 38 18 48 32 C38 46 20 46 10 32 Z M48 32 L58 22 L58 42 Z"/><circle cx="20" cy="29" r="2.4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M30 24 C33 30 33 34 30 40"/></g></svg></div>
+			<div class="back">
 				<h3>South Station</h3>
 				<p class="opened">Opened January 1, 1899</p>
 				<p>Its clock is the largest hand-wound clock mechanism still working in New England.</p>
-				<p class="muted">Each stamp you collect comes with its station’s story.</p>
 			</div>
-		</div>
-	</section>
-
-	<section class="kit">
-		<div class="wrap">
-			<h2>Plus the whole railway in your pocket</h2>
-			<div class="cols">
-				<figure>
-					<div class="pic strip-pic"><svg class="redline" viewBox="44 22 220 182" role="img" aria-label="A stretch of the Red Line on the board: Harvard to Park Street, three trains each way between the stations"><line x1="96" y1="30" x2="96" y2="196" stroke="#da291c" stroke-width="5" stroke-linecap="round"/><circle cx="96" cy="44" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="49" class="st">Harvard</text><circle cx="96" cy="78" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="83" class="st">Central</text><circle cx="96" cy="112" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="117" class="st">Kendall/MIT</text><circle cx="96" cy="146" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="151" class="st">Charles/MGH</text><circle cx="96" cy="180" r="6" fill="#e3e8d6" stroke="#da291c" stroke-width="3"/><text x="182" y="185" class="st">Park Street</text><circle cx="70" cy="44" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="70" cy="44" r="2.6" fill="#1d2a23"/><path d="M81 41L89 41L85 48Z" fill="#da291c"/><text x="60" y="48" class="no" text-anchor="end">1958</text><circle cx="70" cy="95" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="70" cy="95" r="2.6" fill="#1d2a23"/><path d="M81 92L89 92L85 99Z" fill="#da291c"/><text x="60" y="99" class="no" text-anchor="end">1730</text><circle cx="70" cy="146" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="70" cy="146" r="2.6" fill="#1d2a23"/><path d="M81 143L89 143L85 150Z" fill="#da291c"/><text x="60" y="150" class="no" text-anchor="end">1944</text><circle cx="122" cy="61" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="122" cy="61" r="2.6" fill="#1d2a23"/><path d="M133 64L141 64L137 57Z" fill="#da291c"/><text x="146" y="65" class="no" text-anchor="start">1885</text><circle cx="122" cy="112" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="122" cy="112" r="2.6" fill="#1d2a23"/><path d="M133 115L141 115L137 108Z" fill="#da291c"/><text x="146" y="116" class="no" text-anchor="start">1869</text><circle cx="122" cy="163" r="7" fill="#c9ad6e" stroke="#da291c" stroke-width="2.5"/><circle cx="122" cy="163" r="2.6" fill="#1d2a23"/><path d="M133 166L141 166L137 159Z" fill="#da291c"/><text x="146" y="167" class="no" text-anchor="start">1827</text></svg></div>
-					<figcaption><h3>The board</h3><p>Every train on every line, live: which way it’s headed and where it is.</p></figcaption>
-				</figure>
-				<figure>
-					<div class="pic depart" aria-label="An example departure board for Park Street">
-						<p class="where">Park Street</p>
-						<ol>
-							<li><span class="chip" style="background:#da291c">RL</span><b>Ashmont</b><i>2 min</i></li>
-							<li><span class="chip" style="background:#00843d">B</span><b>Boston College</b><i>3 min</i></li>
-							<li><span class="chip" style="background:#da291c">RL</span><b>Alewife</b><i>5 min</i></li>
-							<li><span class="chip" style="background:#00843d">E</span><b>Heath Street</b><i>7 min</i></li>
-						</ol>
-					</div>
-					<figcaption><h3>Timetables</h3><p>The next trains from any station, in every city.</p></figcaption>
-				</figure>
-				<figure>
-					<div class="pic chart" aria-label="Busiest stations, departures a day">
-						<p class="where">Busiest stations, departures a day</p>
-						<ol id="busy">
-							<li><b>Park Street</b><span style="--w:100%"><i>1,116</i></span></li>
-							<li><b>Government Center</b><span style="--w:97.8%"><i>1,091</i></span></li>
-							<li><b>North Station</b><span style="--w:75.5%"><i>842</i></span></li>
-							<li><b>Downtown Crossing</b><span style="--w:71.9%"><i>802</i></span></li>
-							<li><b>Haymarket</b><span style="--w:67.5%"><i>754</i></span></li>
-						</ol>
-					</div>
-					<figcaption><h3>The almanac</h3><p>The MBTA’s own train records, month by month: on-time trends, slow zones, busiest stations and broken elevators. More cities as their records come in.</p></figcaption>
-				</figure>
-			</div>
-		</div>
-	</section>
-
-	<section class="last">
-		<div class="wrap">
-			<h2>The trains are running. Your first job is waiting.</h2>
-			<a class="btn" href="../">Open the office</a>
-			<details>
-				<summary>Put it on your phone</summary>
-				<p>No app store. On iPhone, open the office in Safari, tap Share, then Add to Home Screen. On Android, open it in Chrome, tap the menu, then Install app. Once it’s on your Home Screen, the office can tell you when cargo is held up or delivered.</p>
-			</details>
 		</div>
 	</section>
 </main>
 
 <footer>
 	<div class="wrap">
-		<p>Unofficial and open source; not affiliated with or endorsed by any transit agency. Train data from the agencies’ open feeds, which may lag, so check official sources before you travel. Base maps: U.S. Geological Survey, 1890s and 1900s. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>. <a href="../#/privacy">Privacy</a>.</p>
+		<div class="last">
+			<a class="btn" href="../">Open the office</a>
+			<details>
+				<summary>Put it on your phone</summary>
+				<p>No app store. On iPhone, open the office in Safari, tap Share, then Add to Home Screen. On Android, open it in Chrome, tap the menu, then Install app. Once it’s on your Home Screen, the office can tell you when cargo is held up or delivered.</p>
+			</details>
+		</div>
+		<p class="small">Unofficial and open source; not affiliated with or endorsed by any transit agency. Train data from the agencies’ open feeds, which may lag, so check official sources before you travel. Base maps: U.S. Geological Survey, 1890s and 1900s. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>. <a href="../#/privacy">Privacy</a>.</p>
 	</div>
 </footer>
 
@@ -465,33 +306,51 @@
 		};
 </script>
 <script>
-	// The cities, from cities.json (written at build time from the city packs and their data).
-	(async () => {
-		const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-		const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '');
-		try {
-			const res = await fetch('cities.json', { cache: 'no-cache' });
-			if (!res.ok) return;
-			const { cities } = await res.json();
-			document.getElementById('cities-now').textContent = `Running now in ${list(cities.map((c) => c.name))}.`;
-			document.getElementById('boards').innerHTML = cities
-				.map((c) => {
-					const marks = c.marks.map((m) => `<span class="mark" style="background:${esc(/^#?f{6}$/i.test(m.text) && /^#[0-9a-f]{6}$/i.test(m.color) ? readable(m.color) : m.color)};color:${esc(m.text)}">${esc(m.short)}</span>`).join('');
-					const hours = c.allNight ? 'Around the clock. No night off and no last call, so neither do you.' : 'The trains stop for a few hours each night. A late job is a gamble on the last train.';
-					const book = `${c.stations.toLocaleString('en-US')} stations${c.byArea ? ', by borough and neighbourhood' : ''}, each with its own stamp.`;
-					return `<article class="terminus" aria-label="${esc(c.name)}"><h3>${esc(c.name)}</h3><div class="marks" aria-hidden="true">${marks}</div><dl>`
-						+ `<div class="f"><dt>Trains</dt><dd>${esc(c.trains)}</dd></div>`
-						+ `<div class="f"><dt>Hours</dt><dd>${hours}</dd></div>`
-						+ `<div class="f"><dt>Ticket book</dt><dd>${esc(book)}</dd></div></dl></article>`;
-				})
-				.join('');
-		} catch {
-			/* the section keeps its words without the boards */
-		}
+	// The small movements of the pictures (motion.css), eight positions a second as in the office (alive.ts), a few
+	// rooms at a time, and only of what is on screen.
+	(() => {
+		const less = matchMedia('(prefers-reduced-motion: reduce)');
+		try { if (localStorage.getItem('bx.still') === 'on') document.documentElement.dataset.still = ''; } catch {}
+		window.calm = () => less.matches || document.documentElement.dataset.still !== undefined;
+		const hero = document.querySelector('.hero');
+		const office = document.querySelector('.home');
+		const rooms = [...office.querySelectorAll('svg')].filter((s) => s.querySelector('[class^="mv-"]'));
+		const walkers = [...hero.querySelectorAll('.who')].map((el) => ({ el, pace: Number(el.dataset.pace), at: Number(el.dataset.at) * innerWidth }));
+		const car = document.getElementById('car');
+		const place = (w) => (w.el.style.transform = `translateX(${w.at.toFixed(1)}px)${w.pace < 0 ? ' scaleX(-1)' : ''}`);
+		walkers.forEach(place);
+		const seen = new Set();
+		const sight = new IntersectionObserver((es) => es.forEach((e) => seen[e.isIntersecting ? 'add' : 'delete'](e.target)));
+		sight.observe(hero);
+		sight.observe(office);
+		const times = new Map();
+		let n = 0;
+		// The pictures are drawn in by the build: a page without them has nothing to move.
+		const beat = (svg, roll) => {
+			if (!svg) return;
+			const t = (times.get(svg) ?? 0) + 125;
+			times.set(svg, t);
+			for (const a of svg.getAnimations({ subtree: true })) if (a.animationName?.startsWith('mv-') && (roll || a.animationName !== 'mv-roll')) a.currentTime = t;
+		};
+		setInterval(() => {
+			if (!seen.size || document.hidden || window.calm()) return;
+			const awake = innerWidth > 1000 ? 3 : 2;
+			const turn = Math.floor(n++ / 48) * awake;
+			if (seen.has(office)) for (let i = 0; i < awake; i++) beat(rooms[(turn + i) % rooms.length], true);
+			if (!seen.has(hero)) return;
+			if (innerWidth > 1000) for (const w of walkers) {
+				w.at += (w.pace * 4) / 8;
+				if (w.at > innerWidth + 90) w.at = -90;
+				if (w.at < -90) w.at = innerWidth + 90;
+				place(w);
+				beat(w.el.firstElementChild, true);
+			}
+			beat(car.firstElementChild, car.dataset.rolling !== undefined);
+		}, 125);
 	})();
 </script>
 <script>
-	// Fill the way-bill from a train that is running right now.
+	// The way-bill and the streetcar outside are one train that is running right now.
 	(() => {
 		try { localStorage.setItem('bx.welcomed', '1'); } catch {}
 		const LIVE = 'https://boston-express.fonur.workers.dev/live';
@@ -517,9 +376,11 @@
 		];
 		const $ = (id) => document.getElementById(id);
 		const fixChips = () => document.querySelectorAll('.chip[style*="#"]').forEach((el) => { const m = el.getAttribute('style').match(/#[0-9a-f]{6}/i); if (m) el.style.background = readable(m[0]); });
+		document.querySelectorAll('.marks span').forEach((el) => { const m = /background:(#[0-9a-f]{6});color:#ffffff/i.exec(el.getAttribute('style')); if (m) el.style.background = readable(m[1]); });
 		fixChips();
 		let names = {};
 		let current = null;
+		let looks = 0;
 		let job = JOBS[Math.floor(Math.random() * JOBS.length)];
 
 		const where = (v) => {
@@ -530,11 +391,37 @@
 		};
 		const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+		/** The streetcar: the last train's leaves, this one's pulls in. */
+		const tram = $('car');
+		let shown = '';
+		function pull(v, r, car) {
+			const dress = () => {
+				tram.style.color = r[2];
+				const sign = tram.querySelector('.sign');
+				sign.textContent = v.headsign || r[1];
+				sign.style.fontSize = `${Math.min(3.7, 90 / sign.textContent.length)}px`;
+				tram.querySelector('.line').textContent = r[0];
+			};
+			const plate = () => { $('s-stop').textContent = names[v.stop]; $('s-car').textContent = `${r[1]} car ${car}`; };
+			if (shown === v.id || !tram.firstElementChild) return plate();
+			shown = v.id;
+			if (window.calm()) return dress(), plate();
+			const away = innerWidth;
+			tram.dataset.rolling = '';
+			tram.animate([{ transform: 'none' }, { transform: `translateX(${-away}px)` }], { duration: 4000, easing: 'cubic-bezier(.5,0,1,1)', fill: 'forwards' }).finished.then((out) => {
+				dress();
+				plate();
+				out.cancel();
+				return tram.animate([{ transform: `translateX(${away}px)` }, { transform: 'none' }], { duration: 5000, easing: 'cubic-bezier(0,0,.4,1)' }).finished;
+			}).then(() => delete tram.dataset.rolling, () => {});
+		}
+
 		function fill(v, all) {
 			const r = ROUTES[v.routeId];
 			const car = String(v.label || v.id).split('-')[0];
+			pull(v, r, car);
 			$('b-no').textContent = `No. ${car}`;
-			$('b-train').innerHTML = `<span class="chip" style="background:${readable(r[2])}">${r[0]}</span>${esc(r[1])}, car ${esc(car)}`;
+			$('b-train').innerHTML = `<span class="chip" style="background:${readable(r[2])}">${r[0]}</span>${esc(r[1])}`;
 			$('b-dest').textContent = v.headsign || 'the end of the line';
 			$('b-now').innerHTML = `<span class="lamp tick"></span>${esc(where(v))}`;
 			$('b-goods').textContent = job[0];
@@ -544,7 +431,6 @@
 			const subway = all.filter((x) => ROUTES[x.routeId]).length;
 			const cr = all.filter((x) => String(x.routeId).startsWith('CR-')).length;
 			$('b-count').textContent = `${subway + cr} trains running right now.`;
-			$('b-date').textContent = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }).toUpperCase();
 		}
 
 		function night() {
@@ -561,9 +447,10 @@
 				const STATUS = ['STOPPED_AT', 'INCOMING_AT', 'IN_TRANSIT_TO'];
 				const all = snap.vehicles || (snap.vs || []).map((p) => ({ id: p.i, label: p.l ?? p.i, routeId: p.r, status: STATUS[p.s] || 'IN_TRANSIT_TO', stop: p.t ?? null, headsign: p.h || '', updatedAt: snap.at - p.u * 1000 }));
 				const fresh = all.filter((v) => ROUTES[v.routeId] && v.stop && Date.now() - v.updatedAt < 5 * 60_000);
-				let v = current && fresh.find((x) => x.id === current);
+				// The same train for three looks, then another.
+				let v = looks++ % 3 && fresh.find((x) => x.id === current && names[x.stop]);
 				if (!v) {
-					const moving = fresh.filter((x) => x.status !== 'STOPPED_AT' && names[x.stop]);
+					const moving = fresh.filter((x) => x.id !== current && x.status !== 'STOPPED_AT' && names[x.stop]);
 					const pool = moving.length ? moving : fresh.filter((x) => names[x.stop]);
 					v = pool[Math.floor(Math.random() * pool.length)];
 				}
@@ -574,18 +461,6 @@
 				/* Leave the printed example in place. */
 			}
 		}
-
-		// The almanac sample: the real busiest stations from last night's data.
-		Promise.all([fetch('../data/history/network.json').then((r) => r.json()), fetch('stations.json').then((r) => r.json())])
-			.then(([net, nm]) => {
-				const top = (net.busiest || []).slice(0, 5);
-				if (!top.length) return;
-				const max = top[0].per_day;
-				document.getElementById('busy').innerHTML = top
-					.map((b) => `<li><b>${esc(nm[b.station] || b.station)}</b><span style="--w:${((b.per_day / max) * 100).toFixed(1)}%"><i>${Math.round(b.per_day).toLocaleString('en-US')}</i></span></li>`)
-					.join('');
-			})
-			.catch(() => {});
 
 		fetch('stations.json')
 			.then((r) => r.json())
