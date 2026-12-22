@@ -1,6 +1,6 @@
 // Draws the front page's pictures into build/welcome/index.html after each build, from the game's own drawings
 // (src/lib/hq/art/), so the page always shows the game as it is. The page (static/welcome/index.html) marks each
-// place with a comment: <!-- art:house -->, art:car, art:growth, art:walk:<who>. Their styles go where art:styles is.
+// place with a comment: <!-- art:house -->, art:car, art:growth, art:skyline, art:walk:<who>. Their styles go where art:styles is.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createServer } from 'vite';
@@ -28,6 +28,7 @@ try {
 	const parts = {
 		house: () => draw('/src/lib/welcome/House.svelte'),
 		growth: () => draw('/src/lib/welcome/Growth.svelte', { cities }),
+		skyline: () => draw('/src/lib/hq/art/Skyline.svelte'),
 		defs: () => draw('/src/lib/hq/art/Defs.svelte'),
 		car: () => draw('/src/lib/hq/art/Streetcar.svelte', { car: { id: '', at: 0, route: 'Orange', color: 'currentColor', line: 'OL', sign: 'Oak Grove', dir: -1, load: 2 }, wired: true })
 	};

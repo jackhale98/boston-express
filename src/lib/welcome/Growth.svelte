@@ -28,7 +28,7 @@
 			</div>
 			<div class="under">
 				<h3>{c.name}</h3>
-				<p class="facts">{c.stations.toLocaleString('en-US')} stations{c.allNight ? ', trains all night' : ''}</p>
+				<p>{c.stations.toLocaleString('en-US')} stations{c.allNight ? ', trains all night' : ''}</p>
 				<div class="marks" aria-hidden="true">
 					{#each c.marks as m (m.short)}<span style="background:{m.color};color:{m.text}">{m.short}</span>{/each}
 				</div>
@@ -40,7 +40,7 @@
 <style>
 	.cities {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+		grid-auto-rows: 1fr;
 	}
 	article {
 		display: flex;
@@ -57,7 +57,7 @@
 		justify-content: center;
 		gap: calc(var(--u) * 5);
 		padding: 26px 12px 0;
-		--u: clamp(1.55px, 0.165vw, 2.6px);
+		--u: clamp(1.55px, 0.13vw, 2px);
 	}
 	.front {
 		width: calc(var(--u) * 60);
@@ -65,7 +65,7 @@
 	}
 	.under {
 		position: relative;
-		padding: 26px 22px 24px;
+		padding: 20px 22px 16px;
 		border-top: 2px solid #263238;
 		background: #cdbd9f;
 		color: #1d2a23;
@@ -87,10 +87,10 @@
 	}
 	h3 {
 		margin: 0;
-		font: 800 2.4rem/1 var(--display);
+		font: 800 2.1rem/1 var(--display);
 	}
-	.facts {
-		margin: 4px 0 12px;
+	p {
+		margin: 0 0 8px;
 	}
 	.marks {
 		display: flex;
