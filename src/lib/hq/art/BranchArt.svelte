@@ -37,7 +37,9 @@
 		mail: 0,
 		waiting: false,
 		tier: 0,
-		pieces: []
+		pieces: [],
+		day: 0,
+		cat: null
 	};
 </script>
 

@@ -27,7 +27,8 @@
 	{#if done}
 		<Wall finish={wall} />
 		<RoomArt {id} {span} {sc} {theme} />
-		{#if dusk}<rect x="-400" y="-400" width="800" height="432" fill="#E8C97A" opacity=".2" />{/if}
+		<!-- Lamplight: it warms and deepens the colours, and leaves the ink black. -->
+		{#if dusk}<rect class="lamplight" x="-400" y="-400" width="800" height="432" fill="#E9B862" opacity=".42" />{/if}
 	{:else}
 		<Unfinished finish={wall} {span} {flip} />
 		<rect x="-400" y="-400" width="800" height="432" fill={dusk ? '#161C24' : '#34465A'} opacity={dusk ? 0.42 : 0.28} />
@@ -41,5 +42,8 @@
 		width: 100%;
 		height: 100%;
 		display: block;
+	}
+	:global(.lamplight) {
+		mix-blend-mode: multiply;
 	}
 </style>

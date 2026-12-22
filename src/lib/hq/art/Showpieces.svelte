@@ -3,7 +3,7 @@
 	// the space for one by moving or leaving out what it replaces. Coordinates are the room's own: x from the
 	// middle, the floor at y 32. They only stand at headquarters, so in bays of two or more, but for the elevator.
 	import { clock, crate, horse, trunk, van, wagon } from './Bits.svelte';
-	import Person from './Person.svelte';
+	import Folk from './Folk.svelte';
 
 	const INK = '#263238';
 	const BRASS = '#D9B66A';
@@ -16,33 +16,34 @@
 	export { marble, crane, vault, billiards, conveyor, wireless, paradePair, birdcage, icePlant, railroad, globe, statue, clocks, tubes, piano };
 </script>
 
-{#snippet marble(H: number, queue: boolean)}
-	<!-- A counter of white marble inlaid with green, the clerk behind a brass grille with his wicket open. -->
-	<Person x={7.6} pose={queue ? 'point' : 'stand'} />
-	{#each [{ c: '#5E3C28', w: 0.95 }, { c: BRASS, w: 0.55 }] as s (s.c)}
-		<path d="M.6 22V11M2.3 22V11M4 14.8V11M5.8 13.6V11M7.6 13V11M9.4 13.6V11M11.2 14.8V11M12.9 22V11M14.6 22V11" stroke={s.c} stroke-width={s.w} />
-	{/each}
-	<g stroke={INK} stroke-width=".3">
-		<path d="M3.6 22v-4a4 4 0 0 1 8 0v4h-1.1v-4a2.9 2.9 0 0 0-5.8 0v4Z" fill={BRASS} />
-		<rect x="-1" y="10" width="17.2" height="1.6" fill={BRASS} />
-		<path d="M2.4 10C3.4 8.4 4.6 9.4 5.6 8.4M12.8 10C11.8 8.4 10.6 9.4 9.6 8.4" fill="none" stroke={BRASS} stroke-width=".9" />
-		<rect x="-1.6" y="9" width="1.6" height="13" fill={BRASS} />
-		<rect x="15.2" y="9" width="1.6" height="13" fill={BRASS} />
-		<circle class="lg" cx="-.8" cy="7.2" r="1.8" />
-		<circle class="lg" cx="16" cy="7.2" r="1.8" />
+{#snippet marble(queue: boolean)}
+	<!-- A counter of white marble inlaid with green, the clerk behind a brass grille, his wicket open. -->
+	<Folk who="clerk" x={13.6} foot={queue ? 36.6 : 34} pose={queue ? 'write' : 'doze'} flip size={1.1} act="mv-breathe" />
+	<g transform="translate(5.4 0)">
+		{#each [{ c: '#5E3C28', w: 0.95 }, { c: BRASS, w: 0.55 }] as s (s.c)}
+			<path d="M.6 22V11M2.3 22V11M4 14.8V11M5.8 13.6V11M7.6 13V11M9.4 13.6V11M11.2 14.8V11M12.9 22V11M14.6 22V11" fill="none" stroke={s.c} stroke-width={s.w} />
+		{/each}
+		<g stroke={INK} stroke-width=".3">
+			<path d="M3.6 22v-4a4 4 0 0 1 8 0v4h-1.1v-4a2.9 2.9 0 0 0-5.8 0v4Z" fill={BRASS} />
+			<rect x="-1" y="10" width="17.2" height="1.6" fill={BRASS} />
+			<rect x="-1.6" y="9" width="1.6" height="13" fill={BRASS} />
+			<rect x="15.2" y="9" width="1.6" height="13" fill={BRASS} />
+			<circle class="lg" cx="-.8" cy="7.2" r="1.8" />
+			<circle class="lg" cx="16" cy="7.2" r="1.8" />
+		</g>
 	</g>
 	<g stroke={INK} stroke-width=".35">
-		<rect x={-H + 0.4} y="21.8" width={2 * H - 0.8} height="2" fill="#F7F3E6" />
-		<rect x={-H + 1.2} y="23.8" width={2 * H - 2.4} height="7" fill="#E6EEEC" />
-		<rect x={-H + 0.8} y="30.6" width={2 * H - 1.6} height="1.4" fill="#33403F" />
-		{#each [-H + 3, -H + 14, -H + 25] as x (x)}
-			<rect {x} y="25" width="8" height="4.6" fill="#2E6A4A" />
-			<rect x={x + 0.7} y="25.7" width="6.6" height="3.2" fill="none" stroke={BRASS} stroke-width=".4" />
+		<rect x="1.4" y="21.8" width="37" height="2" fill="#F7F3E6" />
+		<rect x="2.2" y="23.8" width="35.4" height="7" fill="#E6EEEC" />
+		<rect x="1.8" y="30.6" width="36.2" height="1.4" fill="#33403F" />
+		{#each [4, 15, 26] as x (x)}
+			<rect {x} y="25" width="9" height="4.6" fill="#2E6A4A" />
+			<rect x={x + 0.7} y="25.7" width="7.6" height="3.2" fill="none" stroke={BRASS} stroke-width=".4" />
 			<path d="M{x + 1.6} 28.4l1.6-1.8 1.4.6 1.8-1.2" fill="none" stroke="#9FB7BA" stroke-width=".3" />
 		{/each}
 	</g>
-	<path d="M{-H + 2} 23.2l3-1 2 .7 4-.9M-2 23.3l3-1.1 2.6.8M9 23.2l3.2-1 3 .5" fill="none" stroke="#9FB7BA" stroke-width=".35" />
-	<path d="M12.6 21.8v-.8l.5-1.2 1.3-.7 1.3.7.5 1.2v.8Z" fill={BRASS} stroke={INK} stroke-width=".3" />
+	<path d="M4 23.2l3-1 2 .7 4-.9M15 23.3l3-1.1 2.6.8M26 23.2l3.2-1 3 .5" fill="none" stroke="#9FB7BA" stroke-width=".35" />
+	<path d="M19 21.8v-.8l.5-1.2 1.3-.7 1.3.7.5 1.2v.8Z" fill={BRASS} stroke={INK} stroke-width=".3" />
 {/snippet}
 
 {#snippet crane(H: number, tx: number)}
@@ -117,8 +118,8 @@
 		{/each}
 	</g>
 	<g transform="translate({cx} {32 - 32 * k}) scale({k})">
-		<Person x={-7} cap />
-		<Person x={7.4} cap flip />
+		<Folk who="strain" x={-9.4} pose="reach" act="mv-shift" />
+		<Folk who="strong" x={9.6} pose="hip" flip act="mv-breathe" />
 		<g stroke={INK} stroke-width=".3">
 			<path d="M-10.9 20.2H10.9L12.4 23H-12.4Z" fill="#2E6A4A" />
 		</g>

@@ -15,6 +15,7 @@
 	import Room from './art/Room.svelte';
 	import Roof from './art/Roof.svelte';
 	import Skyline from './art/Skyline.svelte';
+	import { alive } from './art/alive.ts';
 	import { sceneOf } from './art/scene.ts';
 	import { isDusk } from './art/sun.ts';
 
@@ -153,7 +154,7 @@
 			{/if}
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rooms inside take the keys; this only moves between them) -->
-		<div class="a-frame" role="group" aria-label="Rooms" bind:this={el} onkeydown={keys}>
+		<div class="a-frame" role="group" aria-label="Rooms" bind:this={el} onkeydown={keys} {@attach (n) => alive(n, { running: () => current === null, few: 3 })}>
 			<div class="upper">
 				{#each upper as f (f.id)}
 					{#if f.street}<h1 class="a-sign">The Express Office<span class="sign-city">&nbsp;· {where}</span></h1>{/if}

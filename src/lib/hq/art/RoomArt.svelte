@@ -7,9 +7,12 @@
 	import type { Theme } from '#lib/game/hq/frames.ts';
 	import type { RoomId } from '#lib/game/hq/rooms.ts';
 	import { bucket, can, clock, crate, firemark, flowers, frame, handcart, horse, hung, ice, jacks, lamp, locker, pendant, sash, sounder, trolley, trunk, van, wagon } from './Bits.svelte';
+	import CounterArt from './CounterArt.svelte';
 	import Person from './Person.svelte';
+	import PortersArt from './PortersArt.svelte';
 	import { billiards, birdcage, clocks, conveyor, crane, globe, icePlant, marble, paradePair, piano, railroad, statue, tubes, vault, wireless } from './Showpieces.svelte';
 	import type { Scene } from './scene.ts';
+	import TelegraphArt from './TelegraphArt.svelte';
 
 	let { id, span, sc, theme = 'boston' }: { id: RoomId; span: number; sc: Scene; theme?: Theme } = $props();
 	const ny = $derived(theme === 'nyc');
@@ -62,28 +65,7 @@
 </script>
 
 {#if id === 'counter'}
-	{#if wide}{@render sash(-H + (piece ? 2.6 : 4), 5, ny)}{/if}
-	{@render clock(piece ? 7.6 : H - 5.5, 7, 2.6, 10, 10)}
-	{#if piece}
-		{@render marble(H, sc.queue > 0)}
-	{:else}
-		{@render pendant(wide ? 3 : 0)}
-		<Person x={wide ? 6 : 3} pose={sc.queue ? 'point' : 'stand'} />
-		<g stroke={INK} stroke-width=".35">
-			<rect x={-H + 0.5} y="23" width={2 * H - 1} height="1.6" fill="#A8774F" />
-			<rect x={-H + 1.5} y="24.6" width={2 * H - 3} height="7.4" fill="#8A5A3C" />
-			{#each upTo(Math.max(1, Math.floor((2 * H - 3) / 9))) as i (i)}
-				<rect x={-H + 2.5 + i * 9} y="25.8" width="7.6" height="4.8" fill="#5E3C28" stroke="none" />
-			{/each}
-			<!-- The ledger, the inkwell and the bell. -->
-			<path d="M{-H + 3} 23 {-H + 3.6} 21.2 {-H + 6.6} 21.7 {-H + 9.6} 21.2 {-H + 10.2} 23Z" fill="#F7F3E6" />
-			<rect x={-H + 11.4} y="21.6" width="1.5" height="1.4" fill={INK} />
-			<path d="M{H - 7} 23v-.9l.4-1 1.2-.6 1.2.6.4 1V23Z" fill="#D9B66A" />
-		</g>
-	{/if}
-	{#each upTo(sc.queue) as i (i)}
-		<Person x={-H + 6 + i * 6.5} flip pose={i === 0 ? 'carry' : 'stand'} />
-	{/each}
+	<CounterArt {sc} {ny} {piece} />
 {:else if id === 'dock'}
 	{@const d = dock.door}
 	<g stroke={INK} stroke-width=".35">
@@ -322,73 +304,7 @@
 		</g>
 	{/if}
 {:else if id === 'porters'}
-	<!-- A locker and a porter more for each level: on the bench first, then on his feet with a hand truck, then behind
-	     a trolley of trunks. -->
-	{@const l = lv.porters}
-	{@const out = piece && sc.loading}
-	{@const seats = piece && span < 4 ? (out ? 0 : 1) : span >= 4 ? (out ? 2 : 4) : wide ? 3 : 2}
-	{@const lw = span >= 4 ? 5 : wide ? 3.8 : 2.8}
-	{@const left = wide ? -H + 0.6 : -8.4}
-	{@const top = wide ? 8.6 : 10}
-	{@const gap = span >= 4 ? 7.4 : 6.6}
-	{@const bench = seats * gap + 1.4}
-	{@const rx = span >= 4 ? 5 : 6.4}
-	{#if wide && !piece}{@render sash(span >= 4 ? H - 16 : 6.2, 4, ny)}{/if}
-	<!-- The rail the lockers go up under, with a peg for each cap to come. -->
-	<g stroke={INK} stroke-width=".3">
-		<rect x={left - 0.3} y={top - 1.4} width={lw * 6 + 0.6} height="1.4" fill="#5E3C28" />
-		{#each upTo(6) as i (i)}{#if i >= l}<rect x={left + (i + 0.5) * lw - 0.3} y={top} width=".6" height="1.5" fill="#D9B66A" />{/if}{/each}
-	</g>
-	{#each upTo(l) as i (i)}{@render locker(left + i * lw, top, lw)}{/each}
-	{#if l >= 6 && !(piece && span < 4)}
-		<!-- Six: over them a gilt line and the porters' clock. -->
-		<path d="M{left + lw * 4.7 - 4} {top - 1.4}q2-.4 4-5.6 2 5.2 4 5.6Z" fill="#5E3C28" stroke={INK} stroke-width=".3" />
-		{@render clock(left + lw * 4.7, top - 4, 2.6, 7, 0, '#D9B66A')}
-		<path d="M{left} {top - 0.7}h{lw * 6}" stroke="#D9B66A" stroke-width=".6" />
-	{/if}
-	{#if seats}
-		<g stroke={INK} stroke-width=".3">
-			<rect x={left} y="25" width={bench} height="1.4" fill="#8A5A3C" />
-			<rect x={left + 1} y="26.4" width="1.2" height="5.6" fill="#5E3C28" />
-			<rect x={left + bench - 2.2} y="26.4" width="1.2" height="5.6" fill="#5E3C28" />
-		</g>
-	{/if}
-	{#each upTo(Math.min(seats, l)) as i (i)}
-		<Person x={left + 3.2 + i * gap} foot={30} pose="sit" cap />
-	{/each}
-	{#if piece}
-		{#if out}
-			<!-- Work comes first: a porter up from the bench with the trolley. -->
-			{@const tx = span >= 4 ? -15 : left - 0.4}
-			<Person x={tx + 2.6} cap />
-			{@render crate(tx + 4.6, 22.2, 5.6, 5.6)}
-			{@render trolley(tx)}
-		{/if}
-		{@render billiards(span >= 4 ? 17 : 5.6, span >= 4 ? 1.15 : 1)}
-	{:else if !wide}
-		{#if l >= 3}<Person x={6.8} cap />{/if}
-	{:else}
-		{#each upTo(Math.min(2, l - seats)) as i (i)}
-			<Person x={rx + (l >= 5 ? 2.8 : 1.6) + i * 6} cap pose={i === 1 ? 'carry' : 'stand'} />
-		{/each}
-		{#if l >= 5}
-			<!-- The trolley of trunks. -->
-			{@render trunk(rx + 0.4, 23.4, 6, 4.4, '#8E4A3A')}
-			{#if sc.loading}{@render crate(rx + 6.6, 22.6, 4.8, 5.2)}{:else}{@render trunk(rx + 6.6, 24.4, 4.6, 3.4, '#3C5670')}{/if}
-		{:else if sc.loading}
-			{@render crate(rx + (l === 4 ? 5 : 2), 22.2, 5.6, 5.6)}
-		{/if}
-		{#if l >= 5 || sc.loading}
-			{@render trolley(rx)}
-		{:else if l >= 4}
-			<g stroke={INK} stroke-width=".3">
-				{@render trunk(rx + 5, 25, 5, 6, '#8E4A3A')}
-				<path d="M{rx + 4.4} 31.6 {rx + 3.4} 17" stroke="#3B4246" stroke-width=".9" />
-				<rect x={rx + 4} y="31" width="6.4" height=".9" fill="#3B4246" />
-				<circle cx={rx + 5} cy="30.2" r="1.8" fill="#3B4246" />
-			</g>
-		{/if}
-	{/if}
+	<PortersArt {sc} {span} {ny} {piece} />
 {:else if id === 'counting'}
 	<!-- The counting house: the charters framed on the wall, the clerk at a high desk, the safe. Insurance adds the
 	     fire buckets, the insurer's plaque, and then a strongbox twice the size. -->
@@ -442,58 +358,7 @@
 		{#each upTo(lv.insurance) as i (i)}{@render bucket(-5 + i * 5, 9.4)}{/each}
 	{/if}
 {:else if id === 'telegraph'}
-	<!-- 0: a desk and a message form, no wire yet. 1: a wire in and a sounder. 2: a second, and the batteries. 3: an
-	     annunciator board. 4: a bigger one. 5: the exchange, corded, and a second operator. The lamp is lit while
-	     work is under way. -->
-	{@const l = lv.telegraph}
-	{@const dw = piece ? 29 : wide ? (l >= 5 ? 23 : l >= 3 ? 20 : 15) : 12.4}
-	{@const x0 = wide ? (l >= 5 ? -11.5 : l >= 3 ? -10 : -5.6) : -8.8}
-	{@const sets = Math.min(l, wide ? 4 : 2)}
-	{@const cols = piece ? 5 : wide ? [0, 0, 0, 5, 7, 8][l] : [0, 0, 0, 3, 5, 6][l]}
-	{@const rows = [0, 0, 0, 2, 3, 4][l] - (wide || l < 4 ? 0 : 1)}
-	{@const bx = piece ? -H + 0.8 : wide ? 17 - cols * 2.4 - 1.4 : 8.6 - cols * 2.4 - 1.4}
-	{@const by = wide ? 3.6 : 8.8}
-	{#if wide && !piece}{@render sash(-H + 1.4, 4, ny)}{/if}
-	{#if l > 0}
-		<g stroke="#3B4246" stroke-width=".45" fill="none">
-			{#if cols}
-				{#each upTo(Math.min(3, l - 1)) as i (i)}<path d="M{bx + cols * 1.2 + i * 2} {by}V{2.6 - i * 0.9}H{piece ? -400 : 400}" />{/each}
-			{:else}
-				<path d="M{x0 + 2.2} 16.6V2.6H400" />
-				{#if l >= 2}<path d="M{x0 + 6.6} 16.6V3.9H400" />{/if}
-			{/if}
-		</g>
-	{/if}
-	{#if cols}{@render jacks(bx, by, rows, cols, l >= 5)}{/if}
-	<g stroke={INK} stroke-width=".3">
-		<rect x={x0} y="21" width={dw} height="1.4" fill="#8A5A3C" />
-		<rect x={x0 + 0.7} y="22.4" width="1.2" height="9.6" fill="#5E3C28" />
-		<rect x={x0 + dw - 1.9} y="22.4" width="1.2" height="9.6" fill="#5E3C28" />
-		{#if l === 0}
-			<path d="M{x0 + 2} 21l.8-1.4h4.4l.8 1.4Z" fill="#F7F3E6" />
-		{/if}
-		{#each upTo(l >= 2 ? Math.min(l, wide ? 4 : 2) : 0) as i (i)}
-			<!-- The battery jars, one a wire. -->
-			<g transform="translate({x0 + 2.8 + i * 3.4} 0)">
-				<rect class="g" y="27" width="2.8" height="5" />
-				<rect y="26.4" width="2.8" height=".9" fill="#D9B66A" />
-			</g>
-		{/each}
-	</g>
-	{#if piece}
-		{@render sounder(x0 + 0.6)}{@render sounder(x0 + 4.6)}
-		{@render wireless(7)}
-		{@render lamp(x0 + 9.8, sc.wire)}
-	{:else}
-		{#each upTo(sets) as i (i)}{@render sounder(x0 + 0.6 + i * 4 + (wide && l >= 4 && i >= 2 ? 6 : 0))}{/each}
-		{@render lamp(wide && l >= 4 ? x0 + 11.6 : x0 + dw - 2.6, sc.wire)}
-	{/if}
-	{#if wide}
-		<Person x={x0 - 3.6} foot={31} pose="sit" />
-		{#if l >= 5 && !piece}<Person x={x0 + dw + 3.4} foot={31} pose="sit" flip />{/if}
-	{:else}
-		<Person x={6.6} foot={31} pose="sit" flip />
-	{/if}
+	<TelegraphArt {sc} {span} {ny} {piece} />
 {:else if id === 'line'}
 	<!-- The leased line as a signal box: its track diagram on the wall, in the line's colour once one is chosen, a
 	     block lit while there is work; below it the frame of levers. A lever and a station more for each level; a
