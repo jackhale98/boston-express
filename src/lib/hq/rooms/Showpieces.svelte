@@ -21,7 +21,7 @@
 	{#each ROOMS as r, i (r.id)}<span class:on={i < n}></span>{/each}
 </div>
 <!-- Some sound like equipment (a crane, a conveyor): said before the prices, so nobody buys one for what it does. -->
-<p class="show">For show only: they don’t change pay or speed.</p>
+<p class="show small">For show only: no effect on pay or speed.</p>
 <ul class="pieces">
 	{#each ids as id (id)}<li><PieceCard {id} {live} /></li>{/each}
 </ul>
