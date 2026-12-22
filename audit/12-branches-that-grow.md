@@ -2,7 +2,7 @@
 
 ## What the simulator said (22 Dec), and what it changes
 
-Four companies (two a city) played to day 35, then the same two weeks of trains replayed with different branches. Casual looks in twice a day and fills the depot; regular takes a job every five minutes in two sittings; heavy fills the depot through four. 132 runs in all. Delivery profit doesn't include rent.
+Four companies (two a city) played to day 35, then the same two weeks of trains replayed with different branches. Casual looks in twice a day and fills the depot; regular takes a job every five minutes in two sittings; heavy fills the depot through four. 124 runs in all. Delivery profit doesn't include rent.
 
 **Branches lose money at today's rent.** Change in a day's profit after rent, against one branch:
 
