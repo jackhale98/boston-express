@@ -6,7 +6,8 @@ import type { CityPack } from '#lib/game/city/pack.ts';
 import type { GameState } from '#lib/game/engine/types.ts';
 import { levelsIn, lineIn } from '#lib/game/engine/levels.ts';
 import { branchesIn } from '#lib/game/engine/pay.ts';
-import type { RoomLive } from '#lib/game/hq/rooms.ts';
+import type { RoomId, RoomLive } from '#lib/game/hq/rooms.ts';
+import { piecesIn } from '#lib/game/hq/showpieces.ts';
 
 export interface Scene {
 	/** Customers at the counter: jobs on offer, a few at most. */
@@ -32,6 +33,8 @@ export interface Scene {
 	waiting: boolean;
 	/** The charter held here, by its place on the ladder. */
 	tier: number;
+	/** The rooms with their showpiece in (headquarters only; hq/showpieces.ts). */
+	pieces: RoomId[];
 }
 
 export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: number, lineColor: (id: string) => string | null): Scene {
@@ -52,7 +55,8 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 		rules: [s.rules.reroute, s.rules.liftOut, s.rules.crowdLimit !== null],
 		mail: s.city === city.id ? s.mail.length : 0,
 		waiting: live.waiting > 0,
-		tier
+		tier,
+		pieces: piecesIn(s, city.id)
 	};
 }
 
