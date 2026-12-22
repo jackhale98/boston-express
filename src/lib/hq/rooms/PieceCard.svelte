@@ -36,7 +36,7 @@
 	{/if}
 	<div class="words">
 		<b>{piece.name}</b>
-		{#if named}<span class="small muted">{ROOM[id].name}</span>{/if}
+		<span class="small muted">{named ? ROOM[id].name : 'For show only'}</span>
 	</div>
 	{#if st.is === 'bought'}
 		<span class="state in">
