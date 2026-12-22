@@ -9,6 +9,7 @@ import { DEFAULT_ZONE, zoneOfCity } from '../schedule.ts';
 import { buildGraph, estimateMinutes, plan, type Graph, type Leg } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { type Season, seasonsOn } from './seasons.ts';
+import { type BranchRoom, DESK_LOADS } from './company.ts';
 
 /** Bumped with the Street routes and Harbor charters: the board's stations changed shape. */
 export const BOARD_VERSION = 3;
@@ -100,7 +101,9 @@ function make(
 	from: string,
 	to: string,
 	extra: Partial<Contract> = {},
-	avoid?: Set<string>
+	avoid?: Set<string>,
+	/** Times the usual load (a freight desk's), so the deadline is posted for the crates it really has. */
+	load = 1
 ): (Contract & { legs?: string[] }) | null {
 	let legs = plan(net, g, from, to, { avoidRoutes: avoid });
 	if (extra.via) {
@@ -119,7 +122,7 @@ function make(
 		day,
 		kind,
 		goods: pick(r, spec.goods),
-		crates: between(r, spec.crates),
+		crates: Math.round(between(r, spec.crates) * load),
 		from,
 		to,
 		km: kmBetween(net, from, to),
@@ -467,14 +470,14 @@ export function mailOffers(net: Network, g: Graph, week: string): MailRoute[] {
 const BRANCH_KINDS: CargoKind[] = ['parcels', 'fragile', 'heavy', 'bulk', 'perishables', 'vip'];
 
 /**
- * Each branch posts two jobs a day: a local consignment from the branch, and a canvassing run to the
+ * Each branch posts two jobs a day (an agency three): a local consignment, and a canvassing run to the
  * nearest station on its lines that the company has never served, which helps toward line medals.
  */
 export function branchContracts(
 	net: Network,
 	g: Graph,
 	day: string,
-	company: { branches: { station: string }[]; served: string[] } & HoldsCharters
+	company: { branches: { station: string; room?: BranchRoom }[]; served: string[] } & HoldsCharters
 ): Contract[] {
 	const out: Contract[] = [];
 	const served = new Set(company.served);
@@ -489,16 +492,20 @@ export function branchContracts(
 			const km = kmBetween(net, b.station, x.id);
 			return km >= 2 && km <= 9;
 		});
-		for (let tries = 0; tries < 30 && near.length; tries++) {
-			const to = pick(r, near);
-			const kind = pick(r, kinds);
-			const outbound = r() < 0.5;
-			const c = make(net, g, r, `branch:${b.station}:${day}:1`, day, kind, outbound ? b.station : to.id, outbound ? to.id : b.station, { branch: b.station });
-			if (c) {
+		const local = (r: () => number, nth: number) => {
+			for (let tries = 0; tries < 30 && near.length; tries++) {
+				const to = pick(r, near);
+				const kind = pick(r, kinds);
+				const outbound = r() < 0.5;
+				const c = make(net, g, r, `branch:${b.station}:${day}:${nth}`, day, kind, outbound ? b.station : to.id, outbound ? to.id : b.station, { branch: b.station }, undefined, b.room === 'desk' ? DESK_LOADS : 1);
+				if (!c) continue;
 				out.push(c);
-				break;
+				return;
 			}
-		}
+		};
+		local(r, 1);
+		// The agency's own job, drawn apart so becoming one changes nothing already posted today.
+		if (b.room) local(rng(hash(`agency|${b.station}|${day}`)), 2);
 		// Canvassing: the closest unserved station on any line through the branch.
 		const lineStations = Object.values(net.stations).filter(
 			(x) =>

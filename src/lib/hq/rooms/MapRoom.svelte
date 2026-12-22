@@ -1,15 +1,17 @@
 <script lang="ts">
-	// The map room: branch offices (a tap on the map picks a station for the next one) and the company's other
-	// cities. Moved from the Office's old Company tab.
+	// The map room: branch offices and the company's other cities. A tap on the map picks a station: one of the
+	// company's own opens its branch in the list, any other offers a new branch there.
+	import { tick } from 'svelte';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
 	import { game } from '#lib/game/store.svelte.ts';
-	import { branchesIn, branchRents, isHeadquarters, OFFICE_PRICE, totalRent } from '#lib/game/engine.ts';
-	import { BRANCH_PAY, branchCost } from '#lib/game/company.ts';
-	import { featureTier, modesFor, tierIn, unlocked } from '#lib/game/meta.ts';
+	import { branchCity, branchesIn, branchRents, isHeadquarters, OFFICE_PRICE, totalRent } from '#lib/game/engine.ts';
+	import { BRANCH_PAY, BRANCH_ROOMS, branchCost } from '#lib/game/company.ts';
+	import { cityPack, featureTier, modesFor, tierIn, unlocked } from '#lib/game/meta.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import { desk } from '../desk.svelte.ts';
+	import BranchCard from './BranchCard.svelte';
 
 	const s = $derived(desk.s!);
 	const city = $derived(desk.city);
@@ -24,11 +26,18 @@
 		const want = jump.branch;
 		if (!want) return;
 		jump.branch = null;
-		at = want;
+		pick(want);
 	});
+	/** From the map or a station's page: its branch comes into view in the list. */
+	async function pick(id: string | null) {
+		at = id;
+		if (!id || !s.branches.some((b) => b.station === id)) return;
+		await tick();
+		document.getElementById(`branch-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
 	const marks = $derived.by(() => {
 		const m: Mark[] = [];
-		for (const b of s.branches) m.push({ station: b.station, kind: isHeadquarters(s, b) ? 'hq' : 'branch' });
+		for (const b of s.branches) m.push({ station: b.station, kind: isHeadquarters(s, b) ? 'hq' : b.room ? 'agency' : 'branch' });
 		if (at) m.push({ station: at, kind: 'here' });
 		return m;
 	});
@@ -42,7 +51,7 @@
 		height="34vh"
 		{marks}
 		selected={at}
-		onstation={(id) => (at = at === id ? null : id)}
+		onstation={(id) => pick(at === id ? null : id)}
 		quiet
 		stops
 		cooperative
@@ -55,36 +64,53 @@
 		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" class="k-branch k-hq" /></svg>Headquarters</li>
 	{/if}
 	<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" class="k-branch" /></svg>Your branch office</li>
-	<li class="muted">Tap a station to open one there</li>
+	{#if s.branches.some((b) => b.room && !isHeadquarters(s, b))}
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="14" class="k-branch" /><rect x="5" y="3" width="14" height="5" class="k-upper" /></svg>Your agency</li>
+	{/if}
 </ul>
+{#if canBranchAt && at}
+	<p class="filter next">
+		<button class="btn primary" disabled={s.cash < nextBranch} onclick={() => game.dispatch({ type: 'open-branch', station: at! })}>
+			Open a branch at {name(at)} for ${nextBranch.toLocaleString('en-US')}
+		</button>
+		<span class="small muted">Rent ${totalRent(s).toLocaleString('en-US')} → ${totalRent(s, city.id).toLocaleString('en-US')} a day</span>
+	</p>
+{:else}
+	<p class="next small muted">Next branch ${nextBranch.toLocaleString('en-US')}: pick its station on the map.</p>
+{/if}
 
 <h2 id="branches">Branch offices</h2>
 <p class="small muted">+{Math.round(BRANCH_PAY * 100)}% pay · 1 min changes · 2 jobs a day</p>
 {#if s.branches.length}
 	<p class="small"><b>{s.branches.length} {s.branches.length === 1 ? 'office' : 'offices'}</b>, rent ${totalRent(s)} a working day.</p>
-	{#each s.branches as b, i (b.station)}
-		<div class="upgrade">
-			<div>
-				<h3><a href="#/station/{b.station}">{name(b.station)}</a></h3>
-				<p class="small muted">Opened {dateWords(b.openedAt)}. Rent ${branchRents(s)[i]} a day.</p>
-			</div>
-			{#if isHeadquarters(s, b)}
-				<span class="small hq-tag">Headquarters</span>
-			{:else}
-				<button class="btn small" onclick={() => game.dispatch({ type: 'close-branch', station: b.station })}>Close</button>
-			{/if}
-		</div>
-	{/each}
-{/if}
-{#if canBranchAt && at}
-	<p class="filter">
-		<button class="btn primary" disabled={s.cash < nextBranch} onclick={() => game.dispatch({ type: 'open-branch', station: at! })}>
-			Open a branch at {name(at)} for ${nextBranch}
-		</button>
-	</p>
-	<p class="small muted">Rent would rise to ${totalRent(s, city.id)} a day.</p>
-{:else}
-	<p class="small muted">Next branch ${nextBranch}: pick its station on the map.</p>
+	<ul class="branches">
+		{#each s.branches as b, i (b.station)}
+			{@const open = at === b.station}
+			<li id="branch-{b.station}">
+				<button class="row" aria-expanded={open} onclick={() => (at = open ? null : b.station)}>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						{#if isHeadquarters(s, b)}
+							<rect x="3" y="3" width="18" height="18" class="k-branch k-hq" />
+						{:else}
+							<rect x="5" y="8" width="14" height="14" class="k-branch" />
+							{#if b.room}<rect x="5" y="3" width="14" height="5" class="k-upper" />{/if}
+						{/if}
+					</svg>
+					<span class="who">
+						<b>{name(b.station)}</b>
+						<span class="small muted"
+							>{isHeadquarters(s, b) ? 'Headquarters' : b.room ? `Agency · ${BRANCH_ROOMS[b.room].name.toLowerCase()}` : 'Branch office'}{branchCity(s, b) !== city.id
+								? ` · ${cityPack(branchCity(s, b)).name}`
+								: ''}</span
+						>
+					</span>
+					<span class="small num">${branchRents(s)[i]} a day</span>
+					<svg class="chev" class:open viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+				</button>
+				{#if open}<BranchCard {b} />{/if}
+			</li>
+		{/each}
+	</ul>
 {/if}
 
 <h2>Other cities</h2>
@@ -115,10 +141,57 @@
 {/if}
 
 <style>
-	.hq-tag {
+	.next {
+		margin: 12px 0 0;
+	}
+	.branches {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.branches li {
+		scroll-margin-top: 84px;
+		border-bottom: 1px solid var(--rule);
+	}
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		min-height: 52px;
+		padding: 6px 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.row svg {
+		flex: none;
+		width: 24px;
+		height: 24px;
+	}
+	.row .chev {
+		width: 20px;
+		height: 20px;
+		fill: none;
+		stroke: var(--ink-2);
+		stroke-width: 2.4;
+	}
+	.chev.open {
+		transform: rotate(180deg);
+	}
+	.who {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+	}
+	.who b {
 		font-family: var(--display);
-		font-weight: 700;
-		color: var(--signal);
+		font-size: 1.1rem;
+		line-height: 1.2;
 	}
 	.filter {
 		display: flex;
@@ -166,6 +239,11 @@
 	}
 	.k-branch {
 		fill: var(--paper);
+		stroke: var(--ink);
+		stroke-width: 2;
+	}
+	.k-upper {
+		fill: var(--ink);
 		stroke: var(--ink);
 		stroke-width: 2;
 	}

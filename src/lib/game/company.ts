@@ -29,6 +29,19 @@ export const RENT_PER_CHARTER = 3;
 export const branchUpkeep = (index: number, charters = 0) => 12 + 4 * index + RENT_PER_CHARTER * Math.max(0, charters);
 /** Deliveries that start or end at one of your branches pay this much more. */
 export const BRANCH_PAY = 0.15;
+/**
+ * A branch can be made an agency: a third job a day, and one room of the owner's choosing. In the simulator
+ * (audit/12) it pays back in two to four weeks. The room can be changed later for part of the price.
+ */
+export const AGENCY = { price: 2500, rent: 20, change: 1000 };
+/** A freight desk: the loads its branch posts are half as big again. */
+export const DESK_LOADS = 1.5;
+export type BranchRoom = 'desk' | 'baggage';
+export const BRANCH_ROOMS: Record<BranchRoom, { name: string; does: string }> = {
+	desk: { name: 'Freight desk', does: 'Its loads are half as big again' },
+	baggage: { name: 'Baggage room', does: 'One job here takes no depot place' }
+};
+export const isBranchRoom = (x: unknown): x is BranchRoom => typeof x === 'string' && Object.hasOwn(BRANCH_ROOMS, x);
 /** Handling at your own branch: a clerk is waiting with a hand truck. */
 export const BRANCH_HANDLING_MIN = 1;
 
@@ -38,6 +51,8 @@ export interface Branch {
 	day: string; // service day it opened
 	/** The city it stands in; the company's home city when absent (engine 11 on). */
 	city?: string;
+	/** An agency, by the room it has; a plain branch office when absent. */
+	room?: BranchRoom;
 	/** The old rented room, kept on as the first branch when the company moved into its own building: it cost nothing (engine 16). */
 	old?: boolean;
 }

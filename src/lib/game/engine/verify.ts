@@ -4,6 +4,7 @@
 import { CITIES, type CityPack, heldIndex, stageHeld, tierIndex } from '../meta.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { UPGRADES } from './tuning.ts';
+import { isBranchRoom } from '../company.ts';
 import { companyWide } from './levels.ts';
 import { GameError } from './errors.ts';
 import { replanOption } from './planning.ts';
@@ -33,6 +34,7 @@ export const PLAYER_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['
 	'board',
 	'open-branch',
 	'close-branch',
+	'branch-room',
 	'open-office',
 	'move',
 	'fit-out',
@@ -167,6 +169,7 @@ export function checkUpload(raw: unknown, now: number): GameState {
 	}
 	for (const key of ['shipments', 'ledger', 'log', 'taken', 'mail', 'branches', 'served', 'medals', 'milestones', 'objectivesDone'] as const)
 		if (!isArr(s[key])) bad(`its ${key} are missing`);
+	if (s.branches.some((b) => !b || typeof b.station !== 'string' || (b.room !== undefined && !isBranchRoom(b.room)))) bad('a branch is damaged');
 	if (s.shipments.some((sh) => !sh || typeof sh.id !== 'string' || !sh.contract || !isArr(sh.lots))) bad('a shipment is damaged');
 	if (s.ledger.some((l) => !l || !isNum(l.payout) || !isNum(l.tariff))) bad('a ledger line is damaged');
 	if (s.log.some((e) => !e || !isNum(e.id) || typeof e.text !== 'string')) bad('the log is damaged');

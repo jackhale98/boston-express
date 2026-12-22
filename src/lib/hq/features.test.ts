@@ -18,7 +18,7 @@ const PANEL: Record<RoomId, string[]> = {
 	hoist: ['./rooms/UpgradeRoom.svelte'],
 	cold: ['./rooms/UpgradeRoom.svelte'],
 	line: ['./rooms/LeasedLine.svelte'],
-	maproom: ['./rooms/MapRoom.svelte'],
+	maproom: ['./rooms/MapRoom.svelte', './rooms/BranchCard.svelte'],
 	trophy: ['./rooms/TrophyCase.svelte'],
 	dispatcher: ['./rooms/DispatcherOffice.svelte'],
 	mail: ['./rooms/MailRoom.svelte'],

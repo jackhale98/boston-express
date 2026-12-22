@@ -1,7 +1,7 @@
 // Shapes of the game: state, shipments, contracts, events and the live feed.
 import type { Network } from '../../network.svelte';
 import type { ShuttleRun } from '../../feed.ts';
-import type { Branch } from '../company.ts';
+import type { Branch, BranchRoom } from '../company.ts';
 import type { CargoKind, CityPack, UpgradeKey } from '../meta.ts';
 import type { Graph, Leg, RouteOption, Service } from '../routing.ts';
 import type { LogCode } from './text.ts';
@@ -441,6 +441,8 @@ export type GameEvent = (
 	| { type: 'give-up'; shipmentId: string }
 	| { type: 'open-branch'; station: string }
 	| { type: 'close-branch'; station: string }
+	/** Make a branch an agency with this room, or change the room an agency has. */
+	| { type: 'branch-room'; station: string; room: BranchRoom }
 	/** Open an office in another city, where the company starts on that city's first charter. */
 	| { type: 'open-office'; at: string }
 	/** Buy the move downtown in the city being played: headquarters in one of the company's branches there (the oldest, unless named). */

@@ -1,5 +1,5 @@
 // What a delivery pays.
-import { BRANCH_PAY, type Branch, MEDAL_PAY_LINES, branchUpkeep } from '../company.ts';
+import { AGENCY, BRANCH_PAY, type Branch, MEDAL_PAY_LINES, branchUpkeep } from '../company.ts';
 import { perks } from './career.ts';
 import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { type Leg, plan, WALK } from '../routing.ts';
@@ -125,11 +125,33 @@ export const hasBranch = (s: GameState, station: string) => (s.branches ?? []).s
 export const chartersIn = (s: GameState, city: string) => Math.max(0, tierIn(s, cityPack(city)) + 1);
 /**
  * Each branch's daily rent, in the order they were opened (branchUpkeep: by its place among all the company's
- * branches and the charters held in its city). `adding`: with one more branch, in that city, on the end.
+ * branches and the charters held in its city, and more for an agency). `adding`: with one more branch, in that city, on the end.
  */
 export function branchRents(s: GameState, adding?: string): number[] {
-	const cities = [...(s.branches ?? []).map((b) => branchCity(s, b)), ...(adding ? [adding] : [])];
-	return cities.map((c, i) => branchUpkeep(i, chartersIn(s, c)));
+	const rents = (s.branches ?? []).map((b, i) => branchUpkeep(i, chartersIn(s, branchCity(s, b))) + (b.room ? AGENCY.rent : 0));
+	return adding ? [...rents, branchUpkeep(rents.length, chartersIn(s, adding))] : rents;
 }
 /** The company's branch rent for a day, before any career discount. */
 export const totalRent = (s: GameState, adding?: string) => branchRents(s, adding).reduce((a, b) => a + b, 0);
+
+/** A job that takes a depot place in a city: not the mail, nor one its owner carries. */
+const inDepot = (s: GameState, city: string) => (x: Shipment) => x.status === 'active' && x.contract.kind !== 'mail' && !x.carry && (x.city ?? s.city) === city;
+/**
+ * Depot places taken in a city. Each branch with a baggage room keeps one job that starts or ends there out of the
+ * count. `adding`: with one more job.
+ */
+export function depotUsed(s: GameState, city: string, adding?: Pick<Contract, 'from' | 'to'>): number {
+	const jobs = [...s.shipments.filter(inDepot(s, city)).map((x) => x.contract), ...(adding ? [adding] : [])];
+	const rooms = new Set(branchesIn(s, city).filter((b) => b.room === 'baggage').map((b) => b.station));
+	if (!rooms.size) return jobs.length;
+	// Jobs with one room to go to first; those between two take whichever is left.
+	const choices = jobs.map((c) => [...new Set([c.from, c.to])].filter((x) => rooms.has(x))).sort((a, b) => a.length - b.length);
+	let kept = 0;
+	for (const at of choices) {
+		const free = at.find((x) => rooms.has(x));
+		if (!free) continue;
+		rooms.delete(free);
+		kept++;
+	}
+	return jobs.length - kept;
+}

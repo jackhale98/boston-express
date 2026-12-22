@@ -115,6 +115,15 @@ for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === p
 					await p.waitForTimeout(600);
 					await check(p, `${city} stage ${stage} ${time} ${theme} ${stage < 3 ? 'the next move' : 'the showpieces'}`);
 				}
+				if (stage > 1) {
+					// The map room, with a branch opened and an agency's room looked at.
+					await p.goto('about:blank');
+					await p.goto(`${BASE}/#/?room=maproom`);
+					await p.locator('.branches .row').last().click();
+					await p.locator('.branches .pick').first().click();
+					await p.waitForTimeout(600);
+					await check(p, `${city} stage ${stage} ${time} ${theme} a branch`);
+				}
 				await ctx.close();
 			}
 	}

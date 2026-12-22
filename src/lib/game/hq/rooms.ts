@@ -330,6 +330,7 @@ export const FEATURES: { feature: string; where: RoomId | 'network' | 'passport'
 	{ feature: 'Cold storage', where: 'cold', marks: ['UpgradeRow'] },
 	{ feature: 'Leased line', where: 'line', marks: ['UpgradeRow', "type: 'charter'"] },
 	{ feature: 'Branch offices', where: 'maproom', marks: ['open-branch', 'close-branch'] },
+	{ feature: 'Agencies', where: 'maproom', marks: ['branch-room'] },
 	{ feature: 'Other cities', where: 'maproom', marks: ['open-office', 'goToCity'] },
 	{ feature: 'Line medals', where: 'trophy', marks: ['medalRows'] },
 	{ feature: 'Milestones', where: 'trophy', marks: ['history.next'] },

@@ -41,7 +41,7 @@
 	let follow = $state<{ vehicle?: string; station?: string } | null>(null);
 	const marks = $derived.by(() => {
 		const m: Mark[] = [];
-		for (const b of s?.branches ?? []) m.push({ station: b.station, kind: 'branch' });
+		for (const b of s?.branches ?? []) m.push({ station: b.station, kind: b.room ? 'agency' : 'branch' });
 		for (const sh of active) {
 			m.push({ station: sh.contract.from, kind: 'origin' }, { station: sh.contract.to, kind: 'dest' });
 			for (const l of sh.lots) if (l.state === 'waiting' || l.state === 'handling') m.push({ station: l.at, kind: sh.stranded ? 'stranded' : 'cargo' });

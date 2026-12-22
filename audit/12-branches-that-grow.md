@@ -1,4 +1,6 @@
-# Design 12: branches that grow (draft for the owner)
+# Design 12: branches that grow
+
+**Built, 22 Dec:** the one level below (an agency, with a freight desk or a baggage room), at the suggested price and rent; changing the room costs $1,000. `docs/GAME.md` (The long game) says how it works.
 
 ## What the simulator said (22 Dec), and what it changes
 
