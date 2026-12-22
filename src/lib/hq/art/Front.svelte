@@ -191,7 +191,7 @@
 	{:else if kind === 'castiron'}
 		<!-- A cast-iron front: the water tower and a stair bulkhead on the roof, a bracketed cornice, four floors of
 		     arched windows between columns, all painted to pass for stone; tall shop windows at the street. -->
-		{@render tower(36.5, 2, 15)}
+		{@render tower(36.5, 5.5, 15)}
 		<g stroke={INK} stroke-width=".35">
 			<rect x="8" y="20" width="8" height="6" fill="#8E8774" />
 			<rect x="2" y="32" width="56" height="64" fill="#D8CFB6" />

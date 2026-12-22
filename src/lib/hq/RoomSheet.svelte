@@ -70,7 +70,7 @@
 		{/if}
 	{/snippet}
 	{#if move}
-		<div class="room-body"><MoveSheet {move} onladder={ladder} /></div>
+		<div class="room-body"><MoveSheet {move} onladder={ladder} onmoved={onclose} /></div>
 	{:else if v}
 		{#key v.room.id}
 			<div class="room-body" bind:this={body}>
