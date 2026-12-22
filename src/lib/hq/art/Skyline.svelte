@@ -129,6 +129,12 @@
 		inset: 0;
 		pointer-events: none;
 	}
+	/* Too little sky for it: a sliver of rooftops over a tall building reads as a mistake. */
+	@container sky (max-height: 60px) {
+		.skyline {
+			display: none;
+		}
+	}
 	.row {
 		position: absolute;
 		left: 0;
@@ -179,9 +185,9 @@
 	.haze {
 		position: absolute;
 		inset: 0;
-		background: linear-gradient(transparent 45%, color-mix(in srgb, #eef0e6 85%, transparent));
+		background: linear-gradient(transparent 45%, #eef0e6 98%);
 	}
 	.dusk .haze {
-		background: linear-gradient(transparent 50%, color-mix(in srgb, #7a6266 80%, transparent));
+		background: linear-gradient(transparent 50%, #7a6266 98%);
 	}
 </style>

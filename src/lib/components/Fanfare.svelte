@@ -19,9 +19,14 @@
 	// Only news since the last visit counts: the first time this runs on a device it notes where the company
 	// log stands and cheers nothing, so a synced or restored company doesn't replay its whole history.
 	import { game } from '#lib/game/store.svelte.ts';
-	import type { LogEntry } from '#lib/game/engine/types.ts';
+	import type { LogEntry, Stage } from '#lib/game/engine/types.ts';
+	import { stageIn } from '#lib/game/engine.ts';
+	import { CITIES, type CityPack } from '#lib/game/meta.ts';
+	import { city as view } from '#lib/city.svelte.ts';
+	import { artFor } from '#lib/game/hq/frames.ts';
+	import { FRONT_HEIGHT } from '#lib/hq/art/scene.ts';
 
-	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'promoted' | 'booking-done' | 'fitted';
+	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'promoted' | 'booking-done' | 'fitted' | 'moved';
 	type Small = 'upgraded' | 'branch-opened' | 'mail-signed' | 'booking-signed';
 	interface Cheer {
 		key: string;
@@ -29,9 +34,11 @@
 		title: string;
 		headline: string;
 		body: string;
+		/** Moving day's picture: the city, and the building it was a move into. */
+		move?: { city: CityPack; to: Stage };
 	}
 
-	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened', 'promoted', 'booking-done', 'fitted']);
+	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened', 'promoted', 'booking-done', 'fitted', 'moved']);
 	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'mail-signed', 'booking-signed']);
 	const SEEN_KEY = 'bx.cheered';
 	/** News older than this when the app opens is left to the telegraph. */
@@ -45,13 +52,16 @@
 		'office-opened': 'A new office',
 		promoted: 'Promoted',
 		'booking-done': 'Long contract complete',
-		fitted: 'Installed'
+		fitted: 'Installed',
+		moved: 'Moving day'
 	};
 
 	let queue = $state<Cheer[]>([]);
 	let ribbon = $state<{ key: string; text: string; kind: Small } | null>(null);
 	let dlg = $state<HTMLDialogElement>();
 	const shown = $derived(queue[0] ?? null);
+	/** Pixels to a unit of the fronts in moving day's picture. */
+	const SCALE = 1.35;
 
 	function read(key: string): string | null {
 		try {
@@ -98,7 +108,24 @@
 				headline = m[1];
 			}
 		}
+		if (kind === 'moved') return { key: `log${e.id}`, kind, title: TITLES[kind], ...moved(e.text) };
 		return { key: `log${e.id}`, kind, title: TITLES[kind], headline, body };
+	}
+
+	/** A move, from its line in the log (engine/building.ts): into the company's own building, or downtown. */
+	function moved(text: string): Pick<Cheer, 'headline' | 'body' | 'move'> {
+		const packs = Object.values(CITIES);
+		const down = text.startsWith('Headquarters');
+		// The station's name in one piece: "14 St-Union Sq" never breaks at its hyphen.
+		const at = (down ? /into the (.+) branch/ : /The old room at (.+?) stays/).exec(text)?.[1].replace(/ /g, '\u00a0').replace(/-/g, '\u2011');
+		// The line downtown doesn't name the city: the one being played, unless only another has its headquarters.
+		const there = packs.filter((c) => (down ? game.state && stageIn(game.state, c.id) === 3 : text.includes(` in ${c.name}.`)));
+		const city = there.find((c) => c.id === view.id) ?? there[0];
+		return {
+			headline: down ? 'Headquarters downtown' : 'A building of your own',
+			body: at ? (down ? `The company now runs from ${at}.` : `The old room at ${at} is your first branch.`) : '',
+			move: city && { city, to: down ? 3 : 2 }
+		};
 	}
 
 	// New company log entries.
@@ -130,7 +157,7 @@
 		}
 		if (shown && rung !== shown.key) {
 			rung = shown.key;
-			ring(shown.kind === 'new-charter' || shown.kind === 'promoted' ? 3 : 2);
+			ring(shown.kind === 'new-charter' || shown.kind === 'promoted' || shown.kind === 'moved' ? 3 : 2);
 			buzz([40, 60, 90]);
 		}
 	});
@@ -241,6 +268,8 @@
 							<path d="M-17 13h34M-13 13V6h26v7M-9 6C-9-6 9-6 9 6M0-3v-9M-5-12h10" class="stroke" />
 						{:else if shown.kind === 'history'}
 							<path d="M-16-12h13q3 0 3 3v22q0-3-3-3h-13ZM16-12h-13q-3 0-3 3v22q0-3 3-3h13Z" class="stroke" />
+						{:else if shown.kind === 'moved'}
+							<path d="M-17-9H5V8H-17ZM5-3H12L17 3V8H5M-10 12.5a2.6 2.6 0 1 0 .1 0M10 12.5a2.6 2.6 0 1 0 .1 0" class="stroke" />
 						{:else}
 							<path d="M-16 15V-3L0-15 16-3v18ZM-6 15V3h12v12" class="stroke" />
 						{/if}
@@ -248,6 +277,15 @@
 				</svg>
 				<p class="title">{shown.title}</p>
 				<h2 id="fanfare-head">{shown.headline}</h2>
+				{#if shown.move}
+					{@const m = shown.move}
+					<!-- Fetched when there's a move to show; the box is its size from the start, so the card never grows. -->
+					<div class="moving" style:height="{FRONT_HEIGHT[artFor(m.city, m.to)] * SCALE + 14}px">
+						{#await import('#lib/hq/art/MovePicture.svelte') then { default: MovePicture }}
+							<MovePicture city={m.city} from={m.to === 3 ? 2 : 1} to={m.to} scale={SCALE} unveil />
+						{/await}
+					</div>
+				{/if}
 				{#if shown.body}<p class="body">{shown.body}</p>{/if}
 				<form method="dialog">
 					<button class="go">{queue.length > 1 ? 'Next' : 'Carry on'}</button>
@@ -267,6 +305,12 @@
 {/if}
 
 <style>
+	.moving {
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		margin: 0 0 14px;
+	}
 	/* The dialog covers the screen exactly and clips the rays inside it: nothing may stick out past the
 	   viewport, or iPhone grows the page under it and leaves the fixed bars adrift once it closes. */
 	.fanfare {
@@ -305,14 +349,14 @@
 	}
 	@keyframes rays {
 		from {
-			transform: rotate(-30deg) scale(0.6);
+			transform: rotate(-30deg);
 			opacity: 0;
 		}
 		30% {
 			opacity: 1;
 		}
 		to {
-			transform: rotate(0deg) scale(1);
+			transform: none;
 			opacity: 0.8;
 		}
 	}
@@ -347,18 +391,18 @@
 		width: 112px;
 		height: 112px;
 		margin-left: -56px;
-		animation: stamp 0.55s 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+		animation: stamp 0.45s 0.3s ease-out both;
 	}
 	@keyframes stamp {
 		from {
-			transform: scale(1.9) rotate(-28deg);
+			transform: rotate(-28deg);
 			opacity: 0;
 		}
 		60% {
 			opacity: 1;
 		}
 		to {
-			transform: scale(1) rotate(-8deg);
+			transform: rotate(-8deg);
 			opacity: 1;
 		}
 	}
@@ -366,7 +410,8 @@
 		fill: var(--oxblood);
 	}
 	.kind-medal .rim,
-	.kind-promoted .rim {
+	.kind-promoted .rim,
+	.kind-moved .rim {
 		fill: var(--brass);
 	}
 	.kind-office-opened .rim,
@@ -417,13 +462,14 @@
 		text-wrap: balance;
 		animation: rise 0.5s 0.55s ease-out both;
 	}
+	/* Moved and faded only: anything that changes the letters' width can rewrap them, and the card would resize. */
 	@keyframes rise {
 		from {
-			letter-spacing: 0.12em;
+			transform: translateY(8px);
 			opacity: 0;
 		}
 		to {
-			letter-spacing: 0;
+			transform: none;
 			opacity: 1;
 		}
 	}
@@ -434,6 +480,10 @@
 	}
 	form {
 		margin: 0;
+	}
+	/* No line under the headline: the button keeps the same distance. */
+	h2 + form {
+		margin-top: 20px;
 	}
 	.go {
 		font: 700 1.1rem var(--display);

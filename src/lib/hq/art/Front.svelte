@@ -69,23 +69,25 @@
 		</g>
 		<!-- The brownstone, its bow front. -->
 		<rect x="2" y="27" width="56" height="62" fill="#7A5444" stroke={INK} stroke-width=".35" />
-		<path d="M4 33H56M4 50H56M4 67H56" stroke="#5E3F33" stroke-width=".3" />
+		<path d="M4 29.5H56M4 45.5H56M4 61.5H56" stroke="#5E3F33" stroke-width=".3" />
 		<path d="M24 27h32v62H24Z" fill="#8A5F4D" stroke={INK} stroke-width=".35" />
 		<path d="M24 27h6v62h-6ZM50 27h6v62h-6Z" fill="#6E4A3C" stroke="none" />
-		{#each [31, 48, 65] as y, f (y)}
+		{#each [31.5, 47.5, 63.5] as y, f (y)}
 			{@render win(7, y, 9, 13, f * 3, true)}
-			{@render win(31.5, y, 8, 13, f * 3 + 1, true)}
-			{@render win(41, y, 8, 13, f * 3 + 2, true)}
+			{@render win(31, y, 8, 13, f * 3 + 1, true)}
+			{@render win(42, y, 8, 13, f * 3 + 2, true)}
 		{/each}
-		<!-- The stoop and its door; a basement window under. -->
+		<!-- The company's sign over the basement; the stoop and its door; a basement window under. -->
 		<g stroke={INK} stroke-width=".35">
+			<rect x="2" y="89" width="56" height="15" fill="#6B4A3B" />
+			<path d="M2 89H58" stroke-width=".6" />
+			<rect x="22" y="81.4" width="36" height="5" fill="#2E4A3A" />
+			<path d="M26 83.9H54" stroke="#D9B66A" stroke-width=".6" />
 			<path d="M3 104V93h14v-4h3v15Z" fill="#6B4A3B" />
 			<path d="M5 100H17M7 97H17" stroke="#4E352A" />
 			<rect x="7" y="80" width="9" height="13" fill="#3A2A22" />
 			<rect x="8.4" y="81.4" width="6.2" height="11.6" fill="#5A3A2A" />
 			<path d="M6 80h11l-1.2-2.4h-8.6Z" fill="#5A3A2A" />
-			<path d="M2 89H58" stroke-width=".6" />
-			<rect x="22" y="89" width="36" height="15" fill="#6B4A3B" />
 			{@render win(33, 93, 14, 8, 9)}
 		</g>
 	{:else if kind === 'small'}
@@ -155,7 +157,7 @@
 		</g>
 		{#each Array.from({ length: 14 }, (_, i) => 2.4 + i * 4) as x (x)}<rect x={x} y="16.2" width="2" height="1.2" fill="#76392C" />{/each}
 		<path d="M2 22H58M2 28H58M2 34H58M2 40H58M2 46H58M2 52H58M2 58H58" stroke="#7E3B2B" stroke-width=".25" />
-		{#each [21, 42] as y, f (y)}
+		{#each [20, 40] as y, f (y)}
 			{#each [6, 44] as x, k (x)}
 				<g stroke={INK} stroke-width=".35">
 					<path d="M{x - 0.8} {y + 2}Q{x + 5} {y - 2.2} {x + 10.8} {y + 2}V{y + 0.6}Q{x + 5} {y - 3.6} {x - 0.8} {y + 0.6}Z" fill="#C9BFAD" />
@@ -184,8 +186,8 @@
 			<rect class={glows(8) ? 'lit' : 'g'} x="23.8" y="67.4" width="15.4" height="13.4" stroke="none" />
 			<rect x="43" y="66.6" width="13" height="19.4" fill="#5A3A2A" />
 			<path d="M49.5 66.6V86" stroke="#3A2A22" />
-			<rect x="10" y="56" width="40" height="4.6" fill="#6E2420" />
-			<path d="M14 58.3H46" stroke="#F1E6C8" stroke-width=".5" />
+			<rect x="8" y="58.6" width="44" height="4.4" fill="#6E2420" />
+			<path d="M12 60.8H48" stroke="#F1E6C8" stroke-width=".5" />
 			<rect x="2" y="81.6" width="39" height="4.4" fill="#8E8774" />
 		</g>
 	{:else if kind === 'castiron'}

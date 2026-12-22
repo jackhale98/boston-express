@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The company's building: the Office's home screen and its menu. Each room is a button showing what is in it
-	// (a finished room, with its name plate) or bare boards and a ladder (an unfinished one, no words on it). The
+	// (a finished room, its name on the beam over it) or bare boards and a ladder (an unfinished one, no words on it). The
 	// front counter and the loading dock open their own screens; the rest open as sheets. Arrow keys move between
 	// rooms, Enter opens one. A city with drawings (Boston, New York) shows the building of its stage, by day or at
 	// dusk by the city's clock, with scaffolding over the roof as the next move nears; any other keeps grey boxes.
@@ -74,10 +74,16 @@
 {#snippet plate(id: RoomId)}
 	{@const v = views[id]}
 	{#if v.finished}
-		<span class="plate">{v.room.short ?? v.room.name}{#if v.room.screen && v.lines[0]}<span class="plate-lead">{v.lines[0]}</span>{/if}</span>
+		<!-- On the beam over the room, clear of the drawing: its name, and a tab where there's something to do. -->
+		<span class="beam {v.flag?.tone ?? ''}">
+			<span class="b-name">{v.room.short ?? v.room.name}</span>
+			{#if v.flag}
+				<span class="sr-only">{v.flag.text}</span><span class="tab {v.flag.tone}" aria-hidden="true">{v.flag.text.replace(' from regulars', ' jobs')}</span>
+			{/if}
+			{#if v.room.screen && v.lines[0]}<span class="b-lead" aria-hidden="true">{v.lines[0]}</span>{/if}
+		</span>
 		<span class="sr-only">{v.lines.join(', ')}</span>
 		{#if v.lines.length}<span class="more" aria-hidden="true">{#each v.lines as l, i (i)}<span>{l}</span>{/each}</span>{/if}
-		{#if v.flag}<span class="a-flag {v.flag.tone}">{v.flag.text}</span>{/if}
 	{:else}
 		<span class="sr-only">{v.room.name}, unfinished</span>
 	{/if}
@@ -127,6 +133,7 @@
 	<div class="building hqa {frame.art} {frame.theme ?? ''}" class:dusk>
 		<!-- The sky over a building smaller than the screen, the city in haze behind it. -->
 		<div class="sky" aria-hidden="true">
+			<div class="air"></div>
 			<Skyline {dusk} city={frame.theme} />
 		</div>
 		<div class="top">
@@ -134,12 +141,12 @@
 				<button class="move" class:open={current === 'move'} aria-haspopup="dialog" onclick={() => onopen('move')}>
 					<Roof art={frame.art} near={move.near} />
 					<span class="sr-only">{moveLabel}</span>
-					{#if move.open}<span class="a-flag go">Move</span>{/if}
+					{#if move.open}<span class="a-flag" class:paper={s.cash < move.price}>{s.cash < move.price ? `Move for $${move.price.toLocaleString('en-US')}` : 'Move'}</span>{/if}
 				</button>
 			{:else if stage === 3}
 				<button class="move" class:open={current === 'pieces'} aria-haspopup="dialog" onclick={() => onopen('pieces')}>
 					<Roof art={frame.art} near={0} />
-					<span class="a-flag pieces" class:go={canFit}>Showpieces {pieces} of {ROOMS.length}</span>
+					<span class="a-flag" class:paper={!canFit}>Showpieces {pieces} of {ROOMS.length}</span>
 				</button>
 			{:else}
 				<Roof art={frame.art} near={0} />
@@ -496,21 +503,30 @@
 		flex: 1 1 0;
 		min-height: 0;
 		overflow: hidden;
+		container: sky / size;
+	}
+	/* One sky: it ends in the roof strip's own colour, so no line shows where they meet. */
+	.air {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(#d4e0e2, #eef0e6 70%);
+	}
+	.dusk .air {
+		background: linear-gradient(#26334a, #4d5068 70%, #7a6266);
 	}
 	.sky,
 	.top {
-		background: linear-gradient(#d4e0e2, #eef0e6 70%);
-		background-attachment: local;
+		background: #eef0e6;
 	}
 	.dusk .sky,
 	.dusk .top {
-		background: linear-gradient(#26334a, #4d5068 70%, #7a6266);
-	}
-	.top {
-		background: #eef0e6;
-	}
-	.dusk .top {
 		background: #7a6266;
+	}
+	/* A gap too low for a skyline over a tall building: plain sky. */
+	@container sky (max-height: 60px) {
+		.air {
+			display: none;
+		}
 	}
 	.top {
 		position: relative;
@@ -533,8 +549,8 @@
 		outline: 3px solid var(--brass);
 		outline-offset: -3px;
 	}
-	/* The roof's count of showpieces: a paper plate, green once one can be bought. */
-	.a-flag.pieces:not(.go) {
+	/* The roof's flag: a paper plate, green once there's the cash for it. */
+	.a-flag.paper {
 		color: var(--ink);
 		background: var(--paper);
 		border: 1px solid var(--ink);
@@ -574,22 +590,28 @@
 		grid-template-columns: repeat(var(--bays), minmax(0, 1fr));
 		column-gap: 3px;
 		flex: 1 1 0;
+		/* The beam over each room, and the room under it. */
+		--beam: 16px;
 		min-height: clamp(60px, 8.4vh, 150px);
 	}
-	/* Under the mansard: the name plates stand clear of the slopes. */
-	.a-floor.attic .a-room:first-child .plate,
-	.a-floor.attic .a-room:first-child .a-flag {
-		left: 18%;
+	/* A low building has the height to spare: taller rooms, larger drawings. */
+	.hqa:not(.hq, .castiron) .a-floor:not(.street, .below) {
+		min-height: clamp(64px, 9.6vh, 154px);
 	}
-	.a-floor.attic .a-room:last-child .plate {
-		max-width: 78%;
+	/* Under the mansard: the names stand clear of the slopes. */
+	.a-floor.attic .a-room:first-child .beam {
+		padding-left: 18%;
+	}
+	.a-floor.attic .a-room:last-child .beam {
+		padding-right: 18%;
 	}
 	.a-floor.open {
 		column-gap: 0;
 	}
 	.a-floor.street {
 		flex-grow: 1.4;
-		min-height: clamp(88px, 12.5vh, 210px);
+		--beam: 35px;
+		min-height: clamp(90px, 12.5vh, 210px);
 	}
 	.a-floor.below {
 		min-height: clamp(56px, 8vh, 130px);
@@ -636,6 +658,9 @@
 		margin: 0 -10px;
 		border-top: 2px solid #263238;
 		background: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px);
+	}
+	.dusk .walk {
+		filter: brightness(0.7);
 	}
 	/* New York's sidewalk: bluestone flags, a granite curb along its edge. */
 	.nyc .walk {
@@ -685,30 +710,59 @@
 		box-shadow: inset 0 0 0 6px #263238;
 		z-index: 1;
 	}
-	.plate {
+	/* The drawing starts under the beam. */
+	.a-room:not(.unf) :global(.art) {
+		top: var(--beam);
+		height: calc(100% - var(--beam));
+	}
+	.beam {
 		position: absolute;
-		left: 4px;
-		top: 4px;
-		max-width: calc(100% - 8px);
-		padding: 1px 5px;
-		border: 1px solid #263238;
+		inset: 0 0 auto;
+		height: var(--beam);
+		box-sizing: border-box;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-content: center;
+		column-gap: 3px;
+		padding: 0 0 0 5px;
+		border-bottom: 1px solid #263238;
 		background: #f7f3e6;
 		color: #263238;
 		font-family: var(--display);
 		font-weight: 700;
-		font-size: 0.74rem;
-		line-height: 1.2;
+		font-size: 0.78rem;
+		line-height: 15px;
 		white-space: nowrap;
-		overflow: hidden;
+	}
+	.dusk .beam {
+		background: #e6dcc3;
+	}
+	.b-name,
+	.b-lead {
+		/* Sideways only: the letters' tails hang below their line. */
+		overflow-x: clip;
 		text-overflow: ellipsis;
 	}
-	.street .plate {
-		font-size: 0.92rem;
+	.street .beam {
+		font-size: 0.95rem;
+		line-height: 17px;
 	}
-	.plate-lead {
-		display: block;
+	.b-lead {
+		grid-column: 1 / -1;
 		font-weight: 600;
 		font-size: 0.8rem;
+	}
+	.tab {
+		padding: 0 5px;
+		font-size: 0.72rem;
+		color: var(--paper);
+		background: var(--signal);
+	}
+	.tab.warn {
+		background: var(--caution);
+	}
+	.tab.bad {
+		background: var(--oxblood);
 	}
 	.more {
 		display: none;
@@ -751,37 +805,66 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.a-flag.warn {
-		background: var(--caution);
-	}
-	.a-flag.bad {
-		background: var(--oxblood);
-	}
 	@media (min-width: 700px) and (orientation: portrait) {
-		.plate {
-			font-size: 0.9rem;
+		.a-floor {
+			--beam: 22px;
 		}
-		.street .plate {
-			font-size: 1.1rem;
+		.a-floor.street {
+			--beam: 50px;
+		}
+		.beam {
+			font-size: 1.05rem;
+			line-height: 20px;
+		}
+		.street .beam {
+			font-size: 1.25rem;
+			line-height: 24px;
+		}
+		.b-lead {
+			font-size: 1.05rem;
+		}
+		.tab {
+			font-size: 0.95rem;
 		}
 		.a-sign {
 			font-size: 1.3rem;
 		}
 	}
-	/* A room one bay wide on a phone: smaller plates. */
+	/* A short desktop window: lower floors, so the telegraph strip under the building stays in view. */
+	@media (min-width: 1000px) and (orientation: landscape) and (max-height: 760px) {
+		.a-floor,
+		.a-floor.below {
+			min-height: 56px;
+		}
+		.a-floor.street {
+			min-height: 84px;
+		}
+	}
+	/* A room one bay wide on a phone: smaller letters, and the whole beam takes the tab's colour, so the name keeps
+	   its width. */
 	@container (max-width: 84px) {
-		.plate,
-		.a-flag {
-			left: 2px;
-			max-width: calc(100% - 4px);
-			padding: 0 3px;
-			font-size: 0.66rem;
+		.beam {
+			padding-left: 3px;
+			column-gap: 1px;
+			font-size: 0.7rem;
 		}
-		.plate {
-			top: 2px;
+		.street .beam {
+			font-size: 0.85rem;
 		}
-		.a-flag {
-			bottom: 2px;
+		.tab {
+			display: none;
+		}
+		.beam.good {
+			color: var(--paper);
+			background: var(--signal);
+		}
+		.beam.warn {
+			color: var(--paper);
+			background: var(--caution);
+		}
+		.beam.bad {
+			color: var(--paper);
+			background: var(--oxblood);
 		}
 	}
 </style>

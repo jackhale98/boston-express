@@ -6,9 +6,7 @@
 	import { branchesIn } from '#lib/game/engine.ts';
 	import { desk } from '../desk.svelte.ts';
 	import type { NextMove } from '../move.ts';
-	import Front from '../art/Front.svelte';
-	import { FRONT_HEIGHT } from '../art/scene.ts';
-	import { artFor, frameFor } from '#lib/game/hq/frames.ts';
+	import MovePicture from '../art/MovePicture.svelte';
 
 	let { move, onladder, onmoved }: { move: NextMove; onladder: () => void; onmoved: () => void } = $props();
 	const s = $derived(desk.s!);
@@ -16,19 +14,9 @@
 	let at = $state<string | null>(null);
 	const station = $derived(at ?? branches[0]?.station ?? null);
 	const short = $derived(Math.max(0, move.price - s.cash));
-	const theme = $derived(frameFor(desk.city, move.to).theme);
-	// The two fronts to scale, the old one stepped back. One scale for every move, so a building is the same size in
-	// the picture it's moved into and the one it's moved out of, and the picture grows with the next.
-	const from = $derived(artFor(desk.city, move.from));
-	const to = $derived(artFor(desk.city, move.to));
-	const tall = $derived(Math.max(FRONT_HEIGHT[from], FRONT_HEIGHT[to]));
 </script>
 
-<div class="fronts" class:nyc={theme === 'nyc'} aria-hidden="true" style:--h="{tall * 1.7}px">
-	<div class="f from" style:height="{(100 * FRONT_HEIGHT[from]) / tall}%"><Front kind={from} /></div>
-	<svg class="arrow" viewBox="0 0 24 24"><path d="M3 12h16M13 6l6 6-6 6" /></svg>
-	<div class="f to" style:height="{(100 * FRONT_HEIGHT[to]) / tall}%"><Front kind={to} /></div>
-</div>
+<div class="picture"><MovePicture city={desk.city} from={move.from} to={move.to} /></div>
 <div class="near" role="meter" aria-label="Scaffold" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(move.near * 100)}>
 	<span style:width="{Math.round(move.near * 100)}%"></span>
 </div>
@@ -72,34 +60,8 @@
 {/if}
 
 <style>
-	.fronts {
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		gap: 10px;
-		box-sizing: content-box;
-		height: var(--h);
+	.picture {
 		margin-bottom: 10px;
-		padding: 8px 0 0;
-		border-bottom: 6px solid #8e4a3a;
-	}
-	.fronts.nyc {
-		border-bottom-color: #7d8790;
-	}
-	.f {
-		height: 100%;
-		display: flex;
-		align-items: flex-end;
-	}
-	.f.from {
-		opacity: 0.7;
-	}
-	.arrow {
-		width: 28px;
-		align-self: center;
-		fill: none;
-		stroke: var(--ink);
-		stroke-width: 2.4;
 	}
 	.near {
 		height: 10px;
