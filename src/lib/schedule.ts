@@ -318,7 +318,7 @@ export function zoneOffset(at: number, zone: string): number {
 	return off;
 }
 /** The local hour of a moment in a zone, with minutes and seconds as a fraction. */
-function localHour(at: number, zone: string): number {
+export function localHour(at: number, zone: string): number {
 	const d = new Date(at + zoneOffset(at, zone));
 	return d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
 }
@@ -619,38 +619,60 @@ export function running(routeId: string, from: string, to: string, at: number): 
 	return { open: false, resumes: next ? next.first : at + 24 * 3600_000 };
 }
 
+/** A line's departures from a station, one way, through one service day. */
+export interface ServiceHours {
+	/** How many leave in each hour of the clock (0 to 23). */
+	counts: number[];
+	/** The first and last: minutes after the service day's midnight (may pass 1440). -1 when none run. */
+	first: number;
+	last: number;
+	/** Every departure, in order; empty where only how often they come is known. */
+	at: number[];
+}
+/** The day each way (0 and 1), made up from departures one by one: [way, minutes after the service day's midnight]. */
+export function hoursOf(deps: [way: number, minute: number][], exact = true): ServiceHours[] {
+	return [0, 1].map((way) => {
+		const at = deps.filter((d) => d[0] === way).map((d) => d[1]).sort((a, b) => a - b);
+		const counts: number[] = new Array(24).fill(0);
+		for (const m of at) counts[Math.floor(m / 60) % 24]++;
+		return { counts, first: at[0] ?? -1, last: at.at(-1) ?? -1, at: exact ? at : [] };
+	});
+}
 /**
- * How many of a route's trains leave a station in each hour of the clock (0 to 23) over the service day a moment
- * belongs to, both ways: that day's own trains where they're listed one by one, else from how often they come.
- * Null where the route isn't timetabled here.
+ * A route's departures from a station through the service day a moment belongs to, each way: that day's own trains
+ * where they're listed one by one, else from how often they come. Null where the route isn't timetabled here.
  */
-export function departuresByHour(routeId: string, station: string, at: number): number[] | null {
+export function serviceByHour(routeId: string, station: string, at: number): ServiceHours[] | null {
 	const r = table.get(routeId);
 	if (!r) return null;
 	const sd = serviceDay(at, zoneOf(routeId));
 	const kind = SCHEDULE_DAYS.indexOf(sd.day);
 	const real = covers(r, sd.date);
 	const byTrain = real || runsToClock(r);
-	const out: number[] = new Array(24).fill(0);
-	for (const d of Object.values(r.d)) {
+	const deps: [number, number][] = [];
+	for (const [dir, d] of Object.entries(r.d)) {
 		if (byTrain) {
 			for (const c of d.c) {
 				const i = c.s.indexOf(station);
 				if (i < 0 || i === c.s.length - 1) continue; // nothing leaves from the end of the line
-				for (const start of (real ? c.y?.[sd.date] : c.x?.[kind]) ?? []) out[Math.floor((start + c.t[i] / 60) / 60) % 24]++;
+				for (const start of (real ? c.y?.[sd.date] : c.x?.[kind]) ?? []) deps.push([Number(dir), start + c.t[i] / 60]);
 			}
 			continue;
 		}
 		const h = d.h[station];
 		const e = d.e[station];
 		if (!h || !e || e[kind * 2] < 0) continue;
-		for (let hour = 4; hour < 28; hour++) {
-			const open = Math.min(e[kind * 2 + 1], (hour + 1) * 60) - Math.max(e[kind * 2], hour * 60);
-			const every = h[BANDS.findIndex((b) => b.day === sd.day && hour + 0.5 >= b.from && hour + 0.5 < b.to)];
-			if (open > 0 && every) out[hour % 24] += Math.round(open / every);
+		const last = e[kind * 2 + 1];
+		for (let m = e[kind * 2]; m <= last; ) {
+			deps.push([Number(dir), m]);
+			const hour = m / 60;
+			const every = h[BANDS.findIndex((b) => b.day === sd.day && hour >= b.from && hour < b.to)];
+			// Nothing listed in this part of the day: on to the next hour, and always to the last train.
+			const next = every ? m + every : (Math.floor(hour) + 1) * 60;
+			m = m < last && next > last ? last : next;
 		}
 	}
-	return out;
+	return hoursOf(deps, byTrain);
 }
 
 /** What the timetable on the device says leaves a station on one route toward one terminus. */

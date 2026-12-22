@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bandAt, BANDS, clearSchedules, departuresByHour, headway, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceSpan, timetableAt, useSchedule } from './schedule';
+import { bandAt, BANDS, clearSchedules, headway, hoursOf, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceByHour, serviceSpan, timetableAt, useSchedule } from './schedule';
+import { serviceWords } from './servicehours';
 
 // A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
 // (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
@@ -210,20 +211,40 @@ describe('the remembered lookups', () => {
 		expect(nextTrain('Rail', 'p', 'q', wed('07:40'))!.dep).toBe(wed('08:50'));
 	});
 
-	it('count a station’s departures by the hour', () => {
+	it('count a line’s departures from a station by the hour, each way, with the first and last', () => {
 		useSchedule(built);
 		// A listed Monday, train by train: every 6 minutes at noon, and the extra late train at 1:40 am.
-		const listed = departuresByHour('Red', 'place-a', at('2026-12-14T12:00:00-05:00'))!;
-		expect(listed[12]).toBe(10);
-		expect(listed[1]).toBe(1);
-		expect(listed[3]).toBe(0);
-		// A Wednesday far off, from how often they come.
-		const usual = departuresByHour('Red', 'place-a', at('2027-02-03T12:00:00-05:00'))!;
-		expect(usual[12]).toBe(10);
-		expect(usual[23]).toBe(5);
-		expect(usual[1]).toBe(0);
-		expect(departuresByHour('Red', 'place-c', at('2026-12-14T12:00:00-05:00'))!.every((n) => n === 0)).toBe(true); // the end of the line
-		expect(departuresByHour('Blue', 'place-a', at('2026-12-14T12:00:00-05:00'))).toBeNull();
+		const listed = serviceByHour('Red', 'place-a', at('2026-12-14T12:00:00-05:00'))![0];
+		expect(listed.counts[12]).toBe(10);
+		expect(listed.counts[3]).toBe(0);
+		expect([listed.first, listed.last]).toEqual([300, 1540]);
+		// A Wednesday far off, from how often they come: 5:00 am to 12:24 am.
+		const usual = serviceByHour('Red', 'place-a', at('2027-02-03T12:00:00-05:00'))![0];
+		expect(usual.counts[12]).toBe(10);
+		expect(usual.counts[23]).toBe(5);
+		expect([usual.first, usual.last]).toEqual([300, 1464]);
+		expect(usual.at).toEqual([]); // no times to quote
+		expect(serviceByHour('Red', 'place-c', at('2026-12-14T12:00:00-05:00'))![0].first).toBe(-1); // the end of the line
+		expect(serviceByHour('Blue', 'place-a', at('2026-12-14T12:00:00-05:00'))).toBeNull();
+		// The two ways are told apart.
+		expect(hoursOf([[0, 600], [1, 725], [1, 710]]).map((d) => [d.first, d.last, d.counts[12]])).toEqual([[600, 600, 0], [710, 725, 1]]);
+	});
+
+	it('say an hour of it in words', () => {
+		const every = (gap: number, from: number, to: number) => hoursOf(Array.from({ length: Math.floor((to - from) / gap) + 1 }, (_, i) => [0, from + i * gap] as [number, number]))[0];
+		const day = every(6, 300, 1464);
+		expect(serviceWords(day, 5).text).toBe('from 5:00 am');
+		expect(serviceWords(day, 12).text).toBe('every 6 min');
+		expect(serviceWords(day, 0).text).toBe('until 12:24 am');
+		expect(serviceWords(day, 2).text).toBe('done for today');
+		// A line that never stops has no first or last.
+		const night = every(20, 240, 1679);
+		expect(serviceWords(night, 4).text).toBe('every 20 min');
+		expect(serviceWords(night, 3).text).toBe('every 20 min');
+		// One or two an hour, by the clock; between trains, the next.
+		expect(serviceWords(every(60, 330, 1300), 12).text).toBe('12:30 pm');
+		expect(serviceWords(every(30, 324, 1300), 12).text).toBe('12:24, 12:54');
+		expect(serviceWords(every(180, 310, 1300), 12).text).toBe('next 2:10 pm');
 	});
 
 	it('are forgotten when a new timetable comes in', () => {

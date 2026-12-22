@@ -12,7 +12,7 @@ The public site carries **no MBTA key**. With `VITE_SERVER_URL` set (the reposit
 | Live vehicles, with each train's next predicted arrivals | Dispatcher `/live?v=3` | Just after each of the Dispatcher's looks (every 15 s by day, 2 min overnight), with `If-None-Match`; paused while the app is hidden | Memory |
 | Alerts | Dispatcher `/alerts` | Only when the tag `/live` names changes (a few times an hour) | Memory |
 | Station departures | `/mbta/predictions?filter[stop]=…` | On the station page, every 30 s while visible | Memory |
-| Scheduled service by hour | `/mbta/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
+| How often each line runs, by hour (other cities, and Boston offline: counted from the timetable on the phone) | `/mbta/schedules?filter[stop]=…&filter[date]=…` | Once per station view | Memory |
 | Game save | Local engine, and the Dispatcher when syncing | On the device: actions save at once; ticks batch to one write every 20 s and on hide. Pulled from the Dispatcher on the `/live` cycle, less often while nothing happens (see Sync protocol) | IndexedDB (`bx.game`), D1 `saves` |
 | Ticket book (stamps) | Local, merged across a company's devices | On check-in | localStorage (`bx.passport`), inside the D1 save |
 
@@ -229,6 +229,8 @@ Sources, from [performancedata.mbta.com](https://performancedata.mbta.com), with
 | `lamp/tableau/alerts/LAMP_RT_ALERTS.parquet` (alerts archive, one row per informed entity and active period) | `id`, `effect`, `last_modified_timestamp`, `closed_timestamp`, `active_period.start_timestamp`, `active_period.end_timestamp`, `informed_entity.stop_id`, `informed_entity.facility_id` |
 | `lamp/tableau/rail/LAMP_static_stops.parquet` | `stop_id`, `parent_station`, `static_version_key` |
 | OpenStreetMap via the Overpass API | water, bay and riverbank areas, and the coastline (sea is the side to the right of the coastline) |
+| US Census TIGER/Line county water areas (`scripts/etl/nyc_water.py`, run by hand) | New York's harbor, rivers, Sound and ocean: `data/cities/nyc/water.json` |
+| MTA elevator and escalator lists (`nyct_ene.json`, `nyct_ene_equipments.json`, no key) | New York's elevators out, read by the Dispatcher every 5 minutes; one with another beside it stops nothing |
 
 When the daily files carry `vehicle_label` (lead car, as `1517` or `3824-3717`) and `vehicle_consist` (cars joined by `|`), the network summary counts trains and cars; without them those figures are left empty. The script logs the daily file's columns on the first day it reads, and tolerates columns that appear on some days and not others.
 

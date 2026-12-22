@@ -1,6 +1,6 @@
 # 13: New York up to parity (plan for the owner)
 
-Status: draft, 22 Dec. What Boston has that New York doesn't, checked in the code and against the live feeds, in the order I'd build it.
+Status: first batch (gaps 1 to 3) built 22 Dec, on the work branch; the rest is a draft. What Boston has that New York doesn't, checked in the code and against the live feeds, in the order I'd build it.
 
 ## Already level
 
@@ -30,4 +30,6 @@ Art and history for every station (755), the three headquarters buildings, the o
 2. **Second batch:** the almanac sections we have data for.
 3. **Third batch:** measure the bus feed, then buses, the charter, their clients and objective, and a balance check in the simulator.
 
-Elevators make New York a little harder, so that batch gets a simulator run too.
+The first batch in the simulator (one company, 28 days, a real morning's 17 outages all month): every charter came on the same day as without them, and the month's profit was 9% higher, from the hoist jobs Boston already has.
+
+The bus feed was 517 KB at 7:40 am on a weekday, against 50 KB in the small hours. How long the server takes to read it is still to be measured.

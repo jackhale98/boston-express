@@ -409,7 +409,7 @@
 				<dt>Trains</dt>
 				<dd>MBTA V3 API, under the MassDOT Developers License Agreement; the MTA’s open data feeds</dd>
 				<dt>Water</dt>
-				<dd>© OpenStreetMap contributors</dd>
+				<dd>© OpenStreetMap contributors; New York’s from the U.S. Census Bureau</dd>
 				<dt>Old maps</dt>
 				<dd>U.S. Geological Survey, 1890s and 1900s, public domain</dd>
 				<dt>Music</dt>

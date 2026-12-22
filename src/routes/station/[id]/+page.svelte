@@ -4,10 +4,10 @@
 	import { onDestroy } from 'svelte';
 	import { get, indexIncluded, relId, type Doc } from '#lib/api.svelte.ts';
 	import Chip from '#lib/components/Chip.svelte';
-	import HourBars from '#lib/components/HourBars.svelte';
+	import LineHours from '#lib/components/LineHours.svelte';
 	import { elevatorOutages, live, serviceAlerts, spareElevatorOut } from '#lib/live.svelte.ts';
 	import { clockWords } from '#lib/feed.ts';
-	import { departuresByHour, routeSchedule, timetableAt, useSchedule } from '#lib/schedule.ts';
+	import { hoursOf, localHour, routeSchedule, serviceByHour, type ServiceHours, timetableAt, useSchedule, zoneOfCity } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
@@ -49,7 +49,7 @@
 	/** The station whose departures are on screen: until the first answer comes, the list says it's looking. */
 	let depsFor = $state('');
 	/** Scheduled departures per hour today, by line, both directions. */
-	let hoursByRoute = $state<Map<string, number[]> | null>(null);
+	let hoursByRoute = $state<Map<string, ServiceHours[]> | null>(null);
 	/** The day's timetable by hour couldn't be fetched. */
 	let hoursFailed = $state(false);
 	/** The line the page is narrowed to; every line when null. Busy stations list a lot. */
@@ -168,12 +168,12 @@
 		depsFor = id;
 	}
 	/** Departures by hour from the timetable kept on the phone. */
-	function hoursKept(stop: string): Map<string, number[]> {
+	function hoursKept(stop: string): Map<string, ServiceHours[]> {
 		keepSchedule();
-		const by = new Map<string, number[]>();
+		const by = new Map<string, ServiceHours[]>();
 		for (const r of net.stations[stop].routes) {
-			const counts = departuresByHour(r, stop, Date.now());
-			if (counts) by.set(r, counts);
+			const day = serviceByHour(r, stop, Date.now());
+			if (day) by.set(r, day);
 		}
 		return by;
 	}
@@ -193,9 +193,9 @@
 				'filter[stop]': stopsOf(stop),
 				'filter[route]': [...followed].join(','),
 				'filter[date]': serviceDay(Date.now()),
-				'fields[schedule]': 'departure_time'
+				'fields[schedule]': 'departure_time,direction_id'
 			});
-			const by = new Map<string, number[]>();
+			const by = new Map<string, [number, number][]>();
 			const trips = new Set<string>();
 			for (const s of doc.data) {
 				const t = s.attributes.departure_time as string | null;
@@ -205,10 +205,11 @@
 				const trip = relId(s, 'trip');
 				if (trip && trips.has(trip)) continue;
 				if (trip) trips.add(trip);
-				const counts = by.get(r) ?? by.set(r, new Array(24).fill(0)).get(r)!;
-				counts[Number(t.slice(11, 13))]++;
+				// After midnight it's still this service day.
+				const m = Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
+				(by.get(r) ?? by.set(r, []).get(r)!).push([s.attributes.direction_id as number, m < 240 ? m + 1440 : m]);
 			}
-			if (stop === id) hoursByRoute = by;
+			if (stop === id) hoursByRoute = new Map([...by].map(([r, deps]) => [r, hoursOf(deps)]));
 		} catch {
 			if (stop !== id) return;
 			hoursByRoute = hoursKept(stop);
@@ -226,11 +227,23 @@
 	});
 	onDestroy(() => timer && clearInterval(timer));
 
-	const perHour = $derived.by(() => {
-		if (!hoursByRoute) return null;
-		const rows = only ? [hoursByRoute.get(only) ?? []] : [...hoursByRoute.values()];
-		return rows.length ? new Array(24).fill(0).map((_, h) => rows.reduce((a, r) => a + (r[h] ?? 0), 0)) : [];
+	/** Each line's day here, each way it goes, in the order the station lists them; null while it's being fetched. */
+	const lineDays = $derived.by(() => {
+		if (!hoursByRoute || !station) return null;
+		const by = hoursByRoute;
+		const here = station.name;
+		return [...new Set(station.routes)].flatMap((id) => {
+			const r = routeById(net, id);
+			if (!r || (only && id !== only)) return [];
+			const ways = (by.get(id) ?? []).flatMap((day, way) => {
+				if (day.first < 0) return [];
+				const [name, end] = [r.directionNames?.[way] || (way ? 'Inbound' : 'Outbound'), r.directionDestinations?.[way]];
+				return [{ to: end && end !== here ? `${name} to ${end}` : name, day }];
+			});
+			return ways.length ? [{ id, name: r.name, ways }] : [];
+		});
 	});
+	const hourNow = $derived(Math.floor(localHour(live.clock, zoneOfCity(city.id))));
 	/** The station's lines, for the filter: only worth showing when there's more than one. */
 	const lineChoices = $derived(station ? [...new Set(station.routes)].map((r) => routeById(net, r)).filter((r) => !!r) : []);
 	let scheduleReady = false;
@@ -437,16 +450,15 @@
 			{/if}
 		{/if}
 
-		<h2>Service by hour</h2>
-		<p class="small muted">Scheduled departures today, both directions{only ? `, ${routeById(net, only)?.name ?? ''}` : ''}</p>
-		{#if perHour === null}
+		<h2>How often they run today</h2>
+		{#if lineDays === null}
 			<p class="muted">Loading the schedule…</p>
 		{:else if hoursFailed}
-			<p class="muted">The day’s timetable by hour needs a connection; the departures above come from the timetable on this phone.</p>
-		{:else if perHour.length === 0 || perHour.every((n) => n === 0)}
-			<p class="muted">No scheduled departures found for today.</p>
+			<p class="muted">The day’s timetable needs a connection.</p>
+		{:else if !lineDays.length}
+			<p class="muted">No scheduled departures today.</p>
 		{:else}
-			<HourBars counts={perHour} label="Scheduled {only ? `${routeById(net, only)?.name ?? ''} ` : ''}departures per hour at {station.name}" />
+			{#key id}<LineHours lines={lineDays} hour={hourNow} />{/key}
 		{/if}
 	</section>
 {/if}
