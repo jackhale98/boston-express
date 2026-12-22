@@ -9,6 +9,7 @@
 	import { WIDE } from '#lib/wide.ts';
 	import Refusal from './Refusal.svelte';
 	import { modal } from './modal.svelte.ts';
+	import { back } from '#lib/back.svelte.ts';
 
 	let {
 		open,
@@ -94,6 +95,8 @@
 	beforeNavigate((nav) => {
 		if (!pushed || nav.shallow || nav.type === 'popstate' || nav.willUnload || !nav.to) return;
 		const to = nav.to.url.href;
+		// A room's address, for a station or train page's way back to it.
+		back.via = lastHref ?? null;
 		nav.cancel();
 		addEventListener('popstate', () => setTimeout(() => goto(to)), { once: true });
 		dlg?.close();

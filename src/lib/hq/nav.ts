@@ -2,7 +2,7 @@
 // Almanac) and Passport; Settings is the gear in the header. Every address is a hash route (#/...), and the old
 // ones (#/board, #/timetable, #/almanac, #/express) keep working. A room opens over the building as a sheet and
 // carries its own address, #/?room=porters, so it can be linked to.
-import { isRoomId, type RoomId } from '#lib/game/hq/rooms.ts';
+import { isRoomId, ROOM, type RoomId } from '#lib/game/hq/rooms.ts';
 
 /** The route of a hash address, without its query or anchor: '#/?room=depot' is '/'. */
 export function pathOf(hash: string): string {
@@ -25,6 +25,8 @@ export const roomHref = (id: SheetId) => `#/?room=${id}`;
 
 export const JOBS = '#/jobs';
 export const ON_THE_WAY = '#/on-the-way';
+/** The telegraph's log, in its room. */
+export const TELEGRAPH = roomHref('telegraph');
 
 /** The three views of the Network screen, each its own address (the old tabs' addresses). */
 export const NETWORK_VIEWS = [
@@ -72,4 +74,30 @@ export function rememberNetworkView(v: NetworkView) {
 	} catch {
 		/* storage blocked */
 	}
+}
+
+/** A way back from a station, train or line page to the Office screen (or room) it was opened from. */
+export interface Origin {
+	href: string;
+	label: string;
+}
+/** The Network's own pages for one thing: a station, a train, a line. */
+export const isDetail = (hash: string) => /^\/(station|train|line)\//.test(pathOf(hash));
+
+/**
+ * The way back to keep on arriving at `to` from `from`: an Office screen (the building, a room's sheet, Jobs, On
+ * the way) gives one; going on from one station, train or line to another keeps it; anything else (the Board,
+ * the Timetable, the Almanac, a link from outside) gives none. `via` is the room's address when the link was in
+ * a room's sheet, which closes before the page changes.
+ */
+export function backTo(from: string | null | undefined, to: string, kept: Origin | null, via?: string | null): Origin | null {
+	if (!isDetail(to) || from == null) return null;
+	if (isDetail(from)) return kept;
+	const f = pathOf(from);
+	if (tabOf(f) !== 'office') return null;
+	if (f === '/jobs') return { href: JOBS, label: 'Jobs' };
+	if (f === '/on-the-way') return { href: ON_THE_WAY, label: 'On the way' };
+	const room = roomOf(via && pathOf(via) === '/' ? via : from);
+	if (room && room !== 'move') return { href: roomHref(room), label: ROOM[room].short ?? ROOM[room].name };
+	return { href: '#/', label: 'Office' };
 }

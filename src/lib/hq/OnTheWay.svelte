@@ -1,9 +1,10 @@
 <script lang="ts">
-	// The loading dock: the work under way, what was delivered lately, and the telegraph's log. Moved from the
-	// Office's old In transit tab (and the Ledger's telegraph). On a wide screen the list and the map sit side by side.
+	// The loading dock: the work under way and what was delivered lately (the telegraph's log is in its room). Moved
+	// from the Office's old In transit tab. On a wide screen the list and the map sit side by side.
 	import { MediaQuery } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { clockWords } from '#lib/feed.ts';
+	import { clockWords as clockAt } from '#lib/game/engine/clock.ts';
 	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
 	import type { Leg } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
@@ -18,13 +19,12 @@
 	import type { Shipment } from '#lib/game/engine/types.ts';
 	import { storyLines, whereIs, type StoryLine } from '#lib/game/engine.ts';
 	import { CITIES, modesFor } from '#lib/game/meta.ts';
-	import { city as view } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import { scrollPageTo } from '#lib/scroller.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from './desk.svelte.ts';
-	import { JOBS } from './nav.ts';
+	import { JOBS, TELEGRAPH } from './nav.ts';
 	import ScreenHead from './ScreenHead.svelte';
 
 	const net = $derived(desk.net!);
@@ -35,7 +35,6 @@
 	const active = $derived(desk.active);
 	const elsewhere = $derived(desk.elsewhere);
 	const done = $derived(desk.done);
-	const cityOf = desk.cityOf;
 	const wide = new MediaQuery(WIDE, false);
 
 	// ---- the map: the work under way ----
@@ -150,13 +149,11 @@
 	});
 	const openedFocus = $derived(cardSh ? [...new Set([cardSh.contract.from, cardSh.contract.to, ...openedRoute.flatMap((l) => l.stops)])] : []);
 	const openedCargo = $derived(cardSh ? cargoOf([cardSh]) : []);
-	/** A finished shipment's story told again, in a sheet opened from Recently delivered or the telegraph. */
+	/** A finished shipment's story told again, in a sheet opened from Recently delivered. */
 	let storyId = $state<string | null>(null);
 	const storyOf = $derived(storyId ? (s?.shipments.find((x) => x.id === storyId) ?? null) : null);
 	let lastStory: Shipment | null = null;
 	const storySh = $derived.by(() => (storyOf ? (lastStory = storyOf) : lastStory));
-	/** A delivery the telegraph reports, still kept, in the city on screen: its story can be told again. */
-	const replayable = (id: string | undefined) => (id ? s?.shipments.find((x) => x.id === id && x.status === 'delivered' && cityOf(x) === view.id && !!x.story?.length) : undefined);
 	// Another page (a car's waybill) asked for one of these jobs: open its waybill.
 	$effect(() => {
 		const want = jump.job;
@@ -176,12 +173,6 @@
 		const t = setInterval(() => (now = Date.now()), 10_000);
 		return () => clearInterval(t);
 	});
-
-	let notifyState = $state(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
-	async function askNotify() {
-		if (typeof Notification === 'undefined') return;
-		notifyState = await Notification.requestPermission();
-	}
 </script>
 
 <ScreenHead title="On the way">
@@ -306,23 +297,14 @@
 					{/each}
 				</ul>
 			{/if}
-
-			<h2>The telegraph</h2>
-			{#if notifyState === 'default'}
-				<p><button class="btn small" onclick={askNotify}>Telegraph me when cargo is held, late or delivered</button></p>
+			{#if s.log[0]}
+				<!-- The latest from the wire; the whole log is in the telegraph room. -->
+				<a class="wire" class:bad={s.log[0].kind === 'bad'} href={TELEGRAPH}>
+					<span class="t num">{clockAt(s.log[0].t, city.timezone)}</span>
+					<span class="w-text">{s.log[0].text}</span>
+					<span class="w-more">The wire</span>
+				</a>
 			{/if}
-			<ol class="wirelog">
-				{#each s.log.slice(0, 20) as m, i (i)}
-					{@const trip = m.code === 'delivered' || m.code === 'delivered-late' ? replayable(m.shipment) : undefined}
-					<li class={m.kind}>
-						<span class="t num">{new Date(m.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span>
-						{m.text}
-						{#if trip}
-							<button class="wire-trip" onclick={() => (storyId = trip.id)} aria-haspopup="dialog">The trip</button>
-						{/if}
-					</li>
-				{/each}
-			</ol>
 		</section>
 	</div>
 	<Sheet open={!!storyOf} onclose={() => (storyId = null)} label={storySh ? `The trip: ${cargoTitle(storySh.contract)}` : 'The trip'}>
@@ -466,38 +448,47 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.the-trip,
-	.wire-trip {
+	/* The telegraph strip, as under the building: the latest line, a tap to the log. */
+	.wire {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		min-height: 44px;
+		margin-top: 20px;
+		padding: 10px 12px;
+		background: var(--slate);
+		color: var(--lamp);
+		text-decoration: none;
+		font-size: 0.92rem;
+		line-height: 1.3;
+	}
+	.wire.bad {
+		border-left: 5px solid var(--oxblood);
+	}
+	.wire .t,
+	.w-more {
+		flex: none;
+		font-family: var(--display);
+		font-weight: 700;
+		color: color-mix(in srgb, var(--brass) 50%, var(--lamp));
+	}
+	.w-more {
+		margin-left: auto;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.w-text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.the-trip {
 		margin-left: auto;
 		white-space: nowrap;
 		text-decoration: underline;
 		text-decoration-color: var(--brass);
 		text-underline-offset: 3px;
-	}
-	.wire-trip {
-		margin-left: 6px;
-		padding: 0;
-		border: 0;
-		background: none;
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
-	}
-	.wirelog {
-		list-style: none;
-		padding: 10px 12px;
-		margin: 0;
-		background: var(--lamp);
-		color: #2a2410;
-		font-size: 0.88rem;
-	}
-	.wirelog li {
-		padding: 3px 0;
-		border-bottom: 1px dashed #c9b471;
-	}
-	.wirelog .t {
-		margin-right: 6px;
-		opacity: 0.7;
 	}
 	.key {
 		list-style: none;
