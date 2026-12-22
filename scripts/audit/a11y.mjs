@@ -11,8 +11,8 @@ import { DRAWN, playLocally, stageStates, TIMES } from './stages.mjs';
 const BASE = (process.env.BASE ?? 'http://localhost:4173').replace(/\/$/, '');
 const axe = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
 const CITIES = {
-	boston: { name: 'Boston', pages: ['#/network', '#/board', '#/passport', '#/almanac', '#/timetable', '#/station/place-pktrm', '#/line/Red', '#/settings'] },
-	nyc: { name: 'New York', pages: ['#/network', '#/board', '#/passport', '#/almanac', '#/timetable', '#/station/nyc:631', '#/line/nyc:4', '#/settings'] }
+	boston: { name: 'Boston', pages: ['#/network', '#/board', '#/passport', '#/almanac', '#/timetable', '#/station/place-pktrm', '#/line/Red', '#/settings', '#/privacy'] },
+	nyc: { name: 'New York', pages: ['#/network', '#/board', '#/passport', '#/almanac', '#/timetable', '#/station/nyc:631', '#/line/nyc:4', '#/settings', '#/privacy'] }
 };
 const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 let failed = false;

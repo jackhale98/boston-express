@@ -311,6 +311,7 @@
 						{@const miss = projections.get(opened.id)?.missed}
 						<RouteLadder
 							legs={openedLot.legs}
+							drop={opened.contract.via}
 							cargo={openedLot.state === 'delivered' ? null : { leg: openedLot.leg, at: openedLot.at, vehicleId: openedLot.state === 'riding' ? openedLot.vehicleId : undefined }}
 							blocked={miss && miss.lot === openedLot.id ? { legs: [miss.leg], stations: [], tag: `Next ${clockWords(miss.resumesAt)}` } : null}
 							marks={openedMarks}

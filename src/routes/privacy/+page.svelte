@@ -16,6 +16,8 @@
 	];
 </script>
 
+{#snippet cross()}<svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="var(--oxblood)" stroke-width="2.4" stroke-linecap="round" /></svg>{/snippet}
+
 <svelte:head><title>Privacy · Stand Clear</title></svelte:head>
 
 <section class="pad">
@@ -24,11 +26,11 @@
 	<section class="never" aria-labelledby="never">
 		<h2 id="never">Never kept</h2>
 		<ul>
-			<li>Your position</li>
-			<li>Your name or email</li>
-			<li>Ads or trackers</li>
+			<li>{@render cross()}Your position</li>
+			<li>{@render cross()}Your name or email</li>
+			<li>{@render cross()}Ads or trackers</li>
 		</ul>
-		<p>When you check in, your phone works out the station itself. Only the station is saved.</p>
+		<p>When you check in, your phone works out the station itself. Only the station and the day are saved.</p>
 	</section>
 
 	<section aria-labelledby="kept">
@@ -94,9 +96,9 @@
 		font-size: 1.25rem;
 	}
 	.never li {
-		text-decoration: line-through;
-		text-decoration-color: var(--oxblood);
-		text-decoration-thickness: 2px;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
 	}
 	p {
 		margin: 0;
