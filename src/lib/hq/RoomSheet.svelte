@@ -3,7 +3,8 @@
 	// while it is unfinished; or the next move, from the scaffold over the roof. On a wide screen it docks beside
 	// the building.
 	import Sheet from '#lib/game/ui/Sheet.svelte';
-	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { isRoomId, ROOM, ROOMS, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { pieceState, piecesIn } from '#lib/game/hq/showpieces.ts';
 	import { desk } from './desk.svelte.ts';
 	import { frameFor, finishOf } from '#lib/game/hq/frames.ts';
 	import { stageIn } from '#lib/game/engine.ts';
@@ -23,15 +24,18 @@
 	import MailRoom from './rooms/MailRoom.svelte';
 	import Parlour from './rooms/Parlour.svelte';
 	import ToLet from './rooms/ToLet.svelte';
+	import PieceCard from './rooms/PieceCard.svelte';
+	import Showpieces from './rooms/Showpieces.svelte';
 
 	let { id, live, onclose, onroom }: { id: SheetId | null; live: RoomLive; onclose: () => void; onroom: (id: RoomId) => void } = $props();
 
 	// The sheet keeps the last room while it closes.
 	let last: SheetId | null = null;
 	const shown = $derived.by(() => (id ? (last = id) : last));
-	const v = $derived(shown && shown !== 'move' && desk.s ? roomView(ROOM[shown], desk.s, desk.city, live) : null);
+	const v = $derived(isRoomId(shown) && desk.s ? roomView(ROOM[shown], desk.s, desk.city, live) : null);
+	const piece = $derived(v && desk.s ? pieceState(desk.s, desk.city, v.room.id).is : 'none');
 	const move = $derived(shown === 'move' && desk.s ? nextMove(desk.s, desk.city) : null);
-	const label = $derived(v ? `${v.room.name}${v.finished ? '' : ', unfinished'}` : move ? move.name : 'Room');
+	const label = $derived(v ? `${v.room.name}${v.finished ? '' : ', unfinished'}` : move ? move.name : shown === 'pieces' ? 'Showpieces' : 'Room');
 	// The room's drawing, as it stands in the building (where the city has drawings).
 	const frame = $derived(desk.s ? frameFor(desk.city, stageIn(desk.s, desk.city.id)) : null);
 	const drawn = $derived.by(() => {
@@ -67,10 +71,17 @@
 				<b class="room-name">{move.name}</b>
 				<span class="small muted">{desk.city.name}{move.open ? ' · offered' : ''}</span>
 			</div>
+		{:else if shown === 'pieces' && desk.s}
+			<div class="room-head">
+				<b class="room-name">Showpieces</b>
+				<span class="small muted">{desk.city.name} · {piecesIn(desk.s, desk.city.id).length} of {ROOMS.length} · ${desk.s.cash.toLocaleString('en-US')} cash</span>
+			</div>
 		{/if}
 	{/snippet}
 	{#if move}
 		<div class="room-body"><MoveSheet {move} onladder={ladder} onmoved={onclose} /></div>
+	{:else if shown === 'pieces' && desk.s}
+		<div class="room-body"><Showpieces {live} /></div>
 	{:else if v}
 		{#key v.room.id}
 			<div class="room-body" bind:this={body}>
@@ -101,6 +112,10 @@
 				{:else if v.room.upgrade}
 					<UpgradeRoom upgrade={v.room.upgrade} />
 				{/if}
+				{#if desk.s && v.finished && (piece === 'open' || piece === 'level')}
+					<h2>Showpiece</h2>
+					<div class="one"><PieceCard id={v.room.id} {live} named={false} /></div>
+				{/if}
 			</div>
 		{/key}
 	{/if}
@@ -117,6 +132,9 @@
 		font-weight: 800;
 		font-size: 1.5rem;
 		line-height: 1.1;
+	}
+	.one {
+		max-width: 240px;
 	}
 	.room-body {
 		padding-top: 12px;

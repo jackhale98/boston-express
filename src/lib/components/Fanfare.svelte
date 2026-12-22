@@ -21,7 +21,7 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import type { LogEntry } from '#lib/game/engine/types.ts';
 
-	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'promoted' | 'booking-done';
+	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'promoted' | 'booking-done' | 'fitted';
 	type Small = 'upgraded' | 'branch-opened' | 'mail-signed' | 'booking-signed';
 	interface Cheer {
 		key: string;
@@ -31,7 +31,7 @@
 		body: string;
 	}
 
-	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened', 'promoted', 'booking-done']);
+	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened', 'promoted', 'booking-done', 'fitted']);
 	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'mail-signed', 'booking-signed']);
 	const SEEN_KEY = 'bx.cheered';
 	/** News older than this when the app opens is left to the telegraph. */
@@ -44,7 +44,8 @@
 		history: 'Company history',
 		'office-opened': 'A new office',
 		promoted: 'Promoted',
-		'booking-done': 'Long contract complete'
+		'booking-done': 'Long contract complete',
+		fitted: 'Installed'
 	};
 
 	let queue = $state<Cheer[]>([]);
@@ -75,6 +76,11 @@
 		const stop = rest.search(/\.\s/);
 		let headline = stop > 0 ? rest.slice(0, stop) : rest.replace(/\.$/, '');
 		let body = stop > 0 ? rest.slice(stop + 2) : '';
+		if (kind === 'fitted') {
+			// "Marble counter. Front counter, Boston: 1 of 15 showpieces."
+			const m = /^(.+?)\. (.+)$/.exec(e.text);
+			if (m) [headline, body] = [m[1], m[2]];
+		}
 		if (kind === 'promoted') {
 			// "Promoted to Route agent. Rush jobs pay 10% more."
 			const m = /^Promoted to (.+?)\.\s*(.*)$/.exec(e.text);
@@ -231,6 +237,8 @@
 							<path d="M-14 1-4 11 15-10" class="stroke" />
 						{:else if shown.kind === 'booking-done'}
 							<path d="M-14-14h28v28h-28ZM-14-14 14 14M14-14-14 14" class="stroke" />
+						{:else if shown.kind === 'fitted'}
+							<path d="M-17 13h34M-13 13V6h26v7M-9 6C-9-6 9-6 9 6M0-3v-9M-5-12h10" class="stroke" />
 						{:else if shown.kind === 'history'}
 							<path d="M-16-12h13q3 0 3 3v22q0-3-3-3h-13ZM16-12h-13q-3 0-3 3v22q0-3 3-3h13Z" class="stroke" />
 						{:else}

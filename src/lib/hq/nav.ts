@@ -10,15 +10,15 @@ export function pathOf(hash: string): string {
 	return p || '/';
 }
 
-/** What opens over the building: a room, or the next move (the scaffold over the roof). */
-export type SheetId = RoomId | 'move';
+/** What opens over the building: a room, the next move (the scaffold over the roof), or headquarters' showpieces. */
+export type SheetId = RoomId | 'move' | 'pieces';
 
 /** The room an address opens over the building, if any. */
 export function roomOf(hash: string): SheetId | null {
 	if (pathOf(hash) !== '/') return null;
 	const q = /\?([^#]*)/.exec(hash.replace(/^#/, ''));
 	const id = q ? new URLSearchParams(q[1]).get('room') : null;
-	return isRoomId(id) || id === 'move' ? id : null;
+	return isRoomId(id) || id === 'move' || id === 'pieces' ? id : null;
 }
 
 export const roomHref = (id: SheetId) => `#/?room=${id}`;
@@ -106,6 +106,6 @@ export function backTo(from: string | null | undefined, to: string, kept: Origin
 	if (f === '/jobs') return { href: JOBS, label: 'Jobs' };
 	if (f === '/on-the-way') return { href: ON_THE_WAY, label: 'On the way' };
 	const room = roomOf(via && pathOf(via) === '/' ? via : from);
-	if (room && room !== 'move') return { href: roomHref(room), label: ROOM[room].short ?? ROOM[room].name };
+	if (room && isRoomId(room)) return { href: roomHref(room), label: ROOM[room].short ?? ROOM[room].name };
 	return { href: '#/', label: 'Office' };
 }

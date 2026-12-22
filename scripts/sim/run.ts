@@ -4,6 +4,8 @@
 import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
 import { branchCost, MILESTONES } from '../../src/lib/game/company.ts';
 import { totalRent } from '../../src/lib/game/engine/pay.ts';
+import { pieceState, piecesIn, SHOWPIECES } from '../../src/lib/game/hq/showpieces.ts';
+import { ROOMS } from '../../src/lib/game/hq/rooms.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
 import {
 	BALANCE,
@@ -65,6 +67,8 @@ if (process.env.OLDROOM === '0') HQ.oldRoom = false;
 /** MOVE=0: the bots never buy the move downtown; MOVE=save: they save for it, opening no branch until it's bought. */
 const MOVE = process.env.MOVE !== '0';
 const SAVE_FOR_MOVE = process.env.MOVE === 'save';
+/** PIECES=0: the bots buy no showpieces; otherwise, at headquarters, they go for the next showpiece or the next branch, whichever costs less. */
+const PIECES = process.env.PIECES !== '0';
 /** LATE=1 adds a short last-call session just before the trains stop. */
 const LATE = process.env.LATE === '1';
 /** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
@@ -212,7 +216,7 @@ interface Result {
 	spentOnGoals: number;
 	lateTaken: string[];
 	/** Per day: delivery profit, spent on upgrades, spent on branches, rent and closures. */
-	daily: { profit: number; upgrades: number; branches: number; rent: number; closed: number }[];
+	daily: { profit: number; upgrades: number; branches: number; pieces: number; rent: number; closed: number }[];
 	/** By mode used: jobs, on time, profit. */
 	modes: Record<string, { n: number; onTime: number; profit: number }>;
 	/** Choices made per session (jobs taken + things bought), and sessions with nothing to do. */
@@ -252,7 +256,7 @@ function play(st: Strategy, seed: number): Result {
 	};
 	const modeOf = new Map<string, string>();
 	const serviceOf = new Map<string, string>();
-	const seen = { tier: 0, branches: 0, medals: 0, milestones: 0, upgrades: 0 };
+	const seen = { tier: 0, branches: 0, medals: 0, milestones: 0, upgrades: 0, pieces: 0 };
 	// What a job is worth to the player: its pay, and for a long contract's load a share of the bonus too.
 	const worth = (c: Contract) => {
 		const b = c.booking ? s.bookings?.find((x) => x.offer.id === c.booking) : undefined;
@@ -287,7 +291,7 @@ function play(st: Strategy, seed: number): Result {
 	};
 	for (let d = 0; d < DAYS; d++) {
 		const dayStart = START + d * 86_400_000;
-		const today = { profit: 0, upgrades: 0, branches: 0, rent: 0, closed: 0 };
+		const today = { profit: 0, upgrades: 0, branches: 0, pieces: 0, rent: 0, closed: 0 };
 		const sessionChoices = new Map<number, number>();
 		const runs = scheduleDay(dayStart, r);
 		const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(dayStart + 3600_000));
@@ -373,7 +377,16 @@ function play(st: Strategy, seed: number): Result {
 				today.branches += moveCost(CITY);
 				choose();
 			}
-			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3 && !(SAVE_FOR_MOVE && moveOpen(s, CITY))) {
+			const piece = PIECES
+				? ROOMS.filter((r) => pieceState(s, CITY, r.id).is === 'open').sort((a, b) => SHOWPIECES[a.id].price - SHOWPIECES[b.id].price)[0]
+				: undefined;
+			const forPiece = !!piece && SHOWPIECES[piece.id].price <= branchCost(s.branches.length);
+			if (forPiece && s.cash - SHOWPIECES[piece.id].price >= 250 + 3 * totalRent(s) && apply({ type: 'fit-out', room: piece.id }, now)) {
+				res.spentOnGoals += SHOWPIECES[piece.id].price;
+				today.pieces += SHOWPIECES[piece.id].price;
+				choose();
+			}
+			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3 && !forPiece && !(SAVE_FOR_MOVE && moveOpen(s, CITY))) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalRent(s, CITY.id);
 				if (s.cash - cost >= reserve) {
@@ -462,6 +475,9 @@ function play(st: Strategy, seed: number): Result {
 		if (s.branches.length > seen.branches) news.push(`${s.branches.length - seen.branches} branch${s.branches.length - seen.branches > 1 ? 'es' : ''}`);
 		if (s.medals.length > seen.medals) news.push(`medal ${s.medals.map((m) => m.routeId).slice(seen.medals).join('+')}`);
 		if (s.milestones.length > seen.milestones) news.push(`milestone ${s.milestones.slice(seen.milestones).map((m) => m.id).join('+')}`);
+		const fitted = piecesIn(s, CITY.id).length;
+		if (fitted > seen.pieces) news.push(`showpiece ${fitted}`);
+		seen.pieces = fitted;
 		if (news.length) res.news.push({ day: d + 1, what: news.join(', ') });
 		Object.assign(seen, { tier: tierIn(s, CITY), upgrades: ups, branches: s.branches.length, medals: s.medals.length, milestones: s.milestones.length });
 	}
@@ -578,7 +594,7 @@ for (const st of strategies) {
 	console.log(`  cash by day (seed 1): ${rs[0].cash.join(' ')}`);
 	console.log(`  upgrades (seed 1): ${JSON.stringify(rs[0].upgrades)}`);
 	const r0 = rs[0];
-	console.log(`  branches by day (seed 1): ${r0.branches.join(' ')}; upkeep now $${r0.upkeep}/day; spent on branches $${r0.spentOnGoals}`);
+	console.log(`  branches by day (seed 1): ${r0.branches.join(' ')}; upkeep now $${r0.upkeep}/day; spent on branches, the move and showpieces $${r0.spentOnGoals}`);
 	console.log(`  career rank ${r0.career}; rescues ${r0.rescues}`);
 	const bk = r0.bookings;
 	console.log(
@@ -601,7 +617,7 @@ for (const st of strategies) {
 				`  at the move (seed ${SEEDS[i]}): ${CITY.ladder[at].name} on day ${d0 ?? '-'}, then $${perDay} a day for ${week.length} days (a week $${perDay * 7}); price $${moveCost(CITY)}; bought on day ${r.movedDay ?? '-'}`
 			);
 		}
-	console.log(`  per day, week by week (seed 1): profit ${wk(r0.daily.map((x) => x.profit)).join(' ')} | upgrades ${wk(r0.daily.map((x) => x.upgrades)).join(' ')} | branches ${wk(r0.daily.map((x) => x.branches)).join(' ')} | rent ${wk(r0.daily.map((x) => x.rent)).join(' ')}`);
+	console.log(`  per day, week by week (seed 1): profit ${wk(r0.daily.map((x) => x.profit)).join(' ')} | upgrades ${wk(r0.daily.map((x) => x.upgrades)).join(' ')} | branches ${wk(r0.daily.map((x) => x.branches)).join(' ')} | showpieces ${wk(r0.daily.map((x) => x.pieces)).join(' ')} | rent ${wk(r0.daily.map((x) => x.rent)).join(' ')}`);
 	console.log(`  branches closed for rent (seed 1): ${r0.daily.reduce((a, x) => a + x.closed, 0)}${AWAY.length === 2 ? `; cash before/after away: $${r0.cash[AWAY[0] - 2]} / $${r0.cash[AWAY[1] - 1]}, branches ${r0.branches[AWAY[0] - 2]} / ${r0.branches[AWAY[1] - 1]}` : ''}`);
 	console.log(`  by mode (seed 1): ${Object.entries(r0.modes).map(([m, e]) => `${m} ${e.n} jobs, ${Math.round((100 * e.onTime) / e.n)}% on time, $${Math.round(e.profit / e.n)} each`).join('; ')}`);
 	const dec = r0.decisions;

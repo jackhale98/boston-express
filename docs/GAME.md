@@ -221,6 +221,7 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
   - Rent is due only for days the company does business (takes a job, buys, signs or opens something). Days away cost nothing, so a week off never closes an office.
   - If rent can't be paid, the newest branch closes and returns 40% of its cost, so cash can never lock the game.
 - **Headquarters downtown** (above), $14,000 with the Mainline charter in Boston and the Railroads charter in New York: a long goal with nothing to buy but the building.
+- **Showpieces** (22 Dec; `src/lib/game/hq/showpieces.ts`): the last thing each of the fifteen rooms is given, $8,000 (billiard table, founder's statue, grand piano) to $15,000 (walk-in vault), $159,000 in all. Offered at headquarters only, once the room is finished and its own improvement is at its top level; bought with the `fit-out` action and kept on the building (`pieces`), so a second city's headquarters is fitted out on its own. Like the move they bring no pay, perks or speed: a goal, not power. The sign on headquarters' roof opens the list of them; a room's own sheet shows its own.
 - **Line medals:** serve every station on a line, subway or Commuter Rail. A city's charters count that city's medals and reputation only, and "every station on the network" counts the medals on the network being played. A medal pays a bonus and adds 5% to jobs that ride that line (6% for a President, 7% for a Chairman), for up to four medal lines on one job; most jobs ride one or two.
 - **Company history:** 34 dated milestones, ending with "every station on the network".
 - **Live jobs from the news,** the same for every company for the same alert on the same day:
@@ -254,7 +255,7 @@ The numbers follow a few rules, checked with the simulator rather than by feel:
 - **Power grows with content.** Upgrade levels open with the charters, so the first month brings something new every day or two and no stretch is a grind.
 - **Late is a soft loss.** Pay falls gradually past the window (an OpenTTD-style time factor) with an insurance floor, because players feel a loss about twice as strongly as an equal gain.
 - **Absence is never punished.** Mail pays while you're away and rent pauses, so coming back after a week is a reward, not a repair job. Charters wait on good days, never days in a row.
-- **Sources and sinks.** Late-game income goes into branches and their rent (about a fifth of profit), so cash doesn't pile up with nothing to buy.
+- **Sources and sinks.** Late-game income goes into the move downtown, showpieces, and branches and their rent (about a fifth of profit), so cash doesn't pile up with nothing to buy.
 - **Challenge stays.** Windows assume quick changes, so a fully upgraded company still runs about 88% on time on rail; buses pay well but run late a quarter of the time.
 
 In a 30-day simulation of an engaged player (two 40-minute sessions a day), before the slow gates, the seventh charter arrived around day 15, upgrades are spread over the first two weeks, and after day 10 something new arrives every two to five days.

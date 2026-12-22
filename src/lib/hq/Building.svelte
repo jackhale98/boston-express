@@ -6,7 +6,8 @@
 	// dusk by the city's clock, with scaffolding over the roof as the next move nears; any other keeps grey boxes.
 	import { goto } from '$app/navigation';
 	import { frameFor, roomsOf, spansOf, finishOf, step } from '#lib/game/hq/frames.ts';
-	import { ROOM, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { ROOM, ROOMS, roomView, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { pieceState, piecesIn, SHOWPIECES } from '#lib/game/hq/showpieces.ts';
 	import { buildingIn, stageIn } from '#lib/game/engine.ts';
 	import { desk } from './desk.svelte.ts';
 	import { nextMove } from './move.ts';
@@ -30,6 +31,9 @@
 	const frame = $derived(frameFor(city, stage));
 	const views = $derived(Object.fromEntries(roomsOf(frame).map((id) => [id, roomView(ROOM[id], s, city, live)])) as Record<RoomId, ReturnType<typeof roomView>>);
 	const move = $derived(frame.art ? nextMove(s, city) : null);
+	// At headquarters the roof opens the showpieces: how many are in, lit when one can be bought now.
+	const pieces = $derived(stage === 3 ? piecesIn(s, city.id).length : 0);
+	const canFit = $derived(stage === 3 && ROOMS.some((r) => s.cash >= SHOWPIECES[r.id].price && pieceState(s, city, r.id).is === 'open'));
 	const dusk = $derived(isDusk(live.now, city.center));
 	const sc = $derived(frame.art ? sceneOf(s, city, live, desk.tier, (id) => desk.net?.routes.find((r) => r.id === id)?.color ?? null) : null);
 	// The floors above the pavement and below it.
@@ -131,6 +135,11 @@
 					<Roof art={frame.art} near={move.near} />
 					<span class="sr-only">{moveLabel}</span>
 					{#if move.open}<span class="a-flag go">Move</span>{/if}
+				</button>
+			{:else if stage === 3}
+				<button class="move" class:open={current === 'pieces'} aria-haspopup="dialog" onclick={() => onopen('pieces')}>
+					<Roof art={frame.art} near={0} />
+					<span class="a-flag pieces" class:go={canFit}>Showpieces {pieces} of {ROOMS.length}</span>
 				</button>
 			{:else}
 				<Roof art={frame.art} near={0} />
@@ -523,6 +532,12 @@
 	.move:focus-visible {
 		outline: 3px solid var(--brass);
 		outline-offset: -3px;
+	}
+	/* The roof's count of showpieces: a paper plate, green once one can be bought. */
+	.a-flag.pieces:not(.go) {
+		color: var(--ink);
+		background: var(--paper);
+		border: 1px solid var(--ink);
 	}
 	.move .a-flag {
 		top: 4px;
