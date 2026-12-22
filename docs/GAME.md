@@ -220,7 +220,7 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
   - Work through a branch pays 15% more and changes there take a minute.
   - Rent is due only for days the company does business (takes a job, buys, signs or opens something). Days away cost nothing, so a week off never closes an office.
   - If rent can't be paid, the newest branch closes and returns 40% of its cost, so cash can never lock the game.
-- **Headquarters downtown** (above), $14,000 in Boston with the Mainline charter: a long goal with nothing to buy but the building.
+- **Headquarters downtown** (above), $14,000 with the Mainline charter in Boston and the Railroads charter in New York: a long goal with nothing to buy but the building.
 - **Line medals:** serve every station on a line, subway or Commuter Rail. A city's charters count that city's medals and reputation only, and "every station on the network" counts the medals on the network being played. A medal pays a bonus and adds 5% to jobs that ride that line, up to 20% across all your medals.
 - **Company history:** 34 dated milestones, ending with "every station on the network".
 - **Live jobs from the news,** the same for every company for the same alert on the same day:
