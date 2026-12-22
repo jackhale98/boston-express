@@ -102,3 +102,63 @@ def test_crowding_shares_entries_among_lines_and_peaks_at_the_busiest():
     assert out["routes"]["nyc:A"][3] == 0
     assert "nyc:S" not in out["routes"]
     assert out["weekendFactor"] == 0.6
+
+
+def test_waits_join_the_two_files_by_line():
+    journey = [
+        {"line": "JZ", "month": "2026-10-01T00:00:00.000", "num_passengers": "100", "additional_platform_time": "2", "additional_train_time": "0"},
+        {"line": "JZ", "month": "2026-11-01T00:00:00.000", "num_passengers": "300", "additional_platform_time": "1", "additional_train_time": "0"},
+        {"line": "JZ", "month": "2026-11-01T00:00:00.000", "num_passengers": "100", "additional_platform_time": "3", "additional_train_time": "0"},
+    ]
+    row = {"month": "2026-11-01T00:00:00.000", "line": "J"}  # the wait file's own label since 2024
+    waits = [
+        {**row, "day_type": "1", "period": "peak", "num_timepoints_passing_wait_assessment": "60", "num_sched_timepoints": "100"},
+        {**row, "day_type": "2", "period": "offpeak", "num_timepoints_passing_wait_assessment": "270", "num_sched_timepoints": "300"},
+    ]
+    out = N.build_waits(journey, waits)
+    assert out["month"] == "2026-11"
+    assert out["lines"] == {"JZ": {"routes": ["nyc:J", "nyc:Z"], "months": [["2026-10", 2.0, None], ["2026-11", 1.5, 0.825]]}}
+    assert N.build_waits(journey, waits, months=1)["lines"]["JZ"]["months"] == [["2026-11", 1.5, 0.825]]
+    assert N.build_waits([], []) == {"month": None, "lines": {}}
+
+
+def test_elevator_places_map_to_the_network():
+    network = {"stations": {"nyc:L06": {"name": "1 Av"}, "nyc:A09": {"name": "168 St"}, "nyc:127": {"name": "Times Sq-42 St"}, "nyc:A27": {"name": "42 St-Port Authority Bus Terminal"}},
+               "childToParent": {"nyc:112": "nyc:A09"}}
+    equipment = [
+        {"equipmentno": "EL293", "equipmenttype": "EL", "elevatorsgtfsstopid": "L06", "shortdescription": "Street-to-mezzanine."},
+        {"equipmentno": "EL111", "equipmenttype": "EL", "elevatorsgtfsstopid": "112/A09", "shortdescription": "Mezzanine  to overpass"},
+        {"equipmentno": "EL290X", "equipmenttype": "EL", "elevatorsgtfsstopid": "127/A27", "station": "42St/Port Authority-Bus Terminal", "shortdescription": "Landing to mezzanine"},
+        {"equipmentno": "ES1", "equipmenttype": "ES", "elevatorsgtfsstopid": "L06"},
+        {"equipmentno": "EL9", "equipmenttype": "EL", "elevatorsgtfsstopid": "Z99"},
+    ]
+    assert N.elevator_places(equipment, network) == {"EL293": ("nyc:L06", "Street to mezzanine"), "EL111": ("nyc:A09", "Mezzanine to overpass"),
+                                                      "EL290X": ("nyc:A27", "Landing to mezzanine")}
+
+
+def test_elevators_count_hours_out_and_keep_works_apart():
+    def row(code, month, total, up, outages="1", kind="Elevator"):
+        return {"equipment_code": code, "equipment_type": kind, "month": f"{month}-01T00:00:00.000", "total_outages": outages,
+                "_24_hour_total_hours": str(total), "_24_hour_hours_available": str(up)}
+
+    places = {k: ("nyc:L06", "Street to mezzanine") for k in ("EL1", "EL2", "EL3", "ES1")}
+    rows = [
+        row("EL1", "2026-10", 744, 700), row("EL1", "2026-11", 720, 20, "3"),
+        row("EL2", "2026-10", 0, 0, "0"), row("EL2", "2026-11", 620, 610),  # being replaced, then back
+        row("EL3", "2026-11", 100, 99),  # opened in November
+        row("EL7", "2026-11", 720, 0),  # not at a station we have
+        row("ES1", "2026-11", 720, 0, kind="Escalator"),
+    ]
+    out = N.build_elevators(rows, places)
+    assert out["months"] == ["2026-10", "2026-11"] and out["hours"] == [744, 720] and out["machines"] == 3
+    one, two, three = out["elevators"]
+    assert one == {"id": "EL1", "station": "nyc:L06", "what": "Street to mezzanine", "out": [44, 700], "works": [0, 0], "outages": [1, 3]}
+    assert two["id"] == "EL2" and two["out"] == [0, 10] and two["works"] == [744, 100]
+    assert three["out"] == [None, 1] and three["works"] == [0, 0]
+    assert [x["id"] for x in N.build_elevators(rows, places, keep=1)["elevators"]] == ["EL1"]
+
+
+def test_months_back_crosses_years():
+    assert N.months_back("2026-11", 11) == "2025-12-01"
+    assert N.months_back("2026-11", 0) == "2026-11-01"
+    assert N.month_hours("2026-12") == 744 and N.month_hours("2024-02") == 696

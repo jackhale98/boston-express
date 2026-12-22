@@ -16,7 +16,8 @@
 		loName = 'fast',
 		midName = 'typical',
 		hiName = 'slow',
-		every = 3
+		every = 3,
+		on = null
 	}: {
 		rows: (RangeRow | null)[];
 		label: string;
@@ -25,6 +26,8 @@
 		midName?: string;
 		hiName?: string;
 		every?: number;
+		/** The column picked elsewhere on the page (an hour on a slider), shaded. */
+		on?: number | null;
 	} = $props();
 
 	// Drawn at the width it's given, so the lettering stays a readable size on a phone.
@@ -64,6 +67,7 @@
 
 <figure bind:clientWidth={W}>
 	<svg width={W} height={H + bottom} viewBox="0 0 {W} {H + bottom}" role="img" aria-label={label} bind:this={svgEl} use:holdToScrub={at} onpointermove={pick} onpointerdown={pick} onpointerleave={() => (hover = null)} onpointercancel={() => (hover = null)}>
+		{#if on !== null && on >= 0}<rect x={left + on * bw} y={top} width={bw} height={H - top} class="picked" />{/if}
 		{#each ticks as t (t)}
 			<line x1={left} x2={W} y1={y(t)} y2={y(t)} class="grid" />
 			<text x={left - 5} y={y(t) + 4} text-anchor="end" class="ax">{t}</text>
@@ -125,6 +129,10 @@
 	.grid {
 		stroke: var(--rule);
 		stroke-width: 1;
+	}
+	.picked {
+		fill: var(--rule);
+		opacity: 0.6;
 	}
 	.ax {
 		fill: var(--ink-2);
