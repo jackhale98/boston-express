@@ -6,6 +6,8 @@
 	import Strip from '#lib/components/Strip.svelte';
 	import { live, routeHealth, serviceAlerts } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
+	import BackLink from '#lib/hq/BackLink.svelte';
+	import { back } from '#lib/back.svelte.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
@@ -19,8 +21,9 @@
 </script>
 
 {#if !route}
-	<section class="pad"><h1>Unknown line</h1></section>
+	<section class="pad"><BackLink /><h1>Unknown line</h1></section>
 {:else}
+	{#if back.to}<div class="pad-back"><BackLink /></div>{/if}
 	{#key id}<RailMap height="34vh" focus={stations} line={id} />{/key}
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
@@ -56,6 +59,9 @@
 <style>
 	.pad {
 		padding: 16px;
+	}
+	.pad-back {
+		padding: 12px 16px 0;
 	}
 	.alerts li {
 		margin-bottom: 6px;

@@ -6,6 +6,7 @@
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import { jump } from '#lib/jump.svelte.ts';
+	import BackLink from '#lib/hq/BackLink.svelte';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
@@ -34,6 +35,7 @@
 </script>
 
 <section class="pad">
+	<BackLink />
 	{#if !v || !route}
 		<h1>Not reporting</h1>
 		<p>This train, boat or bus has finished its trip or stopped sending its position. <a href="#/board">Back to the board</a></p>
