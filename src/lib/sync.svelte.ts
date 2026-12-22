@@ -303,7 +303,7 @@ export async function joinCompany(p: Player): Promise<void> {
 }
 
 /** Preferences of the device rather than the company: they stay when a company leaves it. */
-const DEVICE_KEYS = ['bx.theme', 'bx.music', 'bx.sound', 'bx.city', 'bx.oldmap'];
+const DEVICE_KEYS = ['bx.theme', 'bx.music', 'bx.sound', 'bx.city', 'bx.oldmap', 'bx.still'];
 /** Why this device has no company any more, for the page that opens next (FoundCompany.svelte). */
 export const LEFT_KEY = 'bx.left';
 

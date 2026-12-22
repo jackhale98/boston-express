@@ -3,6 +3,10 @@
 	style (design/headquarters/house-style/): flat fills with thin joints; hatching is kept for the structure, which
 	the building draws in CSS. Units are a room's own: a floor is 32 units high, a bay 18 wide.
 -->
+<script>
+	import './motion.css';
+</script>
+
 <svg class="hq-defs" width="0" height="0" aria-hidden="true" focusable="false">
 	<defs>
 		<!-- Boston wallpaper: cream with a darker stripe every 3 units. -->

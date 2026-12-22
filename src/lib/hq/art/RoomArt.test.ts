@@ -5,10 +5,11 @@ import { FRAMES, roomsOf, spansOf, type Theme } from '#lib/game/hq/frames.ts';
 import { ROOMS, type RoomId } from '#lib/game/hq/rooms.ts';
 import { SHOWPIECES } from '#lib/game/hq/showpieces.ts';
 import RoomArt from './RoomArt.svelte';
-import type { Scene } from './scene.ts';
+import { CUSTOMERS, line, queueOn } from './Cast.svelte';
+import { dayCount, type Scene } from './scene.ts';
 
-/** The span a room's own sheet draws it at (RoomSheet.svelte). */
-const SHEET = 2;
+/** The spans a room's own sheet and its showpiece's picture draw it at (RoomSheet.svelte, PieceCard.svelte). */
+const SHEETS = [2, 4];
 const TOP = Object.fromEntries(Object.entries(UPGRADES).map(([k, u]) => [k, u.max])) as Scene['levels'];
 
 const scene = (over: Partial<Scene> = {}): Scene => ({
@@ -27,6 +28,8 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
 	waiting: true,
 	tier: 8,
 	pieces: [],
+	day: 0,
+	cat: null,
 	...over
 });
 const draw = (id: RoomId, span: number, theme: Theme, sc: Scene) => render(RoomArt, { props: { id, span, theme, sc } }).body;
@@ -36,7 +39,7 @@ function bays(id: RoomId, stages: (1 | 2 | 3)[]) {
 	const out = new Map<string, { theme: Theme; span: number }>();
 	for (const [city, frames] of Object.entries(FRAMES)) {
 		const theme: Theme = city === 'nyc' ? 'nyc' : 'boston';
-		out.set(`${theme}, span ${SHEET}`, { theme, span: SHEET });
+		for (const span of SHEETS) out.set(`${theme}, span ${span}`, { theme, span });
 		for (const st of stages) {
 			for (const f of frames[st].floors) {
 				const k = f.rooms.indexOf(id);
@@ -98,6 +101,26 @@ describe('the rooms', () => {
 		for (const { theme, span } of bays(id, [3]).values()) {
 			expect(draw(id, span, theme, scene({ ...a, pieces: [id] }))).not.toBe(draw(id, span, theme, scene({ ...b, pieces: [id] })));
 		}
+	});
+
+	it.each(ROOMS.map((r) => r.id))('%s has a bed for the cat, with its showpiece and without', (id) => {
+		for (const { theme, span } of bays(id, [3]).values())
+			for (const pieces of [[], [id]]) expect(draw(id, span, theme, scene({ pieces, cat: id }))).not.toBe(draw(id, span, theme, scene({ pieces })));
+	});
+
+	it('bring every customer round, never two alike in a line', () => {
+		const seen = new Set<string>();
+		for (let day = 0; day < CUSTOMERS.length; day++) {
+			const queue = queueOn(day, 3);
+			expect(new Set(queue).size).toBe(3);
+			queue.forEach((c) => seen.add(c));
+			// Each behind the one before, and all of them in the picture.
+			const xs = line(queue).map((c) => c.x);
+			expect([...xs].sort((a, b) => b - a)).toEqual(xs);
+			expect(Math.min(...xs)).toBeGreaterThan(-33);
+		}
+		expect(seen.size).toBe(CUSTOMERS.length);
+		expect(dayCount('2026-12-23') - dayCount('2026-12-22')).toBe(1);
 	});
 
 	it('are drawn without a number gone wrong', () => {

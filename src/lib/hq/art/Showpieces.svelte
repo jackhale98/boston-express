@@ -3,7 +3,7 @@
 	// the space for one by moving or leaving out what it replaces. Coordinates are the room's own: x from the
 	// middle, the floor at y 32. They only stand at headquarters, so in bays of two or more, but for the elevator.
 	import { clock, crate, horse, trunk, van, wagon } from './Bits.svelte';
-	import Person from './Person.svelte';
+	import Folk from './Folk.svelte';
 
 	const INK = '#263238';
 	const BRASS = '#D9B66A';
@@ -16,38 +16,41 @@
 	export { marble, crane, vault, billiards, conveyor, wireless, paradePair, birdcage, icePlant, railroad, globe, statue, clocks, tubes, piano };
 </script>
 
-{#snippet marble(H: number, queue: boolean)}
-	<!-- A counter of white marble inlaid with green, the clerk behind a brass grille with his wicket open. -->
-	<Person x={7.6} pose={queue ? 'point' : 'stand'} />
-	{#each [{ c: '#5E3C28', w: 0.95 }, { c: BRASS, w: 0.55 }] as s (s.c)}
-		<path d="M.6 22V11M2.3 22V11M4 14.8V11M5.8 13.6V11M7.6 13V11M9.4 13.6V11M11.2 14.8V11M12.9 22V11M14.6 22V11" stroke={s.c} stroke-width={s.w} />
-	{/each}
-	<g stroke={INK} stroke-width=".3">
-		<path d="M3.6 22v-4a4 4 0 0 1 8 0v4h-1.1v-4a2.9 2.9 0 0 0-5.8 0v4Z" fill={BRASS} />
-		<rect x="-1" y="10" width="17.2" height="1.6" fill={BRASS} />
-		<path d="M2.4 10C3.4 8.4 4.6 9.4 5.6 8.4M12.8 10C11.8 8.4 10.6 9.4 9.6 8.4" fill="none" stroke={BRASS} stroke-width=".9" />
-		<rect x="-1.6" y="9" width="1.6" height="13" fill={BRASS} />
-		<rect x="15.2" y="9" width="1.6" height="13" fill={BRASS} />
-		<circle class="lg" cx="-.8" cy="7.2" r="1.8" />
-		<circle class="lg" cx="16" cy="7.2" r="1.8" />
+{#snippet marble(queue: boolean)}
+	<!-- A counter of white marble inlaid with green, the clerk behind a brass grille, his wicket open. -->
+	<Folk who="clerk" x={13.6} foot={queue ? 36.6 : 34} pose={queue ? 'write' : 'doze'} flip size={1.1} act="mv-breathe" />
+	<g transform="translate(5.4 0)">
+		{#each [{ c: '#5E3C28', w: 0.95 }, { c: BRASS, w: 0.55 }] as s (s.c)}
+			<path d="M.6 22V11M2.3 22V11M4 14.8V11M5.8 13.6V11M7.6 13V11M9.4 13.6V11M11.2 14.8V11M12.9 22V11M14.6 22V11" fill="none" stroke={s.c} stroke-width={s.w} />
+		{/each}
+		<g stroke={INK} stroke-width=".3">
+			<path d="M3.6 22v-4a4 4 0 0 1 8 0v4h-1.1v-4a2.9 2.9 0 0 0-5.8 0v4Z" fill={BRASS} />
+			<rect x="-1" y="10" width="17.2" height="1.6" fill={BRASS} />
+			<rect x="-1.6" y="9" width="1.6" height="13" fill={BRASS} />
+			<rect x="15.2" y="9" width="1.6" height="13" fill={BRASS} />
+			<circle class="lg" cx="-.8" cy="7.2" r="1.8" />
+			<circle class="lg" cx="16" cy="7.2" r="1.8" />
+		</g>
 	</g>
 	<g stroke={INK} stroke-width=".35">
-		<rect x={-H + 0.4} y="21.8" width={2 * H - 0.8} height="2" fill="#F7F3E6" />
-		<rect x={-H + 1.2} y="23.8" width={2 * H - 2.4} height="7" fill="#E6EEEC" />
-		<rect x={-H + 0.8} y="30.6" width={2 * H - 1.6} height="1.4" fill="#33403F" />
-		{#each [-H + 3, -H + 14, -H + 25] as x (x)}
-			<rect {x} y="25" width="8" height="4.6" fill="#2E6A4A" />
-			<rect x={x + 0.7} y="25.7" width="6.6" height="3.2" fill="none" stroke={BRASS} stroke-width=".4" />
+		<rect x="1.4" y="21.8" width="37" height="2" fill="#F7F3E6" />
+		<rect x="2.2" y="23.8" width="35.4" height="7" fill="#E6EEEC" />
+		<rect x="1.8" y="30.6" width="36.2" height="1.4" fill="#33403F" />
+		{#each [4, 15, 26] as x (x)}
+			<rect {x} y="25" width="9" height="4.6" fill="#2E6A4A" />
+			<rect x={x + 0.7} y="25.7" width="7.6" height="3.2" fill="none" stroke={BRASS} stroke-width=".4" />
 			<path d="M{x + 1.6} 28.4l1.6-1.8 1.4.6 1.8-1.2" fill="none" stroke="#9FB7BA" stroke-width=".3" />
 		{/each}
 	</g>
-	<path d="M{-H + 2} 23.2l3-1 2 .7 4-.9M-2 23.3l3-1.1 2.6.8M9 23.2l3.2-1 3 .5" fill="none" stroke="#9FB7BA" stroke-width=".35" />
-	<path d="M12.6 21.8v-.8l.5-1.2 1.3-.7 1.3.7.5 1.2v.8Z" fill={BRASS} stroke={INK} stroke-width=".3" />
+	<path d="M4 23.2l3-1 2 .7 4-.9M15 23.3l3-1.1 2.6.8M26 23.2l3.2-1 3 .5" fill="none" stroke="#9FB7BA" stroke-width=".35" />
+	<path d="M19 21.8v-.8l.5-1.2 1.3-.7 1.3.7.5 1.2v.8Z" fill={BRASS} stroke={INK} stroke-width=".3" />
 {/snippet}
 
 {#snippet crane(H: number, tx: number)}
 	<!-- A traveling crane: a riveted girder the width of the dock, its trolley and hook, the driver in his cab. -->
-	{@const cab = H - 7.6}
+	<!-- At the left end where the dock is widest, clear of the clerk by the door. -->
+	{@const left = H >= 36}
+	{@const cab = left ? -H + 0.8 : H - 7.6}
 	<g stroke={INK} stroke-width=".35">
 		<path d="M-400 .4H400" stroke="#3B4246" stroke-width="1" />
 		<path d="M{-H} 1.8H{H}V5.6L{H - 3} 6.6H{-H + 3}L{-H} 5.6Z" fill="#8E2F2A" />
@@ -72,10 +75,10 @@
 	<g stroke={INK} stroke-width=".35">
 		<path d="M{cab + 1} 6.4v2M{cab + 6} 6.4v2" stroke="#3B4246" stroke-width=".8" />
 		<rect x={cab} y="8" width="7" height="8.6" fill="#8E2F2A" />
-		<rect class="gl" x={cab + 0.8} y="8.9" width="5.4" height="4.2" />
+		<rect class="gl" x={cab + 0.8} y="8.9" width="5.4" height="4.6" />
 	</g>
-	<path d="M{cab + 1.7} 13.1v-1.2l.9-.7h1.8l.9.7v1.2Z" fill={INK} />
-	<circle cx={cab + 3.5} cy="10.2" r="1" fill={INK} />
+	<Folk who="chauffeur" x={cab + (left ? 3.2 : 3.8)} foot={18.2} size={0.42} flip={!left} bust />
+	<path d="M{cab} 13.5h7v3.1h-7Z" fill="#8E2F2A" stroke={INK} stroke-width=".35" />
 	<path d="M{cab + 1} 14.8h5" stroke={BRASS} stroke-width=".7" />
 {/snippet}
 
@@ -117,8 +120,8 @@
 		{/each}
 	</g>
 	<g transform="translate({cx} {32 - 32 * k}) scale({k})">
-		<Person x={-7} cap />
-		<Person x={7.4} cap flip />
+		<Folk who="strain" x={-9.4} pose="reach" act="mv-shift" />
+		<Folk who="strong" x={9.6} pose="hip" flip act="mv-breathe" />
 		<g stroke={INK} stroke-width=".3">
 			<path d="M-10.9 20.2H10.9L12.4 23H-12.4Z" fill="#2E6A4A" />
 		</g>
@@ -214,7 +217,7 @@
 	<path d="M{x + 13.4} 19.4C{x + 18} 22 {x + 22} 20 {x + 27} 18.6" fill="none" stroke="#3A2A22" stroke-width=".5" />
 {/snippet}
 
-{#snippet birdcage(loading: boolean)}
+{#snippet birdcage(loading: boolean, taken = false)}
 	<!-- A birdcage elevator in its open shaft: a domed cage of brass bars between green iron columns. -->
 	<g stroke={INK} stroke-width=".3">
 		<path d="M0 0V3" stroke="#8C7A5A" stroke-width=".7" />
@@ -230,7 +233,7 @@
 	</g>
 	{#if loading}
 		{@render crate(-3.6, 19.2, 7.2, 6.6)}
-	{:else}
+	{:else if !taken}
 		<path d="M-3.5 25.8v-3.4l1.2-2.2h3.6l1.2 2.2v3.4Z" fill="#CDBF9C" stroke={INK} stroke-width=".3" />
 	{/if}
 	<!-- The bars stop at an arch over the doorway, so what it carries can be seen. -->

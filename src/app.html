@@ -38,6 +38,7 @@
 			try {
 				var th = localStorage.getItem('bx.theme');
 				if (th === 'day' || th === 'night') document.documentElement.dataset.theme = th;
+				if (localStorage.getItem('bx.still') === 'on') document.documentElement.dataset.still = '';
 			} catch (e) {}
 			// First visit from the web: show the front page once. Installed apps and returning players go straight in.
 			try {

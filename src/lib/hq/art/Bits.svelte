@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	// Things that stand in more than one room, or in a room both before and after its showpiece. Coordinates are a
 	// room's own (RoomArt.svelte): x from the middle, the floor at y 32.
-	import Person from './Person.svelte';
+	import Folk from './Folk.svelte';
 
 	const INK = '#263238';
 	const spokes = [0, 60, 120].map((a) => [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)]);
@@ -24,7 +24,7 @@
 {#snippet wagon(x: number, driver = false, shaft = true, gilt = false)}
 	<!-- An express wagon side-on, facing right: box body on its bed, the driver's seat up front, the shaft. -->
 	{#if shaft}<path d="M{x + 14} 24.6l2.6 3.2" stroke="#5E3C28" stroke-width=".7" stroke-linecap="round" />{/if}
-	{#if driver}<Person x={x + 11.4} foot={17.4} pose="sit" cap />{/if}
+	{#if driver}<Folk who="carter" x={x + 11.2} foot={16.4} size={0.72} pose="sit" act="mv-breathe" />{/if}
 	<g stroke={INK} stroke-width=".35">
 		<rect x={x + 0.6} y="15" width="12.4" height="8.6" fill={gilt ? '#8E2F2A' : '#2E4A3A'} />
 		<rect x={x + 2} y="16.4" width="9.6" height="5.8" fill="none" stroke="#D9B66A" stroke-width={gilt ? 0.5 : 0.3} />
@@ -48,7 +48,7 @@
 		<path d="M{x + 3} 17h7.4M{x + 3} 19.2h5" stroke="#D9B66A" stroke-width=".6" />
 		<rect x={x + 13.4} y="20.6" width="3" height="2.2" fill="#5E3C28" />
 	</g>
-	{#if driver}<Person x={x + 15} foot={27} pose="sit" cap />{/if}
+	{#if driver}<Folk who="chauffeur" x={x + 14.8} foot={27} size={0.76} pose="sit" act="mv-breathe" />{/if}
 	<g stroke={INK} stroke-width=".35" stroke-linejoin="round">
 		<path d="M{x + 13.4} 24.6v-2h4.4v-2.9l1.1-.9 3.6.7v5.1Z" fill="#8E2F2A" />
 		<path d="M{x + 18} 19.6l-1.5-3.4" stroke="#3B4246" stroke-width=".6" />
@@ -76,7 +76,7 @@
 	<!-- A draught horse facing right, 20 long; dressed for parade it has a plume, a gilt collar and a cloth. -->
 	<g transform={parade ? `translate(${x} 0)` : `translate(${x} 3.2) scale(.9)`} stroke={INK} stroke-width=".35" stroke-linejoin="round">
 		<path d="M12 21.6l1.9 4-.5 5.6h1.5l.7-6-1-4ZM4.6 21.6l1.6 3.4-.3 2.4.4 3.8h1.5l-.3-3.8.3-3-1.2-3Z" fill={dark} />
-		<path d="M1 18.4C-1.6 19-2 23.4-1.2 27 .2 25.4 1.2 22.6 1.6 20Z" fill={dark} />
+		<path class="mv-swish" d="M1 18.4C-1.6 19-2 23.4-1.2 27 .2 25.4 1.2 22.6 1.6 20Z" fill={dark} />
 		<path
 			d="M.7 19.6C.8 17.4 2.6 16.6 4.6 16.8c2 .5 3.6.5 5.2-.2 1.4-1.4 2-3.6 3.2-5.6.5-1 1.2-1.7 2-2l.3-1.5.8 1.3c1 .7 2.1 2.4 2.9 3.8.3.8-.4 1.5-1.3 1.3l-1.8-.6c-.7 1-1 2.8-1.2 4.7-.1 1.6-.6 3-1.4 4l-.1 4.2.2 5H11.6l-.3-4.8-.5-3.4c-2.2.7-4.4.5-6.2-.2l-.4 2.2-1 2.4.4 3.8H2l-.4-4.2.3-2.2-1-2.4c-.4-1.2-.4-1.9-.2-2.7Z"
 			fill={coat}

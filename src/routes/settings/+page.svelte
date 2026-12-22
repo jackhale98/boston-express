@@ -184,6 +184,19 @@
 			/* ignore */
 		}
 	}
+	// Set before the first paint in app.html; the drawings' movements read it (hq/art/motion.css).
+	let moving = $state(typeof document === 'undefined' || document.documentElement.dataset.still === undefined);
+	function setMoving(on: boolean) {
+		moving = on;
+		if (on) delete document.documentElement.dataset.still;
+		else document.documentElement.dataset.still = '';
+		try {
+			if (on) localStorage.removeItem('bx.still');
+			else localStorage.setItem('bx.still', 'on');
+		} catch {
+			/* ignore */
+		}
+	}
 	let sound = $state(soundOn());
 	function setSound(on: boolean) {
 		sound = on;
@@ -236,6 +249,10 @@
 					<button aria-pressed={theme === v} onclick={() => setTheme(v)}>{l}</button>
 				{/each}
 			</div>
+		</div>
+		<div class="row">
+			<div class="what"><b>Moving pictures</b><span>People and things in the building</span></div>
+			{@render toggle('Moving pictures', moving, setMoving)}
 		</div>
 		<div class="row">
 			<div class="what"><b>Station bell</b><span>Charters, promotions and medals</span></div>

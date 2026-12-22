@@ -1,0 +1,300 @@
+/* The small movements in the headquarters' drawings: each slow, each its own length, so a room never beats in time.
+   They are held still here and moved by one clock (alive.ts), eight positions a second, like cut-out puppets; a
+   drawing with no clock on it is a still picture. A class here names one thing that moves; the drawings decide when it does (a bell rings only with
+   somebody waiting). All stop with the device's reduced-motion setting (app.css) or the player's own (Settings). */
+.hqa [class^='mv-'] {
+	transform-box: fill-box;
+	animation-timing-function: ease-in-out !important;
+	animation-play-state: paused !important;
+}
+:root[data-still] .hqa [class^='mv-'] {
+	animation: none !important;
+}
+
+.hqa .mv-breathe {
+	animation: mv-breathe 4.2s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-eye {
+	animation: mv-blink 5.3s infinite;
+	transform-origin: 50% 50%;
+}
+.hqa .mv-pendulum {
+	animation: mv-swing 2s infinite alternate;
+	transform-origin: 50% 0;
+}
+.hqa .mv-goose {
+	animation: mv-goose 7s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-tail {
+	animation: mv-tail 5s infinite;
+	transform-origin: 0 100%;
+}
+.hqa .mv-purr {
+	animation: mv-purr 3.6s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-plume {
+	animation: mv-sway 3.8s infinite alternate;
+	transform-origin: 100% 100%;
+}
+.hqa .mv-sway {
+	animation: mv-sway 6s infinite alternate;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-hang {
+	animation: mv-sway 3.4s infinite alternate;
+	transform-origin: 50% 0;
+}
+.hqa .mv-ding {
+	opacity: 0;
+	animation: mv-ding 9s infinite;
+}
+.hqa .mv-needle {
+	animation: mv-needle 7s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-nod {
+	transform: rotate(9deg);
+	animation: mv-nod 3.4s infinite;
+	transform-origin: 40% 100%;
+}
+.hqa .mv-z1,
+.hqa .mv-z2 {
+	animation: mv-zzz 3.4s infinite;
+}
+.hqa .mv-z2 {
+	animation-delay: 0.9s;
+}
+.hqa .mv-steam {
+	animation: mv-steam 2.8s infinite;
+}
+.hqa .mv-fire {
+	animation: mv-fire 0.7s infinite alternate;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-wag {
+	animation: mv-wag 0.6s infinite alternate;
+	transform-origin: 100% 100%;
+}
+.hqa .mv-heave {
+	animation: mv-heave 1.5s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-rock {
+	animation: mv-rock 1.5s infinite;
+	transform-origin: 0 100%;
+}
+.hqa .mv-sweat {
+	animation: mv-sweat 1.5s infinite;
+}
+.hqa .mv-stack {
+	animation: mv-stack 3.1s infinite alternate;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-hop {
+	animation: mv-hop 1.3s infinite;
+}
+.hqa .mv-shift {
+	animation: mv-shift 2.4s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-reel {
+	animation: mv-reel 5s infinite;
+	transform-origin: 50% 50%;
+}
+.hqa .mv-tape {
+	animation: mv-tape 6s infinite;
+}
+.hqa .mv-peck {
+	animation: mv-peck 4.8s infinite;
+	transform-origin: 20% 100%;
+}
+.hqa .mv-sweep {
+	animation: mv-sweep 1.8s infinite alternate;
+	transform-origin: 50% 0;
+}
+.hqa .mv-swish {
+	animation: mv-swish 4.4s infinite;
+	transform-origin: 90% 0;
+}
+.hqa .mv-ride {
+	animation: mv-ride 3.8s infinite alternate;
+}
+.hqa .mv-pass {
+	animation: mv-pass 9s infinite;
+}
+.hqa .mv-chug {
+	animation: mv-chug 5s infinite alternate;
+}
+.hqa .mv-toss {
+	animation: mv-toss 2.4s infinite;
+}
+.hqa .mv-ring {
+	animation: mv-ring 3.2s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-look {
+	animation: mv-look 8s infinite;
+}
+/* The key, the sounder and the operator's hand, in one another's time: a letter or two of code. */
+.hqa .mv-key,
+.hqa .mv-code .mv-near {
+	animation: mv-tap 2.6s infinite;
+	animation-timing-function: steps(1) !important;
+}
+.hqa .mv-spark {
+	opacity: 0;
+	animation: mv-spark 2.6s infinite;
+	animation-timing-function: steps(1) !important;
+}
+.hqa .mv-call {
+	animation: mv-call 2.2s infinite;
+	animation-timing-function: steps(1) !important;
+}
+
+@keyframes mv-breathe {
+	50% { transform: scaleY(1.02); }
+}
+@keyframes mv-blink {
+	0%, 95%, 100% { transform: none; }
+	97.5% { transform: scaleY(0.1); }
+}
+@keyframes mv-swing {
+	from { transform: rotate(-13deg); }
+	to { transform: rotate(13deg); }
+}
+@keyframes mv-goose {
+	0%, 40%, 82%, 100% { transform: none; }
+	46%, 60% { transform: translateY(-1.4px) rotate(7deg); }
+	66%, 74% { transform: translateY(-1.4px) rotate(-9deg); }
+}
+@keyframes mv-tail {
+	0%, 60%, 100% { transform: none; }
+	70% { transform: rotate(-14deg); }
+	80% { transform: rotate(6deg); }
+}
+@keyframes mv-purr {
+	50% { transform: scaleY(1.07); }
+}
+@keyframes mv-sway {
+	from { transform: rotate(-3deg); }
+	to { transform: rotate(4deg); }
+}
+@keyframes mv-ding {
+	0%, 88%, 94%, 100% { opacity: 0; }
+	90%, 92% { opacity: 1; }
+}
+@keyframes mv-needle {
+	0%, 50% { transform: none; }
+	56% { transform: rotate(80deg); }
+	62% { transform: rotate(55deg); }
+	68%, 90% { transform: rotate(64deg); }
+}
+@keyframes mv-nod {
+	0%, 100% { transform: rotate(9deg); }
+	50% { transform: rotate(14deg); }
+}
+@keyframes mv-zzz {
+	0% { opacity: 0; transform: translateY(2px); }
+	40%, 60% { opacity: 1; }
+	100% { opacity: 0; transform: translateY(-2px); }
+}
+@keyframes mv-steam {
+	0% { opacity: 0; transform: translateY(1px); }
+	50% { opacity: 0.95; }
+	100% { opacity: 0; transform: translateY(-1.6px); }
+}
+@keyframes mv-fire {
+	to { transform: scale(0.9, 1.16); }
+}
+@keyframes mv-wag {
+	to { transform: rotate(18deg); }
+}
+@keyframes mv-heave {
+	0%, 100% { transform: rotate(-3deg); }
+	50% { transform: rotate(-7deg); }
+}
+@keyframes mv-rock {
+	50% { transform: rotate(-4deg) translateY(-0.5px); }
+}
+@keyframes mv-sweat {
+	0% { opacity: 0; transform: none; }
+	30% { opacity: 1; }
+	100% { opacity: 0; transform: translate(-2px, -2px); }
+}
+@keyframes mv-stack {
+	from { transform: rotate(-2deg); }
+	to { transform: rotate(2.5deg); }
+}
+@keyframes mv-hop {
+	0%, 55%, 100% { transform: none; }
+	25% { transform: translateY(-1.1px); }
+}
+@keyframes mv-shift {
+	0%, 60%, 100% { transform: none; }
+	75% { transform: rotate(1.6deg); }
+}
+@keyframes mv-reel {
+	25% { transform: rotate(90deg); }
+	50% { transform: rotate(180deg); }
+	75% { transform: rotate(270deg); }
+	to { transform: rotate(360deg); }
+}
+@keyframes mv-tape {
+	25% { stroke-dashoffset: -9.5; }
+	50% { stroke-dashoffset: -19; }
+	75% { stroke-dashoffset: -28.5; }
+	to { stroke-dashoffset: -38; }
+}
+@keyframes mv-peck {
+	0%, 44%, 58%, 72%, 100% { transform: none; }
+	48%, 54%, 62%, 68% { transform: rotate(16deg); }
+}
+@keyframes mv-sweep {
+	from { transform: rotate(-7deg); }
+	to { transform: rotate(9deg); }
+}
+@keyframes mv-tap {
+	0%, 8%, 14%, 30%, 36%, 42%, 60%, 66%, 100% { transform: none; }
+	4%, 11%, 20%, 33%, 39%, 48%, 63% { transform: translateY(0.4px); }
+}
+@keyframes mv-spark {
+	0%, 8%, 14%, 30%, 36%, 42%, 60%, 66%, 100% { opacity: 0; }
+	4%, 11%, 20%, 33%, 39%, 48%, 63% { opacity: 1; }
+}
+@keyframes mv-call {
+	0%, 49% { opacity: 1; }
+	50%, 100% { opacity: 0; }
+}
+
+@keyframes mv-swish {
+	0%, 56%, 100% { transform: none; }
+	66%, 86% { transform: rotate(16deg); }
+	76% { transform: rotate(-6deg); }
+}
+@keyframes mv-ride {
+	to { transform: translateY(-1.8px); }
+}
+@keyframes mv-pass {
+	from { transform: translateX(-3.6px); }
+	to { transform: translateX(3.6px); }
+}
+@keyframes mv-chug {
+	to { transform: translateX(1.4px); }
+}
+@keyframes mv-toss {
+	0% { opacity: 1; transform: none; }
+	60% { opacity: 1; transform: translate(-6px, -5px) rotate(-200deg); }
+	61%, 100% { opacity: 0; transform: translate(-6px, -5px); }
+}
+@keyframes mv-ring {
+	0%, 40%, 100% { transform: none; }
+	5%, 15%, 25%, 35% { transform: rotate(5deg); }
+	10%, 20%, 30% { transform: rotate(-5deg); }
+}
+@keyframes mv-look {
+	0%, 40%, 100% { transform: none; }
+	50%, 90% { transform: translateX(0.5px); }
+}

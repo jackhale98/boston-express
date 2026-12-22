@@ -6,7 +6,8 @@ import type { CityPack } from '#lib/game/city/pack.ts';
 import type { GameState } from '#lib/game/engine/types.ts';
 import { levelsIn, lineIn } from '#lib/game/engine/levels.ts';
 import { branchesIn } from '#lib/game/engine/pay.ts';
-import type { RoomId, RoomLive } from '#lib/game/hq/rooms.ts';
+import { dayOf } from '#lib/game/engine/clock.ts';
+import { finished, ROOMS, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
 import { piecesIn } from '#lib/game/hq/showpieces.ts';
 
 export interface Scene {
@@ -35,14 +36,24 @@ export interface Scene {
 	tier: number;
 	/** The rooms with their showpiece in (headquarters only; hq/showpieces.ts). */
 	pieces: RoomId[];
+	/** The city's day, counted: who is in line at the counter comes round with it. */
+	day: number;
+	/** The room the office cat is asleep in today. */
+	cat: RoomId | null;
 }
+
+/** A day of the calendar, counted from 1970. */
+export const dayCount = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
 
 export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: number, lineColor: (id: string) => string | null): Scene {
 	const lv = levelsIn(s, city);
 	const lots = live.active.flatMap((sh) => sh.lots);
 	const id = lineIn(s, city);
+	const day = dayCount(dayOf(live.now, city.timezone));
+	// The cat keeps to finished rooms, and never two days in the same one while it has a choice.
+	const beds = ROOMS.filter((r) => finished(r, s, city)).map((r) => r.id);
 	return {
-		queue: Math.min(2, live.jobs ? 1 + Math.floor(live.jobs / 6) : 0),
+		queue: Math.min(3, live.jobs ? 1 + Math.floor(live.jobs / 6) : 0),
 		crates: live.active.slice(0, 8).map((sh) => !!sh.stranded),
 		loading: lots.some((l) => l.state === 'handling'),
 		levels: { porters: lv.porters, depot: lv.depot, telegraph: lv.telegraph, wagons: lv.wagons, hoist: lv.hoist, cold: lv.cold, charters: lv.charters, insurance: lv.insurance },
@@ -56,7 +67,9 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 		mail: s.city === city.id ? s.mail.length : 0,
 		waiting: live.waiting > 0,
 		tier,
-		pieces: piecesIn(s, city.id)
+		pieces: piecesIn(s, city.id),
+		day,
+		cat: beds.length ? beds[day % beds.length] : null
 	};
 }
 
