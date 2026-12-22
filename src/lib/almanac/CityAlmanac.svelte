@@ -1,14 +1,17 @@
 <script lang="ts">
 	// The Almanac for a city whose transit agency publishes its own monthly records (New York's MTA):
-	// timekeeping line by line since 2019, riders at every station, and end-to-end trip times.
-	// Files come from scripts/etl/nyc_history.py, refreshed every night.
+	// timekeeping and waits line by line, riders at every station, elevators out of service, and end-to-end trip
+	// times. Files come from scripts/etl/nyc_history.py, refreshed every night. The Plan part (CityPlan.svelte) works
+	// from the timetable on the phone and the live departures instead.
 	import HBars, { type BarRow } from '#lib/components/HBars.svelte';
 	import HourBars from '#lib/components/HourBars.svelte';
 	import RangeChart, { type RangeRow } from '#lib/components/RangeChart.svelte';
 	import TimeSeries, { type SeriesPoint } from '#lib/components/TimeSeries.svelte';
+	import { live } from '#lib/live.svelte.ts';
 	import { nearestStation, network, routeById } from '#lib/network.svelte.ts';
 	import { monthName, monthShort } from '#lib/history.ts';
 	import { revealSection } from '#lib/tabs.ts';
+	import CityPlan from './CityPlan.svelte';
 
 	interface Month {
 		month: string;
@@ -59,6 +62,19 @@
 		stations: Complex[];
 	}
 
+	interface WaitsFile {
+		month: string | null;
+		/** [month, minutes on the platform beyond the timetable, share of gaps no more than a quarter over the timetable's] */
+		lines: Record<string, { routes: string[]; months: [string, number | null, number | null][] }>;
+	}
+	interface ElevatorsFile {
+		months: string[];
+		/** Hours in each month. */
+		hours: number[];
+		/** Hours out, hours shut for rebuilding (which the agency leaves out of the first) and outages, month by month. */
+		elevators: { id: string; station: string; what: string; out: (number | null)[]; works: number[]; outages: number[] }[];
+	}
+
 	let { cityId, cityName, agency }: { cityId: string; cityName: string; agency: string } = $props();
 
 	const load = <T,>(file: string): Promise<T | null> =>
@@ -69,6 +85,8 @@
 	let lines = $state<LinesFile | null | undefined>(undefined);
 	let runtimes = $state<RuntimesFile | null>(null);
 	let riders = $state<RidersFile | null>(null);
+	let waits = $state<WaitsFile | null>(null);
+	let elevators = $state<ElevatorsFile | null>(null);
 	$effect(() => {
 		const id = cityId;
 		lines = undefined;
@@ -78,6 +96,8 @@
 			runtimes = t;
 			riders = r;
 		});
+		load<WaitsFile>('waits.json').then((w) => id === cityId && (waits = w));
+		load<ElevatorsFile>('elevators.json').then((e) => id === cityId && (elevators = e));
 	});
 
 	// ------------------------------------------------------------- words and numbers
@@ -103,17 +123,18 @@
 	const stationName = (id: string, fallback: string) => net?.stations[id]?.name ?? fallback;
 
 	// ------------------------------------------------------------- sections
-	type Part = 'lines' | 'stations' | 'trips';
+	type Part = 'lines' | 'stations' | 'trips' | 'plan';
 	const SECTIONS: [Part, string][] = [
 		['lines', 'The lines'],
 		['stations', 'Stations'],
-		['trips', 'Trip times']
+		['trips', 'Trip times'],
+		['plan', 'Plan']
 	];
 	let part = $state<Part>(
 		(() => {
 			try {
 				const s = sessionStorage.getItem(`bx.almanac.${cityId}`);
-				return s === 'stations' || s === 'trips' ? s : 'lines';
+				return s === 'stations' || s === 'trips' || s === 'plan' ? s : 'lines';
 			} catch {
 				return 'lines';
 			}
@@ -194,6 +215,34 @@
 			});
 		}
 		return rows.sort((a, b) => b.value - a.value);
+	});
+
+	/** The lines whose riders wait longest beyond the timetable, longest first, against the same month a year before. */
+	const waitRows = $derived.by((): BarRow[] => {
+		const last = waits?.month;
+		if (!waits || !last) return [];
+		const before = `${Number(last.slice(0, 4)) - 1}${last.slice(4)}`;
+		return Object.entries(waits.lines)
+			.filter(([, l]) => l.routes.some(onNetwork))
+			.flatMap(([k, l]): BarRow[] => {
+				const [, wait, share] = l.months.find(([m]) => m === last) ?? [];
+				if (wait === undefined || wait === null) return [];
+				const then = l.months.find(([m]) => m === before)?.[1] ?? null;
+				return [
+					{
+						key: k,
+						label: lineWords(l.routes, k),
+						href: `#/line/${l.routes[0]}`,
+						marks: [...new Set(l.routes.map(colourOf).filter((c): c is string => !!c))],
+						value: wait,
+						text: mins(wait),
+						sub: [share != null ? `${pct(share)} of gaps close to plan` : '', then !== null ? `${mins(then)} a year before` : ''].filter(Boolean).join('; ') || undefined,
+						cells: [share != null ? pct(share) : '', then !== null ? mins(then) : '']
+					}
+				];
+			})
+			.sort((a, b) => b.value - a.value)
+			.slice(0, 10);
 	});
 
 	let pickedLine = $state<string>('');
@@ -284,6 +333,37 @@
 		return complex.hours[h] ? h : null;
 	});
 	const hourWords = (h: number) => (h === 0 ? 'midnight' : h < 12 ? `${h} am` : h === 12 ? 'noon' : `${h - 12} pm`);
+
+	// ------------------------------------------------------------- elevators
+	/** The elevators out of service this minute, by number, with their stations. */
+	const outNow = $derived(new Map(live.alerts.filter((a) => a.facility && (a.effect === 'ELEVATOR_CLOSURE' || a.effect === 'ACCESS_ISSUE') && a.lifecycle !== 'UPCOMING').map((a) => [a.id.split(':').at(-1)!, a])));
+	const outStations = $derived([...new Set([...outNow.values()].flatMap((a) => a.stops.slice(0, 1)))].filter((id) => net?.stations[id]).sort((a, b) => stationName(a, '').localeCompare(stationName(b, ''), 'en', { numeric: true })));
+	let liftSpan = $state('all');
+	const daysOut = (h: number) => `${h < 240 ? +(h / 24).toFixed(1) : Math.round(h / 24)} days`;
+	const liftRows = $derived.by((): BarRow[] => {
+		if (!elevators) return [];
+		const from = liftSpan === 'all' ? 0 : elevators.months.length - 1;
+		const sum = (xs: (number | null)[]) => xs.slice(from).reduce((a: number, x) => a + (x ?? 0), 0);
+		return elevators.elevators
+			.map((e): BarRow => {
+				const out = sum(e.out),
+					works = sum(e.works),
+					n = sum(e.outages);
+				const now = live.alertsFresh && outNow.has(e.id);
+				return {
+					key: e.id,
+					label: stationName(e.station, e.id),
+					href: net?.stations[e.station] ? `#/station/${e.station}` : undefined,
+					value: out,
+					text: daysOut(out),
+					sub: [now ? 'Out now' : '', e.what, n ? `${n} outage${n === 1 ? '' : 's'}` : '', works >= 24 ? `also ${daysOut(works)} being rebuilt` : ''].filter(Boolean).join('; '),
+					cells: [e.what, n ? String(n) : '', works >= 24 ? daysOut(works) : '']
+				};
+			})
+			.filter((r) => r.value > 0)
+			.sort((a, b) => b.value - a.value)
+			.slice(0, 12);
+	});
 
 	// ------------------------------------------------------------- trip times
 	const PERIODS: [string, string][] = [
@@ -400,6 +480,12 @@
 					<p class="small muted">{monthName(latest)}, weekdays. Underneath each, how much longer riders spent waiting and riding than the timetable promised.</p>
 					<HBars rows={lineRows} max={1} label="Share of weekday trains on time by line, {monthName(latest)}" columns={['Line', 'On time', 'Longer than planned']} />
 
+					{#if waitRows.length && waits?.month}
+						<h2>The longest waits</h2>
+						<p class="small muted">Extra minutes on the platform, beyond the timetable. {monthName(waits.month)}.</p>
+						<HBars rows={waitRows} label="Lines by extra minutes waiting on the platform, {monthName(waits.month)}" columns={['Line', 'Extra wait', 'Gaps close to plan', 'A year before']} />
+					{/if}
+
 					<h2>One line over the years</h2>
 					{@render lineChips(lineKeys, shownLine, (k) => (pickedLine = k), (k) => lines![k].routes, 'Line')}
 					{#if shownLine}
@@ -449,6 +535,30 @@
 						<p class="small muted">Average weekday entries in each hour, from {dayWords(riders.from!)} to {dayYear(riders.to!)}.</p>
 					{/if}
 				{/if}
+
+				{#if liftRows.length && elevators}
+					<h2>Elevators out the longest</h2>
+					{#if live.alertsFresh && outStations.length}
+						<details class="outnow">
+							<summary><b class="num">{outNow.size}</b> out right now</summary>
+							<ul>
+								{#each outStations as id (id)}<li><a href="#/station/{id}">{stationName(id, id)}</a></li>{/each}
+							</ul>
+						</details>
+					{/if}
+					<select class="period" aria-label="Period" bind:value={liftSpan}>
+						<option value="all">Past 12 months</option>
+						<option value="last">{monthName(elevators.months.at(-1)!)}</option>
+					</select>
+					<p class="small muted">Days out of service, to {monthName(elevators.months.at(-1)!)}. Rebuilding is counted apart.</p>
+					<HBars rows={liftRows} max={elevators.hours.slice(liftSpan === 'all' ? 0 : -1).reduce((a, b) => a + b, 0)} label="Elevators by days out of service" columns={['Station', 'Out', 'Elevator', 'Outages', 'Being rebuilt']} />
+				{/if}
+			{:else if part === 'plan'}
+				{#if net}
+					<CityPlan {net} {cityId} />
+				{:else}
+					<p class="muted">Loading the timetable…</p>
+				{/if}
 			{:else}
 				<h2>How long a trip end to end takes</h2>
 				{#if !runtimes?.month || !tripKeys.length}
@@ -495,7 +605,7 @@
 		top: 0;
 		z-index: 10;
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		grid-template-columns: repeat(4, auto);
 		margin: 12px -16px 8px;
 		background: var(--paper);
 		border-top: 2px solid var(--ink);
@@ -560,7 +670,27 @@
 		height: 44px;
 		max-width: 100%;
 	}
+	.outnow summary {
+		padding: 9px 0;
+		cursor: pointer;
+	}
+	.outnow summary b {
+		font-family: var(--display);
+		font-size: 1.3rem;
+	}
+	.outnow ul {
+		columns: 2;
+		margin: 0 0 12px;
+		padding: 0;
+		list-style: none;
+	}
+	.outnow li a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
 	.period {
+		min-height: 44px;
 		margin: 4px 0 10px;
 		max-width: 100%;
 	}
