@@ -38,6 +38,8 @@
 	/** The train on the plate: the one coming or standing here, then the next. */
 	let next = $state.raw<Due | null>(null);
 	let stop = $state(0);
+	/** The car is at the stop. */
+	let standing = $state(false);
 	let turn = -1;
 	const at = new Map<string, HTMLElement>();
 	const outside = () => ({ now: serverNow(), night: dusk && (hour >= 19 || hour < 6), crowd: Math.max(1, Math.round((crowd(hour) * Math.min(wide, 400)) / 400)), due, wagon: room.active.length > 0 });
@@ -54,6 +56,7 @@
 		const here = street.car && now < street.car.at + STAND ? street.car : (due.find((d) => d.at > now + 5_000 && d.id !== street!.car?.id) ?? null);
 		if (here?.id !== next?.id) next = here;
 		wait = here ? Math.max(0, Math.round((here.at - now) / 60_000)) : null;
+		standing = !!street.car && now >= street.car.at && now < street.car.at + STAND;
 		for (const p of street.people) place(`p${p.key}`, p.x, p.dir);
 		if (street.wagon) place('wagon', street.wagon.x, street.wagon.dir);
 		if (street.car) place('car', carAt(now - street.car.at, street.stop, street.width, street.car.dir), 1);
@@ -110,7 +113,7 @@
 			<div class="who" {@attach keep(`p${p.key}`)}><Passer act={p.act} walk={!p.still} /></div>
 		{/each}
 		{#if car}
-			{#key car.id}<div class="car" {@attach keep('car')}><Streetcar {car} {wired} /></div>{/key}
+			{#key car.id}<div class="car" {@attach keep('car')}><Streetcar {car} {wired} still={standing} /></div>{/key}
 		{/if}
 		{#if cart !== null}
 			<div class="who wagon" {@attach keep('wagon')}>

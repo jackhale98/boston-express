@@ -6,7 +6,7 @@
 	import Folk, { type Who } from './Folk.svelte';
 	import type { Due } from './street.ts';
 
-	let { car, wired }: { car: Due; wired: boolean } = $props();
+	let { car, wired, still = false }: { car: Due; wired: boolean; /** Standing at the stop: its wheels don't turn. */ still?: boolean } = $props();
 	const INK = '#263238';
 	const WINDOWS = [-20.5, -13.5, -6.5, 0.5, 7.5, 14.5];
 	const RIDERS: Who[] = ['gran', 'client', 'surveyor', 'operator', 'dowager', 'cartographer'];
@@ -43,7 +43,7 @@
 			<path d="M-40 19.6Q-39 17.2-35 17.2H35Q39 17.2 40 19.6Z" fill="#5E3C28" />
 			<!-- Truck and wheels. -->
 			<path d="M-17 44.2H17L15 46H-15Z" fill="#3B4246" />
-			{#each [-13, 13] as x (x)}<g class="mv-roll"><circle cx={x} cy="45.2" r="2.8" fill="#3B4246" /><path d="M{x - 2} 45.2h4M{x} 43.2v4" stroke="#8C9AA2" stroke-width=".5" /></g>{/each}
+			{#each [-13, 13] as x (x)}<g class={still ? undefined : 'mv-roll'}><circle cx={x} cy="45.2" r="2.8" fill="#3B4246" /><path d="M{x - 2} 45.2h4M{x} 43.2v4" stroke="#8C9AA2" stroke-width=".5" /></g>{/each}
 		</g>
 	</g>
 	<!-- The board along the roof's edge reads the right way whichever way it goes. -->
