@@ -207,7 +207,7 @@ Push addresses must belong to a real push service (`pushEndpointOk` in `worker/s
 
 ### Sync protocol
 
-Sync is on by default wherever a Dispatcher is set; a player can turn it off for a device in Settings ("Keep my company running while the app is closed"), which also governs notifications. Code: `src/lib/sync.svelte.ts`.
+Sync is on by default wherever a Dispatcher is set; a player can turn it off for a device in Settings ("Runs while the app is closed"), which turns its notifications off too; turned on again, the server's copy replaces whatever was played meanwhile. Code: `src/lib/sync.svelte.ts`.
 
 1. First time: the device creates a player and uploads its company (`PUT /save` with `baseRev: null`). If the server already has one (another device), the device adopts the server copy.
 2. The server copy is authoritative. Player actions (taking a job, buying, rerouting, chartering, rules, mail routes, branch offices) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.
