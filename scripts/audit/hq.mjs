@@ -255,9 +255,9 @@ for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === p
 				await p.getByRole('button', { name: 'List', exact: true }).click();
 				await p.waitForTimeout(300);
 				const items = await p.locator('.room-list .item').allInnerTexts();
-				const rooms = items.filter((t) => !/^(A building of your own|Headquarters downtown)/.test(t)).length;
+				const rooms = items.filter((t) => !/^(A building of your own|Headquarters downtown|Showpieces)/.test(t)).length;
 				if (rooms !== 15) fail(`${city} stage ${stage}: the list names ${rooms} rooms`);
-				if ((items.length - rooms) !== (stage < 3 ? 1 : 0)) fail(`${city} stage ${stage}: the list's move`);
+				if (items.length - rooms !== 1 || (stage === 3) !== items.some((t) => t.startsWith('Showpieces'))) fail(`${city} stage ${stage}: the list's last entry (the move, or the showpieces)`);
 				await p.getByRole('button', { name: 'List', exact: true }).click();
 				ok(`${city} stage ${stage} rooms, list`);
 				// The keys follow this stage's frame.
