@@ -7,7 +7,7 @@
 
 	let { art, near }: { art: Art; near: number } = $props();
 	const INK = '#263238';
-	const BOX: Partial<Record<Art, string>> = { loft: '0 -3 120 19', castiron: '0 -3 120 19' };
+	const BOX: Partial<Record<Art, string>> = { loft: '0 -4 120 20', castiron: '0 -3 120 19' };
 	const box = $derived(BOX[art] ?? '0 2 120 14');
 	// Scaffold poles rise from the roof line (y 16) by how near the move is.
 	const top = $derived(16 - Math.max(0, Math.min(1, near)) * 13.4);

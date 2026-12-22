@@ -4,7 +4,6 @@
 	// is drawn reads the company as it is (Scene): crates on the dock for the work under way, the telegraph lamp lit
 	// while it is busy, a client in the parlour's chair. Each level of a room's improvement adds something of its own
 	// (RoomArt.test.ts checks every one), and its showpiece takes the place of something, never the room's news.
-	// On a phone the name plate covers the top left and a flag the bottom left, so what changes favours the right.
 	import type { Theme } from '#lib/game/hq/frames.ts';
 	import type { RoomId } from '#lib/game/hq/rooms.ts';
 	import { bucket, can, clock, crate, firemark, flowers, frame, handcart, horse, hung, ice, jacks, lamp, locker, pendant, sash, sounder, trolley, trunk, van, wagon } from './Bits.svelte';

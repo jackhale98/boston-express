@@ -113,7 +113,7 @@
 		<div class="hq">
 			<div class="ledger">
 				<div><span class="big num">${s.cash.toLocaleString('en-US')}</span><span class="small muted">cash</span></div>
-				<div><span class="big num">{desk.boardJobs}/{desk.depotCap}</span><span class="small muted">depot in use</span></div>
+				<div><span class="big num">{desk.boardJobs}/{desk.depotCap}</span><span class="small muted">depot<span class="use"> in use</span></span></div>
 				<div>
 					<span class="big name">{desk.office ? desk.city.ladder[tier].name : 'No office'}</span><span class="small muted"
 						>{desk.others.length && view.id !== desk.home.id ? `in ${desk.city.name}` : 'charter'}</span
@@ -194,7 +194,7 @@
 	}
 	.ledger {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+		grid-template-columns: minmax(max-content, 1fr) max-content minmax(0, 1.2fr) auto;
 		align-items: stretch;
 		border-top: 2px solid var(--ink);
 		border-bottom: 2px solid var(--ink);
@@ -216,10 +216,17 @@
 		line-height: 1.1;
 	}
 	.big.name {
-		font-size: 1.05rem;
+		font-size: clamp(0.9rem, 3.6vw, 1.05rem);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	/* The narrowest phones: the charter's name needs the room. */
+	@media (max-width: 380px) {
+		.use {
+			position: absolute;
+			clip-path: inset(50%);
+		}
 	}
 	.as-list {
 		align-self: center;
@@ -327,6 +334,9 @@
 		border-top: 2px solid #263238;
 		background: repeating-linear-gradient(90deg, #8e4a3a 0 9px, #6e3528 9px 10px);
 		opacity: 0.55;
+	}
+	.drawn-street.dusk::after {
+		filter: brightness(0.6);
 	}
 	/* At the building's own scale (a floor is the building's floor height, src/lib/hq/Building.svelte). */
 	.nb {
