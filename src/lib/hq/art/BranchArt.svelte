@@ -5,7 +5,7 @@
 	import type { BranchRoom } from '#lib/game/company.ts';
 	import type { Finish, Theme } from '#lib/game/hq/frames.ts';
 	import { crate, frame, pendant } from './Bits.svelte';
-	import Person from './Person.svelte';
+	import Folk from './Folk.svelte';
 	import RoomArt from './RoomArt.svelte';
 	import Wall from './Wall.svelte';
 	import type { Scene } from './scene.ts';
@@ -54,7 +54,7 @@
 			<!-- The freight desk: a clerk at the high desk, a big load on the platform scale. -->
 			{#each [0, 1, 2] as i (i)}{@render frame(-15 + i * 5.4, 6, 4.6, 5.2)}{/each}
 			{@render pendant(0)}
-			<Person x={-14} foot={31} pose="sit" />
+			<Folk who="ledger" x={-13.8} foot={30.6} size={0.92} pose="write" seated act="mv-breathe" />
 			<g stroke={INK} stroke-width=".35">
 				<rect x="-15.8" y="26" width="3.6" height=".9" fill="#5E3C28" />
 				<rect x="-14.6" y="26.9" width="1.2" height="5.1" fill="#5E3C28" />

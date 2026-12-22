@@ -7,7 +7,7 @@ import type { GameState } from '#lib/game/engine/types.ts';
 import { levelsIn, lineIn } from '#lib/game/engine/levels.ts';
 import { branchesIn } from '#lib/game/engine/pay.ts';
 import { dayOf } from '#lib/game/engine/clock.ts';
-import { finished, ROOM, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
+import { finished, ROOMS, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
 import { piecesIn } from '#lib/game/hq/showpieces.ts';
 
 export interface Scene {
@@ -42,9 +42,6 @@ export interface Scene {
 	cat: RoomId | null;
 }
 
-/** The rooms drawn as a stage 72 units wide in their own sheet, and inked there (the rest are drawn at two bays). */
-export const STAGED: readonly RoomId[] = ['counter', 'porters', 'telegraph', 'dock', 'hoist', 'cold', 'depot'];
-
 /** A day of the calendar, counted from 1970. */
 export const dayCount = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
 
@@ -54,7 +51,7 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 	const id = lineIn(s, city);
 	const day = dayCount(dayOf(live.now, city.timezone));
 	// The cat keeps to finished rooms, and never two days in the same one while it has a choice.
-	const beds = STAGED.filter((r) => finished(ROOM[r], s, city));
+	const beds = ROOMS.filter((r) => finished(r, s, city)).map((r) => r.id);
 	return {
 		queue: Math.min(3, live.jobs ? 1 + Math.floor(live.jobs / 6) : 0),
 		crates: live.active.slice(0, 8).map((sh) => !!sh.stranded),

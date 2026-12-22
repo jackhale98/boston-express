@@ -87,5 +87,5 @@
 	{/if}
 {/if}
 {#if sc.cat === 'depot'}
-	<g transform="translate({l >= 5 && !piece ? x0 + 6 : x0 + n * w * 0.3} {piece ? top - 0.6 : l >= 5 ? 6.4 : top - 0.6}) scale(.8)">{@render cat(0, 0)}</g>
+	<g transform="translate({l >= 5 && !piece ? x0 + 6 : x0 + n * w * 0.3} {piece ? top - 0.6 : l >= 5 ? 6.4 : top - 0.6}) scale({piece ? 0.6 : 0.8})">{@render cat(0, 0)}</g>
 {/if}

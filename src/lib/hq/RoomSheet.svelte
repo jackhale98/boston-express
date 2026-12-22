@@ -13,7 +13,7 @@
 	import Inked from './art/Inked.svelte';
 	import { alive } from './art/alive.ts';
 	import Room from './art/Room.svelte';
-	import { sceneOf, STAGED } from './art/scene.ts';
+	import { sceneOf } from './art/scene.ts';
 	import { isDusk } from './art/sun.ts';
 	import MoveSheet from './rooms/MoveSheet.svelte';
 	import CountingHouse from './rooms/CountingHouse.svelte';
@@ -45,7 +45,7 @@
 		const f = frame.floors.find((x) => x.rooms.includes(v.room.id));
 		return {
 			id: v.room.id,
-			span: v.finished && STAGED.includes(v.room.id) ? 4 : 2,
+			span: 4,
 			finish: f ? finishOf(f, v.room.id) : frame.floors[0].finish,
 			done: v.finished,
 			sc: sceneOf(desk.s, desk.city, live, desk.tier, (r) => desk.net?.routes.find((x) => x.id === r)?.color ?? null),
@@ -88,8 +88,8 @@
 		{#key v.room.id}
 			<div class="room-body" bind:this={body}>
 				{#if drawn}
-					<div class="drawn hqa" class:stage={drawn.span === 4} class:dusk={drawn.dusk} aria-hidden="true" {@attach (n) => alive(n)}>
-						{#if drawn.span === 4}<Inked><Room {...drawn} /></Inked>{:else}<Room {...drawn} />{/if}
+					<div class="drawn hqa" class:dusk={drawn.dusk} aria-hidden="true" {@attach (n) => alive(n)}>
+						<Inked><Room {...drawn} /></Inked>
 					</div>
 				{:else if !v.finished}
 					<div class="art unf" aria-hidden="true"><span class="ladder"></span><span class="dust"></span></div>
@@ -143,19 +143,15 @@
 	.room-body {
 		padding-top: 12px;
 	}
+	/* The whole of its 72 units on a phone, and room to look on a wide screen. */
 	.drawn {
 		position: relative;
-		height: clamp(110px, 18vh, 170px);
+		width: 100%;
+		aspect-ratio: 72 / 32;
+		max-height: max(150px, 30vh);
 		margin-bottom: 8px;
 		border: 2px solid #263238;
 		overflow: hidden;
-	}
-	/* A stage: the whole of its 72 units on a phone, and room to look on a wide screen. */
-	.drawn.stage {
-		height: auto;
-		aspect-ratio: 72 / 32;
-		max-height: max(150px, 30vh);
-		width: 100%;
 	}
 	/* An unfinished room's boarded-up wall, where the city has no drawings yet. */
 	.art {

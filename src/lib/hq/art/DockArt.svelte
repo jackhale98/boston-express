@@ -63,11 +63,11 @@
 {/if}
 {#each stack as c, i (i)}{@render crate(c.x, c.y, 7.2, 7, c.held)}{/each}
 {#if sc.loading}
-	<Folk who="docker" x={d.c - side * 4} pose="carry" flip={!piece} act="mv-heave" holding={load} />
+	<Folk who="docker" x={d.c - side * (piece ? 7.8 : 4)} pose="carry" flip={!piece} act="mv-heave" holding={load} />
 	{#if span >= 3}{@render gull(d.c + side * 5.4, 32, !piece)}{/if}
-{:else}
-	{@render crate(d.c - side * 4.4 - 3, 27.2, 6, 4.8)}
-	<Folk who="docker" x={d.c - side * 4} foot={31.4} pose="mug" flip={piece} act="mv-breathe" holding={sandwich} />
+{:else if !piece || span > 2}
+	{@render crate(d.c - side * (piece ? 7.8 : 4.4) - 3, 27.2, 6, 4.8)}
+	<Folk who="docker" x={d.c - side * (piece ? 7.8 : 4)} foot={31.4} pose="mug" flip={piece} act="mv-breathe" holding={sandwich} />
 	{@render gull(d.c + side * 5.4, 32, !piece)}
 {/if}
 {#if span === 3}

@@ -48,7 +48,9 @@
 
 {#snippet crane(H: number, tx: number)}
 	<!-- A traveling crane: a riveted girder the width of the dock, its trolley and hook, the driver in his cab. -->
-	{@const cab = H - 7.6}
+	<!-- At the left end where the dock is widest, clear of the clerk by the door. -->
+	{@const left = H >= 36}
+	{@const cab = left ? -H + 0.8 : H - 7.6}
 	<g stroke={INK} stroke-width=".35">
 		<path d="M-400 .4H400" stroke="#3B4246" stroke-width="1" />
 		<path d="M{-H} 1.8H{H}V5.6L{H - 3} 6.6H{-H + 3}L{-H} 5.6Z" fill="#8E2F2A" />
@@ -75,7 +77,7 @@
 		<rect x={cab} y="8" width="7" height="8.6" fill="#8E2F2A" />
 		<rect class="gl" x={cab + 0.8} y="8.9" width="5.4" height="4.6" />
 	</g>
-	<Folk who="chauffeur" x={cab + 3.4} foot={18.2} size={0.42} flip bust />
+	<Folk who="chauffeur" x={cab + (left ? 3.2 : 3.8)} foot={18.2} size={0.42} flip={!left} bust />
 	<path d="M{cab} 13.5h7v3.1h-7Z" fill="#8E2F2A" stroke={INK} stroke-width=".35" />
 	<path d="M{cab + 1} 14.8h5" stroke={BRASS} stroke-width=".7" />
 {/snippet}

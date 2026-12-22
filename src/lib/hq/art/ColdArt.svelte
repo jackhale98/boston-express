@@ -14,7 +14,7 @@
 	const H = $derived(9 * span);
 	const open = $derived(l >= 4);
 	const dx = $derived(piece ? -17 : -8);
-	const rail = $derived(!wide ? [6.4] : span >= 4 ? [-32, -27.6, -23.2, -18.8, -14.4, -10.4, 6.4, 10.8, 15.2, 28.4, 32.6] : [-14.4, -10.8, 6.4, 10.4, 14.4]);
+	const rail = $derived(!wide ? [6.4] : span >= 4 ? [-33, -28.6, -14.8, -10.6, 6.4, 10.8, 28.4, 32.6] : [-14.4, -10.8, 6.4, 10.4, 14.4]);
 </script>
 
 {#snippet block()}
@@ -81,11 +81,10 @@
 {/if}
 {#if wide && !piece}
 	{#if l >= 3}{@render can(span >= 4 ? 27 : 14.6)}{/if}
-	<Folk who="iceman" x={span >= 4 ? 19.4 : 14.2} pose="carry" flip act={l ? 'mv-heave' : 'mv-breathe'} holding={l ? block : tongs} />
+	<Folk who="iceman" x={span >= 4 ? 19.4 : 12.6} pose="carry" flip act={l ? 'mv-heave' : 'mv-breathe'} holding={l ? block : tongs} />
 {/if}
 {#if span >= 4}
 	{#if l >= 1}<Folk who="fish" x={-22} pose="lean" flip act="mv-shift" />{/if}
-	{#if piece}<Folk who="iceman" x={26} pose="reach" flip act="mv-breathe" holding={oil} />{/if}
-	{#if l >= 3 && piece}{@render can(30)}{/if}
+	{#if piece}<Folk who="iceman" x={28.6} pose="reach" flip act="mv-breathe" holding={oil} />{/if}
 {/if}
-{#if sc.cat === 'cold'}{@render cat(piece ? (span >= 4 ? 31 : -11) : wide ? (span >= 4 ? 30 : -11.4) : 0, 32)}{/if}
+{#if sc.cat === 'cold'}{@render cat(span >= 4 ? -30 : wide ? -11.4 : 0, 32)}{/if}
