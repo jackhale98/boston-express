@@ -83,6 +83,7 @@
 		act = '',
 		seated = false,
 		bust = false,
+		walk = false,
 		holding
 	}: {
 		who: Who;
@@ -93,6 +94,8 @@
 		size?: number;
 		/** The whole figure's movement, a class in motion.css. */
 		act?: string;
+		/** Walking: the legs swing. */
+		walk?: boolean;
 		/** On a seat, in a pose that could as well be standing. */
 		seated?: boolean;
 		/** Seen over a panel: no legs. */
@@ -162,8 +165,11 @@
 					<path d="M-2.1 8.6H3.6Q4.8 8.8 4.8 10.2V14H3.1V11.4H-2.1Z" fill={p.legs} />
 				{/if}
 			{:else if p.skirt}
-				{@render shoe(-0.8, 16.6)}{@render shoe(1, 16.6)}
+				<g class={walk ? 'mv-stride-b' : undefined}>{@render shoe(-0.8, 16.6)}</g><g class={walk ? 'mv-stride-a' : undefined}>{@render shoe(1, 16.6)}</g>
 				<path d="M-1.7 7.6H1.9Q2.4 11.6 3.6 15.8H-3.4Q-2.2 11.6-1.7 7.6Z" fill={p.legs} />
+			{:else if walk}
+				<g class="mv-stride-b">{@render shoe(-0.7, 16.6)}<path d="M-1.9 9.2H1.2L.9 15.6H-1.4Z" fill={p.legs} /></g>
+				<g class="mv-stride-a">{@render shoe(0.3 + b * 0.3, 16.6)}<path d="M-1.2 9.2H{2.1 + b * 0.5}L{1.7 + b * 0.4} 15.6H-.5Z" fill={p.legs} /></g>
 			{:else}
 				{@render shoe(-1.1, 16.6)}{@render shoe(1 + b * 0.3, 16.6)}
 				<path d="M-2.1 9.2H{2.1 + b * 0.5}L{1.9 + b * 0.5} 15.6H{0.3 + b * 0.4}L.1 11.4-.4 15.6H-2.1Z" fill={p.legs} />

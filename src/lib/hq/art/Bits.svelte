@@ -21,7 +21,7 @@
 	<circle {cx} {cy} r=".95" fill={wood === '#8A5A3C' ? '#3B4246' : '#D9B66A'} stroke={INK} stroke-width=".25" />
 {/snippet}
 
-{#snippet wagon(x: number, driver = false, shaft = true, gilt = false)}
+{#snippet wagon(x: number, driver = false, shaft = true, gilt = false, roll = false)}
 	<!-- An express wagon side-on, facing right: box body on its bed, the driver's seat up front, the shaft. -->
 	{#if shaft}<path d="M{x + 14} 24.6l2.6 3.2" stroke="#5E3C28" stroke-width=".7" stroke-linecap="round" />{/if}
 	{#if driver}<Folk who="carter" x={x + 11.2} foot={16.4} size={0.72} pose="sit" act="mv-breathe" />{/if}
@@ -36,11 +36,11 @@
 		<path d="M{x + 9.6} 12.4v-2.6h1" fill="none" stroke="#5E3C28" stroke-width=".6" />
 		<path d="M{x + 13} 18.4l2.8-0.8v-1.6" fill="none" stroke="#5E3C28" stroke-width=".55" />
 	</g>
-	{@render wheel(x + 3.5, 28.1, 3.9, gilt ? '#D49A2A' : undefined)}
-	{@render wheel(x + 11.9, 29, 3, gilt ? '#D49A2A' : undefined)}
+	<g class={roll ? 'mv-roll' : undefined}>{@render wheel(x + 3.5, 28.1, 3.9, gilt ? '#D49A2A' : undefined)}</g>
+	<g class={roll ? 'mv-roll' : undefined}>{@render wheel(x + 11.9, 29, 3, gilt ? '#D49A2A' : undefined)}</g>
 {/snippet}
 
-{#snippet van(x: number, driver = false)}
+{#snippet van(x: number, driver = false, roll = false)}
 	<!-- A motor van of about 1910: the wagon's green body, an open cab under the same roof, a red bonnet, brass lamps. -->
 	<g stroke={INK} stroke-width=".35" stroke-linejoin="round">
 		<rect {x} y="12.6" width="13.4" height="11.8" fill="#2E4A3A" />
@@ -58,8 +58,8 @@
 		<circle cx={x + 21.6} cy="17.8" r="1.15" fill="#F2D88E" />
 		<rect x={x - 0.4} y="24.4" width="23.6" height="1.2" fill="#5E3C28" />
 	</g>
-	{@render wheel(x + 4, 28.4, 3.6, '#B0453A')}
-	{@render wheel(x + 19, 28.4, 3.6, '#B0453A')}
+	<g class={roll ? 'mv-roll' : undefined}>{@render wheel(x + 4, 28.4, 3.6, '#B0453A')}</g>
+	<g class={roll ? 'mv-roll' : undefined}>{@render wheel(x + 19, 28.4, 3.6, '#B0453A')}</g>
 {/snippet}
 
 {#snippet handcart(x: number)}

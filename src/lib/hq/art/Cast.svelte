@@ -22,7 +22,7 @@
 		});
 	}
 
-	export { customer, porter, cat, dog, parcel, fern, stove, pigeon, gull, hen, penguin, terrier, stool, letter };
+	export { goose, parasol, balloon, cello, canary, stack, customer, porter, cat, dog, parcel, fern, stove, pigeon, gull, hen, penguin, terrier, stool, letter };
 </script>
 
 {#snippet parcel(x: number, y: number, w: number, h: number, c = '#C9A46E')}
