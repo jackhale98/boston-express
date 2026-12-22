@@ -242,7 +242,7 @@
 			{@render toggle('Station bell', sound, setSound)}
 		</div>
 		<div class="row">
-			<div class="what"><b>Music</b><span>1.5 MB a tune, downloaded once</span></div>
+			<div class="what"><b>Music</b><span>Plays softly while the app is open</span></div>
 			{@render toggle('Music', tune, setTune)}
 		</div>
 	</section>
