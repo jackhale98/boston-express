@@ -1,7 +1,7 @@
 // The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../static/data/cities/nyc/network.json';
-import { decodeFeed, ferryIds, fields, nycAlerts, nycDepartures, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
+import { decodeFeed, elevatorStations, ferryIds, fields, nycAlerts, nycDepartures, nycElevators, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
 import type { Network } from './netbuild';
 
 const net = nycNet as unknown as Network;
@@ -352,5 +352,38 @@ describe('ferries from a timetable', () => {
 		const later = nycVehicles([{ entities: timetableEntities(tt, at + 10 * 60_000) }], harbor, {}, at + 10 * 60_000, ferryIds('SF'));
 		expect(later['nyc:SFf2@2026-12-17']).toMatchObject({ stop: 'nyc:SF2' });
 		expect(timetableEntities(tt, Date.parse('2026-12-19T13:10:00Z'))).toEqual([]);
+	});
+});
+
+describe('New York’s elevators', () => {
+	const lifts = elevatorStations(
+		[
+			{ equipmentno: 'EL1', equipmenttype: 'EL', elevatorsgtfsstopid: 'L06', redundant: 0 },
+			{ equipmentno: 'EL2', equipmenttype: 'EL', elevatorsgtfsstopid: 'A24/125', redundant: 1 },
+			{ equipmentno: 'EL3', equipmenttype: 'EL', elevatorsgtfsstopid: 'NOWHERE' },
+			{ equipmentno: 'ES1', equipmenttype: 'ES', elevatorsgtfsstopid: 'L06' }
+		],
+		net
+	);
+	const out = (equipment: string, more = {}) => ({ equipment, equipmenttype: equipment.slice(0, 2), isupcomingoutage: 'N', reason: 'Repair', ...more });
+
+	it('stands each at its stations, and knows which have another beside them', () => {
+		expect(Object.keys(lifts)).toEqual(['EL1', 'EL2']);
+		expect(lifts.EL1).toEqual({ stops: ['nyc:L06'], spare: false });
+		expect(lifts.EL2.spare).toBe(true);
+	});
+
+	it('closes a station to heavy freight only when nothing stands in for the one that’s out', () => {
+		const alerts = nycElevators([out('EL1'), out('EL2'), out('EL3'), out('ES1')], lifts, net, NOW * 1000);
+		expect(alerts.map((a) => [a.id, a.effect])).toEqual([
+			['nyc:ene:EL1', 'ELEVATOR_CLOSURE'],
+			['nyc:ene:EL2', 'ACCESS_ISSUE']
+		]);
+		expect(alerts[0]).toMatchObject({ stops: ['nyc:L06'], routes: [], facility: true, lifecycle: 'ONGOING' });
+	});
+
+	it('leaves out an outage still to come, and counts an elevator once', () => {
+		expect(nycElevators([out('EL1', { isupcomingoutage: 'Y' })], lifts, net, NOW * 1000)).toEqual([]);
+		expect(nycElevators([out('EL1'), out('EL1')], lifts, net, NOW * 1000)).toHaveLength(1);
 	});
 });

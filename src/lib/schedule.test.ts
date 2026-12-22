@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bandAt, BANDS, clearSchedules, headway, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceSpan, timetableAt, useSchedule } from './schedule';
+import { bandAt, BANDS, clearSchedules, departuresByHour, headway, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceSpan, timetableAt, useSchedule } from './schedule';
 
 // A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
 // (12 after 10 pm, 10 on Saturdays), 10% slower in the morning rush; a frequent bus every 15 minutes on
@@ -208,6 +208,22 @@ describe('the remembered lookups', () => {
 		expect(nextTrain('Rail', 'p', 'q', wed('07:50'))!.dep).toBe(wed('07:50'));
 		useSchedule(railroad([530, 470, 600]));
 		expect(nextTrain('Rail', 'p', 'q', wed('07:40'))!.dep).toBe(wed('08:50'));
+	});
+
+	it('count a station’s departures by the hour', () => {
+		useSchedule(built);
+		// A listed Monday, train by train: every 6 minutes at noon, and the extra late train at 1:40 am.
+		const listed = departuresByHour('Red', 'place-a', at('2026-12-14T12:00:00-05:00'))!;
+		expect(listed[12]).toBe(10);
+		expect(listed[1]).toBe(1);
+		expect(listed[3]).toBe(0);
+		// A Wednesday far off, from how often they come.
+		const usual = departuresByHour('Red', 'place-a', at('2027-02-03T12:00:00-05:00'))!;
+		expect(usual[12]).toBe(10);
+		expect(usual[23]).toBe(5);
+		expect(usual[1]).toBe(0);
+		expect(departuresByHour('Red', 'place-c', at('2026-12-14T12:00:00-05:00'))!.every((n) => n === 0)).toBe(true); // the end of the line
+		expect(departuresByHour('Blue', 'place-a', at('2026-12-14T12:00:00-05:00'))).toBeNull();
 	});
 
 	it('are forgotten when a new timetable comes in', () => {

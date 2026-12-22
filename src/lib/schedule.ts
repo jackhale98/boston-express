@@ -619,6 +619,40 @@ export function running(routeId: string, from: string, to: string, at: number): 
 	return { open: false, resumes: next ? next.first : at + 24 * 3600_000 };
 }
 
+/**
+ * How many of a route's trains leave a station in each hour of the clock (0 to 23) over the service day a moment
+ * belongs to, both ways: that day's own trains where they're listed one by one, else from how often they come.
+ * Null where the route isn't timetabled here.
+ */
+export function departuresByHour(routeId: string, station: string, at: number): number[] | null {
+	const r = table.get(routeId);
+	if (!r) return null;
+	const sd = serviceDay(at, zoneOf(routeId));
+	const kind = SCHEDULE_DAYS.indexOf(sd.day);
+	const real = covers(r, sd.date);
+	const byTrain = real || runsToClock(r);
+	const out: number[] = new Array(24).fill(0);
+	for (const d of Object.values(r.d)) {
+		if (byTrain) {
+			for (const c of d.c) {
+				const i = c.s.indexOf(station);
+				if (i < 0 || i === c.s.length - 1) continue; // nothing leaves from the end of the line
+				for (const start of (real ? c.y?.[sd.date] : c.x?.[kind]) ?? []) out[Math.floor((start + c.t[i] / 60) / 60) % 24]++;
+			}
+			continue;
+		}
+		const h = d.h[station];
+		const e = d.e[station];
+		if (!h || !e || e[kind * 2] < 0) continue;
+		for (let hour = 4; hour < 28; hour++) {
+			const open = Math.min(e[kind * 2 + 1], (hour + 1) * 60) - Math.max(e[kind * 2], hour * 60);
+			const every = h[BANDS.findIndex((b) => b.day === sd.day && hour + 0.5 >= b.from && hour + 0.5 < b.to)];
+			if (open > 0 && every) out[hour % 24] += Math.round(open / every);
+		}
+	}
+	return out;
+}
+
 /** What the timetable on the device says leaves a station on one route toward one terminus. */
 export interface TimetableRow {
 	dir: number;

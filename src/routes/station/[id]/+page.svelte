@@ -7,7 +7,7 @@
 	import HourBars from '#lib/components/HourBars.svelte';
 	import { elevatorOutages, live, serviceAlerts } from '#lib/live.svelte.ts';
 	import { clockWords } from '#lib/feed.ts';
-	import { routeSchedule, timetableAt, useSchedule } from '#lib/schedule.ts';
+	import { departuresByHour, routeSchedule, timetableAt, useSchedule } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
@@ -167,11 +167,24 @@
 		depError = '';
 		depsFor = id;
 	}
+	/** Departures by hour from the timetable kept on the phone. */
+	function hoursKept(stop: string): Map<string, number[]> {
+		keepSchedule();
+		const by = new Map<string, number[]>();
+		for (const r of net.stations[stop].routes) {
+			const counts = departuresByHour(r, stop, Date.now());
+			if (counts) by.set(r, counts);
+		}
+		return by;
+	}
 	async function loadSchedule(stop: string) {
 		hoursByRoute = null;
 		hoursFailed = false;
-		// The day's timetable by hour comes from the MBTA; other cities don't have it here yet.
-		if (!city.mbta) return;
+		// The MBTA gives the day's timetable by hour; other cities' is counted from the timetable on the phone.
+		if (!city.mbta) {
+			hoursByRoute = hoursKept(stop);
+			return;
+		}
 		try {
 			// Every stop folded into the station (ferry piers too), both directions, and only the lines we follow:
 			// a terminus counts the trains leaving it, and Braintree doesn't count buses the app doesn't show.
@@ -198,8 +211,8 @@
 			if (stop === id) hoursByRoute = by;
 		} catch {
 			if (stop !== id) return;
-			hoursByRoute = new Map();
-			hoursFailed = true;
+			hoursByRoute = hoursKept(stop);
+			hoursFailed = !hoursByRoute.size;
 		}
 	}
 
@@ -221,6 +234,11 @@
 	/** The station's lines, for the filter: only worth showing when there's more than one. */
 	const lineChoices = $derived(station ? [...new Set(station.routes)].map((r) => routeById(net, r)).filter((r) => !!r) : []);
 	let scheduleReady = false;
+	/** The phone's timetable, put to use if the game hasn't already. */
+	function keepSchedule() {
+		if (!scheduleReady && net.schedule && !station?.routes.some((r) => routeSchedule(r))) useSchedule(net.schedule, net.childToParent);
+		scheduleReady = true;
+	}
 	const dayOf = (t: number) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York' });
 	/**
 	 * With no live departures to be had, the timetable kept on the phone: railroads and boats train by train,
@@ -228,8 +246,7 @@
 	 */
 	const fallback = $derived.by(() => {
 		if (!depError || !station) return null;
-		if (!scheduleReady && net.schedule && !station.routes.some((r) => routeSchedule(r))) useSchedule(net.schedule, net.childToParent);
-		scheduleReady = true;
+		keepSchedule();
 		const timed: Dep[] = [];
 		const every: { key: string; routeId: string; headsign: string; text: string }[] = [];
 		for (const r of station.routes) {
@@ -420,9 +437,8 @@
 			{/if}
 		{/if}
 
-		{#if city.mbta}
 		<h2>Service by hour</h2>
-		<p class="small muted">Scheduled departures per hour today, both directions, on {only ? `the ${routeById(net, only)?.name ?? 'line'}` : 'every line here'}. Measured waits from history come with the Almanac.</p>
+		<p class="small muted">Scheduled departures today, both directions{only ? `, ${routeById(net, only)?.name ?? ''}` : ''}</p>
 		{#if perHour === null}
 			<p class="muted">Loading the schedule…</p>
 		{:else if hoursFailed}
@@ -431,7 +447,6 @@
 			<p class="muted">No scheduled departures found for today.</p>
 		{:else}
 			<HourBars counts={perHour} label="Scheduled {only ? `${routeById(net, only)?.name ?? ''} ` : ''}departures per hour at {station.name}" />
-		{/if}
 		{/if}
 	</section>
 {/if}

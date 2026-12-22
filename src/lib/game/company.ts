@@ -19,9 +19,12 @@ export const officeCost = (owned: number) => 50_000 + 30_000 * owned;
 export const branchCost = (owned: number) => Math.round(((400 + 250 * owned) * 1.12 ** owned) / 10) * 10;
 /**
  * A branch's rent rises this much a day for each charter the company holds in its city: the business a branch
- * brings grows with them (owner, 21 Dec: three branches brought about $840 a day against $48 of flat rent).
+ * brings grows with them. It was 15 for a day (21 Dec), set against everything three branches took in; but most of
+ * that work only takes the place of other work. In the simulator (audit/12) a branch adds $35 to $60 a day for a
+ * casual or regular player, so at 15 every branch after the first lost money; at 3 a few pay for anyone and a big
+ * network pays for a heavy player.
  */
-export const RENT_PER_CHARTER = 15;
+export const RENT_PER_CHARTER = 3;
 /** Daily upkeep of the n-th branch (0-based) in a city where the company holds `charters` charters: rent, a clerk and a stove. */
 export const branchUpkeep = (index: number, charters = 0) => 12 + 4 * index + RENT_PER_CHARTER * Math.max(0, charters);
 /** Deliveries that start or end at one of your branches pay this much more. */
