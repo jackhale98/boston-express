@@ -1,13 +1,13 @@
 <script lang="ts">
-	// One-series bar chart of trains per hour, 4 am to 1 am. Hover or focus a bar for its value;
-	// the same numbers are in the table underneath.
-	let { counts, label }: { counts: number[]; label: string } = $props();
-	const hours = Array.from({ length: 22 }, (_, i) => (4 + i) % 24);
+	// One-series bar chart of trains (or riders) per hour, from 4 am to 1 am, or right round to 3 am where something
+	// runs all night. Hover or focus a bar for its value; the same numbers are in the table underneath.
+	let { counts, label, unit = 'trains' }: { counts: number[]; label: string; unit?: string } = $props();
+	const hours = $derived(Array.from({ length: counts[2] || counts[3] ? 24 : 22 }, (_, i) => (4 + i) % 24));
 	const max = $derived(Math.max(1, ...hours.map((h) => counts[h] ?? 0)));
 	const W = 600,
 		H = 150,
-		pad = 22,
-		bw = (W - pad) / hours.length;
+		pad = 22;
+	const bw = $derived((W - pad) / hours.length);
 	let hover = $state<number | null>(null);
 	const fmt = (h: number) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
 	// Zero, half and the top, each once: with one train at the busiest hour, half is the top.
@@ -48,16 +48,16 @@
 			<g class="tip">
 				<rect x={x} y="2" width="118" height="34" rx="3" />
 				<text x={x + 8} y="16">{fmt(h)} to {fmt((h + 1) % 24)}</text>
-				<text x={x + 8} y="31" class="strong">{n} trains{n ? `, every ~${Math.round(60 / n)} min` : ''}</text>
+				<text x={x + 8} y="31" class="strong">{n.toLocaleString('en-US')} {unit}{n && unit === 'trains' ? `, every ~${Math.max(1, Math.round(60 / n))} min` : ''}</text>
 			</g>
 		{/if}
 	</svg>
 	<details>
 		<summary class="small muted">Show as a table</summary>
 		<table class="small">
-			<thead><tr><th>Hour</th><th>Trains</th></tr></thead>
+			<thead><tr><th>Hour</th><th>{unit[0].toUpperCase() + unit.slice(1)}</th></tr></thead>
 			<tbody>
-				{#each hours as h (h)}<tr><td>{fmt(h)}</td><td class="num">{counts[h] ?? 0}</td></tr>{/each}
+				{#each hours as h (h)}<tr><td>{fmt(h)}</td><td class="num">{(counts[h] ?? 0).toLocaleString('en-US')}</td></tr>{/each}
 			</tbody>
 		</table>
 	</details>

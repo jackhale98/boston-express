@@ -215,7 +215,7 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
 
 - **Branch offices** at real stations, from the Perishables tier.
   - The n-th costs (400 + 250n) × 1.12^n, rounded: $400, $730, $1,130, $1,610, $2,200, then rising more slowly than before so they never stop arriving. Each city counts its own: a company's first New York branch costs $400 however many it has in Boston (engine 11 records a branch's city). Rent counts every branch the company has.
-  - Rent is $12 a day for the first, plus $4 for each one after, plus $15 a day (`RENT_PER_CHARTER`) for each charter the company holds in the branch's city (from 21 Dec; owner: the owner's three branches brought about $840 a day against $48 of flat rent). Three branches at five charters: $273 a day.
+  - Rent is $12 a day for the first, plus $4 for each one after, plus $3 a day (`RENT_PER_CHARTER`) for each charter the company holds in the branch's city. Three branches at five charters: $93 a day. It was $15 from 21 Dec, set against everything three branches took in; the simulator (`audit/12-branches-that-grow.md`) showed most of that work only takes the place of other work, and that at $15 each branch after the first lost money for casual and regular players.
   - Each branch posts two jobs a day.
   - Work through a branch pays 15% more and changes there take a minute.
   - Rent is due only for days the company does business (takes a job, buys, signs or opens something). Days away cost nothing, so a week off never closes an office.

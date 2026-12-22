@@ -268,16 +268,15 @@
 		});
 	});
 
-	// Water and shoreline, built nightly from OpenStreetMap; the map works without it.
+	// Water and shoreline: Boston's built nightly from OpenStreetMap, New York's from the Census's county waters
+	// (scripts/etl/nyc_water.py). The map works without it.
 	let water = $state<string[]>([]);
 	onMount(async () => {
-		// The harbour and rivers, and the old survey below, are drawn for Boston so far.
-		if (here !== 'boston') return;
 		let polys = waterOf.get(here);
 		if (!polys) {
 			polys = (async () => {
 				try {
-					const res = await fetch(new URL('data/water.json', document.baseURI));
+					const res = await fetch(new URL(here === 'boston' ? 'data/water.json' : `data/cities/${here}/water.json`, document.baseURI));
 					if (!res.ok) return [];
 					const polys: [number, number][][] = await res.json();
 					return polys.map((p) => 'M' + p.map(([lon, lat]) => `${px(lon).toFixed(1)} ${py(lat).toFixed(1)}`).join('L') + 'Z');

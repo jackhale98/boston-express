@@ -1,5 +1,40 @@
 # Design 12: branches that grow (draft for the owner)
 
+## What the simulator said (22 Dec), and what it changes
+
+Four companies (two a city) played to day 35, then the same two weeks of trains replayed with different branches. Casual looks in twice a day and fills the depot; regular takes a job every five minutes in two sittings; heavy fills the depot through four. 124 runs in all. Delivery profit doesn't include rent.
+
+**Branches lose money at today's rent.** Change in a day's profit after rent, against one branch:
+
+| Branches | Casual | Regular | Heavy | At $3 a charter: casual | Regular | Heavy |
+| --- | --- | --- | --- | --- | --- | --- |
+| 4 | -$80 | -$68 | +$192 | +$57 | +$68 | +$329 |
+| 7 | -$243 | -$281 | +$245 | +$22 | -$16 | +$510 |
+| 10 | -$419 | -$457 | +$352 | -$32 | -$70 | +$740 |
+| 13 | -$699 | -$739 | +$302 | -$197 | -$237 | +$804 |
+
+The right-hand columns are the same runs with `RENT_PER_CHARTER` at 3, not 15 (rent doesn't change what is played). The $15 came from everything three branches took in; most of those jobs only took the place of others.
+
+**One more level is enough, with two rooms to choose from.** Four agencies against four plain branches, a day, before any extra rent:
+
+| | Casual | Regular | Heavy |
+| --- | --- | --- | --- |
+| A third job a day, nothing else | +$130 | not run | +$306 |
+| ...and a freight desk (its loads half as big again) | +$495 | +$469 | +$749 |
+| ...and a baggage room (a job from or to it takes no depot place) | +$561 | +$175 | +$464 |
+| ...and a cold store | +$131 | not run | +$309 |
+| ...and a cold store that draws only perishables and VIP | +$52 | not run | +$206 |
+| ...and a wagon stand | +$126 | not run | +$300 |
+| Three district offices with both rooms, one agency | +$888 | not run | +$812 |
+
+- The cold store and wagon stand add nothing: by then the company owns both at the top level. **Dropped.**
+- The district office adds little for a heavy player over agencies with a freight desk ($63 a day for three). **Dropped** for now.
+- **Suggested agency: $2,500 and $20 a day more rent**, a freight desk or a baggage room. It pays back in 15 to 26 days, except a baggage room for the regular player, who is rarely short of depot places.
+
+Limits: one way of choosing routes (the quickest), companies five to seven weeks old, two seeds a city.
+
+The rest of this page is the design as first drafted, before these results.
+
 A second thing to do with a branch besides opening the next one: build up the ones that earn. Status: draft, 22 Dec. Nothing is built; every figure here is a starting point for the simulator.
 
 ## Why

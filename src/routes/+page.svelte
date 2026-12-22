@@ -113,7 +113,7 @@
 		<div class="hq">
 			<div class="ledger">
 				<div><span class="big num">${s.cash.toLocaleString('en-US')}</span><span class="small muted">cash</span></div>
-				<div><span class="big num">{desk.boardJobs}/{desk.depotCap}</span><span class="small muted">depot<span class="use"> in use</span></span></div>
+				<div><span class="big num">{desk.boardJobs}/{desk.depotCap}</span><span class="small muted">depot <span class="use">in use</span></span></div>
 				<div>
 					<span class="big name">{desk.office ? desk.city.ladder[tier].name : 'No office'}</span><span class="small muted"
 						>{desk.others.length && view.id !== desk.home.id ? `in ${desk.city.name}` : 'charter'}</span

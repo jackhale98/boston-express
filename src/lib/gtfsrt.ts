@@ -735,6 +735,73 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 	return out;
 }
 
+// ---------- elevators ----------
+
+/** The MTA's lists of elevators and escalators: those out now or soon, and every one with the stops it serves. */
+export const NYC_OUTAGES_URL = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fnyct_ene.json';
+export const NYC_EQUIPMENT_URL = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fnyct_ene_equipments.json';
+export interface NycOutage {
+	equipment?: string;
+	equipmenttype?: string;
+	serving?: string;
+	reason?: string;
+	isupcomingoutage?: string;
+}
+export interface NycEquipment {
+	equipmentno?: string;
+	equipmenttype?: string;
+	elevatorsgtfsstopid?: string;
+	/** 1 where another elevator does the same job. */
+	redundant?: number | string;
+}
+/** An elevator's stations in our network, and whether another stands in for it when it's out. */
+export interface Elevator {
+	stops: string[];
+	spare: boolean;
+}
+/** The elevators at stations in our network, by number ("EL293"). */
+export function elevatorStations(list: NycEquipment[], net: Network): Record<string, Elevator> {
+	const out: Record<string, Elevator> = {};
+	for (const e of list) {
+		if (e.equipmenttype !== 'EL' || !e.equipmentno) continue;
+		const at = (e.elevatorsgtfsstopid ?? '')
+			.split(/[^A-Za-z0-9]+/)
+			.filter(Boolean)
+			.map((s) => net.childToParent[P(s)] ?? P(s))
+			.filter((s) => net.stations[s]);
+		if (at.length) out[e.equipmentno] = { stops: [...new Set(at)], spare: Number(e.redundant) === 1 };
+	}
+	return out;
+}
+/**
+ * The subway's elevators out of service now, in the MBTA's terms (ELEVATOR_CLOSURE at their stations), one alert
+ * an elevator, so heavy freight meets them as it does in Boston. Where another elevator stands in, it's only an
+ * ACCESS_ISSUE, told at the station and stopping nothing. Escalators, and outages still to come, are left out.
+ */
+export function nycElevators(list: NycOutage[], elevators: Record<string, Elevator>, net: Network, nowMs: number): Alert[] {
+	const out = new Map<string, Alert>();
+	for (const o of list) {
+		const lift = o.equipment ? elevators[o.equipment] : undefined;
+		if (o.equipmenttype !== 'EL' || o.isupcomingoutage === 'Y' || !lift) continue;
+		const { stops, spare } = lift;
+		const at = net.stations[stops[0]].name;
+		out.set(o.equipment!, {
+			id: P(`ene:${o.equipment}`),
+			header: `${at}: elevator ${o.equipment} is out of service${o.serving ? ` (${o.serving.trim().replace(/\.$/, '')})` : ''}.${spare ? ' Another elevator serves the station.' : ''}`,
+			short: `Elevator out at ${at}`,
+			effect: spare ? 'ACCESS_ISSUE' : 'ELEVATOR_CLOSURE',
+			severity: 3,
+			cause: /maint|capital|replace/i.test(o.reason ?? '') ? 'MAINTENANCE' : 'UNKNOWN_CAUSE',
+			lifecycle: 'ONGOING',
+			routes: [],
+			stops,
+			facility: true,
+			updatedAt: nowMs
+		});
+	}
+	return [...out.values()];
+}
+
 /** A departure from a station, as the station page lists them. */
 export interface Departure {
 	trip: string;

@@ -4,10 +4,10 @@
 	import { onDestroy } from 'svelte';
 	import { get, indexIncluded, relId, type Doc } from '#lib/api.svelte.ts';
 	import Chip from '#lib/components/Chip.svelte';
-	import HourBars from '#lib/components/HourBars.svelte';
-	import { elevatorOutages, live, serviceAlerts } from '#lib/live.svelte.ts';
+	import LineHours from '#lib/components/LineHours.svelte';
+	import { elevatorOutages, live, serviceAlerts, spareElevatorOut } from '#lib/live.svelte.ts';
 	import { clockWords } from '#lib/feed.ts';
-	import { routeSchedule, timetableAt, useSchedule } from '#lib/schedule.ts';
+	import { hoursOf, localHour, routeSchedule, serviceByHour, type ServiceHours, timetableAt, useSchedule, zoneOfCity } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
@@ -49,7 +49,7 @@
 	/** The station whose departures are on screen: until the first answer comes, the list says it's looking. */
 	let depsFor = $state('');
 	/** Scheduled departures per hour today, by line, both directions. */
-	let hoursByRoute = $state<Map<string, number[]> | null>(null);
+	let hoursByRoute = $state<Map<string, ServiceHours[]> | null>(null);
 	/** The day's timetable by hour couldn't be fetched. */
 	let hoursFailed = $state(false);
 	/** The line the page is narrowed to; every line when null. Busy stations list a lot. */
@@ -167,11 +167,24 @@
 		depError = '';
 		depsFor = id;
 	}
+	/** Departures by hour from the timetable kept on the phone. */
+	function hoursKept(stop: string): Map<string, ServiceHours[]> {
+		keepSchedule();
+		const by = new Map<string, ServiceHours[]>();
+		for (const r of net.stations[stop].routes) {
+			const day = serviceByHour(r, stop, Date.now());
+			if (day) by.set(r, day);
+		}
+		return by;
+	}
 	async function loadSchedule(stop: string) {
 		hoursByRoute = null;
 		hoursFailed = false;
-		// The day's timetable by hour comes from the MBTA; other cities don't have it here yet.
-		if (!city.mbta) return;
+		// The MBTA gives the day's timetable by hour; other cities' is counted from the timetable on the phone.
+		if (!city.mbta) {
+			hoursByRoute = hoursKept(stop);
+			return;
+		}
 		try {
 			// Every stop folded into the station (ferry piers too), both directions, and only the lines we follow:
 			// a terminus counts the trains leaving it, and Braintree doesn't count buses the app doesn't show.
@@ -180,9 +193,9 @@
 				'filter[stop]': stopsOf(stop),
 				'filter[route]': [...followed].join(','),
 				'filter[date]': serviceDay(Date.now()),
-				'fields[schedule]': 'departure_time'
+				'fields[schedule]': 'departure_time,direction_id'
 			});
-			const by = new Map<string, number[]>();
+			const by = new Map<string, [number, number][]>();
 			const trips = new Set<string>();
 			for (const s of doc.data) {
 				const t = s.attributes.departure_time as string | null;
@@ -192,14 +205,15 @@
 				const trip = relId(s, 'trip');
 				if (trip && trips.has(trip)) continue;
 				if (trip) trips.add(trip);
-				const counts = by.get(r) ?? by.set(r, new Array(24).fill(0)).get(r)!;
-				counts[Number(t.slice(11, 13))]++;
+				// After midnight it's still this service day.
+				const m = Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
+				(by.get(r) ?? by.set(r, []).get(r)!).push([s.attributes.direction_id as number, m < 240 ? m + 1440 : m]);
 			}
-			if (stop === id) hoursByRoute = by;
+			if (stop === id) hoursByRoute = new Map([...by].map(([r, deps]) => [r, hoursOf(deps)]));
 		} catch {
 			if (stop !== id) return;
-			hoursByRoute = new Map();
-			hoursFailed = true;
+			hoursByRoute = hoursKept(stop);
+			hoursFailed = !hoursByRoute.size;
 		}
 	}
 
@@ -213,14 +227,31 @@
 	});
 	onDestroy(() => timer && clearInterval(timer));
 
-	const perHour = $derived.by(() => {
-		if (!hoursByRoute) return null;
-		const rows = only ? [hoursByRoute.get(only) ?? []] : [...hoursByRoute.values()];
-		return rows.length ? new Array(24).fill(0).map((_, h) => rows.reduce((a, r) => a + (r[h] ?? 0), 0)) : [];
+	/** Each line's day here, each way it goes, in the order the station lists them; null while it's being fetched. */
+	const lineDays = $derived.by(() => {
+		if (!hoursByRoute || !station) return null;
+		const by = hoursByRoute;
+		const here = station.name;
+		return [...new Set(station.routes)].flatMap((id) => {
+			const r = routeById(net, id);
+			if (!r || (only && id !== only)) return [];
+			const ways = (by.get(id) ?? []).flatMap((day, way) => {
+				if (day.first < 0) return [];
+				const [name, end] = [r.directionNames?.[way] || (way ? 'Inbound' : 'Outbound'), r.directionDestinations?.[way]];
+				return [{ to: end && end !== here ? `${name} to ${end}` : name, day }];
+			});
+			return ways.length ? [{ id, name: r.name, ways }] : [];
+		});
 	});
+	const hourNow = $derived(Math.floor(localHour(live.clock, zoneOfCity(city.id))));
 	/** The station's lines, for the filter: only worth showing when there's more than one. */
 	const lineChoices = $derived(station ? [...new Set(station.routes)].map((r) => routeById(net, r)).filter((r) => !!r) : []);
 	let scheduleReady = false;
+	/** The phone's timetable, put to use if the game hasn't already. */
+	function keepSchedule() {
+		if (!scheduleReady && net.schedule && !station?.routes.some((r) => routeSchedule(r))) useSchedule(net.schedule, net.childToParent);
+		scheduleReady = true;
+	}
 	const dayOf = (t: number) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York' });
 	/**
 	 * With no live departures to be had, the timetable kept on the phone: railroads and boats train by train,
@@ -228,8 +259,7 @@
 	 */
 	const fallback = $derived.by(() => {
 		if (!depError || !station) return null;
-		if (!scheduleReady && net.schedule && !station.routes.some((r) => routeSchedule(r))) useSchedule(net.schedule, net.childToParent);
-		scheduleReady = true;
+		keepSchedule();
 		const timed: Dep[] = [];
 		const every: { key: string; routeId: string; headsign: string; text: string }[] = [];
 		for (const r of station.routes) {
@@ -280,7 +310,7 @@
 		// The MBTA sometimes repeats an alert word for word under two ids: once is enough.
 		const heads = new Set<string>();
 		const own = live.alerts.filter((a) => {
-			if (!a.stops.includes(id) || a.effect === 'ELEVATOR_CLOSURE' || heads.has(a.header)) return false;
+			if (!a.stops.includes(id) || a.effect === 'ELEVATOR_CLOSURE' || spareElevatorOut(a) || heads.has(a.header)) return false;
 			heads.add(a.header);
 			return true;
 		});
@@ -420,18 +450,15 @@
 			{/if}
 		{/if}
 
-		{#if city.mbta}
-		<h2>Service by hour</h2>
-		<p class="small muted">Scheduled departures per hour today, both directions, on {only ? `the ${routeById(net, only)?.name ?? 'line'}` : 'every line here'}. Measured waits from history come with the Almanac.</p>
-		{#if perHour === null}
+		<h2>How often they run today</h2>
+		{#if lineDays === null}
 			<p class="muted">Loading the schedule…</p>
 		{:else if hoursFailed}
-			<p class="muted">The day’s timetable by hour needs a connection; the departures above come from the timetable on this phone.</p>
-		{:else if perHour.length === 0 || perHour.every((n) => n === 0)}
-			<p class="muted">No scheduled departures found for today.</p>
+			<p class="muted">The day’s timetable needs a connection.</p>
+		{:else if !lineDays.length}
+			<p class="muted">No scheduled departures today.</p>
 		{:else}
-			<HourBars counts={perHour} label="Scheduled {only ? `${routeById(net, only)?.name ?? ''} ` : ''}departures per hour at {station.name}" />
-		{/if}
+			{#key id}<LineHours lines={lineDays} hour={hourNow} />{/key}
 		{/if}
 	</section>
 {/if}

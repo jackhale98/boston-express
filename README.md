@@ -10,7 +10,7 @@ A slow freight game played on the real trains of Boston and New York, with a liv
 - **Board:** every subway, Commuter Rail train, ferry and key bus on a map drawn over the USGS survey of 1893–1903, line health, each line as a timetable strip, and service alerts.
 - **Passport:** check in at a station to collect its stamp. All 256 stations have their own stamp, hidden until collected; turn one over for when the station opened and what's nearby. Stamped stations pay 10% more in the game.
 - **Almanac:** the MBTA's own train records as charts, in four parts: the network (month by month back through the archive, when trains keep time, week by week), stations, lines, and a trip planner between any two subway stations.
-- **Timetable:** departures, accessibility and service by hour for every station, with a line filter.
+- **Timetable:** departures, accessibility and how often each line runs, each way and hour by hour, for every station, with a line filter.
 
 ## Develop
 
@@ -61,4 +61,4 @@ Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 r
 **Credits:**
 - Train data from the MBTA V3 API under the MassDOT Developers License Agreement.
 - Base map from the U.S. Geological Survey, 1893–1903 (public domain).
-- Water and shoreline © OpenStreetMap contributors.
+- Water and shoreline © OpenStreetMap contributors (Boston); U.S. Census Bureau, TIGER/Line (New York).

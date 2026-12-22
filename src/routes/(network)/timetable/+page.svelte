@@ -42,7 +42,7 @@
 
 <section class="pad">
 	<h1>The Timetable</h1>
-	<p class="muted">{boatRoutes.length || busRoutes.length ? 'Every station, ferry landing and bus terminal we follow' : 'Every station we follow'}: departures, elevators{crRoutes.length ? ', service by hour' : ''} and your passport stamps.</p>
+	<p class="muted">{boatRoutes.length || busRoutes.length ? 'Every station, ferry landing and bus terminal we follow' : 'Every station we follow'}: departures, elevators, how often they run and your passport stamps.</p>
 	<div class="controls">
 		<input type="search" placeholder="Find a station" bind:value={q} aria-label="Find a station" />
 		<select bind:value={mode} aria-label="Which stations">

@@ -4,18 +4,25 @@
 import type { Alert, LiveSnapshot, Vehicle } from '../../src/lib/feed';
 import {
 	decodeFeed,
+	elevatorStations,
 	ferryIds,
 	NYC_ALERTS_URL,
+	NYC_EQUIPMENT_URL,
 	NYC_FEEDS,
 	NYC_FERRY_FEEDS,
+	NYC_OUTAGES_URL,
 	NYC_RAIL_FEEDS,
 	nycAlerts,
 	nycDepartures,
+	nycElevators,
 	nycFeedUrl,
 	nycVehicles,
 	railIds,
 	timetableEntities,
 	type Departure,
+	type Elevator,
+	type NycEquipment,
+	type NycOutage,
 	type RtEntity,
 	type Timetable
 } from '../../src/lib/gtfsrt';
@@ -41,6 +48,10 @@ const EXTRAS_EVERY = 12 * 3600_000;
 /** The feeds update about every 30 seconds; asking more often only repeats them. */
 export const VEHICLE_EVERY = 30_000;
 const ALERT_EVERY = 60_000;
+/** Elevator outages change a few times an hour. */
+const OUTAGES_EVERY = 5 * 60_000;
+/** Outages this old are dropped rather than trusted, if the MTA's list can't be read. */
+const OUTAGES_KEEP = 6 * 3600_000;
 
 export interface CityLive {
 	id: string;
@@ -170,7 +181,9 @@ export class NewYork implements CityLive {
 			}
 			if (now - this.alertsAt >= ALERT_EVERY - 1000) {
 				try {
-					this.alerts = nycAlerts(decodeFeed(await bytes(NYC_ALERTS_URL)), this.net, now);
+					const alerts = nycAlerts(decodeFeed(await bytes(NYC_ALERTS_URL)), this.net, now);
+					await this.refreshOutages(now);
+					this.alerts = [...alerts, ...this.outages];
 					this.alertsAt = now;
 					changed = true;
 				} catch (e) {
@@ -197,6 +210,26 @@ export class NewYork implements CityLive {
 		} catch (e) {
 			console.error('nyc refresh failed', e);
 			this.lastError = String((e as Error)?.message ?? e).slice(0, 200);
+		}
+	}
+
+	/** Each elevator's stations, fetched with the network's extras; empty until it arrives. */
+	private elevators: Record<string, Elevator> = {};
+	/** The elevators out, as alerts, and when the MTA's list was last read. */
+	private outages: Alert[] = [];
+	private outagesAt = 0;
+	private outagesTriedAt = 0;
+	private async refreshOutages(now: number) {
+		if (now - this.outagesTriedAt < OUTAGES_EVERY - 1000 || !Object.keys(this.elevators).length) return;
+		this.outagesTriedAt = now;
+		try {
+			const res = await fetch(NYC_OUTAGES_URL, { signal: AbortSignal.timeout(15_000) });
+			if (!res.ok) throw new Error(`${res.status} from the elevator list`);
+			this.outages = nycElevators((await res.json()) as NycOutage[], this.elevators, this.net!, now);
+			this.outagesAt = now;
+		} catch (e) {
+			console.warn('nyc elevators refresh failed', e);
+			if (now - this.outagesAt > OUTAGES_KEEP) this.outages = [];
 		}
 	}
 
@@ -314,6 +347,12 @@ export class NewYork implements CityLive {
 			}
 		}
 		try {
+			const t = await fetch(NYC_EQUIPMENT_URL, { signal: AbortSignal.timeout(20_000) });
+			if (t.ok) this.elevators = elevatorStations((await t.json()) as NycEquipment[], net);
+		} catch (e) {
+			console.warn('the elevator list is unavailable', e);
+		}
+		try {
 			const t = await fetch(MNR_TRAINS_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
 			if (t.ok) this.mnrTrains = (await t.json()) as Record<string, string>;
 		} catch (e) {
@@ -322,7 +361,7 @@ export class NewYork implements CityLive {
 	}
 	private extrasAt = 0;
 	private extrasMissing() {
-		return !this.crowding || !Object.keys(this.mnrTrains).length;
+		return !this.crowding || !Object.keys(this.mnrTrains).length || !Object.keys(this.elevators).length;
 	}
 
 	status() {
@@ -336,6 +375,7 @@ export class NewYork implements CityLive {
 			ferries: this.ferries,
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
+			elevators: { known: Object.keys(this.elevators).length, out: this.outages.length, at: this.outagesAt },
 			network: this.net?.fetchedAt ?? 0,
 			data: this.print,
 			lastError: this.lastError
