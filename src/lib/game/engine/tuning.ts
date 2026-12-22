@@ -110,7 +110,7 @@ export const CARGO: Record<
 	heavy: { rate: 2.0, window: 1.1, crates: [6, 10], goods: ['cast-iron stoves', 'typewriters', 'printing type', 'machine parts'], label: 'Heavy freight', decay: 2 },
 	bulk: { rate: 0.9, window: 1.25, crates: [16, 28], goods: ['barrels of molasses', 'bolts of cloth', 'coal sacks', 'tea chests'], label: 'Bulk', decay: 2 },
 	perishables: { rate: 2.4, window: 0.95, crates: [4, 8], goods: ['crates of cod', 'oysters on ice', 'cut flowers', 'fresh bread'], label: 'Perishables', decay: 1 },
-	vip: { rate: 3.4, window: 0.85, crates: [1, 3], goods: ['a diamond brooch', 'signed contracts', 'a surgeon’s instruments'], label: 'VIP express', decay: 0.5 },
+	vip: { rate: 5.1, window: 0.85, crates: [1, 3], goods: ['a diamond brooch', 'signed contracts', 'a surgeon’s instruments'], label: 'VIP express', decay: 0.5 },
 	multidrop: { rate: 2.0, window: 1.15, crates: [4, 8], goods: ['millinery orders', 'prescriptions', 'wedding invitations'], label: 'Two-stop parcels', decay: 2 },
 	mainline: { rate: 1.3, window: 1.1, crates: [8, 14], goods: ['cranberries', 'shoe leather', 'granite blocks', 'woolens'], label: 'Mainline freight', decay: 2 },
 	// Buses: a few small things in a hurry, and they keep a little value even when late.
@@ -249,7 +249,7 @@ export const MAIL_SIGNING_FEE = 120;
  * something to take whenever the office is opened. Tighter than a board job, and better paid: a quarter more (it
  * was half: in the owner's ledger rush runs made $2.53 a minute to ordinary parcels' $1.60, on time as often).
  */
-export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.25, window: 1, km: [2, 7] as [number, number] };
+export const RUSH = { firstHour: 6, everyMin: 45, slots: 22, openMin: 60, pay: 1.4, window: 1, km: [2, 7] as [number, number] };
 /** A rush job taken in its last moments still counts if the tap reaches the server this late. */
 export const RUSH_GRACE_MS = 5 * 60_000;
 

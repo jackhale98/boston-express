@@ -59,9 +59,9 @@ export function medalLines(net: Network): { id: string; name: string; stations: 
 		.filter((l) => l.stations.length > 1);
 }
 
-/** A medal adds this much to pay on any job that rides its line; several medals stack to a cap. */
+/** A medal adds this much to pay on any job that rides its line (more for a President, `perks`); a job counts four medal lines at most. */
 export const MEDAL_PAY = 0.05;
-export const MEDAL_PAY_CAP = 0.2;
+export const MEDAL_PAY_LINES = 4;
 export const medalReward = (stations: number) => 150 + 25 * stations;
 
 // ---------- milestones ----------
@@ -109,7 +109,7 @@ export const MILESTONES: Milestone[] = [
 	count('d50', 'Fifty deliveries', 'deliveries', 50, 100),
 	count('c500', 'Five hundred crates moved', 'crates', 500, 120),
 	count('l5', 'Five lines used', 'linesUsed', 5, 80),
-	count('cr1', 'First Commuter Rail consignment', 'commuterRuns', 1, 60),
+	count('cr1', 'First railroad consignment', 'commuterRuns', 1, 60),
 	count('b1', 'First branch office', 'branches', 1, 0),
 	count('ev5', 'Five live jobs seized', 'events', 5, 150),
 	count('w1000', 'A thousand-dollar week', 'bestWeek', 1000, 200),
@@ -139,14 +139,14 @@ export const MILESTONES: Milestone[] = [
 	count('b20', 'Twenty branch offices', 'branches', 20, 4000),
 	{
 		id: 'city',
-		text: 'Every subway and streetcar station served: the whole city',
+		text: 'Every subway station served: the whole city',
 		reward: 5000,
 		met: (x) => x.cityLines > 0 && x.cityMedals >= x.cityLines,
 		progress: (x) => [x.cityMedals, x.cityLines]
 	},
 	{
 		id: 'network',
-		text: 'Every station on the network served, Commuter Rail included',
+		text: 'Every station on the network served, railroads included',
 		reward: 15000,
 		met: (x) => x.allLines > 0 && x.allMedals >= x.allLines,
 		progress: (x) => [x.allMedals, x.allLines]

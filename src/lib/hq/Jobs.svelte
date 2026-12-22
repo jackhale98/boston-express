@@ -41,6 +41,7 @@
 	import { chanceWords, quantile } from '#lib/game/delays.ts';
 	import { clockWords as clockIn } from '#lib/game/engine/clock.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
+	import { CLASS_RATE } from '#lib/game/engine/tuning.ts';
 	import { bostonClock, clientById, featureTier, kindTier, modesFor, trustBonus, unlocked } from '#lib/game/meta.ts';
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
 	import { bookingUsed } from '#lib/game/contracts.ts';
@@ -159,15 +160,23 @@
 	}
 	// What each job clears a minute: its pay less the tariff, over its quickest trip as the lines stand.
 	// Planned again when the alerts change, since a suspension can double a trip.
-	const tripMemo = new Map<string, { minutes: number; tariff: number } | null>();
-	function rateOf(c: Contract): number | null {
-		const key = `${c.id}|${network.net?.fetchedAt ?? 0}|${live.alerts.map((a) => a.id).join(',')}|${city.id}|${here.porters}|${s?.charters.join(',')}`;
+	const tripMemo = new Map<string, { minutes: number; tariff: number; late?: boolean } | null>();
+	let now = $state(Date.now());
+	const tenth = $derived(Math.floor(now / 600_000));
+	/** The job's quickest trip as the lines stand, for this company's lines and services (memoized). */
+	function tripOf(c: Contract) {
+		// Planned again every ten minutes too: late in the evening the last trains go, and with them the trip.
+		const key = `${c.id}|${network.net?.fetchedAt ?? 0}|${live.alerts.map((a) => a.id).join(',')}|${city.id}|${here.porters}|${here.wagons}|${tier}|${s?.charters.join(',')}|${tenth}`;
 		let trip = tripMemo.get(key);
 		if (trip === undefined) {
 			if (tripMemo.size > 400) tripMemo.clear();
 			trip = game.quickTrip(c);
 			tripMemo.set(key, trip);
 		}
+		return trip;
+	}
+	function rateOf(c: Contract): number | null {
+		const trip = tripOf(c);
 		return trip ? (payOf(c) - trip.tariff) / Math.max(5, trip.minutes) : null;
 	}
 	/** When a job stops being on offer today, for "closing soonest". */
@@ -181,13 +190,19 @@
 		}
 		return Date.parse(`${day}T23:59:00-05:00`) + 3 * 3600_000;
 	}
+	/** What taking the job asks (the engine's accept), and a way to run it now: lines the company may use, none suspended, before the last trains. */
 	function canTakeNow(c: Contract): boolean {
 		if (!s) return false;
-		const { hour } = bostonClock(now);
+		const { hour } = bostonClock(now, city.timezone);
 		if (c.hours && (hour < c.hours[0] || hour >= c.hours[1])) return false;
 		if (c.open && (now < c.open[0] || now > c.open[1])) return false;
 		if (c.needs && here[c.needs.upgrade] < c.needs.level) return false;
-		return boardJobs < slots(here.depot) + (extra?.depot ?? 0);
+		if (s.taken.includes(c.id) || (c.branch && !s.branches.some((b) => b.station === c.branch))) return false;
+		if (probationBusy(c.kind)) return false;
+		if (boardJobs >= slots(here.depot) + (extra?.depot ?? 0)) return false;
+		const trip = tripOf(c);
+		// Enough cash for the cheapest service (economy).
+		return !!trip && !trip.late && s.cash >= Math.floor((trip.tariff * CLASS_RATE.service.economy) / CLASS_RATE.service.standard);
 	}
 	const listed = $derived.by(() => {
 		let list = openable.filter(countsFor);
@@ -301,7 +316,6 @@
 		openContract ? [...new Set([openContract.from, openContract.to, ...((opts[choice] ?? why?.option)?.legs.flatMap((l) => l.stops) ?? [])])] : []
 	);
 
-	let now = $state(Date.now());
 	$effect(() => {
 		const t = setInterval(() => (now = Date.now()), 10_000);
 		return () => clearInterval(t);
@@ -505,7 +519,7 @@
 							</article>
 						{/each}
 					</div>
-					{#if locked.length}
+					{#if locked.length && !(office && showOnly === 'now')}
 						<details class="locked">
 							<summary>{office ? `${locked.length} more jobs need a higher charter` : `${locked.length} jobs on today’s board`}</summary>
 							<ul>

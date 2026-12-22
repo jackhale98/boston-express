@@ -45,4 +45,12 @@ describe('what a job clears a minute', () => {
 		expect(plain.tariff).toBeGreaterThan(0);
 		expect(today.minutes).toBeGreaterThan(plain.minutes);
 	});
+
+	it('has no trip when every way there is shut, and says when the last trains go before it gets there', () => {
+		const shut = { ...(alert as object), routes: net.routes.map((r) => r.id), stops: [] } as never;
+		expect(quickTrip(rich(), ctx(T0), job, [shut])).toBeNull();
+		expect(quickTrip(rich(), ctx(T0), job)!.late).toBeUndefined();
+		// 12:28 am: service ends about 12:30.
+		expect(quickTrip(rich(), ctx(Date.parse('2026-12-17T05:28:00Z')), job)!.late).toBe(true);
+	});
 });

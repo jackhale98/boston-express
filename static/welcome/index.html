@@ -357,14 +357,14 @@
 		<div class="wrap">
 			<div>
 				<h2>Start with parcels. End up running the network.</h2>
-				<p class="lead">Every tier brings a new kind of freight with its own rules. Hire porters, build a telegraph office, take a charter on your favourite line. Each city has a ladder of its own; this is Boston’s.</p>
+				<p class="lead">Every tier brings a new kind of freight with its own rules. Hire porters, build a telegraph office, lease your favourite line and move into headquarters downtown. Each city has a ladder of its own; this is Boston’s.</p>
 			</div>
 			<ol class="line">
 				<li><b>City cartage</b><span>parcels, papers, theatre programmes</span></li>
 				<li><b>Heavy freight</b><span>needs working elevators</span></li>
 				<li><b>Street routes</b><span>the Silver Line and the big bus routes</span></li>
 				<li><b>Perishables</b><span>oysters won’t wait</span></li>
-				<li><b>Mainline</b><span>Commuter Rail, hours apart</span></li>
+				<li><b>Mainline</b><span>Commuter Rail, and headquarters downtown</span></li>
 				<li><b>Harbor</b><span>ferries: slow, cheap, enormous loads</span></li>
 				<li><b>Mail routes</b><span>earn while you’re away</span></li>
 				<li><b>Dispatcher rules</b><span>the office runs itself</span></li>
@@ -535,7 +535,7 @@
 			const secs = Math.max(0, Math.round((Date.now() - v.updatedAt) / 1000));
 			$('b-note').textContent = `A real train, ${secs < 90 ? `${secs} seconds` : `${Math.round(secs / 60)} minutes`} ago.`;
 			const subway = all.filter((x) => ROUTES[x.routeId]).length;
-			const cr = all.length - subway;
+			const cr = all.filter((x) => String(x.routeId).startsWith('CR-')).length;
 			$('b-count').textContent = `${subway + cr} trains running right now.`;
 			$('b-date').textContent = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }).toUpperCase();
 		}
@@ -550,7 +550,9 @@
 				const res = await fetch(LIVE, { cache: 'no-cache' });
 				if (!res.ok) throw new Error(res.status);
 				const snap = await res.json();
-				const all = snap.vehicles || [];
+				// The Dispatcher sends vehicles packed (`vs`, short keys, ages in seconds before `at`); older servers sent `vehicles`.
+				const STATUS = ['STOPPED_AT', 'INCOMING_AT', 'IN_TRANSIT_TO'];
+				const all = snap.vehicles || (snap.vs || []).map((p) => ({ id: p.i, label: p.l ?? p.i, routeId: p.r, status: STATUS[p.s] || 'IN_TRANSIT_TO', stop: p.t ?? null, headsign: p.h || '', updatedAt: snap.at - p.u * 1000 }));
 				const fresh = all.filter((v) => ROUTES[v.routeId] && v.stop && Date.now() - v.updatedAt < 5 * 60_000);
 				let v = current && fresh.find((x) => x.id === current);
 				if (!v) {

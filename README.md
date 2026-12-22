@@ -1,12 +1,12 @@
 # Stand Clear
 
-A slow freight game played on Boston's real trains, with a live board, a station ticket book and an almanac of the MBTA. An installable web app served by Cloudflare, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
+A slow freight game played on the real trains of Boston and New York, with a live board, a station ticket book and an almanac of the MBTA. An installable web app served by Cloudflare, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
 
 **Play:** https://standclear.org/ (first-time visitors see the front page at `/welcome/`). The old address, https://jackhale98.github.io/boston-express/, is retired: it sends visitors to standclear.org and uninstalls the old app.
 
 ## What's in it
 
-- **Office** (the home screen): take jobs from a daily board that's the same for every player, pick a route and a service level, and follow your crates on the real trains. Upgrades, nine tiers (ferries and the Silver Line and frequent buses among them), branch offices at real stations, line medals, a company history, and urgent jobs posted by real trouble on the network. See [docs/GAME.md](docs/GAME.md).
+- **Office** (the home screen): your company's building, drawn room by room, from a rented room over a shop to headquarters downtown, in Boston and New York. Take jobs from a daily board that's the same for every player, pick a route and a service level, and follow your crates on the real trains. Upgrades, nine tiers (ferries and the Silver Line and frequent buses among them), branch offices at real stations, line medals, a company history, and urgent jobs posted by real trouble on the network. See [docs/GAME.md](docs/GAME.md).
 - **Board:** every subway, Commuter Rail train, ferry and key bus on a map drawn over the USGS survey of 1893–1903, line health, each line as a timetable strip, and service alerts.
 - **Passport:** check in at a station to collect its stamp. All 256 stations have their own stamp, hidden until collected; turn one over for when the station opened and what's nearby. Stamped stations pay 10% more in the game.
 - **Almanac:** the MBTA's own train records as charts, in four parts: the network (month by month back through the archive, when trains keep time, week by week), stations, lines, and a trip planner between any two subway stations.

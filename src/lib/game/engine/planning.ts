@@ -123,7 +123,7 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
  * One search, cheap enough to run for every job on the board, so jobs can be compared by what they
  * clear a minute.
  */
-export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], o2: { midday?: boolean } = {}): { minutes: number; tariff: number } | null {
+export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], o2: { midday?: boolean } = {}): { minutes: number; tariff: number; late?: boolean } | null {
 	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, c.kind);
 	if (noHandling.has(c.from)) return null;
 	const g = graphFor(s, ctx);
@@ -142,7 +142,9 @@ export function quickTrip(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView
 		value: jobValue(c),
 		km: c.km
 	});
-	return { minutes: opt.minutes, tariff: opt.tariff };
+	// Past tonight's last connection the cargo waits for the morning.
+	const late = !o2.midday && withLastCall([opt], ctx.now, ctx.city, o.handlingMinutes)[0].lastCall?.status === 'miss';
+	return { minutes: opt.minutes, tariff: opt.tariff, ...(late ? { late } : {}) };
 }
 
 /**

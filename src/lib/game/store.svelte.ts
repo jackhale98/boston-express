@@ -266,7 +266,7 @@ class Game {
 	}
 
 	/** A job's quickest standard trip today: minutes door to door and the tariff. */
-	quickTrip(contract: Contract): { minutes: number; tariff: number } | null {
+	quickTrip(contract: Contract): { minutes: number; tariff: number; late?: boolean } | null {
 		const c = this.ctx();
 		if (!c || !this.state) return null;
 		return quickTrip(this.state, c, contract, live.alerts);

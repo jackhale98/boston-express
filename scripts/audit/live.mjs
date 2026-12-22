@@ -2,7 +2,7 @@
 // to report the commit just deployed, reads the server's health, then in a browser, for each city: the Board shows
 // live lines and trains and the Alerts count, the Almanac shows its figures; and the Office opens with a company
 // played on this device alone (stages.mjs, nothing sent to the server) and survives a change of city. Any error on
-// the page fails it. It only reads: every request but a GET is stopped before it leaves the browser.
+// the page fails it. And the front page's way-bill shows a live train while the trains run. It only reads: every request but a GET is stopped before it leaves the browser.
 //
 //   BASE=https://standclear.org SERVER=https://boston-express.fonur.workers.dev EXPECT=abc1234 node scripts/audit/live.mjs
 import { chromium } from 'playwright';
@@ -124,6 +124,20 @@ for (const city of Object.keys(CITIES)) {
 	if (figures >= 3) ok(`${city}: the Almanac shows ${figures} figures`);
 	else fail(`${city}: the Almanac shows ${figures} figures`);
 	await shot(`${city}-almanac`);
+}
+
+// The front page's way-bill: a real train while the trains run (it reads the server's live feed itself).
+{
+	await page.goto(`${BASE}/welcome/`);
+	const bill = async () => (await page.locator('#b-note').textContent().catch(() => '')) ?? '';
+	const until = Date.now() + 30_000;
+	while (!/real train|asleep/i.test(await bill()) && Date.now() < until) await sleep(1000);
+	const text = (await bill()).trim();
+	const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+	if (/real train/i.test(text)) ok(`the front page shows a live train (${(await page.locator('#b-count').textContent())?.trim()})`);
+	else if (hour >= 6 && hour < 23) fail(`the front page shows no live train at ${hour}:00 in Boston: "${text}"`);
+	else note(`the front page: "${text}" (night in Boston)`);
+	await shot('welcome');
 }
 
 await browser.close();

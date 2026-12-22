@@ -75,7 +75,7 @@ interface Slot {
 const SLOTS: Slot[] = [
 	{ kind: 'parcels', km: [2, 8] },
 	{ kind: 'parcels', km: [4, 11] },
-	{ kind: 'newspapers', km: [3, 9], from: 'presses', hours: [5, 10] },
+	{ kind: 'newspapers', km: [3, 9], from: 'presses', hours: [6, 10] },
 	{ kind: 'programmes', km: [2, 8], to: 'theatres', hours: [16, 20] },
 	{ kind: 'fragile', km: [3, 9] },
 	{ kind: 'heavy', km: [3, 11] },

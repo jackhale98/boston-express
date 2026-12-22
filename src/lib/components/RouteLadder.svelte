@@ -448,9 +448,10 @@
 		filter: grayscale(1);
 		opacity: 0.6;
 	}
+	/* Grey, but solid: its letters still have to be read. */
 	.head.blocked .bullet {
-		filter: grayscale(1);
-		opacity: 0.6;
+		background: var(--ink-2) !important;
+		color: var(--paper) !important;
 	}
 	.label.blocked .name {
 		text-decoration: line-through 2px var(--caution);
