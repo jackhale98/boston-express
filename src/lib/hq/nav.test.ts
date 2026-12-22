@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { pathOf, roomOf, roomHref, tabOf, networkView, samePage, fullWidth, backTo, JOBS, ON_THE_WAY, TELEGRAPH } from './nav.ts';
+import { pathOf, roomOf, roomHref, tabOf, networkView, samePage, fullWidth, backTo, jobHref, jobOf, JOBS, ON_THE_WAY, TELEGRAPH } from './nav.ts';
 
 describe('the app’s addresses', () => {
+	it('name a shipment, as notifications do', () => {
+		expect(jobHref('S7')).toBe('#/on-the-way?job=S7');
+		expect(jobOf(jobHref('a b&c'))).toBe('a b&c');
+		expect(jobOf('#/on-the-way')).toBeNull();
+		expect(jobOf('#/jobs?job=S7')).toBeNull();
+	});
+
 	it('read a route without its room or anchor', () => {
 		expect(pathOf('')).toBe('/');
 		expect(pathOf('#/')).toBe('/');

@@ -439,6 +439,15 @@
 			font-size: 1.05rem;
 		}
 	}
+	/* A short desktop window: lower floors, so the whole building stays on the screen. */
+	@media (min-width: 1000px) and (orientation: landscape) and (max-height: 760px) {
+		.floor {
+			min-height: 50px;
+		}
+		.floor.street {
+			min-height: 76px;
+		}
+	}
 	.ground {
 		height: 8px;
 		margin: 0 -6px;

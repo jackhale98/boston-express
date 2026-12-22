@@ -128,6 +128,9 @@ const SIGNUPS_PER_HOUR = 300;
 const TRIED_KEEP_MS = 14 * 86_400_000;
 const IDLE_KEEP_MS = 180 * 86_400_000;
 
+/** Where a notification opens the app: the shipment it's about on On the way, or the wire (src/lib/hq/nav.ts jobHref, TELEGRAPH). */
+export const newsUrl = (e: Pick<LogEntry, 'shipment'>) => (e.shipment ? `#/on-the-way?job=${encodeURIComponent(e.shipment)}` : '#/?room=telegraph');
+
 export class Dispatcher extends DurableObject<Env> {
 	private net: Network | null = null;
 	private graph: Graph | null = null;
@@ -1053,7 +1056,7 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	/** Send to every device of a player; returns each push service's answer. */
-	private async pushTo(playerId: string, messages: { body: string; tag: string; urgency: 'normal' | 'high' }[]): Promise<{ status: number; error?: string }[]> {
+	private async pushTo(playerId: string, messages: { body: string; tag: string; urgency: 'normal' | 'high'; url?: string }[]): Promise<{ status: number; error?: string }[]> {
 		const out: { status: number; error?: string }[] = [];
 		if (!this.pushConfigured()) return out;
 		const { results } = await this.env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM devices WHERE player_id = ?')
@@ -1063,7 +1066,7 @@ export class Dispatcher extends DurableObject<Env> {
 		for (const device of results ?? []) {
 			for (const m of messages) {
 				// A push service that doesn't answer (timed out, unreachable) counts as a failure for that device only.
-				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: '#/' }, vapid, { urgency: m.urgency, topic: m.tag }).catch((e) => ({
+				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: m.url ?? '#/' }, vapid, { urgency: m.urgency, topic: m.tag }).catch((e) => ({
 					status: 0,
 					reason: String((e as Error)?.message ?? e).slice(0, 200)
 				}));
@@ -1099,7 +1102,7 @@ export class Dispatcher extends DurableObject<Env> {
 		try {
 			await this.pushTo(
 				playerId,
-				important.map((e) => ({ body: e.text, tag: e.shipment ?? 'bx', urgency: e.kind === 'good' ? 'normal' : 'high' }))
+				important.map((e) => ({ body: e.text, tag: e.shipment ?? 'bx', urgency: e.kind === 'good' ? 'normal' : 'high', url: newsUrl(e) }))
 			);
 		} catch (err) {
 			this.push.failed++;

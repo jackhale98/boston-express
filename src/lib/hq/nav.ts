@@ -25,6 +25,14 @@ export const roomHref = (id: SheetId) => `#/?room=${id}`;
 
 export const JOBS = '#/jobs';
 export const ON_THE_WAY = '#/on-the-way';
+/** A shipment's own address on On the way: its waybill, or the trip's story once it is in. Notifications open it. */
+export const jobHref = (id: string) => `${ON_THE_WAY}?job=${encodeURIComponent(id)}`;
+/** The shipment an address asks for, if any. */
+export function jobOf(hash: string): string | null {
+	if (pathOf(hash) !== '/on-the-way') return null;
+	const q = /\?([^#]*)/.exec(hash.replace(/^#/, ''));
+	return q ? new URLSearchParams(q[1]).get('job') : null;
+}
 /** The telegraph's log, in its room. */
 export const TELEGRAPH = roomHref('telegraph');
 

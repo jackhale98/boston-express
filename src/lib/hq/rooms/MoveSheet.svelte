@@ -6,23 +6,25 @@
 	import { branchesIn } from '#lib/game/engine.ts';
 	import { desk } from '../desk.svelte.ts';
 	import type { NextMove } from '../move.ts';
-	import Front, { FRONT_HEIGHT } from '../art/Front.svelte';
+	import Front from '../art/Front.svelte';
+	import { FRONT_HEIGHT } from '../art/scene.ts';
 	import { artFor, frameFor } from '#lib/game/hq/frames.ts';
 
-	let { move, onladder }: { move: NextMove; onladder: () => void } = $props();
+	let { move, onladder, onmoved }: { move: NextMove; onladder: () => void; onmoved: () => void } = $props();
 	const s = $derived(desk.s!);
 	const branches = $derived(branchesIn(s, desk.city.id));
 	let at = $state<string | null>(null);
 	const station = $derived(at ?? branches[0]?.station ?? null);
 	const short = $derived(Math.max(0, move.price - s.cash));
 	const theme = $derived(frameFor(desk.city, move.to).theme);
-	// The two fronts to scale, the taller filling the space; the old one stepped back.
+	// The two fronts to scale, the old one stepped back. One scale for every move, so a building is the same size in
+	// the picture it's moved into and the one it's moved out of, and the picture grows with the next.
 	const from = $derived(artFor(desk.city, move.from));
 	const to = $derived(artFor(desk.city, move.to));
 	const tall = $derived(Math.max(FRONT_HEIGHT[from], FRONT_HEIGHT[to]));
 </script>
 
-<div class="fronts" class:nyc={theme === 'nyc'} aria-hidden="true">
+<div class="fronts" class:nyc={theme === 'nyc'} aria-hidden="true" style:--h="{tall * 1.7}px">
 	<div class="f from" style:height="{(100 * FRONT_HEIGHT[from]) / tall}%"><Front kind={from} /></div>
 	<svg class="arrow" viewBox="0 0 24 24"><path d="M3 12h16M13 6l6 6-6 6" /></svg>
 	<div class="f to" style:height="{(100 * FRONT_HEIGHT[to]) / tall}%"><Front kind={to} /></div>
@@ -62,7 +64,7 @@
 	{:else if station}
 		<p class="small muted">Into the branch at {desk.name(station)}</p>
 	{/if}
-	<button class="btn primary go" disabled={short > 0} onclick={() => game.dispatch({ type: 'move', ...(station ? { station } : {}) })}>
+	<button class="btn primary go" disabled={short > 0} onclick={() => game.dispatch({ type: 'move', ...(station ? { station } : {}) }) && onmoved()}>
 		{short > 0 ? `$${short.toLocaleString('en-US')} short` : `Move downtown for $${move.price.toLocaleString('en-US')}`}
 	</button>
 {:else}
@@ -75,7 +77,8 @@
 		align-items: flex-end;
 		justify-content: center;
 		gap: 10px;
-		height: 150px;
+		box-sizing: content-box;
+		height: var(--h);
 		margin-bottom: 10px;
 		padding: 8px 0 0;
 		border-bottom: 6px solid #8e4a3a;

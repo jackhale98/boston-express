@@ -1,15 +1,13 @@
 <script lang="ts">
-	import CargoIcon from './CargoIcon.svelte';
 	// One waybill: where every crate is right now, whether it will make its window, and what to do.
 	import { live } from '../../live.svelte';
 	import { network } from '../../network.svelte';
 	import { passport } from '../../passport.svelte';
-	import { cargoTitle } from '../engine/messenger';
 	import { WALK } from '../routing';
 	import { haversineKm } from '../../geo';
 	import { placeWords } from '../../trainplace.ts';
 	import { game } from '../store.svelte';
-	import { activeMinutes, beatClock, CARGO, projection, SERVICE, storyLines, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, beatClock, projection, storyLines, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 	import { TONE_INK } from './storyInk';
@@ -155,11 +153,6 @@
 </script>
 
 <article class="waybill {statusClass}">
-	<header>
-		<CargoIcon kind={sh.contract.kind} size={30} />
-		<h3>{cargoTitle(sh.contract)}</h3>
-		<span class="small muted">{CARGO[sh.contract.kind].label}{sh.service && sh.service !== 'standard' ? `, ${SERVICE[sh.service].name.toLowerCase()}` : ''}</span>
-	</header>
 	<p class="trip">
 		<a class="stn" href="#/station/{sh.contract.from}">{name(sh.contract.from)}</a> to <b><a class="stn" href="#/station/{sh.contract.to}">{name(sh.contract.to)}</a></b>{#if sh.contract.via}, dropping first at <a class="stn" href="#/station/{sh.contract.via}">{name(sh.contract.via)}</a>{/if}.
 		{#if client}<span class="muted">For {client.name}.</span>{/if}
@@ -341,18 +334,6 @@
 	}
 	.waybill.stranded {
 		border-left-color: var(--oxblood);
-	}
-	header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 10px;
-	}
-	header .small {
-		flex-basis: 100%;
-	}
-	h3 {
-		margin: 0;
 	}
 	.trip {
 		margin-bottom: 6px;

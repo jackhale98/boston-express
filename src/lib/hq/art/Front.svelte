@@ -1,10 +1,6 @@
-<script lang="ts" module>
-	import type { Art } from '#lib/game/hq/frames.ts';
-	/** Each front's height in its own units (all are 60 wide), so two can be shown side by side to scale. */
-	export const FRONT_HEIGHT: Record<Art, number> = { rented: 50, small: 74, hq: 104, walkup: 92, loft: 86, castiron: 124 };
-</script>
-
 <script lang="ts">
+	import type { Art } from '#lib/game/hq/frames.ts';
+	import { FRONT_HEIGHT } from './scene.ts';
 	// A building's closed front, in the house style. Boston: the rented shop with rooms over it, a small brick
 	// building of three floors, or a Back Bay brownstone with a bow front and a slate mansard. New York: a tenement
 	// walk-up with its fire escape over a shop, a brick loft with arched windows and a tank on the roof, or a
@@ -113,29 +109,27 @@
 			<rect x="0" y="70" width="40" height="4" fill="#C9BFAD" />
 		</g>
 	{:else if kind === 'walkup'}
-		<!-- A tenement walk-up: four storeys of brick under a pressed-metal cornice, the fire escape down its middle,
+		<!-- A tenement walk-up: two storeys of brick under a pressed-metal cornice, the fire escape down its middle,
 		     a shop at the foot with the tenement's own door beside it. -->
 		<g stroke={INK} stroke-width=".35">
-			<rect x="2" y="6" width="56" height="64" fill="#8A3F30" />
+			<rect x="2" y="6" width="56" height="32" fill="#8A3F30" />
 			<rect x="0" y="2" width="60" height="1.8" fill="#5B605C" />
 			<rect x="1" y="3.8" width="58" height="2.6" fill="#7C817B" />
 			{#each [2.5, 15, 28.5, 42, 54.5] as x (x)}<path d="M{x} 6.4h2.6v2.6l-1.3.5-1.3-1.2Z" fill="#5B605C" />{/each}
 		</g>
-		<path d="M2 12H58M2 18H58M2 24H58M2 30H58M2 36H58M2 42H58M2 48H58M2 54H58M2 60H58M2 66H58" stroke="#733226" stroke-width=".25" />
-		{#each [10, 26, 42, 58] as y, f (y)}
+		<path d="M2 12H58M2 18H58M2 24H58M2 30H58M2 36H58" stroke="#733226" stroke-width=".25" />
+		{#each [10, 26] as y, f (y)}
 			{#each [6, 18.5, 33, 45.5] as x, k (x)}{@render sq(x, y, 8, 10, f * 4 + k)}{/each}
 		{/each}
-		<!-- The fire escape: a balcony at each floor, a stair between, the drop ladder at the foot. -->
+		<!-- The fire escape: the balcony, the ladder up to the roof, the drop ladder at the foot. -->
 		<g stroke={INK} stroke-width=".3" fill="none">
-			{#each [21, 37, 53] as y (y)}
-				<rect x="16" y={y} width="28" height=".8" fill="#2F3437" />
-				<path d="M16 {y}v-4.2H44V{y}M19 {y}v-4.2M22 {y}v-4.2M25 {y}v-4.2M28 {y}v-4.2M31 {y}v-4.2M34 {y}v-4.2M37 {y}v-4.2M40 {y}v-4.2" stroke="#2F3437" stroke-width=".25" />
-			{/each}
-			<path d="M38.6 37 25 21.8M38.6 53 25 37.8" stroke="#2F3437" stroke-width=".7" />
-			<path d="M40 53.8V67M42.4 53.8V67M40 56.5h2.4M40 59.5h2.4M40 62.5h2.4M40 65.5h2.4" stroke="#2F3437" stroke-width=".35" />
+			<path d="M28.6 1V21M31 1V21M28.6 3.5h2.4M28.6 6.5h2.4M28.6 9.5h2.4M28.6 12.5h2.4M28.6 15.5h2.4" stroke="#2F3437" stroke-width=".35" />
+			<rect x="16" y="21" width="28" height=".8" fill="#2F3437" />
+			<path d="M16 21v-4.2H44V21M19 21v-4.2M22 21v-4.2M25 21v-4.2M28 21v-4.2M31 21v-4.2M34 21v-4.2M37 21v-4.2M40 21v-4.2" stroke="#2F3437" stroke-width=".25" />
+			<path d="M41.6 21.8V35M44 21.8V35M41.6 24.5h2.4M41.6 27.5h2.4M41.6 30.5h2.4M41.6 33.5h2.4" stroke="#2F3437" stroke-width=".35" />
 		</g>
 		<!-- The shopfront: an iron lintel, a sign in cream on oxblood, the window, the hall door with its transom. -->
-		<g stroke={INK} stroke-width=".35">
+		<g stroke={INK} stroke-width=".35" transform="translate(0 -32)">
 			<rect x="0" y="69.4" width="60" height="1.8" fill="#3B4246" />
 			<rect x="2" y="71.2" width="34" height="4" fill="#6E2420" />
 			<path d="M6 73.2H32" stroke="#F1E6C8" stroke-width=".5" />
@@ -197,7 +191,7 @@
 	{:else if kind === 'castiron'}
 		<!-- A cast-iron front: the water tower and a stair bulkhead on the roof, a bracketed cornice, four floors of
 		     arched windows between columns, all painted to pass for stone; tall shop windows at the street. -->
-		{@render tower(36.5, 2, 15)}
+		{@render tower(36.5, 5.5, 15)}
 		<g stroke={INK} stroke-width=".35">
 			<rect x="8" y="20" width="8" height="6" fill="#8E8774" />
 			<rect x="2" y="32" width="56" height="64" fill="#D8CFB6" />
