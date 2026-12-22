@@ -13,7 +13,7 @@ const PANEL: Record<RoomId, string[]> = {
 	counting: ['./rooms/CountingHouse.svelte'],
 	porters: ['./rooms/UpgradeRoom.svelte'],
 	depot: ['./rooms/UpgradeRoom.svelte'],
-	telegraph: ['./rooms/UpgradeRoom.svelte'],
+	telegraph: ['./rooms/TelegraphRoom.svelte'],
 	wagons: ['./rooms/UpgradeRoom.svelte'],
 	hoist: ['./rooms/UpgradeRoom.svelte'],
 	cold: ['./rooms/UpgradeRoom.svelte'],
