@@ -2,7 +2,7 @@
 // suspensions and elevator outages) through the real engine, with simple bots for player strategies.
 // Run: node scripts/sim/run.ts [days]
 import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
-import { branchCost, MILESTONES } from '../../src/lib/game/company.ts';
+import { AGENCY, branchCost, type BranchRoom, MILESTONES } from '../../src/lib/game/company.ts';
 import { totalRent } from '../../src/lib/game/engine/pay.ts';
 import { pieceState, piecesIn, SHOWPIECES } from '../../src/lib/game/hq/showpieces.ts';
 import { ROOMS } from '../../src/lib/game/hq/rooms.ts';
@@ -25,6 +25,8 @@ import {
 	optionsForContract,
 	settle,
 	slots,
+	depotUsed,
+	isHeadquarters,
 	upgradeCost,
 	UPGRADES,
 	type AlertView,
@@ -69,6 +71,9 @@ const MOVE = process.env.MOVE !== '0';
 const SAVE_FOR_MOVE = process.env.MOVE === 'save';
 /** PIECES=0: the bots buy no showpieces; otherwise, at headquarters, they go for the next showpiece or the next branch, whichever costs less. */
 const PIECES = process.env.PIECES !== '0';
+/** AGENCY=0: the bots make no branch an agency; AGENCY=baggage: with baggage rooms, otherwise freight desks. */
+const AGENCIES = process.env.AGENCY !== '0';
+const AGENCY_ROOM: BranchRoom = process.env.AGENCY === 'baggage' ? 'baggage' : 'desk';
 /** LATE=1 adds a short last-call session just before the trains stop. */
 const LATE = process.env.LATE === '1';
 /** AWAY=20-26 skips every session on those days (1-based), to see what a week away does to a company. */
@@ -389,7 +394,17 @@ function play(st: Strategy, seed: number): Result {
 			if (unlocked(CITY, tierIn(s, CITY), 'branches') && upgradesLeft <= 3 && !forPiece && !(SAVE_FOR_MOVE && moveOpen(s, CITY))) {
 				const cost = branchCost(s.branches.length);
 				const reserve = 250 + 3 * totalRent(s, CITY.id);
-				if (s.cash - cost >= reserve) {
+				// An agency once another branch costs as much: the branch its own jobs use most.
+				const plain = s.branches.filter((b) => !b.room && !isHeadquarters(s, b));
+				const uses = (at: string) => s.ledger.filter((l) => l.from === at || l.to === at).length;
+				const best = AGENCIES && cost >= AGENCY.price ? plain.sort((a, b) => uses(b.station) - uses(a.station))[0] : undefined;
+				if (best) {
+					if (s.cash - AGENCY.price >= reserve && apply({ type: 'branch-room', station: best.station, room: AGENCY_ROOM }, now)) {
+						res.spentOnGoals += AGENCY.price;
+						today.branches += AGENCY.price;
+						choose();
+					}
+				} else if (s.cash - cost >= reserve) {
 					const owned = new Set(s.branches.map((b) => b.station));
 					const counts = new Map<string, number>();
 					for (const l of s.ledger) for (const x of [l.from, l.to]) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
@@ -416,7 +431,7 @@ function play(st: Strategy, seed: number): Result {
 				if (offers[0] && held < (unlocked(CITY, tierIn(s, CITY), 'rules') ? 2 : 1) && apply({ type: 'sign-booking', offer: offers[0] }, now)) res.bookings.signed++;
 			}
 			const rescues = rescueContracts(net, graph, day, live);
-			const free = slots(s.upgrades.depot) + perks(s).depot - s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail').length;
+			const free = slots(s.upgrades.depot) + perks(s).depot - depotUsed(s, CITY.id);
 			if (free <= 0) continue;
 			const { hour } = bostonClock(now);
 			const liveJobs = liveContracts(net, graph, day, live, vs, now);

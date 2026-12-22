@@ -21,7 +21,7 @@
 	import {
 		basePay,
 		CARGO,
-		slots,
+		depotUsed,
 		UPGRADES,
 		type Contract,
 		type RouteOption,
@@ -71,7 +71,6 @@
 	const openable = $derived(desk.openable);
 	const locked = $derived(desk.locked);
 	const boardJobs = $derived(desk.boardJobs);
-	const extra = $derived(desk.extra);
 	const wide = new MediaQuery(WIDE, false);
 
 	// ---- the three views, and today's objectives as filters over the board ----
@@ -204,7 +203,7 @@
 		if (c.needs && here[c.needs.upgrade] < c.needs.level) return false;
 		if (s.taken.includes(c.id) || (c.branch && !s.branches.some((b) => b.station === c.branch))) return false;
 		if (probationBusy(c.kind)) return false;
-		if (boardJobs >= slots(here.depot) + (extra?.depot ?? 0)) return false;
+		if (depotUsed(s, city.id, c) > desk.depotCap) return false;
 		const trip = tripOf(c);
 		// Enough cash for the cheapest service (economy).
 		return !!trip && !trip.late && s.cash >= Math.floor((trip.tariff * CLASS_RATE.service.economy) / CLASS_RATE.service.standard);
@@ -306,7 +305,7 @@
 			return m;
 		}
 		for (const c of listed) m.push({ station: c.from, kind: 'origin' });
-		for (const b of s?.branches ?? []) m.push({ station: b.station, kind: 'branch' });
+		for (const b of s?.branches ?? []) m.push({ station: b.station, kind: b.room ? 'agency' : 'branch' });
 		return m;
 	});
 	const mapRoute = $derived(

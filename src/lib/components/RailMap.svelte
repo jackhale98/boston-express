@@ -36,7 +36,7 @@
 	export type MapLeg = Leg & { faded?: boolean; ride?: Ride };
 	export interface Mark {
 		station: string;
-		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here' | 'branch' | 'hq';
+		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here' | 'branch' | 'agency' | 'hq';
 	}
 
 	let {
@@ -587,13 +587,16 @@
 		zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015));
 	}
 
+	/** The marks that are the company's own offices, drawn behind the station. */
+	const OFFICES: ReadonlySet<Mark['kind']> = new Set(['branch', 'agency', 'hq']);
 	const near = $derived(view.w < 36); // close enough to show every station
 	const close = $derived(view.w < 16); // close enough to name every station
-	const markOf = $derived(new Map(marks.filter((m) => m.kind !== 'branch' && m.kind !== 'hq').map((m) => [m.station, m.kind])));
-	// Your branch offices: a small square office drawn behind the station, alongside any other mark; headquarters
-	// a bigger one in brass.
+	const markOf = $derived(new Map(marks.filter((m) => !OFFICES.has(m.kind)).map((m) => [m.station, m.kind])));
+	// Your branch offices: a small square office drawn behind the station, alongside any other mark; an agency has a
+	// second floor, and headquarters is a bigger one in brass.
 	const hqAt = $derived(new Set(marks.filter((m) => m.kind === 'hq').map((m) => m.station)));
-	const branchAt = $derived(new Set(marks.filter((m) => m.kind === 'branch' || m.kind === 'hq').map((m) => m.station)));
+	const agencyAt = $derived(new Set(marks.filter((m) => m.kind === 'agency').map((m) => m.station)));
+	const branchAt = $derived(new Set(marks.filter((m) => OFFICES.has(m.kind)).map((m) => m.station)));
 	// Station names are placed most important first and skipped where they'd overlap one already placed.
 	// Your goods' own labels come first, each where its train is heading rather than redone at every step of its glide.
 	const spotted = $derived([...riders.values()].map((r) => (([lon, lat]) => ({ ...r, x: px(lon), y: py(lat) }))(pointAt(r.track, r.along))));
@@ -754,6 +757,7 @@
 					{#if branch}
 						{@const half = (hqAt.has(s.id) ? 10 : 7.5) * upp}
 						<rect x={s.x - half} y={s.y - half} width={2 * half} height={2 * half} class="mark branch" class:hq={hqAt.has(s.id)} stroke-width={2 * upp} />
+						{#if agencyAt.has(s.id)}<rect x={s.x - half} y={s.y - half - 5 * upp} width={2 * half} height={5 * upp} class="mark branch upper" stroke-width={2 * upp} />{/if}
 					{/if}
 					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : pin ? (key ? 2 : 1.4) : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(pin ? 0.7 : key ? 1.5 : 1.1) * upp} />
 					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
@@ -938,6 +942,9 @@
 	.mark.branch {
 		fill: var(--paper);
 		stroke: var(--ink);
+	}
+	.mark.branch.upper {
+		fill: var(--ink);
 	}
 	.mark.branch.hq {
 		fill: var(--brass);

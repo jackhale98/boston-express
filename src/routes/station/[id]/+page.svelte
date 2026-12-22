@@ -367,7 +367,7 @@
 		{/if}
 
 		{#if branchHere === 'open'}
-			<p class="small">Your company has a branch office here.</p>
+			<p class="small"><a href="#/?room=maproom" onclick={() => (jump.branch = id)}>Your branch office here</a></p>
 		{:else if branchHere === 'can'}
 			<p class="small"><a href="#/?room=maproom" onclick={() => (jump.branch = id)}>Open a branch office here</a></p>
 		{/if}

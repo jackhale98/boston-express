@@ -9,6 +9,10 @@ API so the portal does the totalling and only summaries come down:
   r7qk-6tcy  MTA Subway Customer Journey-Focused Metrics: Beginning 2015  (line, month, peak/off-peak)
   sp9g-mzjh  MTA Subway End-to-End Running Times: Beginning 2019       (line, path, month, time of day)
   5wq4-mkjj  MTA Subway Hourly Ridership: Beginning 2025               (station complex, hour)
+  s666-h6b7  MTA Subway Wait Assessment: Beginning 2015               (line, month, day of week, peak/off-peak)
+  rc78-7x78  MTA NYCT Subway Elevator and Escalator Availability: Beginning 2015  (machine, month)
+
+and the MTA's list of its elevators (nyct_ene_equipments.json, no key), for the station each one serves.
 
 Output (static/data/cities/nyc/history/):
   lines.json     every line, month by month: share on time at the terminal (weekdays), extra minutes on the
@@ -16,6 +20,9 @@ Output (static/data/cities/nyc/history/):
   runtimes.json  the latest month's end-to-end times for each line's busiest path, by time of day.
   riders.json    the last 90 days' riders: the system day by day, and each station complex's total and its
                  average weekday hour by hour.
+  waits.json     the last 13 months of waiting on each line: minutes on the platform beyond the timetable, and
+                 the share of trains that came no later than the timetable's gap and a quarter.
+  elevators.json the elevators out of service longest over the last 12 months, month by month.
   manifest.json  when it was built and what went in.
 
 Run:  python scripts/etl/nyc_history.py --out static/data/cities/nyc/history
@@ -41,6 +48,9 @@ LATE45 = "x7nj-r656"
 JOURNEY = "r7qk-6tcy"
 RUNTIMES = "sp9g-mzjh"
 RIDERS = "5wq4-mkjj"
+WAITS = "s666-h6b7"
+ELEVATORS = "rc78-7x78"
+EQUIPMENT_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fnyct_ene_equipments.json"
 
 # The MTA's line labels in these datasets, as the network's line ids (scripts/cities/nyc-network.ts).
 LINE_ROUTES = {
@@ -54,6 +64,8 @@ LINE_ROUTES = {
     "H": ["H"],
     "SI": ["SI"],
 }
+# The wait assessment file changed its labels in 2024; the journey file kept the old ones. One name for each line.
+SAME_LINE = {"J": "JZ", "GS": "S 42nd", "FS": "S Fkln", "H": "S Rock"}
 
 
 # ---------------------------------------------------------------- pure helpers (tested)
@@ -288,6 +300,97 @@ def build_crowding(riders: dict, peak_pct: float = 70.0) -> dict:
     }
 
 
+def month_hours(m: str) -> int:
+    """Hours in a month: "2026-11" -> 720."""
+    y, mo = int(m[:4]), int(m[5:7])
+    return (date(y + mo // 12, mo % 12 + 1, 1) - date(y, mo, 1)).days * 24
+
+
+def build_waits(journey_rows: list[dict], wait_rows: list[dict], months: int = 13) -> dict:
+    """Waiting on each line over the last months: [month, extra minutes on the platform beyond the timetable
+    (every rider, peak and off-peak), share of trains spaced as planned (every day of the week)], null where unknown.
+
+    The minutes are the MTA's "additional platform time". The share is its wait assessment: a gap between two trains
+    passes when it is no more than a quarter longer than the timetable's."""
+    minutes = {(line, m["month"]): m["platform"] for line, v in build_lines([], journey_rows).items() for m in v["months"] if "platform" in m}
+    met: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0])
+    for r in wait_rows:
+        ok, sched = num(r.get("num_timepoints_passing_wait_assessment")), num(r.get("num_sched_timepoints"))
+        m, line = month_of(r.get("month", "")), r.get("line", "")
+        if ok is None or not sched or not m or not line:
+            continue
+        a = met[(SAME_LINE.get(line, line), m)]
+        a[0] += ok
+        a[1] += sched
+    # Months as far as the minutes reach: the ranking is by them.
+    span = sorted({m for _, m in minutes})[-months:]
+    lines = {}
+    for line in sorted({k for k, _ in minutes}):
+        rows = []
+        for m in span:
+            share = met.get((line, m))
+            if (line, m) in minutes or share:
+                rows.append([m, minutes.get((line, m)), round(share[0] / share[1], 3) if share else None])
+        if rows:
+            lines[line] = {"routes": routes_for(line), "months": rows}
+    return {"month": span[-1] if span else None, "lines": lines}
+
+
+def elevator_places(equipment: list[dict], network: dict) -> dict[str, tuple[str, str]]:
+    """Each elevator's station in the network and what it joins, the stops read as elevatorStations in
+    src/lib/gtfsrt.ts reads them: "EL293" -> ("nyc:L06", "Street to Brooklyn-bound platform"). One serving a
+    whole complex goes to the station of the complex the list names it by, or the first."""
+    stations, parent = network["stations"], network["childToParent"]
+    plain = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())  # noqa: E731
+    out = {}
+    for e in equipment:
+        if e.get("equipmenttype") != "EL" or not e.get("equipmentno"):
+            continue
+        ids = [f"nyc:{s}" for s in re.split(r"[^A-Za-z0-9]+", e.get("elevatorsgtfsstopid") or "") if s]
+        at = [s for s in (parent.get(i, i) for i in ids) if s in stations]
+        if at:
+            what = re.sub(r"\s+", " ", (e.get("shortdescription") or "").replace("-to-", " to ")).strip().rstrip(".")
+            named = [s for s in at if plain(stations[s].get("name")) == plain(e.get("station"))]
+            out[e["equipmentno"]] = ((named or at)[0], what)
+    return out
+
+
+def build_elevators(rows: list[dict], places: dict[str, tuple[str, str]], months: int = 12, keep: int = 25) -> dict:
+    """The elevators out longest: for each, hours out of service in each of the last months, and its outages.
+
+    The MTA leaves an elevator's capital work (replacing it) out of its hours, so that time isn't counted as out:
+    `works` gives it apart. Kept: the longest out over the whole window, and in its last month."""
+    span = sorted({month_of(r.get("month", "")) for r in rows if r.get("month")})[-months:]
+    by: dict[str, dict[str, dict]] = defaultdict(dict)
+    for r in rows:
+        m = month_of(r.get("month", ""))
+        if r.get("equipment_type") == "Elevator" and m in span and r.get("equipment_code") in places:
+            by[r["equipment_code"]][m] = r
+    lifts = []
+    for code, got in by.items():
+        out, works, outages = [], [], []
+        opened = min(got)
+        for m in span:
+            r = got.get(m, {})
+            total, up = num(r.get("_24_hour_total_hours")), num(r.get("_24_hour_hours_available"))
+            if total is None or up is None:
+                out.append(None)
+                works.append(0)
+                outages.append(0)
+                continue
+            out.append(round(max(0.0, total - up)))
+            # A new elevator's first month falls short because it hadn't opened yet, not because it was shut.
+            new = m == opened and m != span[0]
+            works.append(0 if new else round(max(0.0, month_hours(m) - total)))
+            outages.append(int(num(r.get("total_outages")) or 0))
+        station, what = places[code]
+        lifts.append({"id": code, "station": station, "what": what, "out": out, "works": works, "outages": outages})
+    longest = sorted(lifts, key=lambda x: (-sum(h or 0 for h in x["out"]), x["id"]))
+    lately = sorted(lifts, key=lambda x: (-(x["out"][-1] or 0), x["id"]))
+    chosen = {x["id"] for x in longest[:keep]} | {x["id"] for x in lately[:keep]}
+    return {"months": span, "hours": [month_hours(m) for m in span], "machines": len(lifts), "elevators": [x for x in longest if x["id"] in chosen]}
+
+
 # ---------------------------------------------------------------- fetching
 
 
@@ -314,9 +417,21 @@ def query(dataset: str, params: dict, page: int = 50000) -> list[dict]:
         offset += page
 
 
+def fetch_json(url: str):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=120) as res:
+        return json.load(res)
+
+
+def months_back(m: str, n: int) -> str:
+    """The first day of the month n before: ("2026-11", 1) -> "2026-10-01"."""
+    at = int(m[:4]) * 12 + int(m[5:7]) - 1 - n
+    return f"{at // 12}-{at % 12 + 1:02d}-01"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=Path("static/data/cities/nyc/history"))
+    ap.add_argument("--network", type=Path, default=Path("static/data/cities/nyc/network.json"), help="the game's network, for the elevators' stations")
     ap.add_argument("--days", type=int, default=90, help="days of ridership to summarise")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
@@ -332,7 +447,7 @@ def main(argv=None) -> int:
 
     # Each part is written as soon as it's built, and a part the portal fails on keeps last night's file,
     # so one slow query (the riders, over millions of rows) can't cost the others.
-    lines = runtimes = riders = None
+    lines = runtimes = riders = waits = elevators = None
     since_month = "2019-01-01T00:00:00"
     try:
         print("Timekeeping and waits", flush=True)
@@ -366,6 +481,30 @@ def main(argv=None) -> int:
         runtimes = keep("runtimes.json")
 
     try:
+        print("Waits", flush=True)
+        last = month_of(query(WAITS, {"$select": "max(month) as m"})[0]["m"])
+        since = {"$where": f"month >= '{months_back(last, 13)}T00:00:00'"}
+        waits = build_waits(query(JOURNEY, since), query(WAITS, since))
+        if not waits["lines"]:
+            raise ValueError("no waits in the last year's records")
+        save("waits.json", waits)
+    except Exception as err:  # noqa: BLE001
+        print(f"::warning::waits not refreshed: {err}", flush=True)
+        waits = keep("waits.json")
+
+    try:
+        print("Elevators", flush=True)
+        last = month_of(query(ELEVATORS, {"$select": "max(month) as m"})[0]["m"])
+        rows = query(ELEVATORS, {"$where": f"month >= '{months_back(last, 11)}T00:00:00' AND equipment_type = 'Elevator'"})
+        elevators = build_elevators(rows, elevator_places(fetch_json(EQUIPMENT_URL), json.loads(a.network.read_text())))
+        if not elevators["elevators"]:
+            raise ValueError("no elevator on the MTA's list matches a station")
+        save("elevators.json", elevators)
+    except Exception as err:  # noqa: BLE001
+        print(f"::warning::elevators not refreshed: {err}", flush=True)
+        elevators = keep("elevators.json")
+
+    try:
         print("Riders", flush=True)
         last = query(RIDERS, {"$select": "max(transit_timestamp) as t"})[0]["t"][:10]
         end = date.fromisoformat(last)
@@ -396,12 +535,14 @@ def main(argv=None) -> int:
     if riders and riders.get("stations"):
         save("crowding.json", build_crowding(riders))
 
-    names = [n for n in ("lines.json", "runtimes.json", "riders.json", "crowding.json") if (a.out / n).exists()]
+    names = [n for n in ("lines.json", "runtimes.json", "riders.json", "crowding.json", "waits.json", "elevators.json") if (a.out / n).exists()]
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "MTA, via data.ny.gov",
         "lines": len(lines or {}),
         "runtimesMonth": (runtimes or {}).get("month"),
+        "waitsMonth": (waits or {}).get("month"),
+        "elevatorsMonth": ((elevators or {}).get("months") or [None])[-1],
         "riders": {"from": (riders or {}).get("from"), "to": (riders or {}).get("to"), "stations": len((riders or {}).get("stations", []))},
         "files": {n: (a.out / n).stat().st_size for n in names},
     }

@@ -7,7 +7,7 @@ import { game } from '#lib/game/store.svelte.ts';
 import { city as view } from '#lib/city.svelte.ts';
 import { bookingJobs } from '#lib/game/contracts.ts';
 import { CITIES, homeOf, kindTier, tierIn, unlocked } from '#lib/game/meta.ts';
-import { levelsIn, NO_UPGRADES, objectiveMet, objectivesFor, perks, slots, type Contract, type Shipment } from '#lib/game/engine.ts';
+import { depotUsed, levelsIn, NO_UPGRADES, objectiveMet, objectivesFor, perks, slots, type Contract, type Shipment } from '#lib/game/engine.ts';
 import { officeCost } from '#lib/game/company.ts';
 import type { RoomLive } from '#lib/game/hq/rooms.ts';
 
@@ -28,8 +28,8 @@ class Desk {
 		)
 	);
 	done = $derived(this.s?.shipments.filter((x) => x.status === 'delivered' && this.cityOf(x) === view.id).slice(0, 6) ?? []);
-	/** Each city's depot holds its own work, as the engine counts it (the player's own messenger job takes no place). */
-	boardJobs = $derived(this.active.filter((x) => x.contract.kind !== 'mail' && !x.carry).length);
+	/** Depot places taken here, as the engine counts them (not the mail, a job carried in person, nor one a branch's baggage room keeps). */
+	boardJobs = $derived(this.s ? depotUsed(this.s, view.id) : 0);
 	/** Stations closed right now (some for good): jobs starting or ending there can't be done, so they're not shown. */
 	closed = $derived(
 		new Set(live.alerts.filter((a) => (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))

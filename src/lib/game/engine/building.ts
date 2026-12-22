@@ -5,7 +5,7 @@
 // `headquarters` offers the move downtown. A city whose pack has no `headquarters` charter stops at the second
 // stage. Nothing here hides or blocks a feature: the stage only says which building is drawn.
 import { type CityPack, cityPack, featureTier, stageFor, stageHeld, tierIn, unlocked } from '../meta.ts';
-import { branchCost } from '../company.ts';
+import { AGENCY, branchCost } from '../company.ts';
 import { dayOf } from './clock.ts';
 import { branchCity, branchesIn, totalRent } from './pay.ts';
 import { log, name } from './text.ts';
@@ -128,8 +128,12 @@ export function moveDowntown(s: GameState, ctx: Ctx, station?: string): string |
 	return null;
 }
 
-/** What a branch's fittings fetch when rent can't be paid: 40% of what it cost (the old room cost nothing). */
-export const fittings = (s: GameState, b: { old?: boolean }, city: string) => (b.old ? 0 : Math.round(branchCost(branchesIn(s, city).length) * 0.4));
+/**
+ * What a branch's fittings fetch when it closes: 40% of the price of the newest (the old room cost nothing), and
+ * 40% of an agency's. Asked once it's off the company's list.
+ */
+export const fittings = (s: GameState, b: Pick<Branch, 'old' | 'room'>, city: string) =>
+	Math.round(((b.old ? 0 : branchCost(branchesIn(s, city).length)) + (b.room ? AGENCY.price : 0)) * 0.4);
 
 /** Headquarters downtown stands at this branch: it can't be closed, by the player or for unpaid rent. */
 export function isHeadquarters(s: Pick<GameState, 'city' | 'building' | 'offices'>, b: Branch): boolean {

@@ -1,18 +1,18 @@
 // settle(): every player action and tick goes through here.
-import { branchCost, officeCost } from '../company.ts';
+import { AGENCY, BRANCH_ROOMS, branchCost, isBranchRoom, officeCost } from '../company.ts';
 import { CITIES, type CityPack, type Feature, type PackMode, bostonClock, conditions, featureTier, homeOf, homeTier, kindTier, levelTier, modeTier, tierIn, unlocked, upgradeTier } from '../meta.ts';
 import { dayOf } from './clock.ts';
 import { catchUp, modeAllowed, reroute, startShipment, tick, troubleOn } from './movement.ts';
 import { probationOf, probationWords } from './standing.ts';
 import { allowanceWhy, disruptionAllowance } from './planning.ts';
-import { branchesIn, hasBranch, totalRent } from './pay.ts';
+import { branchCity, branchesIn, depotUsed, hasBranch, totalRent } from './pay.ts';
 import { afterChange } from './progress.ts';
 import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
 import { perks } from './career.ts';
 import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
 import { fitOut } from '../hq/showpieces.ts';
-import { isHeadquarters, moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
+import { fittings, isHeadquarters, moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
 import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots } from './tuning.ts';
 import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
@@ -37,7 +37,6 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const tier = tierIn(s, city);
 			if (tier < 0) throw new GameError(`Open an office in ${city.name} to take work there.`);
 			// The player's own messenger job doesn't take a place in the depot: they carry it. Each city's depot holds its own work.
-			const active = s.shipments.filter((x) => x.status === 'active' && x.contract.kind !== 'mail' && !x.carry && (x.city ?? s.city) === city.id).length;
 			const here = levelsIn(s, city);
 			const away = !isHome(s, city);
 			if (c.carry) {
@@ -65,7 +64,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				const what = locked.mode === 'bus' ? 'Buses' : locked.mode === 'ferry' ? 'Boats' : 'Those trains';
 				throw new GameError(at > 0 ? `${what} come with the ${city.ladder[at].name} charter.` : `${what} don’t run for companies here.`);
 			}
-			if (active >= slots(here.depot) + perks(s).depot) throw new GameError(`Your depot${away ? ` in ${city.name}` : ''} is full. Deliver something or expand the depot.`);
+			if (depotUsed(s, city.id, c) > slots(here.depot) + perks(s).depot) throw new GameError(`Your depot${away ? ` in ${city.name}` : ''} is full. Deliver something or expand the depot.`);
 			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
 			if (c.hours) {
 				const { hour } = bostonClock(ctx.now, ctx.city.timezone);
@@ -224,8 +223,27 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const i = s.branches.findIndex((b) => b.station === ev.station);
 			if (i < 0) break;
 			if (isHeadquarters(s, s.branches[i])) throw new GameError('Headquarters stands at this branch.');
-			s.branches.splice(i, 1);
-			log(s, ctx, 'branch-closed', `Closed the branch office at ${name(ctx, ev.station)}.`);
+			const [b] = s.branches.splice(i, 1);
+			const back = fittings(s, b, branchCity(s, b));
+			s.cash += back;
+			log(s, ctx, 'branch-closed', `Closed the branch office at ${name(ctx, ev.station)}.${back ? ` Its fittings sold for $${back.toLocaleString('en-US')}.` : ''}`);
+			break;
+		}
+		case 'branch-room': {
+			const b = s.branches.find((x) => x.station === ev.station);
+			if (!b) throw new GameError('You have no branch there.');
+			if (branchCity(s, b) !== ctx.city.id) throw new GameError('That branch is in another city.');
+			if (!isBranchRoom(ev.room)) throw new GameError('No such room.');
+			if (b.room === ev.room) break;
+			if (!b.room && isHeadquarters(s, b)) throw new GameError('Headquarters has its own rooms.');
+			const cost = b.room ? AGENCY.change : AGENCY.price;
+			const room = BRANCH_ROOMS[ev.room].name.toLowerCase();
+			if (s.cash < cost) throw new GameError(`${b.room ? `A ${room}` : 'An agency'} costs $${cost.toLocaleString('en-US')}.`);
+			s.cash -= cost;
+			const at = name(ctx, b.station);
+			if (b.room) log(s, ctx, 'branch-room', `The ${at} agency has a ${room} now, for $${cost.toLocaleString('en-US')}.`);
+			else log(s, ctx, 'branch-raised', `The ${at} branch is an agency now, with a ${room}, for $${cost.toLocaleString('en-US')}. It posts a third job a day.`);
+			b.room = ev.room;
 			break;
 		}
 		case 'catchup':

@@ -28,6 +28,9 @@ export const LOG_CODES = {
 	upgraded: 'good',
 	'mail-signed': 'good',
 	'branch-opened': 'good',
+	/** A branch made an agency, and an agency's room changed. */
+	'branch-raised': 'good',
+	'branch-room': 'good',
 	/** The company moved: into its own building, or headquarters downtown (building.ts). */
 	moved: 'good',
 	/** A showpiece bought for a room at headquarters (hq/showpieces.ts). */

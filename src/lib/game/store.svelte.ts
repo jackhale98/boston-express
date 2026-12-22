@@ -169,7 +169,7 @@ class Game {
 			this.rush = rushJobs(c.net, c.graph, day, c.now);
 		}
 		const st = this.state;
-		const key = st ? `${c.city.id}|${day}|${tierIn(st, c.city)}|${st.branches.map((b) => b.station).join(',')}|${st.served.length}` : '';
+		const key = st ? `${c.city.id}|${day}|${tierIn(st, c.city)}|${st.branches.map((b) => `${b.station}:${b.room ?? ''}`).join(',')}|${st.served.length}` : '';
 		if (st && key !== this.branchKey) {
 			this.branchKey = key;
 			this.branchJobs = branchContracts(c.net, c.graph, day, st);

@@ -27,7 +27,7 @@
 	import { FRONT_HEIGHT } from '#lib/hq/art/scene.ts';
 
 	type Big = 'new-charter' | 'medal' | 'objective' | 'history' | 'office-opened' | 'promoted' | 'booking-done' | 'fitted' | 'moved';
-	type Small = 'upgraded' | 'branch-opened' | 'mail-signed' | 'booking-signed';
+	type Small = 'upgraded' | 'branch-opened' | 'branch-raised' | 'mail-signed' | 'booking-signed';
 	interface Cheer {
 		key: string;
 		kind: Big;
@@ -39,7 +39,7 @@
 	}
 
 	const BIG = new Set<string>(['new-charter', 'medal', 'objective', 'history', 'office-opened', 'promoted', 'booking-done', 'fitted', 'moved']);
-	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'mail-signed', 'booking-signed']);
+	const SMALL = new Set<string>(['upgraded', 'branch-opened', 'branch-raised', 'mail-signed', 'booking-signed']);
 	const SEEN_KEY = 'bx.cheered';
 	/** News older than this when the app opens is left to the telegraph. */
 	const FRESH_MS = 24 * 3600_000;
