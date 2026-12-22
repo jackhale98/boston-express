@@ -187,9 +187,20 @@ for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === p
 				ok(at);
 			}
 			await p.setViewportSize(SIZES.phone);
-			// The scaffold over the roof opens the next move; downtown, there is none.
+			// The roof opens the next move; downtown, the showpieces.
 			const move = p.locator('button.move');
-			if ((await move.count()) !== (stage < 3 ? 1 : 0)) fail(`${city} stage ${stage}: the next move's button`);
+			if ((await move.count()) !== 1) fail(`${city} stage ${stage}: the roof's button`);
+			if (stage === 3 && time === 'day') {
+				await move.click();
+				await p.locator('dialog.sheet[open] .pieces li').first().waitFor({ timeout: 5000 });
+				if (!(await p.evaluate(() => location.hash.includes('room=pieces')))) fail(`${city} stage 3: the showpieces' address`);
+				if ((await p.locator('.pieces li').count()) !== 15) fail(`${city} stage 3: not every showpiece is listed`);
+				await p.waitForTimeout(400);
+				if (SHOTS) await p.screenshot({ path: `${SHOTS}/${city}-stage3-phone-pieces.png` });
+				await p.keyboard.press('Escape');
+				await p.waitForTimeout(300);
+				ok(`${city} stage 3 the showpieces`);
+			}
 			if (stage < 3 && time === 'day') {
 				await move.click();
 				const sheet = p.locator('dialog.sheet[open]');

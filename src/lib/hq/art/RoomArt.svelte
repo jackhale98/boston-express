@@ -588,7 +588,7 @@
 		</g>
 	{/if}
 	{#if piece}{@render globe(span >= 4 ? 22 : span >= 3 ? 15 : 6.8, span >= 3 ? 9 : 8.4)}{/if}
-	{#if wide}<Person x={piece ? mx - (span >= 3 ? 9 : 5) : -12} pose="point" flip />{/if}
+	{#if wide}<Person x={piece ? mx - (span >= 3 ? 9 : 5) : -12} pose="point" stick flip />{/if}
 {:else if id === 'trophy'}
 	<!-- The trophy case: a medal for each line, a cup for each record. -->
 	{@const w = span >= 3 ? (piece ? 26 : 30) : 15}
@@ -635,7 +635,7 @@
 		<rect x="-.4" y="18.6" width=".8" height="4" fill="#3B4246" />
 		<path d="M-1.2 17.4h2.4l-.6 1.4h-1.2Z" fill="#3B4246" />
 	</g>
-	<Person x={piece ? 1.4 : wide ? 10 : 6.5} pose="point" flip={piece} />
+	<Person x={piece ? 1.4 : wide ? 10 : 6.5} pose={piece ? 'stand' : 'point'} stick />
 {:else if id === 'mail'}
 	<!-- Pigeonholes, and a sack for each mail route signed. -->
 	{@const cols = wide ? (piece ? 4 : 6) : 3}

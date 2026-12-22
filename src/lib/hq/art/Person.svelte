@@ -1,7 +1,8 @@
 <script lang="ts">
 	// A tiny silhouette, as the house style draws people: no faces, no characters. 15 units tall standing, its feet
-	// at `foot`; seated, on a seat at `foot` - 5. A porter wears a cap; a carrier holds a parcel.
-	let { x, foot = 32, pose = 'stand', cap = false, flip = false }: { x: number; foot?: number; pose?: 'stand' | 'point' | 'carry' | 'sit'; cap?: boolean; flip?: boolean } =
+	// at `foot`; seated, on a seat at `foot` - 5. A porter wears a cap; a carrier holds a parcel; one showing
+	// something holds out a bent arm, below the shoulder, with a pointer stick where it's up on a wall (`stick`).
+	let { x, foot = 32, pose = 'stand', cap = false, flip = false, stick = false }: { x: number; foot?: number; pose?: 'stand' | 'point' | 'carry' | 'sit'; cap?: boolean; flip?: boolean; stick?: boolean } =
 		$props();
 	const t = $derived(foot - 15);
 </script>
@@ -17,7 +18,8 @@
 		<rect x="-1.7" y="10" width="1.5" height="5" />
 		<rect x=".2" y="10" width="1.5" height="5" />
 		{#if pose === 'point'}
-			<path d="M-1.8 4.6-4.4 2.6-6.4.2" fill="none" stroke="#263238" stroke-width="1" stroke-linecap="round" />
+			{#if stick}<path d="M-5.4 7-10-3.6" stroke="#8A5A3C" stroke-width=".5" stroke-linecap="round" />{/if}
+			<path d="M-1.9 4.8-3 7.9-5.6 6.8" fill="none" stroke="#263238" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
 			<rect x="1.8" y="4.3" width="1" height="5.6" />
 		{:else if pose === 'carry'}
 			<rect x="-2.9" y="4.3" width="1" height="4.6" />

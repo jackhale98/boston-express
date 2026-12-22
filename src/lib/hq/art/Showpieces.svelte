@@ -352,7 +352,7 @@
 {/snippet}
 
 {#snippet statue(cx: number)}
-	<!-- The founder in bronze, a parcel under one arm and the other pointing the way, on a marble pedestal. -->
+	<!-- The founder in bronze, a parcel under one arm and the other hand at the lapel, on a marble pedestal. -->
 	<g transform="translate({cx} 0)" stroke={INK} stroke-width=".35" stroke-linejoin="round">
 		<rect x="-7" y="30" width="14" height="2" fill="#E6EEEC" />
 		<rect x="-6" y="28.4" width="12" height="1.6" fill="#F3F4EC" />
@@ -362,8 +362,6 @@
 		<path d="M-1.8 24h3.6M-1.2 25.2h2.4" stroke="#5E3C28" stroke-width=".4" />
 		<!-- The figure. -->
 		<g transform="translate(0 1.1) scale(.945)">
-		<path d="M6.4 3.7 8.2 1.7 8.9 2 7.4 4.6Z" fill="#8A6A3A" />
-		<path d="M1 6.4 6.2 2.9 7.2 4.6 2.6 9.6Z" fill="#A8854F" />
 		<path d="M-2 13.6h1.9l-.1 5.8H-2.4ZM.2 13.6h1.9l.5 5.8H.3Z" fill="#8A6A3A" />
 		<path d="M-2.9 7.4-1.5 6.4H1.5L2.9 7.4 2.3 11 3.4 15.6H-3.4L-2.3 11Z" fill="#A8854F" />
 		<path d="M0 6.8V15.4M-1.4 6.6 0 9.2 1.4 6.6" fill="none" stroke="#6E5236" stroke-width=".4" />
@@ -372,6 +370,9 @@
 		<rect x="-6" y="9.4" width="4.6" height="3.4" fill="#C9A46E" />
 		<path d="M-3.7 9.4v3.4" stroke="#6E5236" />
 		<path d="M-2.8 7.6-3.8 12.2-1.8 12.6" fill="none" stroke="#6E5236" stroke-width=".9" />
+		<!-- The other arm, bent, its hand at the lapel; the watch chain under it. -->
+		<path d="M-.9 12.2Q.4 13.4 1.9 12.2" fill="none" stroke={BRASS} stroke-width=".45" />
+		<path d="M1.7 6.7 2.9 7.4 4.9 10.6 4.3 11.7 1 10.3 1.3 8.9 3 9.5 1.9 8.2Z" fill="#8A6A3A" />
 		</g>
 	</g>
 {/snippet}
