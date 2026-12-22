@@ -14,25 +14,33 @@ export function awake<T>(all: T[], turn: number, few: number): T[] {
 	return Array.from({ length: few }, (_, i) => all[(turn * few + i) % all.length]);
 }
 
-export function alive(node: Element, { running = () => true, few = Infinity }: { running?: () => boolean; few?: number } = {}): () => void {
+/** Calls `tick` eight times a second while `node` is on screen and movement is wanted: the clock every drawing goes by. */
+export function held(node: Element, tick: (ms: number) => void, running: () => boolean = () => true): () => void {
 	const calm = matchMedia('(prefers-reduced-motion: reduce)');
 	let seen = true;
 	const sight = new IntersectionObserver((es) => (seen = es.at(-1)!.isIntersecting));
 	sight.observe(node);
+	const clock = setInterval(() => {
+		if (!seen || document.hidden || calm.matches || document.documentElement.dataset.still !== undefined || !running()) return;
+		tick(HELD);
+	}, HELD);
+	return () => {
+		clearInterval(clock);
+		sight.disconnect();
+	};
+}
+
+/** Runs the movements of the drawings (svg) inside `node`, `few` of them awake at a time, while `running`. */
+export function alive(node: Element, { running = () => true, few = Infinity }: { running?: () => boolean; few?: number } = {}): () => void {
 	// Each drawing keeps its own time, so one that sleeps wakes where it left off.
 	const times = new WeakMap<Element, number>();
 	let ticks = 0;
-	const clock = setInterval(() => {
-		if (!seen || document.hidden || calm.matches || document.documentElement.dataset.still !== undefined || !running()) return;
+	return held(node, () => {
 		const lively = [...node.querySelectorAll('svg')].filter((svg) => svg.querySelector('[class^="mv-"]'));
 		for (const svg of awake(lively, Math.floor((ticks++ * HELD) / TURN), few)) {
 			const at = (times.get(svg) ?? 0) + HELD;
 			times.set(svg, at);
 			for (const a of svg.getAnimations({ subtree: true })) if (a instanceof CSSAnimation && a.animationName.startsWith('mv-')) a.currentTime = at;
 		}
-	}, HELD);
-	return () => {
-		clearInterval(clock);
-		sight.disconnect();
-	};
+	}, running);
 }

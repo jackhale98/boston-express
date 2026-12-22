@@ -20,6 +20,7 @@
 	import RoomSheet from '#lib/hq/RoomSheet.svelte';
 	import Defs from '#lib/hq/art/Defs.svelte';
 	import Front from '#lib/hq/art/Front.svelte';
+	import Street from '#lib/hq/art/Street.svelte';
 	import { artFor, frameFor } from '#lib/game/hq/frames.ts';
 	import { frontFloors } from '#lib/hq/art/scene.ts';
 	import { stageIn } from '#lib/game/engine.ts';
@@ -137,12 +138,13 @@
 		{#if wide.current}
 			<!-- The street runs on past the neighbours' fronts. -->
 			{#if drawn}
-				<div class="street drawn-street {theme ?? ''}" class:dusk aria-hidden="true" style:--foot="{footGap}px">
+				<div class="street drawn-street {theme ?? ''}" class:dusk style:--foot="{footGap}px">
 					{#each neighbours as n, i (i)}
-						<div class="nb" style:--floors={n.floors}>
+						<div class="nb" style:--floors={n.floors} aria-hidden="true">
 							<Front kind={n.kind} {dusk} lit={i} />
 						</div>
 					{/each}
+					<Street room={live} {dusk} {theme} running={() => room === null} />
 				</div>
 			{:else}
 				<div class="street" aria-hidden="true">
@@ -286,6 +288,7 @@
 	}
 	/* The drawn neighbours: paler than the building, standing on its pavement. */
 	.drawn-street {
+		--fl: calc(0.9 * clamp(64px, calc(8.4vh + 4px), 154px));
 		gap: 0;
 		overflow: hidden;
 		padding: 24px 0 0;
@@ -338,9 +341,8 @@
 	.drawn-street.dusk::after {
 		filter: brightness(0.6);
 	}
-	/* At the building's own scale (a floor is the building's floor height, src/lib/hq/Building.svelte). */
+	/* At the building's own scale (--fl is a floor of the building's, src/lib/hq/Building.svelte). */
 	.nb {
-		--fl: calc(0.9 * clamp(64px, calc(8.4vh + 4px), 154px));
 		flex: none;
 		height: calc(var(--fl) * var(--floors));
 		max-height: calc(100% - var(--foot));
