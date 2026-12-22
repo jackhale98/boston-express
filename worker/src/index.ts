@@ -5,6 +5,7 @@ import type { Env } from './env';
 import { sha256Hex } from './codec';
 import { mbtaProxy } from './proxy';
 import { matches, type LivePart } from './livebody';
+import { limitFor, withinLimit } from './limits';
 
 export { Dispatcher } from './dispatcher';
 
@@ -96,6 +97,10 @@ export default {
 		// Read-only pass-through to the MBTA with the server's key, so the public site carries no key.
 		if (req.method === 'GET' && url.pathname.startsWith('/mbta/')) return mbtaProxy(req, url, env, ctx, h);
 
+		const limit = limitFor(req.method, url.pathname);
+		if (limit && !(await withinLimit(limit === 'account' ? env.ACCOUNT_LIMIT : env.API_LIMIT, req, limit)))
+			return json({ error: 'Too many requests from here; wait a minute.' }, 429, h, { 'retry-after': '60' });
+
 		try {
 			switch (`${req.method} ${url.pathname}`) {
 				case 'GET /live': {
@@ -156,6 +161,10 @@ export default {
 				}
 				case 'GET /account':
 					return rpc('account');
+				case 'DELETE /account':
+					return rpc('deleteAccount');
+				case 'POST /devices/sign-out':
+					return rpc('signOutOthers');
 				case 'POST /passkeys/register/options':
 					return rpc('passkeyRegisterOptions');
 				case 'POST /passkeys/register/verify':

@@ -681,7 +681,7 @@
 						{#if why?.blocked?.tag === 'Needs Wagons'}<a class="btn small" href={roomHref('wagons')}>Wagon yard</a>{/if}
 						{#if why?.option}
 							<h3 class="small muted would">The way it would go</h3>
-							<RouteLadder legs={why.option.legs} blocked={why.blocked} />
+							<RouteLadder legs={why.option.legs} blocked={why.blocked} drop={c.via} />
 						{/if}
 					{:else}
 						<fieldset>
@@ -721,7 +721,7 @@
 							{/each}
 						</fieldset>
 						{#if opts[choice]}
-							<RouteLadder legs={opts[choice].legs} />
+							<RouteLadder legs={opts[choice].legs} drop={c.via} />
 						{/if}
 						<button class="btn primary" onclick={() => take(c)} disabled={!!shut(c) || !opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
 							{shut(c) ?? `Take it for $${opts[choice]?.tariff ?? 0} ${classRates() ? 'class rate' : 'tariff'}`}

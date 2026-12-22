@@ -3,7 +3,9 @@ import type { Network } from '../../src/lib/netbuild';
 import { capBook, cleanBook, MAX_BOOK_TRAINS, MAX_STAMPS, MAX_TRAINS_PER_STAMP, mergeStamps, stampableStations } from '../src/stamps';
 import { makeDispatcher } from './support/harness';
 
-const T = Date.parse('2026-12-18T15:00:00Z');
+/** Noon in Boston: what any moment of that day is kept as. */
+const T = Date.parse('2026-12-18T17:00:00Z');
+const DAY = 86_400_000;
 const net = (stations: [string, string[]][], routes: [string, string][]) =>
 	({
 		routes: routes.map(([id, mode]) => ({ id, mode })),
@@ -60,6 +62,12 @@ describe('ticket book from a device', () => {
 		expect(book['place-pktrm'].visits).toBe(100_000);
 	});
 
+	it('keeps the day of a visit, never the time', () => {
+		const late = Date.parse('2026-12-19T04:50:00Z'); // 11:50 pm on the 18th in Boston
+		const book = cleanBook({ 'place-pktrm': stamp('place-pktrm', { firstAt: late, trains: [{ label: '1501', routeId: 'Red', at: T - 5 * 3_600_000 }] }) }, known, true);
+		expect(book['place-pktrm']).toMatchObject({ firstAt: T, trains: [{ at: T }] });
+	});
+
 	it('refuses a book with more stations than there are', () => {
 		const huge = Object.fromEntries(Array.from({ length: MAX_STAMPS + 1 }, (_, i) => [`s${i}`, stamp(`s${i}`)]));
 		expect(cleanBook(huge, () => true, true)).toEqual({});
@@ -82,11 +90,11 @@ describe('merging stamps', () => {
 		const have = { stamps: ['place-pktrm'], book: { 'place-pktrm': stamp('place-pktrm', { visits: 4, trains: [{ label: '1501', routeId: 'Red', at: T }] }) } };
 		const sent = {
 			stamps: ['place-pktrm', 'place-sstat', 'place-fake', 42, '1234'],
-			book: { 'place-pktrm': stamp('place-pktrm', { firstAt: T - 1000, visits: 2, trains: [{ label: '1600', routeId: 'Red', at: T + 5 }] }), 'place-fake': stamp('place-fake') }
+			book: { 'place-pktrm': stamp('place-pktrm', { firstAt: T - DAY - 1000, visits: 2, trains: [{ label: '1600', routeId: 'Red', at: T + DAY + 5 }] }), 'place-fake': stamp('place-fake') }
 		};
 		const out = mergeStamps(have, sent, known);
 		expect(out.stamps.sort()).toEqual(['place-pktrm', 'place-sstat']);
-		expect(out.book['place-pktrm']).toEqual({ station: 'place-pktrm', firstAt: T - 1000, visits: 4, trains: [{ label: '1600', routeId: 'Red', at: T + 5 }, { label: '1501', routeId: 'Red', at: T }] });
+		expect(out.book['place-pktrm']).toEqual({ station: 'place-pktrm', firstAt: T - DAY, visits: 4, trains: [{ label: '1600', routeId: 'Red', at: T + DAY }, { label: '1501', routeId: 'Red', at: T }] });
 		expect(out.book['place-fake']).toBeUndefined();
 	});
 

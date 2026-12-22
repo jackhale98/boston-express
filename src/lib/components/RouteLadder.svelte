@@ -18,6 +18,7 @@
 		cargo,
 		labelFrom = 'Load here',
 		labelTo = 'Deliver here',
+		drop,
 		blocked = null,
 		marks = {},
 		story,
@@ -28,6 +29,8 @@
 		cargo?: { leg: number; at: string; vehicleId?: string } | null;
 		labelFrom?: string;
 		labelTo?: string;
+		/** A two-drop job's first drop: the cargo gets off there to leave some behind, then takes the next train. */
+		drop?: string;
 		/** A route that can't run yet: these legs (indices into `legs`) and stations are why, named by `tag`. */
 		blocked?: { legs: number[]; stations: string[]; tag: string } | null;
 		/** The trip's story so far, station by station: a small mark for each thing that happened there. */
@@ -143,7 +146,9 @@
 				const same = lastEnd.station === g.from || name(lastEnd.station) === name(g.from);
 				const caption = w
 					? `${cartWords(w, net)}, ${Math.max(1, Math.round(w.minutes))} min`
-					: 'Change trains';
+					: g.from === drop && legs[i - 1]?.routeId === g.routeId
+						? 'Next train'
+						: 'Change trains';
 				// Column one's stop is named on the wire when it's a different station from column two's.
 				const leftStation = col === 0 ? g.from : lastEnd.station;
 				changes.push({ row: board, caption, leftName: same ? undefined : name(leftStation), leftId: leftStation, blocked: !!w && legBlocked(pendingWalkIdx) });
@@ -398,7 +403,7 @@
 								{#each marksAt(c.id) as l (l.code)}<span class="mk {l.tone}" title={l.text} style:--tone={TONE_INK[l.tone]}><span class="pip" aria-hidden="true"></span><span>{l.short}{#if zone}{' '}<span class="t num">{beatClock(l, zone)}</span>{/if}</span></span>{/each}
 							</span>
 						{/if}
-						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">Change here</span>{/if}
+						{#if c.kind === 'end' && c.col === 1 && layout.changes.some((x) => x.row === c.row)}<span class="note">{c.id === drop ? 'First drop here' : 'Change here'}</span>{/if}
 					{/if}
 				</div>
 			{/if}

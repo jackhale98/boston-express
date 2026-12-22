@@ -40,17 +40,19 @@ import { NewYork, VEHICLE_EVERY as NYC_VEHICLE_EVERY } from './nyc';
 import { buildBodies, type LiveBodies, type LivePart } from './livebody';
 import type { Book } from '../../src/lib/book';
 import { mergeStamps, stampableStations } from './stamps';
+import { datesOnly } from '../../src/lib/book';
 import type { Network } from '../../src/lib/network.svelte';
 import { AccountError, Accounts, type Pending } from './accounts';
-import { gunzipJson, gzipJson, hashText, randomHex, sha256Hex } from './codec';
+import { blobBytes, gunzipJson, gzipJson, hashText, randomHex, sha256Hex } from './codec';
 import type { Env } from './env';
 import { mbtaGet, setMbtaBase } from './network';
 import { emptyStats, foldDay, STATS_VERSION, type DelayStats, type RecordedTrip } from '../../src/lib/game/delays';
 import { DATA_EVERY, loadCity } from './citydata';
 import type { DataPrint } from '../../src/lib/feed';
-import { sendPush, type PushTarget } from './push';
+import { pushEndpointOk, sendPush, type PushTarget } from './push';
 import { advanceTrips, bostonMinutes, tripsCutoff, type FinishedTrip, type OpenTrip } from './trips';
 import { nextRev, saveDue, seenDue, weightKey } from './saving';
+import { backUpSaves, companyRows, dateSaves, deleteCompany, readBackups, signOutOthers, sweepKept, wasDeleted } from './keep';
 
 const NIGHT_START = 150; // 2:30 am, minutes after midnight, Boston: slow polling starts (Friday and Saturday trains run to about 2)
 const NIGHT_END = 285; // 4:45 am
@@ -65,6 +67,10 @@ const OPEN_MS = 30_000;
 const MAX_EVENTS = 100;
 /** The most statements in one D1 batch (a batch is one transaction): a tick's writes go in one, or a few at scale. */
 const MAX_BATCH = 100;
+/** Devices of one company that get notifications, at most: past it, the oldest go. */
+const MAX_PUSH_DEVICES = 10;
+/** One test notification a company in this long. */
+const PUSH_TEST_MS = 10_000;
 /** Trip rows kept for the next tick when a batch fails, at most. */
 const MAX_QUEUED = 5000;
 /** A company with no cargo moving and no device by for this long leaves memory; the next request reads it from D1. */
@@ -114,12 +120,6 @@ export class HttpError extends Error {
 const stableKey = (s: GameState) => hashText(JSON.stringify({ ...s, lastTick: 0 }));
 const hasCargo = (s: GameState) => s.shipments.some((x) => x.status === 'active');
 
-function blobBytes(v: unknown): Uint8Array {
-	if (v instanceof Uint8Array) return v;
-	if (v instanceof ArrayBuffer) return new Uint8Array(v);
-	if (Array.isArray(v)) return Uint8Array.from(v as number[]);
-	throw new Error('Unexpected blob type');
-}
 
 /** New companies an hour from one place, and in all. */
 const SIGNUPS_PER_PLACE = 10;
@@ -173,12 +173,16 @@ export class Dispatcher extends DurableObject<Env> {
 	private tripsSavedAt = 0;
 	private sweptDay = '';
 	private signups = { reset: 0, all: 0, by: new Map<string, number>() };
-	private swept: { day: string; trips: number; companies?: number } | null = null;
+	private swept: { day: string; trips: number; companies?: number; backups?: number } | null = null;
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
 	private maxPlayers = MAX_PLAYERS;
 	/** Companies dropped from memory since this object started (idle, or past the cap), for /health. */
 	private evicted = 0;
+	/** Damaged saves replaced by their latest daily copy since this object started, for /health. */
+	private restored = 0;
+	/** When each company last asked for a test notification. */
+	private pushTests = new Map<string, number>();
 	/** Companies being read from D1 now, so two requests at once share one read and one copy. */
 	private loading = new Map<string, Promise<PlayerDoc | null>>();
 	/** Recorded trips waiting for the tick's batch. */
@@ -209,7 +213,8 @@ export class Dispatcher extends DurableObject<Env> {
 					if (!row) return null;
 					this.sql('DELETE FROM pending WHERE k = ?', k);
 					return row.exp >= Date.now() ? row.v : null;
-				}
+				},
+				drop: (id) => void this.sql('DELETE FROM pending WHERE v = ? OR k = ?', id, `reg:${id}`)
 			};
 			this.accounts = new Accounts(env.DB, pending, env.ALLOWED_ORIGINS.split(',').map((x) => x.trim()));
 			const get = (k: string) => this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]?.v;
@@ -540,6 +545,18 @@ export class Dispatcher extends DurableObject<Env> {
 		} catch (e) {
 			console.warn('company sweep failed', e);
 		}
+		try {
+			// Before the first copies are made, so none of them holds a time of day either.
+			if (!this.kv('dated')) {
+				await dateSaves(this.env.DB);
+				this.put('dated', '1');
+			}
+			const backups = await backUpSaves(this.env.DB, day);
+			await sweepKept(this.env.DB, now);
+			if (this.swept) this.swept.backups = backups;
+		} catch (e) {
+			console.warn('company backups failed', e);
+		}
 	}
 
 	/**
@@ -560,7 +577,7 @@ export class Dispatcher extends DurableObject<Env> {
 			const chunk = ids.slice(i, i + 50);
 			const marks = chunk.map(() => '?').join(',');
 			await this.env.DB.batch(
-				['saves', 'devices', 'sessions', 'day_results'].map((t) => this.env.DB.prepare(`DELETE FROM ${t} WHERE player_id IN (${marks})`).bind(...chunk)).concat(this.env.DB.prepare(`DELETE FROM players WHERE id IN (${marks})`).bind(...chunk))
+				companyRows.map((t) => this.env.DB.prepare(`DELETE FROM ${t} WHERE player_id IN (${marks})`).bind(...chunk)).concat(this.env.DB.prepare(`DELETE FROM players WHERE id IN (${marks})`).bind(...chunk))
 			);
 			for (const id of chunk) this.secrets.delete(id);
 		}
@@ -680,7 +697,7 @@ export class Dispatcher extends DurableObject<Env> {
 			alerts: this.alerts.length,
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
-			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length, evicted: this.evicted },
+			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length, evicted: this.evicted, restored: this.restored },
 			writes: this.writes,
 			network: this.net ? this.net.fetchedAt : 0,
 			data: this.print,
@@ -702,6 +719,8 @@ export class Dispatcher extends DurableObject<Env> {
 			| 'subscribe'
 			| 'unsubscribe'
 			| 'account'
+			| 'deleteAccount'
+			| 'signOutOthers'
 			| 'passkeyRegisterOptions'
 			| 'passkeyRegisterVerify'
 			| 'passkeyLoginOptions'
@@ -741,6 +760,10 @@ export class Dispatcher extends DurableObject<Env> {
 					return out(200, await this.unsubscribe(auth, body));
 				case 'account':
 					return out(200, await this.accounts.summary(await this.auth(auth)));
+				case 'deleteAccount':
+					return out(200, await this.deleteAccount(auth));
+				case 'signOutOthers':
+					return out(200, await this.signOutOthers(auth, body));
 				case 'passkeyRegisterOptions':
 					return out(200, await this.accounts.registerOptions(await this.auth(auth), origin));
 				case 'passkeyRegisterVerify':
@@ -783,8 +806,13 @@ export class Dispatcher extends DurableObject<Env> {
 		if (known?.has(hash)) return id;
 		// First device's secret lives on the player row; devices joined later have a session each.
 		const row = await this.env.DB.prepare('SELECT secret_hash FROM players WHERE id = ?').bind(id).first<{ secret_hash: string }>();
-		if (!row) throw new HttpError(401, 'Unknown player');
-		if (row.secret_hash !== hash && !(await this.accounts.hasSession(id, secret))) throw new HttpError(401, 'Wrong credentials');
+		if (!row) {
+			// Deleted by its player, on this device or another: not one to put up again (sync.svelte.ts).
+			if (await wasDeleted(this.env.DB, id)) throw new HttpError(410, 'Company deleted', { error: 'This company was deleted.', code: 'deleted' });
+			throw new HttpError(401, 'Unknown player');
+		}
+		if (row.secret_hash !== hash && !(await this.accounts.hasSession(id, secret)))
+			throw new HttpError(401, 'Signed out', { error: 'This device was signed out of the company.', code: 'signed-out' });
 		if (!known) this.secrets.set(id, (known = new Set()));
 		known.add(hash);
 		return id;
@@ -822,16 +850,35 @@ export class Dispatcher extends DurableObject<Env> {
 			.bind(id)
 			.first<{ rev: number; state: unknown; last_seen: number | null }>();
 		if (!row) return null;
-		const { state, stamps, book, checkedSince, seqs } = await gunzipJson<{ state: GameState; stamps: string[]; book?: Book; checkedSince?: number; seqs?: Record<string, number> }>(
-			blobBytes(row.state)
-		);
+		type Kept = { state: GameState; stamps: string[]; book?: Book; checkedSince?: number; seqs?: Record<string, number> };
+		const open = async (blob: unknown) => {
+			const kept = await gunzipJson<Kept>(blobBytes(blob));
+			if (!kept?.state || !Array.isArray(kept.state.shipments) || !Array.isArray(kept.state.log)) throw new Error('not a save');
+			return kept;
+		};
 		const now = Date.now();
+		let rev = row.rev;
+		let kept: Kept;
+		try {
+			kept = await open(row.state);
+		} catch (e) {
+			// A damaged save: the newest daily copy that reads takes its place, as a newer revision, so devices take it.
+			console.error('damaged save', id, e);
+			const back = await readBackups(this.env.DB, id, open);
+			if (!back) throw e;
+			kept = back;
+			rev = nextRev(row.rev, now);
+			this.restored++;
+		}
+		const { state, stamps, book, checkedSince, seqs } = kept;
 		const doc: PlayerDoc = {
-			rev: row.rev,
+			rev,
 			state,
 			stamps: stamps ?? [],
-			book: book ?? {},
+			// One kept before the time of day was dropped is dated as it is read.
+			book: datesOnly(book),
 			key: stableKey(state),
+			// Behind `rev` for a copy put back, so the next tick writes it over the damaged one.
 			savedRev: row.rev,
 			savedWeight: weightKey(state),
 			savedTick: state.lastTick,
@@ -845,13 +892,13 @@ export class Dispatcher extends DurableObject<Env> {
 		return doc;
 	}
 
-	/** One company's save, as a statement for a batch. Only a newer revision replaces what D1 holds (or the same one, with a later clock). */
+	/** One company's save, as a statement for a batch: nothing at all for a company deleted meanwhile. Only a newer revision replaces what D1 holds (or the same one, with a later clock). */
 	private async saveStatement(id: string, doc: PlayerDoc, now: number): Promise<{ stmt: D1PreparedStatement; marks: Pick<PlayerDoc, 'savedRev' | 'savedWeight' | 'savedTick'> }> {
 		// Taken before the await: an action answered meanwhile has its own write.
 		const { rev, state } = doc;
 		const blob = await gzipJson({ state, stamps: doc.stamps, book: doc.book, checkedSince: doc.checkedSince, seqs: doc.seqs ?? {} });
 		const stmt = this.env.DB.prepare(
-			`INSERT INTO saves (player_id, rev, engine, state, active, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+			`INSERT INTO saves (player_id, rev, engine, state, active, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1)
 			 ON CONFLICT(player_id) DO UPDATE SET rev = excluded.rev, engine = excluded.engine, state = excluded.state,
 			 active = excluded.active, updated_at = excluded.updated_at WHERE excluded.rev >= saves.rev`
 		).bind(id, rev, state.v ?? ENGINE_VERSION, blob, hasCargo(state) ? 1 : 0, now);
@@ -922,6 +969,8 @@ export class Dispatcher extends DurableObject<Env> {
 			// Send its copy back so the device adopts it.
 			throw new HttpError(409, 'This company already runs on the Dispatcher', { conflict: true, rev: doc.rev, state: doc.state, book: doc.book });
 		}
+		// Deleted while this waited its turn: it stays deleted.
+		if (!this.secrets.has(id)) throw new HttpError(410, 'Company deleted', { error: 'This company was deleted.', code: 'deleted' });
 		// The first upload: a company played on this device until now. Take it if it is well formed.
 		const now = Date.now();
 		let state: GameState;
@@ -947,6 +996,36 @@ export class Dispatcher extends DurableObject<Env> {
 		};
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book };
+	}
+
+	/**
+	 * Delete the company for good: its save and copies, stamps, passkeys, devices and sign-ins, from D1 and from
+	 * memory. All that stays is a hash of its random id, so its other devices learn it is gone.
+	 */
+	async deleteAccount(authHeader: string | null) {
+		const id = await this.auth(authHeader);
+		return this.withPlayer(id, async () => {
+			await deleteCompany(this.env.DB, id, Date.now());
+			this.accounts.forget(id);
+			this.players.delete(id);
+			this.secrets.delete(id);
+			this.pushTests.delete(id);
+			this.news = this.news.filter(([who]) => who !== id);
+			return { ok: true };
+		});
+	}
+
+	/** Sign every other device out: only the one asking keeps its key. With `passkeys`, the saved passkeys go too. */
+	async signOutOthers(authHeader: string | null, body: { endpoint?: unknown; passkeys?: unknown }) {
+		const id = await this.auth(authHeader);
+		const hash = await sha256Hex((authHeader ?? '').split('.')[1] ?? '');
+		return this.withPlayer(id, async () => {
+			const keep = typeof body?.endpoint === 'string' ? await sha256Hex(body.endpoint) : '';
+			await signOutOthers(this.env.DB, id, hash, keep, body?.passkeys === true);
+			this.accounts.forget(id);
+			this.secrets.set(id, new Set([hash]));
+			return this.accounts.summary(id);
+		});
 	}
 
 	/** The context for playing one city: its pack, network and graph. */
@@ -1031,13 +1110,17 @@ export class Dispatcher extends DurableObject<Env> {
 
 	async subscribe(authHeader: string | null, sub: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }) {
 		const id = await this.auth(authHeader);
-		if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth || !/^https:\/\//.test(sub.endpoint)) throw new HttpError(400, 'Bad subscription');
+		const key = (x: unknown) => typeof x === 'string' && /^[\w+/=-]{16,200}$/.test(x);
+		if (!pushEndpointOk(sub?.endpoint) || !key(sub.keys?.p256dh) || !key(sub.keys?.auth)) throw new HttpError(400, 'Bad subscription');
 		const deviceId = await sha256Hex(sub.endpoint);
 		await this.env.DB.prepare(
 			`INSERT INTO devices (id, player_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET player_id = excluded.player_id, p256dh = excluded.p256dh, auth = excluded.auth`
 		)
-			.bind(deviceId, id, sub.endpoint, sub.keys.p256dh, sub.keys.auth, Date.now())
+			.bind(deviceId, id, sub.endpoint, sub.keys!.p256dh, sub.keys!.auth, Date.now())
+			.run();
+		await this.env.DB.prepare('DELETE FROM devices WHERE player_id = ?1 AND id != ?2 AND id NOT IN (SELECT id FROM devices WHERE player_id = ?1 AND id != ?2 ORDER BY created_at DESC LIMIT ?3)')
+			.bind(id, deviceId, MAX_PUSH_DEVICES - 1)
 			.run();
 		return { ok: true };
 	}
@@ -1064,6 +1147,7 @@ export class Dispatcher extends DurableObject<Env> {
 			.all<PushTarget & { id: string }>();
 		const vapid = { publicKey: this.env.VAPID_PUBLIC_KEY!, privateKey: this.env.VAPID_PRIVATE_KEY!, subject: this.env.VAPID_SUBJECT };
 		for (const device of results ?? []) {
+			if (!pushEndpointOk(device.endpoint)) continue;
 			for (const m of messages) {
 				// A push service that doesn't answer (timed out, unreachable) counts as a failure for that device only.
 				const r = await sendPush(device, { title: 'Stand Clear', body: m.body, tag: m.tag, url: m.url ?? '#/' }, vapid, { urgency: m.urgency, topic: m.tag }).catch((e) => ({
@@ -1115,6 +1199,10 @@ export class Dispatcher extends DurableObject<Env> {
 	async pushTest(authHeader: string | null) {
 		const id = await this.auth(authHeader);
 		if (!this.pushConfigured()) return { configured: false, devices: 0, results: [] };
+		const now = Date.now();
+		if (now - (this.pushTests.get(id) ?? 0) < PUSH_TEST_MS) throw new HttpError(429, 'A test was sent just now. Try again in a few seconds.');
+		if (this.pushTests.size > 1000) this.pushTests.clear();
+		this.pushTests.set(id, now);
 		const results = await this.pushTo(id, [{ body: 'Test from the Dispatcher: notifications reach this device.', tag: 'bx-test', urgency: 'high' }]);
 		return { configured: true, devices: results.length, results };
 	}

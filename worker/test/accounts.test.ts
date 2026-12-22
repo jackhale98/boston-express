@@ -33,7 +33,8 @@ function memPending(): Pending & { map: Map<string, { v: string; exp: number }> 
 			const e = map.get(k);
 			map.delete(k);
 			return e && e.exp >= Date.now() ? e.v : null;
-		}
+		},
+		drop: (id) => map.forEach((e, k) => (e.v === id || k === `reg:${id}`) && map.delete(k))
 	};
 }
 

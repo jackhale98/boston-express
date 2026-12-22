@@ -3,12 +3,12 @@
 // outbox kept on the device, numbered, until the server has applied them. The server skips a number it has
 // already done, so an action resent after a lost answer never happens twice. Whenever the server's copy comes
 // back, any actions still waiting are laid on top of it again, so nothing the player did disappears from screen.
-import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { delMany as idbDel, get as idbGet, set as idbSet } from 'idb-keyval';
 import { updated } from '$app/state';
 import { game } from './game/store.svelte';
 import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
-import { forgetPlayer, Forgotten, getSave, postEvents, putSave, server, SERVER_URL, setPlayer, type Player } from './dispatcher.svelte';
+import { deleteAccount, dropPush, forgetPlayer, Forgotten, getSave, Gone, postEvents, putSave, server, SERVER_URL, setPlayer, whenGone, type GoneWhy, type Player } from './dispatcher.svelte';
 import type { Book } from './book';
 import { PLAYER_EVENTS } from './game/engine/verify.ts';
 import { live } from './live.svelte';
@@ -44,6 +44,8 @@ interface Outbox {
 
 const newDevice = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `d${Date.now()}${Math.random().toString(36).slice(2)}`);
 
+/** The company has left this device: nothing more is sent or kept. */
+let left = false;
 let box: Outbox = { device: '', seq: 0, pending: [] };
 let boxLoaded = false;
 async function loadBox() {
@@ -55,6 +57,7 @@ async function loadBox() {
 }
 function saveBox() {
 	sync.waiting = box.pending.length;
+	if (left) return Promise.resolve();
 	return idbSet(OUTBOX_KEY, { device: box.device, seq: box.seq, pending: box.pending.map((p) => ({ seq: p.seq, ev: JSON.parse(JSON.stringify(p.ev)) })) }).catch(() => {});
 }
 
@@ -137,7 +140,7 @@ async function flush() {
 		flushAgain = true;
 		return;
 	}
-	if (!box.pending.length && !flushPending) return;
+	if (left || (!box.pending.length && !flushPending)) return;
 	flushPending = false;
 	flushing = true;
 	const batch = box.pending.slice(0, BATCH);
@@ -297,4 +300,48 @@ export async function joinCompany(p: Player): Promise<void> {
 	// Send this device's stamps up so the other devices get them too.
 	flushPending = true;
 	await flush();
+}
+
+/** Preferences of the device rather than the company: they stay when a company leaves it. */
+const DEVICE_KEYS = ['bx.theme', 'bx.music', 'bx.sound', 'bx.city', 'bx.oldmap'];
+/** Why this device has no company any more, for the page that opens next (FoundCompany.svelte). */
+export const LEFT_KEY = 'bx.left';
+
+/**
+ * Clear the company from this device: the save, the actions waiting, the stamps, the key and everything else kept
+ * for it. The app then opens afresh, with no company.
+ */
+export async function leaveCompany(why: GoneWhy | 'deleted-here'): Promise<void> {
+	if (left) return;
+	left = true;
+	sync.on = false;
+	game.closed = passport.closed = true;
+	box = { ...box, pending: [] };
+	await Promise.race([dropPush(), new Promise((done) => setTimeout(done, 2000))]);
+	await idbDel(['bx.game', OUTBOX_KEY]).catch(() => {});
+	try {
+		for (const k of Object.keys(localStorage)) if (k.startsWith('bx.') && !DEVICE_KEYS.includes(k)) localStorage.removeItem(k);
+		// The app itself opens next, not the front page (app.html).
+		localStorage.setItem('bx.welcomed', '1');
+		sessionStorage.setItem(LEFT_KEY, why);
+	} catch {
+		/* storage blocked: nothing was kept there */
+	}
+	location.replace('#/');
+	location.reload();
+}
+whenGone((why) => void leaveCompany(why));
+
+/** Delete the company and its stamps for good: from the server first, then from this device. */
+export async function deleteEverything(): Promise<void> {
+	if (SERVER_URL && server.player) {
+		try {
+			await deleteAccount();
+		} catch (e) {
+			// Gone already: this device is being cleared. Not known to the server: only this device has it.
+			if (e instanceof Gone) return;
+			if (!(e instanceof Forgotten)) throw e;
+		}
+	}
+	await leaveCompany('deleted-here');
 }

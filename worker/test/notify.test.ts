@@ -29,7 +29,7 @@ async function companyWithPhone() {
 	const ua = await generateEcdhPair();
 	db.db
 		.prepare('INSERT INTO devices (id, player_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-		.run('dev', p.id, 'https://push.example.net/sub', b64url(ua.publicRaw), b64url(crypto.getRandomValues(new Uint8Array(16))), T0);
+		.run('dev', p.id, 'https://web.push.apple.com/sub', b64url(ua.publicRaw), b64url(crypto.getRandomValues(new Uint8Array(16))), T0);
 	const sent: string[] = [];
 	vi.stubGlobal('fetch', async (u: string) => {
 		sent.push(String(u));
@@ -52,7 +52,7 @@ describe('notifications while the app is open', () => {
 		vi.setSystemTime(T0 + 95_000);
 		priv.news.push([id, [delivered]]);
 		await priv.sendNews();
-		expect(sent).toEqual(['https://push.example.net/sub']);
+		expect(sent).toEqual(['https://web.push.apple.com/sub']);
 	});
 
 	it('an action counts as the app being open too', async () => {
@@ -105,8 +105,8 @@ describe('VAPID tokens', () => {
 	it('a new key gets a new token', async () => {
 		const a = await generateVapidKeys();
 		const b = await generateVapidKeys();
-		const ta = await vapidAuth('https://push.example.org/x', a.publicKey, a.privateKey, 'mailto:test@example.com', T0);
-		const tb = await vapidAuth('https://push.example.org/x', b.publicKey, b.privateKey, 'mailto:test@example.com', T0);
+		const ta = await vapidAuth('https://web.push.apple.com/x', a.publicKey, a.privateKey, 'mailto:test@example.com', T0);
+		const tb = await vapidAuth('https://web.push.apple.com/x', b.publicKey, b.privateKey, 'mailto:test@example.com', T0);
 		expect(tb).not.toBe(ta);
 		expect(tb.endsWith(`k=${b.publicKey}`)).toBe(true);
 	});

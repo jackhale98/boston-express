@@ -34,7 +34,7 @@ describe('timeouts', () => {
 		const now = Date.now();
 		db.db.prepare('INSERT INTO players (id, secret_hash, created_at, last_seen) VALUES (?, ?, ?, ?)').run('p', 'h', now, now);
 		for (const [i, host] of ['slow', 'fine'].entries()) {
-			const t = await target(`https://${host}.example.net/x`);
+			const t = await target(`https://${host}.push.apple.com/x`);
 			db.db.prepare('INSERT INTO devices (id, player_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(`d${i}`, 'p', t.endpoint, t.p256dh, t.auth, now);
 		}
 		vi.stubGlobal('fetch', async (u: string) => {

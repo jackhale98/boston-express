@@ -77,3 +77,22 @@ CREATE TABLE IF NOT EXISTS passkeys (
   last_used   INTEGER
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS passkeys_player ON passkeys(player_id);
+
+-- A copy of each company's save a day it changed, so one company can be put back without rolling back everyone
+-- (src/keep.ts): a week's worth, and always the latest.
+CREATE TABLE IF NOT EXISTS save_backups (
+  player_id  TEXT NOT NULL REFERENCES players(id),
+  day        TEXT NOT NULL,                -- the service day the copy was made
+  rev        INTEGER NOT NULL,
+  engine     INTEGER NOT NULL,
+  state      BLOB NOT NULL,
+  saved_at   INTEGER NOT NULL,             -- the save's updated_at
+  PRIMARY KEY (player_id, day)
+);
+
+-- Companies their players deleted: only a hash of the random id, so the company's other devices are told it is
+-- gone instead of putting their own copy up again. Cleared after DELETED_KEEP_MS (src/keep.ts).
+CREATE TABLE IF NOT EXISTS deleted (
+  hash TEXT PRIMARY KEY,                   -- SHA-256 of the player id, hex
+  at   INTEGER NOT NULL
+) WITHOUT ROWID;

@@ -67,3 +67,10 @@ export async function gunzipJson<T>(data: ArrayBuffer | Uint8Array): Promise<T> 
 	const u = data instanceof Uint8Array ? data : new Uint8Array(data);
 	return JSON.parse(new TextDecoder().decode(await pipe(u, new DecompressionStream('gzip'))));
 }
+
+export function blobBytes(v: unknown): Uint8Array {
+	if (v instanceof Uint8Array) return v;
+	if (v instanceof ArrayBuffer) return new Uint8Array(v);
+	if (Array.isArray(v)) return Uint8Array.from(v as number[]);
+	throw new Error('Unexpected blob type');
+}

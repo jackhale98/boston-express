@@ -193,7 +193,7 @@
 		</section>
 	{:else if !network.net}
 		<section class="pad"><p class="muted">Fetching {city.pack.name}’s timetable…</p></section>
-	{:else if game.founding && !path.startsWith('/settings')}
+	{:else if game.founding && !path.startsWith('/settings') && path !== '/privacy'}
 		<FoundCompany />
 	{:else}
 		{@render children()}

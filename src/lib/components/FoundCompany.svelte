@@ -5,10 +5,23 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import { city } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
-	import { startSync } from '#lib/sync.svelte.ts';
+	import { LEFT_KEY, startSync } from '#lib/sync.svelte.ts';
 
 	const cities = Object.values(CITIES);
 	let busy = $state(false);
+	/** Why the last company is no longer on this device, if it just left. */
+	const LEFT: Record<string, string> = {
+		'deleted-here': 'Your company and its stamps are deleted.',
+		deleted: 'Your company was deleted on another device.',
+		'signed-out': 'This device was signed out of its company.'
+	};
+	const left = (() => {
+		try {
+			return LEFT[sessionStorage.getItem(LEFT_KEY) ?? ''] ?? '';
+		} catch {
+			return '';
+		}
+	})();
 
 	async function start(id: string) {
 		if (busy) return;
@@ -17,6 +30,11 @@
 			// Open the office in the city on screen, so the first board is that city's.
 			if (city.id !== id) await goToCity(id);
 			game.found(id);
+			try {
+				sessionStorage.removeItem(LEFT_KEY);
+			} catch {
+				/* storage blocked */
+			}
 			await startSync();
 			location.hash = '#/';
 		} finally {
@@ -26,6 +44,7 @@
 </script>
 
 <section class="pad">
+	{#if left}<p class="left" role="status">{left}</p>{/if}
 	<h1>Where does your company start?</h1>
 	<p>Your express office opens in one city. You can look around any city from the menu at the top, and open offices in others as the company grows.</p>
 
@@ -51,6 +70,12 @@
 		padding: 16px;
 		max-width: 640px;
 		margin: 0 auto;
+	}
+	.left {
+		margin: 0 0 16px;
+		padding: 10px 14px;
+		border-left: 6px solid var(--brass);
+		background: var(--paper-2);
 	}
 	h1 {
 		margin-bottom: 8px;

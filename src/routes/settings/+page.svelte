@@ -2,6 +2,7 @@
 	import { SOUND_KEY, soundOn } from '#lib/components/Fanfare.svelte';
 	import { music } from '#lib/music.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
+	import { passport } from '#lib/passport.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import {
 		accountSummary,
@@ -13,30 +14,43 @@
 		passkeysSupported,
 		redeemLinkCode,
 		refreshPushState,
+		signOutOthers,
 		testPush,
 		server,
 		SERVER_URL,
 		type AccountSummary,
 		type Player
 	} from '#lib/dispatcher.svelte.ts';
-	import { disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
+	import { deleteEverything, disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
 	import { onMount } from 'svelte';
 	import { city } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { CITIES } from '#lib/game/meta.ts';
 
+	// ---- runs while the app is closed, and notifications ----
+	const running = $derived(sync.on || syncWanted());
+	const canPush = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+	const onApple = typeof navigator !== 'undefined' && /iPhone|iPad/.test(navigator.userAgent);
 	let syncBusy = $state(false);
 	let syncNote = $state('');
+	let confirmStop = $state(false);
 	onMount(() => {
 		if (SERVER_URL) refreshPushState();
 	});
-	async function turnOn() {
+	async function setRunning(on: boolean) {
+		if (!on && !confirmStop) {
+			confirmStop = true;
+			return;
+		}
+		confirmStop = false;
 		syncBusy = true;
 		syncNote = '';
 		try {
-			await enableSync();
-			await enablePush();
-			syncNote = 'On. Your company now runs on the Dispatcher, and this device gets a notification when cargo runs late, is held or is delivered.';
+			if (on) await enableSync();
+			else {
+				await disablePush();
+				disableSync();
+			}
 		} catch (e) {
 			syncNote = (e as Error).message;
 		} finally {
@@ -45,6 +59,18 @@
 	}
 	let pushNote = $state('');
 	let pushBusy = $state(false);
+	async function setPush(on: boolean) {
+		pushBusy = true;
+		pushNote = '';
+		try {
+			if (on) await enablePush();
+			else await disablePush();
+		} catch (e) {
+			pushNote = (e as Error).message;
+		} finally {
+			pushBusy = false;
+		}
+	}
 	async function sendTest() {
 		pushBusy = true;
 		pushNote = 'Sending…';
@@ -53,39 +79,16 @@
 			const ok = r.results.filter((x) => x.status < 300).length;
 			const bad = r.results.find((x) => x.status >= 300);
 			pushNote = !r.configured
-				? 'The Dispatcher has no notification keys, so it can’t send any. They need setting on the server.'
+				? 'The server isn’t set up to send notifications.'
 				: !r.devices
-					? 'No device is registered for this company. Turn notifications on again.'
+					? 'This device isn’t registered. Turn notifications off and on again.'
 					: ok
-						? `Sent to ${ok} device${ok === 1 ? '' : 's'}. It should arrive within a few seconds.`
+						? `Sent to ${ok} device${ok === 1 ? '' : 's'}.`
 						: `The push service refused it (${bad?.status}${bad?.error ? `: ${bad.error}` : ''}).`;
 		} catch (e) {
 			pushNote = (e as Error).message;
 		} finally {
 			pushBusy = false;
-		}
-	}
-	async function notificationsOn() {
-		pushBusy = true;
-		try {
-			await enablePush();
-			pushNote = 'Notifications are on for this device.';
-		} catch (e) {
-			pushNote = (e as Error).message;
-		} finally {
-			pushBusy = false;
-		}
-	}
-	async function turnOff() {
-		syncBusy = true;
-		try {
-			await disablePush();
-			disableSync();
-			syncNote = 'Off. Your company runs only while the app is open.';
-		} catch (e) {
-			syncNote = (e as Error).message;
-		} finally {
-			syncBusy = false;
 		}
 	}
 
@@ -95,6 +98,8 @@
 	let devNote = $state('');
 	let link = $state<{ code: string; expires: number } | null>(null);
 	let codeIn = $state('');
+	/** The ways in from another device, open from the start where there is no company yet. */
+	let bringing = $state(false);
 	const hasProgress = $derived(Boolean(game.state && (game.state.ledger.length || game.state.shipments.length)));
 	$effect(() => {
 		if (SERVER_URL && sync.on && server.player) accountSummary().then((a) => (acct = a)).catch(() => {});
@@ -106,10 +111,26 @@
 			const r = await addPasskey();
 			acct = r;
 			devNote = r.synced
-				? 'Saved to your password manager. On another device, open Settings and choose Sign in with a passkey.'
-				: 'Saved, but only on this device. To use it elsewhere, save passkeys to iCloud Keychain, Google Password Manager or another synced password manager.';
+				? 'Saved to your password manager.'
+				: 'Saved on this device only. A synced password manager carries it to your others.';
 		} catch (e) {
 			devNote = (e as Error).name === 'NotAllowedError' ? 'No passkey was saved.' : (e as Error).message;
+		} finally {
+			devBusy = false;
+		}
+	}
+	let confirmOut = $state(false);
+	let outKeys = $state(false);
+	async function signOut() {
+		devBusy = true;
+		devNote = '';
+		try {
+			acct = await signOutOthers(outKeys);
+			link = null;
+			devNote = 'Signed out. Only this device has the company now.';
+			confirmOut = outKeys = false;
+		} catch (e) {
+			devNote = (e as Error).message;
 		} finally {
 			devBusy = false;
 		}
@@ -131,8 +152,9 @@
 		try {
 			await joinCompany(await get());
 			codeIn = '';
+			bringing = false;
 			acct = await accountSummary().catch(() => null);
-			devNote = 'Signed in. This device now runs the same company.';
+			devNote = 'Signed in.';
 		} catch (e) {
 			devNote = (e as Error).name === 'NotAllowedError' ? 'Sign-in was cancelled.' : (e as Error).message;
 		} finally {
@@ -174,6 +196,20 @@
 	// The same switch as the top bar's note button.
 	const tune = $derived(music.on);
 	const setTune = (on: boolean) => music.set(on);
+	let confirmDelete = $state(false);
+	let deleting = $state(false);
+	let deleteNote = $state('');
+	async function deleteAll() {
+		deleting = true;
+		deleteNote = '';
+		try {
+			// The app opens afresh once it is done.
+			await deleteEverything();
+		} catch (e) {
+			deleteNote = `Nothing was deleted. ${(e as Error).message}`;
+			deleting = false;
+		}
+	}
 	let confirmReset = $state(false);
 	/** Where a new company is founded: the city on screen unless the player picks another. */
 	let newHome = $state(city.id);
@@ -184,137 +220,294 @@
 	}
 </script>
 
+{#snippet toggle(label: string, on: boolean, set: (on: boolean) => void, disabled = false)}
+	<button class="switch" type="button" role="switch" aria-checked={on} aria-label={label} {disabled} onclick={() => set(!on)}><span class="knob"></span></button>
+{/snippet}
+
 <section class="pad">
 	<h1>Settings</h1>
 
-	<section class="group">
-		<h2>City</h2>
-		<p>The Board, the Timetable and the Almanac show one city at a time. Your company works where it has an office.</p>
-		<div class="seg" role="radiogroup" aria-label="City shown">
-			{#each Object.values(CITIES) as c (c.id)}
-				<button role="radio" aria-checked={city.id === c.id} onclick={() => goToCity(c.id)}>{c.name}</button>
-			{/each}
+	<section class="group" aria-labelledby="g-device">
+		<h2 id="g-device">This device</h2>
+		<div class="row">
+			<div class="what"><b>Colours</b></div>
+			<div class="seg" role="group" aria-label="Colours">
+				{#each [['auto', 'Auto'], ['day', 'Day'], ['night', 'Night']] as [v, l] (v)}
+					<button aria-pressed={theme === v} onclick={() => setTheme(v)}>{l}</button>
+				{/each}
+			</div>
 		</div>
-	</section>
-
-	<section class="group">
-		<h2>Appearance</h2>
-		<div class="seg" role="radiogroup" aria-label="Theme">
-			{#each [['auto', 'Match my device'], ['day', 'Day shift'], ['night', 'Night shift']] as [v, l] (v)}
-				<button role="radio" aria-checked={theme === v} onclick={() => setTheme(v)}>{l}</button>
-			{/each}
+		<div class="row">
+			<div class="what"><b>Station bell</b><span>Charters, promotions and medals</span></div>
+			{@render toggle('Station bell', sound, setSound)}
 		</div>
-		<p>A new charter, a promotion or a medal rings the station bell.</p>
-		<div class="seg" role="radiogroup" aria-label="Station bell">
-			<button role="radio" aria-checked={sound} onclick={() => setSound(true)}>Ring the bell</button>
-			<button role="radio" aria-checked={!sound} onclick={() => setSound(false)}>Quiet</button>
+		<div class="row">
+			<div class="what"><b>Music</b><span>1.5 MB a tune, downloaded once</span></div>
+			{@render toggle('Music', tune, setTune)}
 		</div>
-		<p>Music is off unless you turn it on, here or with the note button in the top bar. Then it plays softly while the app is open, a different version on each kind of page. Turned on with a tap, it plays even with an iPhone's ringer off (pausing other audio, as any player does); left on from an earlier visit, it starts alongside your podcast instead, and the ringer switch silences it. Each version downloads once, about 1.5 MB; nothing is downloaded while the music is off.</p>
-		<div class="seg" role="radiogroup" aria-label="Music">
-			<button role="radio" aria-checked={tune} onclick={() => setTune(true)}>Play the music</button>
-			<button role="radio" aria-checked={!tune} onclick={() => setTune(false)}>No music</button>
-		</div>
-		<p class="small muted">Music performed with samples from VSCO 2 CE and VCSL by Versilian Studios (CC0); upright piano sampled by Simon Dalzell (Ivy Audio).</p>
 	</section>
 
 	{#if SERVER_URL}
-		<section class="group">
-			<h2>Run while the app is closed</h2>
-			<p>The Dispatcher moves your cargo while your phone is locked and tells you when a shipment runs late, is held or is delivered.</p>
-			<p class="muted">On iPhone, add the app to your Home Screen first; notifications only reach installed web apps there.</p>
-			{#if sync.on || syncWanted()}
-				<p>
-					Running on the Dispatcher{server.pushOn ? ', with notifications on this device' : ''}.
-					{#if sync.at}Last synced {new Date(sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}.{/if}
-				</p>
-				<div class="actions">
-					{#if server.pushOn}
-						<button class="btn small" disabled={pushBusy} onclick={sendTest}>Send a test notification</button>
-					{:else}
-						<button class="btn small" disabled={pushBusy} onclick={notificationsOn}>Turn on notifications</button>
+		<section class="group" aria-labelledby="g-company">
+			<h2 id="g-company">Your company</h2>
+			{#if game.state}
+				<div class="row">
+					<div class="what">
+						<b>Runs while the app is closed</b>
+						{#if sync.on && sync.error}<span>Last problem: {sync.error}</span>
+						{:else if sync.on && sync.at}<span>Synced <span class="num">{new Date(sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></span>
+						{:else if !running}<span>Cargo stops when you close the app</span>{/if}
+					</div>
+					{@render toggle('Runs while the app is closed', running, setRunning, syncBusy)}
+					{#if confirmStop}
+						<div class="confirm">
+							<p>Turn it back on later and your company returns to how it is now. Anything you do in between is lost.</p>
+							<div class="actions">
+								<button class="btn small danger" onclick={() => setRunning(false)}>Turn it off</button>
+								<button class="btn small" onclick={() => (confirmStop = false)}>Keep it running</button>
+							</div>
+						</div>
 					{/if}
-					<button class="btn small" disabled={syncBusy} onclick={turnOff}>Stop running it on the Dispatcher</button>
+					{#if syncNote}<p class="note" role="status">{syncNote}</p>{/if}
 				</div>
-				{#if pushNote}<p class="note" role="status">{pushNote}</p>{/if}
-			{:else}
-				<div class="actions"><button class="btn small" disabled={syncBusy} onclick={turnOn}>{syncBusy ? 'Connecting…' : 'Keep it running'}</button></div>
+				<div class="row">
+					<div class="what">
+						<b>Notifications</b>
+						<span>{canPush ? 'Late, held and delivered cargo' : onApple ? 'Add the app to your Home Screen first' : 'Not available in this browser'}</span>
+					</div>
+					{@render toggle('Notifications', server.pushOn, setPush, pushBusy || !canPush || !sync.on)}
+					{#if server.pushOn}<div class="actions"><button class="btn small" disabled={pushBusy} onclick={sendTest}>Send a test</button></div>{/if}
+					{#if pushNote}<p class="note" role="status">{pushNote}</p>{/if}
+				</div>
 			{/if}
-			{#if syncNote}<p class="note">{syncNote}</p>{/if}
-			{#if sync.error}<p class="note muted">Last problem: {sync.error}</p>{/if}
-		</section>
-
-		<section class="group">
-			<h2>Your company on other devices</h2>
 			{#if sync.on}
-				{#if acct}
-					<p>This company is on {acct.devices} device{acct.devices === 1 ? '' : 's'}{acct.passkeys ? `, with ${acct.passkeys} passkey${acct.passkeys === 1 ? '' : 's'}` : ''}.</p>
-				{/if}
-				<p>Save a passkey to sign in on any device that shares your password manager, or show a one-time code to link one device.</p>
-				<div class="actions">
-					{#if passkeysSupported()}<button class="btn small" disabled={devBusy} onclick={savePasskey}>Save a passkey</button>{/if}
-					<button class="btn small" disabled={devBusy} onclick={showCode}>Show a link code</button>
+				<div class="row">
+					<div class="what">
+						<b>Devices</b>
+						<span>{!acct ? '…' : acct.devices === 1 ? 'Only this one' : `This one and ${acct.devices - 1} other${acct.devices === 2 ? '' : 's'}`}</span>
+					</div>
+					<div class="actions side">
+						<button class="btn small" disabled={devBusy} onclick={showCode}>Link a device</button>
+						{#if acct && acct.devices > 1 && !confirmOut}<button class="btn small" disabled={devBusy} onclick={() => (confirmOut = true)}>Sign out the other{acct.devices === 2 ? '' : 's'}</button>{/if}
+					</div>
+					{#if link}
+						<div class="linked">
+							<p class="code num" aria-live="polite">{link.code}</p>
+							<p>Enter it in Settings on the other device by <span class="num">{new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>.</p>
+						</div>
+					{/if}
+					{#if confirmOut && acct}
+						<div class="confirm">
+							<p>The company is cleared from {acct.devices === 2 ? 'the other device' : `the other ${acct.devices - 1} devices`} and stays here.</p>
+							{#if acct.passkeys}
+								<label class="check"><input type="checkbox" bind:checked={outKeys} /> Also remove the saved passkey{acct.passkeys === 1 ? '' : 's'}, so {acct.passkeys === 1 ? 'it' : 'they'} can’t sign back in</label>
+							{/if}
+							<div class="actions">
+								<button class="btn small danger" disabled={devBusy} onclick={signOut}>Sign {acct.devices === 2 ? 'it' : 'them'} out</button>
+								<button class="btn small" disabled={devBusy} onclick={() => (confirmOut = false)}>Leave signed in</button>
+							</div>
+						</div>
+					{/if}
 				</div>
-				{#if link}
-					<p class="code num" aria-live="polite">{link.code}</p>
-					<p class="muted">Enter it in Settings on the other device before {new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.</p>
+				{#if passkeysSupported()}
+					<div class="row">
+						<div class="what">
+							<b>Passkey</b>
+							<span>{acct?.passkeys ? `${acct.passkeys} saved` : 'Your way back in if this device is lost'}</span>
+						</div>
+						<div class="actions side"><button class="btn small" disabled={devBusy} onclick={savePasskey}>{acct?.passkeys ? 'Save another' : 'Save a passkey'}</button></div>
+					</div>
 				{/if}
-			{:else}
-				<p class="muted">To save a passkey or link another device, keep the company running on the Dispatcher (above).</p>
 			{/if}
-
-			<h3>Use a company from another device</h3>
-			{#if hasProgress}
-				<p>This replaces the company on this device with that one. Stamps in your ticket book are kept from both.</p>
-			{/if}
-			{#if passkeysSupported()}
-				<div class="actions"><button class="btn small" disabled={devBusy} onclick={() => join(passkeySignIn)}>Sign in with a passkey</button></div>
-			{/if}
-			<form class="code-row" onsubmit={(e) => (e.preventDefault(), codeIn.trim() && join(() => redeemLinkCode(codeIn)))}>
-				<label class="sr-only" for="linkcode">Link code</label>
-				<input id="linkcode" bind:value={codeIn} placeholder="Link code, like K7MP-3QXR" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-				<button class="btn small" disabled={devBusy || !codeIn.trim()}>Use code</button>
-			</form>
+			<div class="row">
+				<div class="what">
+					<b>Bring in a company</b>
+					<span>{hasProgress ? 'Replaces this one, keeps both sets of stamps' : 'From another device'}</span>
+				</div>
+				{#if game.state}<div class="actions side"><button class="btn small" aria-expanded={bringing} onclick={() => (bringing = !bringing)}>{bringing ? 'Cancel' : 'Sign in'}</button></div>{/if}
+				{#if bringing || !game.state}
+					<div class="ways">
+						{#if passkeysSupported()}<button class="btn small" disabled={devBusy} onclick={() => join(passkeySignIn)}>Use a passkey</button>{/if}
+						<form class="code-row" onsubmit={(e) => (e.preventDefault(), codeIn.trim() && join(() => redeemLinkCode(codeIn)))}>
+							<label class="sr-only" for="linkcode">Link code</label>
+							<input id="linkcode" bind:value={codeIn} placeholder="Link code, like K7MP-3QXR" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+							<button class="btn small" disabled={devBusy || !codeIn.trim()}>Use code</button>
+						</form>
+					</div>
+				{/if}
+			</div>
 			{#if devNote}<p class="note" role="status">{devNote}</p>{/if}
 		</section>
 	{/if}
 
-	<section class="group">
-		<h2>Start over</h2>
-		{#if !confirmReset}
-			<p>Erase this company and begin again with a new one.</p>
-			<div class="actions"><button class="btn small" onclick={() => (confirmReset = true)}>Start the company over</button></div>
-		{:else}
-			<p>This erases your cash, upgrades, shipments and ledger. Your passport stamps stay.</p>
-			<div class="seg" role="radiogroup" aria-label="Found the new company in">
-				{#each Object.values(CITIES) as c (c.id)}
-					<button role="radio" aria-checked={newHome === c.id} onclick={() => (newHome = c.id)}>Found it in {c.name}</button>
-				{/each}
+	{#if game.state || Object.keys(passport.stamps).length}
+		<section class="group" aria-labelledby="g-erase">
+			<h2 id="g-erase">Erase</h2>
+			<div class="erase" role="table" aria-label="What each one erases">
+				<div class="erow ehead" role="row">
+					<span role="columnheader"><span class="sr-only">Choice</span></span>
+					<span role="columnheader">Company</span>
+					<span role="columnheader">Stamps</span>
+					<span role="columnheader">Sign-ins</span>
+				</div>
+				{#if game.state}
+					<div class="erow" role="row">
+						<span role="cell"><button class="btn small" aria-expanded={confirmReset} onclick={() => ((confirmReset = !confirmReset), (confirmDelete = false))}>Start over</button></span>
+						<span role="cell">{@render erased(true)}</span>
+						<span role="cell">{@render erased(false)}</span>
+						<span role="cell">{@render erased(false)}</span>
+					</div>
+				{/if}
+				<div class="erow" role="row">
+					<span role="cell"><button class="btn small danger" aria-expanded={confirmDelete} onclick={() => ((confirmDelete = !confirmDelete), (confirmReset = false))}>Delete everything</button></span>
+					<span role="cell">{@render erased(true)}</span>
+					<span role="cell">{@render erased(true)}</span>
+					<span role="cell">{@render erased(true)}</span>
+				</div>
 			</div>
-			<div class="actions">
-				<button class="btn small danger" onclick={startOver}>Erase and start over</button>
-				<button class="btn small" onclick={() => (confirmReset = false)}>Keep my company</button>
-			</div>
-		{/if}
-	</section>
+			{#if confirmReset}
+				<div class="confirm">
+					<p>Where does the new company start?</p>
+					<div class="seg" role="group" aria-label="Found the new company in">
+						{#each Object.values(CITIES) as c (c.id)}
+							<button aria-pressed={newHome === c.id} onclick={() => (newHome = c.id)}>{c.name}</button>
+						{/each}
+					</div>
+					<div class="actions">
+						<button class="btn small danger" onclick={startOver}>Erase and start over</button>
+						<button class="btn small" onclick={() => (confirmReset = false)}>Keep my company</button>
+					</div>
+				</div>
+			{/if}
+			{#if confirmDelete}
+				<div class="confirm">
+					<p>Gone from every device and the server. This can’t be undone.</p>
+					<div class="actions">
+						<button class="btn small danger" disabled={deleting} onclick={deleteAll}>{deleting ? 'Deleting…' : 'Delete it all'}</button>
+						<button class="btn small" disabled={deleting} onclick={() => (confirmDelete = false)}>Keep it</button>
+					</div>
+				</div>
+			{/if}
+			{#if deleteNote}<p class="note" role="status">{deleteNote}</p>{/if}
+		</section>
+	{/if}
 
-	<section class="group">
-		<h2>Train data</h2>
-		<p>Live trains refresh every 10 seconds, through the Dispatcher. {city.pack.name}’s network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
-		<div class="actions">
-			<button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch it again'}</button>
+	<section class="group" aria-labelledby="g-about">
+		<h2 id="g-about">About</h2>
+		<div class="row">
+			<div class="what">
+				<b>{city.pack.name} map and timetable</b>
+				<span>{network.net ? `Fetched ${new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not fetched yet'}</span>
+			</div>
+			<div class="actions side"><button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch again'}</button></div>
 		</div>
-	</section>
-
-	<section class="group">
-		<h2>About</h2>
-		<p>Stand Clear is an unofficial, open-source app, not affiliated with or endorsed by the MBTA or the MTA. Boston’s data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and New York’s from the MTA’s open data feeds. Either may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base maps are the U.S. Geological Survey’s sheets of the 1890s and 1900s, in the public domain.</p>
-		<p class="links"><a href="welcome/">About Stand Clear</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
+		<p class="links"><a href="#/privacy">Privacy</a><a href="welcome/">Front page</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code</a></p>
+		<p class="small">Unofficial: not affiliated with or endorsed by the MBTA or the MTA. Train data can lag or be wrong, so check official sources before you travel.</p>
+		<details class="small">
+			<summary>Credits</summary>
+			<dl>
+				<dt>Trains</dt>
+				<dd>MBTA V3 API, under the MassDOT Developers License Agreement; the MTA’s open data feeds</dd>
+				<dt>Water</dt>
+				<dd>© OpenStreetMap contributors</dd>
+				<dt>Old maps</dt>
+				<dd>U.S. Geological Survey, 1890s and 1900s, public domain</dd>
+				<dt>Music</dt>
+				<dd>Samples from VSCO 2 CE and VCSL by Versilian Studios (CC0); upright piano sampled by Simon Dalzell (Ivy Audio)</dd>
+			</dl>
+		</details>
 	</section>
 </section>
+
+{#snippet erased(yes: boolean)}
+	{#if yes}
+		<svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="var(--oxblood)" stroke-width="2.4" stroke-linecap="round" /></svg><span class="sr-only">Erased</span>
+	{:else}<span class="kept">kept</span>{/if}
+{/snippet}
 
 <style>
 	.pad {
 		padding: 16px;
+		max-width: 40rem;
+	}
+	h1 {
+		margin-bottom: 4px;
+	}
+	.group {
+		margin-top: 24px;
+	}
+	.group h2 {
+		margin: 0;
+		padding-bottom: 8px;
+		border-bottom: 2px solid var(--ink);
+	}
+	/* A setting: what it is on the left, its control on the right, anything it opens underneath. */
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px 16px;
+		min-height: 60px;
+		padding: 10px 0;
+		box-sizing: border-box;
+		border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+	}
+	.what {
+		flex: 1 1 9rem;
+		min-width: 0;
+	}
+	.what b {
+		display: block;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1.15rem;
+		line-height: 1.2;
+	}
+	.what > span {
+		display: block;
+		color: var(--ink-2);
+		font-size: 0.88rem;
+		line-height: 1.35;
+	}
+	.switch {
+		flex: none;
+		width: 56px;
+		height: 32px;
+		padding: 2px;
+		box-sizing: border-box;
+		border: 2px solid var(--ink);
+		border-radius: 16px;
+		background: transparent;
+		cursor: pointer;
+		position: relative;
+	}
+	/* The whole 44 px a thumb needs, without a taller switch. */
+	.switch::after {
+		content: '';
+		position: absolute;
+		inset: -8px -4px;
+	}
+	.knob {
+		display: block;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		box-sizing: border-box;
+		border: 2px solid var(--ink);
+		transition: transform 0.15s;
+	}
+	.switch[aria-checked='true'] {
+		background: var(--ink);
+	}
+	.switch[aria-checked='true'] .knob {
+		transform: translateX(24px);
+		background: var(--paper);
+		border-color: var(--paper);
+	}
+	.switch:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
 	}
 	.seg {
 		display: inline-flex;
@@ -325,7 +518,7 @@
 	.seg button {
 		border: 0;
 		background: transparent;
-		padding: 8px 12px;
+		padding: 8px 14px;
 		cursor: pointer;
 		font-family: var(--display);
 		font-weight: 700;
@@ -333,52 +526,80 @@
 	.seg button + button {
 		border-left: 1px solid var(--ink);
 	}
-	.seg button[aria-checked='true'] {
+	.seg button[aria-pressed='true'] {
 		background: var(--ink);
 		color: var(--paper);
 	}
-	h1 {
-		margin-bottom: 4px;
-	}
-	/* One rhythm for every section: a rule, the heading, a line or two, then its buttons. */
-	.group {
-		margin-top: 24px;
-		padding-top: 20px;
-		border-top: 1px solid var(--rule, color-mix(in srgb, var(--ink) 20%, transparent));
-		max-width: 38rem;
-	}
-	.group h2 {
-		margin: 0 0 10px;
-	}
-	.group h3 {
-		margin: 24px 0 8px;
-	}
-	.group p {
-		margin: 0 0 8px;
-		font-size: 0.95rem;
-		line-height: 1.5;
+	.seg button:focus-visible {
+		outline-offset: -4px;
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
+		flex-basis: 100%;
+	}
+	.actions.side {
+		flex: 0 1 auto;
+		justify-content: flex-end;
+	}
+	.confirm,
+	.linked,
+	.ways,
+	.row .note {
+		flex-basis: 100%;
+	}
+	.confirm {
+		box-sizing: border-box;
+		padding: 12px 14px;
+		border-left: 6px solid var(--oxblood);
+		background: var(--paper-2);
+	}
+	.group > .confirm {
+		margin-top: 12px;
+	}
+	.confirm p {
+		margin: 0;
+		line-height: 1.45;
+	}
+	.confirm > * + * {
 		margin-top: 12px;
 	}
 	.note {
-		margin-top: 10px !important;
+		margin: 0;
+		font-size: 0.95rem;
 	}
-	.links {
+	.group > .note {
+		margin-top: 10px;
+	}
+	.linked p {
+		margin: 0;
+	}
+	.check {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 20px;
+		align-items: flex-start;
+		gap: 10px;
+		font-size: 0.95rem;
+		line-height: 1.4;
+	}
+	.check input {
+		width: 20px;
+		height: 20px;
+		flex: none;
+		margin: 0;
+	}
+	.ways {
+		display: grid;
+		justify-items: start;
+		gap: 10px;
 	}
 	.code-row {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		gap: 8px;
-		margin-top: 12px;
+		width: 100%;
 	}
-	input {
+	.code-row input {
 		width: 100%;
 		box-sizing: border-box;
 		padding: 8px 10px;
@@ -392,10 +613,57 @@
 		font-weight: 800;
 		font-size: 2.2rem;
 		letter-spacing: 0.08em;
-		margin: 8px 0 0;
+	}
+	/* What each way of erasing takes, side by side. */
+	.erow {
+		display: grid;
+		grid-template-columns: minmax(8.5rem, 1.6fr) repeat(3, minmax(0, 1fr));
+		align-items: center;
+		min-height: 56px;
+		border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+	}
+	.erow > * + * {
+		text-align: center;
+	}
+	.ehead {
+		min-height: 36px;
+		font-family: var(--display);
+		font-weight: 700;
+	}
+	.kept {
+		color: var(--ink-2);
+		font-size: 0.88rem;
 	}
 	.danger {
 		border-color: var(--oxblood);
 		color: var(--oxblood);
+	}
+	.links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 20px;
+		margin: 14px 0;
+	}
+	.group > .small {
+		margin: 0 0 10px;
+		line-height: 1.45;
+	}
+	summary {
+		cursor: pointer;
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 1.05rem;
+	}
+	dl {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 6px 14px;
+		margin: 10px 0 0;
+	}
+	dt {
+		font-weight: 600;
+	}
+	dd {
+		margin: 0;
 	}
 </style>

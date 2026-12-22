@@ -57,12 +57,18 @@ MBTA V3 API ──(vehicles and predictions every 15 s, alerts every 60 s)──
 | `GET /save`, `PUT /save` | `Bearer id.secret` | Whole save; `PUT` takes `{state, stamps, baseRev}` and answers 409 with the server copy if `baseRev` is stale |
 | `POST /events` | `Bearer id.secret` | `{events, stamps}`: `accept`, `buy`, `reroute` applied server-side; returns `{rev, state, errors}` |
 | `POST /push/subscribe`, `DELETE /push/subscribe` | `Bearer id.secret` | Register or remove this device for notifications |
-| `POST /push/test` | `Bearer id.secret` | Send a test notification to this company's devices |
+| `POST /push/test` | `Bearer id.secret` | Send a test notification to this company's devices (one every 10 s) |
 | `GET /mbta/<path>` | none | Read-only MBTA pass-through for an allowlist of paths (vehicles, alerts, predictions, schedules, routes, route_patterns, stops, trips, shapes, lines, facilities); adds the server key, caches 8 s for live feeds, 5 min for schedules, 1 h for the network |
 | `GET /account` | `Bearer id.secret` | `{passkeys, devices}` for this company |
+| `DELETE /account` | `Bearer id.secret` | Deletes the company and everything kept for it (see Deleting and signing out) |
+| `POST /devices/sign-out` | `Bearer id.secret` | `{endpoint, passkeys}`: signs every other device out; `endpoint` is this device's push address, kept; `passkeys: true` removes the saved passkeys too |
 | `POST /passkeys/register/options`, `POST /passkeys/register/verify` | `Bearer id.secret` | Save a passkey for this company (WebAuthn; the relying party is the page's own host) |
 | `POST /passkeys/login/options`, `POST /passkeys/login/verify` | none | Sign a new device in with a passkey; returns that device's own `{id, secret}` |
 | `POST /link`, `POST /link/redeem` | `Bearer id.secret` / none (20 tries an hour per IP) | A one-time, ten-minute code (8 unambiguous characters) that joins another device to the company |
+
+Two per-address limits apply besides the pass-through's (`worker/src/limits.ts`, `ratelimits` in `worker/wrangler.jsonc`): 600 requests a minute for a company's ordinary requests, and 30 a minute for signing up, in and out, codes, test notifications and deleting. `/live`, `/alerts` and `/push/key` count against neither. Past a limit the answer is 429.
+
+A key that no longer works for good gets a `code` with its error: 410 `deleted` or 401 `signed-out`. The device then clears its own copy (`leaveCompany` in `src/lib/sync.svelte.ts`). A 401 `Unknown player` (a company cleared after long disuse) is different: the device puts its copy up again as a new company.
 
 CORS allows `ALLOWED_ORIGINS`: in production only the site itself (standclear.org and its workers.dev address). Local builds and the CI browser audit use the **staging Dispatcher** (`boston-express-staging`, `env.staging` in `worker/wrangler.jsonc`, deployed from every branch but main by `worker-staging.yml`), with its own Durable Object and D1 database, so test companies never reach production.
 
@@ -123,6 +129,25 @@ CREATE TABLE day_results (
   PRIMARY KEY (service_day, player_id)
 ) WITHOUT ROWID;
 CREATE INDEX day_results_rank ON day_results(service_day, profit DESC);
+
+-- A copy of each company's save a day it changed, so one company can be put back without rolling back everyone
+-- (src/keep.ts): a week's worth, and always the latest.
+CREATE TABLE save_backups (
+  player_id  TEXT NOT NULL REFERENCES players(id),
+  day        TEXT NOT NULL,                -- the service day the copy was made
+  rev        INTEGER NOT NULL,
+  engine     INTEGER NOT NULL,
+  state      BLOB NOT NULL,
+  saved_at   INTEGER NOT NULL,             -- the save's updated_at
+  PRIMARY KEY (player_id, day)
+);
+
+-- Companies their players deleted: only a hash of the random id, so the company's other devices are told it is
+-- gone instead of putting their own copy up again. Cleared after DELETED_KEEP_MS (src/keep.ts).
+CREATE TABLE deleted (
+  hash TEXT PRIMARY KEY,                   -- SHA-256 of the player id, hex
+  at   INTEGER NOT NULL
+) WITHOUT ROWID;
 ```
 
 Design choices:
@@ -150,9 +175,39 @@ At this size that is roughly 2.5 million writes a month, about 5% of the include
 
 A company is still created anonymously on its first device. Passkeys and link codes only let more devices join it (`worker/src/accounts.ts`, tested against a software authenticator). Each joined device gets its own secret in the `sessions` table, so signing in elsewhere never logs another device out. Passkeys live in the `passkeys` table (credential id, COSE public key, counter, whether the passkey is synced by a password manager). Challenges and link codes are kept for minutes in the Durable Object's own storage and can be used once. The relying party is the page's host, so passkeys are tied to `standclear.org`; moving to another domain would need everyone to add a passkey again.
 
+### Deleting and signing out
+
+Both are in Settings; the server's side is `worker/src/keep.ts`.
+
+- **Delete everything** removes the company's rows from every table that has them (`companyRows`; a test checks the list against `schema.sql`), its codes and what is in memory, then clears the device. A row in `deleted` keeps the SHA-256 of the random id for 400 days, so the company's other devices are told and clear themselves instead of uploading it again. A save already on its way to D1 writes nothing once the player's row is gone.
+- **Sign out the other devices** makes the asking device's key the company's only one, and removes the others' push addresses and any unused codes. Passkeys go only if ticked.
+- D1's own history (Time Travel) still holds deleted rows for 30 days, and request logs last up to 7. The app's privacy page (`src/routes/privacy`) says so: keep it true when any of this changes.
+
+### Daily copies
+
+Once a service day the Dispatcher copies each save that changed since its last copy into `save_backups` (`backUpSaves`), keeping a week and always a company's latest. When a save can't be read, the newest copy that can takes its place as a newer revision, and `/health` counts it (`players.restored`). To put one company back by hand, with the Dispatcher's copy of it out of memory (no device by for 10 minutes):
+
+```sql
+SELECT day, rev, saved_at FROM save_backups WHERE player_id = '<id>' ORDER BY day DESC;
+UPDATE saves SET state = (SELECT state FROM save_backups WHERE player_id = '<id>' AND day = '<day>'),
+  rev = rev + 1, updated_at = unixepoch() * 1000 WHERE player_id = '<id>';
+```
+
+D1 Time Travel puts the whole database back to a minute in the last 30 days: for everyone at once, so only for a disaster.
+
+### Ticket book dates
+
+A stamp keeps the day, never the time (`dayOnly` in `src/lib/book.ts`): dates are cut on the device, again on the server, and when an old save or book is read. The first daily sweep after this shipped also cut them in saves nobody had opened (`dateSaves`).
+
+### Security headers
+
+`scripts/headers.mjs` writes `build/_headers` after each build; Cloudflare sends them with the site. The content policy allows only the app's own scripts (inline ones by hash) and the hosts it lists, so **a new outside host, or an inline `on…=` handler, needs a change there**. `vite preview` ignores the file: to try a build with its headers, run `npx wrangler dev --port 5173` at the top of the repo.
+
+Push addresses must belong to a real push service (`pushEndpointOk` in `worker/src/push.ts`), at most ten a company.
+
 ### Sync protocol
 
-Sync is on by default wherever a Dispatcher is set; a player can turn it off for a device in Settings ("Keep my company running while the app is closed"), which also governs notifications. Code: `src/lib/sync.svelte.ts`.
+Sync is on by default wherever a Dispatcher is set; a player can turn it off for a device in Settings ("Runs while the app is closed"), which turns its notifications off too; turned on again, the server's copy replaces whatever was played meanwhile. Code: `src/lib/sync.svelte.ts`.
 
 1. First time: the device creates a player and uploads its company (`PUT /save` with `baseRev: null`). If the server already has one (another device), the device adopts the server copy.
 2. The server copy is authoritative. Player actions (taking a job, buying, rerouting, chartering, rules, mail routes, branch offices) still apply instantly on the device and are also sent as `POST /events`; the device adopts the state the server returns.

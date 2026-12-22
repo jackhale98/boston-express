@@ -13,7 +13,14 @@
 <link rel="icon" href="../icon.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" id="fonts" rel="stylesheet" media="print" />
+<script>
+	((f) => {
+		const on = () => (f.media = 'all');
+		if (f.sheet) on();
+		else f.addEventListener('load', on);
+	})(document.getElementById('fonts'));
+</script>
 <style>
 	:root {
 		--paper: #dfe6d3;
@@ -444,7 +451,7 @@
 
 <footer>
 	<div class="wrap">
-		<p>Unofficial and open source; not affiliated with or endorsed by any transit agency. Train data from the agencies’ open feeds, which may lag, so check official sources before you travel. Base maps: U.S. Geological Survey, 1890s and 1900s. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>.</p>
+		<p>Unofficial and open source; not affiliated with or endorsed by any transit agency. Train data from the agencies’ open feeds, which may lag, so check official sources before you travel. Base maps: U.S. Geological Survey, 1890s and 1900s. <a href="https://github.com/jackhale98/boston-express">Source on GitHub</a>. <a href="../#/privacy">Privacy</a>.</p>
 	</div>
 </footer>
 

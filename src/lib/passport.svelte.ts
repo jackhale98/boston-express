@@ -1,10 +1,11 @@
-// The Ticket Book: stamps for stations visited in person. Location is read once per check-in and
-// never stored; only the stamp (station, time, optional train) is kept, on this device.
+// The Ticket Book: stamps for stations visited in person. Location is read once per check-in, on this device,
+// and never stored or sent; only the stamp is kept (station, day, visits, optional train), here and with the
+// company on the Dispatcher, so the company's other devices show the same book.
 import { haversineKm } from './geo';
 import type { Network } from './network.svelte';
 import { isRail } from './netbuild';
 
-import { mergeBooks, type Book, type Stamp } from './book';
+import { datesOnly, dayOnly, mergeBooks, type Book, type Stamp } from './book';
 export type { Stamp };
 
 const KEY = 'bx.passport';
@@ -31,13 +32,21 @@ class Passport {
 
 	constructor() {
 		try {
-			if (typeof localStorage !== 'undefined') this.stamps = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+			// Stamps from before the time of day was dropped lose it here (book.ts, dayOnly).
+			const kept = typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY);
+			if (kept) {
+				this.stamps = datesOnly(JSON.parse(kept));
+				if (JSON.stringify(this.stamps) !== kept) this.save();
+			}
 		} catch {
 			this.stamps = {};
 		}
 	}
 
+	/** The company has left this device: nothing more is written here. */
+	closed = false;
 	private save() {
+		if (this.closed) return;
 		try {
 			localStorage.setItem(KEY, JSON.stringify(this.stamps));
 		} catch {
@@ -118,7 +127,7 @@ class Passport {
 	}
 
 	stamp(station: string, train?: { label: string; routeId: string }) {
-		const now = Date.now();
+		const now = dayOnly(Date.now());
 		const s = this.stamps[station] ?? { station, firstAt: now, visits: 0, trains: [] };
 		s.visits++;
 		if (train) s.trains = [{ ...train, at: now }, ...s.trains].slice(0, 20);
