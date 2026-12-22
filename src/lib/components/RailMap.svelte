@@ -12,13 +12,28 @@
 	// The railway as a surveyor's plan, drawn by the app: no map tiles, no WebGL, works offline.
 	// Pan with a finger or mouse, pinch or scroll to zoom, tap a station to act on it.
 	import { onMount, untrack } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import { live } from '../live.svelte';
 	import { isCityRail, network } from '../network.svelte';
 	import { isCommuterId } from '../netbuild';
 	import { game } from '../game/store.svelte';
 	import { cityPack } from '../game/meta';
 	import type { Leg } from '../game/routing';
+	import { alongOf, cut, onLine, pointAt, rideAlong, trackOf, type Pt, type Track } from '../tracks';
 
+	/** What is riding a leg now. The map places it on the leg's path and splits the leg there: faint behind, bold ahead. */
+	export interface Ride {
+		id: string;
+		/** The train's id; a cart has none. */
+		vehicle?: string;
+		label: string;
+		/** A cart's share of the way, 0 to 1: it runs on the clock. */
+		done?: number;
+		/** The last station its train was seen at or heading for, where it is drawn once the train stops reporting. */
+		seen?: string;
+	}
+	/** A leg to draw over the network; a `faded` one is already ridden, or can't be. */
+	export type MapLeg = Leg & { faded?: boolean; ride?: Ride };
 	export interface Mark {
 		station: string;
 		kind: 'origin' | 'dest' | 'cargo' | 'stranded' | 'here' | 'branch' | 'hq';
@@ -36,15 +51,15 @@
 		withBuses = false,
 		line = null,
 		quiet = false,
+		alone = false,
 		stops = false,
 		follow = null,
-		cargo: cargoLabels = [],
 		cooperative = false
 	}: {
 		height?: string;
 		focus?: string[];
-		/** Legs to draw over the network; `faded` legs are the part already ridden. */
-		route?: (Leg & { faded?: boolean })[];
+		/** Legs to draw over the network, each along its line's real path, with what is riding them. */
+		route?: MapLeg[];
 		marks?: Mark[];
 		selected?: string | null;
 		onstation?: (id: string) => void;
@@ -56,8 +71,11 @@
 		withBuses?: boolean;
 		/** The line this map is about (a line page): always drawn, whatever layers are on, with the rest faded behind it. */
 		line?: string | null;
-		/** Game view: the network fades back; only marked stations, the planned route and your cargo stand out. */
+		/** Game view: the network fades back; only marked stations, the route and what rides it stand out. Your other
+		 *  shipments aren't on it: it shows what it is given. */
 		quiet?: boolean;
+		/** One job or shipment is open: of the lines, only those on its route are drawn. */
+		alone?: boolean;
 		/** Every station drawn at any zoom, to be picked (the map room, where branches open): with `quiet`, the lines
 		 *  stay faded and the trains off, but the stations stand out. */
 		stops?: boolean;
@@ -65,8 +83,6 @@
 		follow?: { vehicle?: string; station?: string } | null;
 		/** A map in the middle of a page: one finger scrolls the page, two fingers move the map. */
 		cooperative?: boolean;
-		/** Labels for trains carrying the player's goods. */
-		cargo?: { vehicle: string; label: string }[];
 	} = $props();
 
 	// Centred on the city whose network is loaded. The map is rebuilt when the city changes (the page is
@@ -103,9 +119,11 @@
 	const hasBuses = $derived(!!net?.routes.some((r) => r.mode === 'bus'));
 	// The Silver Line is drawn with the subway, as the MBTA's own map does; other buses are a layer.
 	const isSilver = (r: { mode: string; short: string }) => r.mode === 'bus' && /^SL/i.test(r.short);
+	/** The lines the open job rides, when the map is about it alone (whatever layers are on). */
+	const itsLines = $derived(alone && route.length ? new Set(route.map((l) => l.routeId)) : null);
 	const routes = $derived(
-		net?.routes.filter(
-			(r) => r.id === line || (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn || isSilver(r) : true)
+		net?.routes.filter((r) =>
+			itsLines ? itsLines.has(r.id) : r.id === line || (r.mode === 'commuter' ? crOn : r.mode === 'ferry' ? boatsOn : r.mode === 'bus' ? busesOn || isSilver(r) : true)
 		) ?? []
 	);
 	const modeOf = $derived(new Map(net?.routes.map((r) => [r.id, r.mode]) ?? []));
@@ -117,7 +135,8 @@
 	const ordered = $derived(line ? [...routes.filter((r) => r.id !== line), ...routes.filter((r) => r.id === line)] : routes);
 	const lines = $derived(
 		ordered.flatMap((r) =>
-			(net?.shapes[r.id] ?? []).map((pts) => ({
+			(net?.shapes[r.id] ?? []).map((pts, k) => ({
+				key: `${r.id}|${k}`,
 				id: r.id,
 				own: r.id === line,
 				color: r.mode === 'ferry' ? 'var(--harbor)' : r.color,
@@ -152,43 +171,102 @@
 			: []
 	);
 	const color = $derived(new Map(net?.routes.map((r) => [r.id, r.color]) ?? []));
+	// The trains carrying your goods: marked on the open maps, where every train is shown.
 	const cargo = $derived(
 		new Set(
-			(game.state?.shipments ?? []).flatMap((s) =>
-				s.status === 'active' ? s.lots.filter((l) => l.state === 'riding' && l.vehicleId).map((l) => l.vehicleId!) : []
-			)
+			quiet
+				? []
+				: (game.state?.shipments ?? []).flatMap((s) =>
+						s.status === 'active' ? s.lots.filter((l) => l.state === 'riding' && l.vehicleId).map((l) => l.vehicleId!) : []
+					)
 		)
 	);
-	const cargoText = $derived(new Map(cargoLabels.map((c) => [c.vehicle, c.label])));
 	const trains = $derived(
-		// Each vehicle once, by its id (the map's list is keyed by it).
-		[...new Map(Object.values(live.vehicles).map((v) => [v.id, v])).values()]
-			.filter((v) => routes.some((r) => r.id === v.routeId) || cargo.has(v.id) || cargoText.has(v.id))
-			.map((v) => ({
-				v,
-				x: px(v.lon),
-				y: py(v.lat),
-				bus: modeOf.get(v.routeId) === 'bus',
-				timetable: v.source === 'timetable',
-				cargo: cargo.has(v.id) || cargoText.has(v.id),
-				text: cargoText.get(v.id)
-			}))
+		quiet || !net
+			? []
+			: // Each vehicle once, by its id (the map's list is keyed by it).
+				[...new Map(Object.values(live.vehicles).map((v) => [v.id, v])).values()]
+					.filter((v) => shownIds.has(v.routeId) || cargo.has(v.id))
+					.map((v) => {
+						const [lon, lat] = onLine(net, v);
+						return { v, x: px(lon), y: py(lat), bus: modeOf.get(v.routeId) === 'bus', timetable: v.source === 'timetable', cargo: cargo.has(v.id) };
+					})
 	);
-	const routePath = $derived(
-		route.map((l) => ({
-			faded: !!l.faded,
-			walk: l.routeId === 'WALK',
-			mode: l.mode,
-			color: l.routeId === 'WALK' ? 'var(--ink-2)' : l.mode === 'ferry' ? 'var(--harbor)' : (color.get(l.routeId) ?? 'var(--ink)'),
-			d:
-				'M' +
-				l.stops
-					.map((id) => net?.stations[id])
-					.filter(Boolean)
-					.map((s) => `${px(s!.lon).toFixed(2)} ${py(s!.lat).toFixed(2)}`)
-					.join('L')
-		}))
+
+	// ---- the route, and what rides it ----
+	const pathOf = (pts: Pt[]) => 'M' + pts.map(([lon, lat]) => `${px(lon).toFixed(2)} ${py(lat).toFixed(2)}`).join('L');
+	const ways = $derived(net ? route.map((l) => ({ l, track: trackOf(net, l.routeId, l.stops) })).filter((w): w is { l: MapLeg; track: Track } => !!w.track) : []);
+	/** One mark for each train or cart, however many shipments it carries, and how far along its leg it is. */
+	const riders = $derived.by(() => {
+		const out = new Map<string, { key: string; vehicle?: string; labels: string[]; routeId: string; mode: string; track: Track; along: number; lost: boolean }>();
+		for (const { l, track } of ways) {
+			if (!l.ride) continue;
+			const key = l.ride.vehicle ?? l.ride.id;
+			const had = out.get(key);
+			if (had) {
+				if (!had.labels.includes(l.ride.label)) had.labels.push(l.ride.label);
+				continue;
+			}
+			const v = l.ride.vehicle ? live.vehicles[l.ride.vehicle] : undefined;
+			const seen = l.ride.seen ? l.stops.indexOf(l.ride.seen) : -1;
+			const along = v ? rideAlong(track, l.stops, v) : l.ride.done !== undefined ? l.ride.done * track.length : (track.stops[seen] ?? 0);
+			out.set(key, { key, vehicle: l.ride.vehicle, labels: [l.ride.label], routeId: l.routeId, mode: l.mode, track, along, lost: l.ride.done === undefined && (!v || v.source === 'timetable') });
+		}
+		return out;
+	});
+	// Each moves along the track to its next reported place, and the split in the line moves with it.
+	const GLIDE_MS = 8000;
+	const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	let shown = $state.raw(new Map<string, number>());
+	/** The leg each was last placed on: on a new one it starts afresh. */
+	let placedOn = new Map<string, string>();
+	$effect(() => {
+		const to = new Map([...riders].map(([k, r]) => [k, r.along]));
+		const legs = new Map([...riders].map(([k, r]) => [k, `${r.routeId}|${r.track.length}`]));
+		const from = untrack(() => new Map([...to].map(([k, a]) => [k, placedOn.get(k) === legs.get(k) ? (shown.get(k) ?? a) : a])));
+		placedOn = legs;
+		if (still() || [...to].every(([k, a]) => Math.abs(a - from.get(k)!) < 0.002)) {
+			shown = to;
+			return;
+		}
+		shown = from;
+		const t0 = performance.now();
+		let last = t0;
+		let raf = requestAnimationFrame(function step(t) {
+			const f = Math.min(1, Math.max(0, (t - t0) / GLIDE_MS));
+			// A slow glide: fifteen steps a second look smooth and spare the battery.
+			if (f === 1 || t - last > 60) {
+				last = t;
+				shown = new Map([...to].map(([k, a]) => [k, from.get(k)! + (a - from.get(k)!) * f]));
+			}
+			if (f < 1) raf = requestAnimationFrame(step);
+		});
+		return () => cancelAnimationFrame(raf);
+	});
+	const loads = $derived(
+		[...riders.values()].map((r) => {
+			const at = pointAt(r.track, shown.get(r.key) ?? r.along);
+			return { ...r, at, x: px(at[0]), y: py(at[1]), text: r.labels.join(', ') };
+		})
 	);
+	const routePath = $derived.by(() => {
+		const at = new Map(loads.map((r) => [r.key, r]));
+		return ways.flatMap(({ l, track }) => {
+			const look = {
+				walk: l.routeId === 'WALK',
+				mode: l.mode,
+				color: l.routeId === 'WALK' ? 'var(--ink-2)' : l.mode === 'ferry' ? 'var(--harbor)' : (color.get(l.routeId) ?? 'var(--ink)')
+			};
+			const r = l.ride && at.get(l.ride.vehicle ?? l.ride.id);
+			if (!r) return [{ ...look, faded: !!l.faded, d: pathOf(track.pts) }];
+			// Split where the mark is drawn, whichever shipment's leg placed it.
+			const k = r.track === track ? (shown.get(r.key) ?? r.along) : alongOf(track, r.at).along;
+			return [
+				{ ...look, faded: true, d: pathOf(cut(track, 0, k)) },
+				{ ...look, faded: false, d: pathOf(cut(track, k, track.length)) }
+			];
+		});
+	});
 
 	// Water and shoreline, built nightly from OpenStreetMap; the map works without it.
 	let water = $state<string[]>([]);
@@ -291,20 +369,59 @@
 			}));
 	});
 
-	function fit(ids: string[]) {
+	// ---- moving the view ----
+	const FLY_MS = 700;
+	let flying = 0;
+	function stopFlying() {
+		cancelAnimationFrame(flying);
+		flying = 0;
+	}
+	/** Glide to a view, zooming about the one point both share, so it reads as a single move of the camera. */
+	function fly(to: { x: number; y: number; w: number }) {
+		stopFlying();
+		if (still()) {
+			view = to;
+			return;
+		}
+		const a = { ...view };
+		const ratio = pxHeight / Math.max(1, width);
+		const zoom = Math.log(to.w / a.w);
+		const c0 = { x: a.x + a.w / 2, y: a.y + (a.w * ratio) / 2 },
+			c1 = { x: to.x + to.w / 2, y: to.y + (to.w * ratio) / 2 };
+		const t0 = performance.now();
+		flying = requestAnimationFrame(function step(t) {
+			const f = Math.min(1, Math.max(0, (t - t0) / FLY_MS));
+			if (f === 1) {
+				flying = 0;
+				view = to;
+				return;
+			}
+			const k = f < 0.5 ? 4 * f ** 3 : 1 - (2 - 2 * f) ** 3 / 2;
+			const w = a.w * Math.exp(zoom * k);
+			const m = Math.abs(zoom) > 0.05 ? (w - a.w) / (to.w - a.w) : k;
+			view = { x: c0.x + (c1.x - c0.x) * m - w / 2, y: c0.y + (c1.y - c0.y) * m - (w * ratio) / 2, w };
+			flying = requestAnimationFrame(step);
+		});
+	}
+	$effect(() => stopFlying);
+
+	/** Show these stations and the way between them: at once when the map opens, as a glide after that. */
+	function fit(ids: string[], glide = true) {
 		const pts = (ids.length ? ids : stations.filter((s) => s.city).map((s) => s.id))
 			.map((id) => net?.stations[id])
 			.filter(Boolean) as { lat: number; lon: number }[];
 		if (!pts.length) return;
-		const xs = pts.map((p) => px(p.lon)),
-			ys = pts.map((p) => py(p.lat));
+		// The line can bow out past its stations.
+		const way = ids.length ? ways.flatMap((w) => w.track.pts) : [];
+		const xs = [...pts.map((p) => px(p.lon)), ...way.map((p) => px(p[0]))],
+			ys = [...pts.map((p) => py(p.lat)), ...way.map((p) => py(p[1]))];
 		const minX = Math.min(...xs),
 			maxX = Math.max(...xs),
 			minY = Math.min(...ys),
 			maxY = Math.max(...ys);
 		// Leave room in screen pixels: the controls on the right, station names (which run rightwards), the credit.
 		const padL = 24,
-			padR = Math.min(130, width * 0.3),
+			padR = Math.min(170, width * 0.3),
 			padT = 26,
 			padB = 34;
 		const uw = Math.max(60, width - padL - padR),
@@ -312,30 +429,37 @@
 		const dx = maxX - minX,
 			dy = maxY - minY;
 		const scale = Math.max(dx / uw, dy / uh, 12 / Math.max(1, width)); // map units per pixel
-		view = { x: minX - padL * scale - (uw * scale - dx) / 2, y: minY - padT * scale - (uh * scale - dy) / 2, w: scale * width };
+		const to = { x: minX - padL * scale - (uw * scale - dx) / 2, y: minY - padT * scale - (uh * scale - dy) / 2, w: scale * width };
+		if (glide) fly(to);
+		else view = to;
 	}
-	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it.
+	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it. Moving the map
+	// by hand lets go of it.
+	let letGo = $state.raw<typeof follow>(null);
+	let followed: typeof follow = null;
 	$effect(() => {
-		if (!follow || !net) return;
-		let x: number | null = null,
-			y: number | null = null;
+		if (!follow || !net || letGo === follow) return;
+		const mark = follow.vehicle ? loads.find((r) => r.vehicle === follow.vehicle) : undefined;
 		const v = follow.vehicle ? live.vehicles[follow.vehicle] : undefined;
-		if (v) {
-			x = px(v.lon);
-			y = py(v.lat);
-		} else if (follow.station && net.stations[follow.station]) {
-			x = px(net.stations[follow.station].lon);
-			y = py(net.stations[follow.station].lat);
-		}
-		if (x === null || y === null) return;
-		const cx = x,
-			cy = y;
+		const st = follow.station ? net.stations[follow.station] : undefined;
+		const at = mark ?? (v ?? st ? { x: px((v ?? st)!.lon), y: py((v ?? st)!.lat) } : null);
+		if (!at) return;
+		const { x, y } = at;
+		const fresh = followed !== follow;
+		followed = follow;
 		untrack(() => {
-			const w = Math.min(view.w, 26);
-			const h = (w * pxHeight) / Math.max(1, width);
-			view = { x: cx - w / 2, y: cy - h / 2, w };
+			if (flying && !fresh) return;
+			const w = fresh ? Math.min(view.w, 26) : view.w;
+			const to = { x: x - w / 2, y: y - (w * pxHeight) / Math.max(1, width) / 2, w };
+			if (fresh) fly(to);
+			else view = to;
 		});
 	});
+	/** The player has the map: no glide or train moves it from under them. */
+	function takeHold() {
+		stopFlying();
+		letGo = follow;
+	}
 	let fitted = false;
 	let fittedTo = '';
 	$effect(() => {
@@ -343,9 +467,10 @@
 		if (!stations.length || width <= 0) return;
 		// Fit once on load, and again whenever what the map is about changes (not while following a train).
 		if (!fitted || (key !== fittedTo && !follow)) {
+			const glide = fitted;
 			fitted = true;
 			fittedTo = key;
-			untrack(() => fit(focus));
+			untrack(() => fit(focus, glide));
 		}
 	});
 	let layersOpen = $state(false);
@@ -361,6 +486,7 @@
 		return { x: view.x + ((cx - r.left) / r.width) * view.w, y: view.y + ((cy - r.top) / r.height) * vh };
 	}
 	function zoomAt(cx: number, cy: number, factor: number) {
+		takeHold();
 		const p = toMap(cx, cy);
 		const w = Math.min(MAX_W, Math.max(4, view.w * factor));
 		const k = w / view.w;
@@ -413,6 +539,7 @@
 				if (!twoFinger && sx > 40 && sx > sy * 1.5) showHint();
 				return;
 			}
+			takeHold();
 			view = { ...view, x: view.x - dx * upp, y: view.y - dy * upp };
 		} else if (pointers.size === 2 && pinch) {
 			const [a, b] = [...pointers.values()];
@@ -469,6 +596,8 @@
 	const hqAt = $derived(new Set(marks.filter((m) => m.kind === 'hq').map((m) => m.station)));
 	const branchAt = $derived(new Set(marks.filter((m) => m.kind === 'branch' || m.kind === 'hq').map((m) => m.station)));
 	// Station names are placed most important first and skipped where they'd overlap one already placed.
+	// Your goods' own labels come first, each where its train is heading rather than redone at every step of its glide.
+	const spotted = $derived([...riders.values()].map((r) => (([lon, lat]) => ({ ...r, x: px(lon), y: py(lat) }))(pointAt(r.track, r.along))));
 	const labelled = $derived.by(() => {
 		const want = stations
 			.map((s) => {
@@ -494,17 +623,35 @@
 			})
 			.filter((c) => c.rank >= 0)
 			.sort((a, b) => a.rank - b.rank);
-		const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
-		const out = new Set<string>();
+		type Box = { x0: number; y0: number; x1: number; y1: number };
+		const hit = (a: Box, b: Box) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+		const around = (x: number, y: number, r: number): Box => ({ x0: x - r * upp, y0: y - r * upp, x1: x + r * upp, y1: y + r * upp });
+		const beside = (x: number, y: number, name: string, size: number, left: boolean): Box => {
+			const long = (11 + name.length * size * 0.56) * upp;
+			return { x0: left ? x - long : x + 7 * upp, y0: y - 8 * upp, x1: left ? x - 7 * upp : x + long, y1: y + 6 * upp };
+		};
+		// What a name should keep off: your goods, and the marked stations.
+		const spots = [...spotted.map((r) => ({ id: r.key, b: around(r.x, r.y, 8) })), ...stations.filter((s) => markOf.has(s.id)).map((s) => ({ id: s.id, b: around(s.x, s.y, 8) }))];
+		const placed: Box[] = [];
+		const out = new Map<string, 'left' | 'right'>();
 		const named: { name: string; x: number; y: number }[] = [];
-		for (const { s, size } of want) {
+		/** On the right, or the left where that's taken; over a mark only for a name that matters. */
+		const place = (id: string, name: string, x: number, y: number, size: number, must: boolean) => {
+			const sides = (['right', 'left'] as const).map((side) => ({ side, b: beside(x, y, name, size, side === 'left') })).filter((c) => !placed.some((p) => hit(c.b, p)));
+			const clear = (c: (typeof sides)[number]) => !spots.some((o) => o.id !== id && hit(c.b, o.b));
+			// A name that matters isn't cut off by the map's edge while the other side has room.
+			const whole = (c: (typeof sides)[number]) => !quiet || (c.b.x0 >= view.x && c.b.x1 <= view.x + view.w);
+			const pick = sides.find((c) => clear(c) && whole(c)) ?? (must ? (sides.find(whole) ?? sides[0]) : undefined);
+			if (!pick) return false;
+			placed.push(pick.b);
+			out.set(id, pick.side);
+			return true;
+		};
+		for (const r of spotted) place(r.key, r.labels.join(', '), r.x, r.y, 13, true);
+		for (const { s, size, rank } of want) {
 			// Stations that share a name and a street corner (Times Sq-42 St, one per line) are named once.
 			if (named.some((n) => n.name === s.name && Math.hypot(n.x - s.x, n.y - s.y) < 2.5)) continue;
-			const b = { x0: s.x + 7 * upp, y0: s.y - 8 * upp, x1: s.x + (11 + s.name.length * size * 0.56) * upp, y1: s.y + 6 * upp };
-			if (placed.some((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0)) continue;
-			placed.push(b);
-			named.push({ name: s.name, x: s.x, y: s.y });
-			out.add(s.id);
+			if (place(s.id, s.name, s.x, s.y, size, rank <= 1)) named.push({ name: s.name, x: s.x, y: s.y });
 		}
 		return out;
 	});
@@ -548,9 +695,10 @@
 			{#each water as d, i (i)}<path class="water" {d} />{/each}
 		{/if}
 
-		{#each lines as l, i (i)}
+		{#each lines as l (l.key)}
 			<!-- Behind a planned route, or behind the line a line page is about, the rest of the network fades back. -->
 			{@const back = route.length > 0 || (!!line && !l.own)}
+			<g transition:fade={{ duration: still() ? 0 : 350 }}>
 			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} opacity="0.85" />{/if}
 			{#if l.silver}
 				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
@@ -580,6 +728,7 @@
 					opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
 				/>
 			{/if}
+			</g>
 		{/each}
 		{#each routePath as r, i (i)}
 			<path
@@ -614,7 +763,8 @@
 					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} stroke-dasharray={m === 'cargo' || m === 'stranded' ? `${4 * upp} ${2.6 * upp}` : undefined} />{/if}
 					{#if m === 'dest'}<circle cx={s.x} cy={s.y} r={13 * upp} class="mark dest" stroke-width={1.6 * upp} />{/if}
 					{#if labelled.has(s.id)}
-						<text x={s.x + 9 * upp} y={s.y + 4 * upp} font-size={(m ? 12.5 : 11.5) * upp} stroke-width={3 * upp} class="name" class:strong={m}>{s.name}</text>
+						{@const left = labelled.get(s.id) === 'left'}
+						<text x={s.x + (left ? -9 : 9) * upp} y={s.y + 4 * upp} text-anchor={left ? 'end' : undefined} font-size={(m ? 12.5 : 11.5) * upp} stroke-width={3 * upp} class="name" class:strong={m}>{s.name}</text>
 					{/if}
 				</g>
 			{:else}
@@ -624,33 +774,49 @@
 		{/each}
 
 		{#each trains as t (t.v.id)}
-			{#if t.cargo || (!quiet && (!t.bus || near || t.v.routeId === line))}
+			{#if t.cargo || !t.bus || near || t.v.routeId === line}
 				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)" opacity={line && !t.cargo && t.v.routeId !== line ? 0.3 : undefined}>
 					<circle
-						r={(t.cargo ? 5 : t.bus ? 2.4 : view.w > 80 ? 2.6 : 3.6) * upp}
+						r={(t.cargo ? 7 : t.bus ? 2.4 : view.w > 80 ? 2.6 : 3.6) * upp}
 						class="lamp"
 						class:timetable={t.timetable}
 						stroke={modeOf.get(t.v.routeId) === 'ferry' ? 'var(--harbor)' : color.get(t.v.routeId)}
 						stroke-width={(t.cargo ? 2.4 : 1.6) * upp}
 					/>
-					{#if t.cargo}<rect x={4 * upp} y={-11 * upp} width={8 * upp} height={8 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
-					{#if t.text}<text x={14 * upp} y={-4 * upp} font-size={12 * upp} stroke-width={3 * upp} class="name cargo-name">{t.text}</text>{/if}
+					{#if t.cargo}<rect x={-3.2 * upp} y={-3.2 * upp} width={6.4 * upp} height={6.4 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
 				</g>
 			{/if}
+		{/each}
+		<!-- Your goods, on the line itself, where the faint part meets the bold. -->
+		{#each loads as r (r.key)}
+			<g data-train={r.vehicle} data-load={r.key} class:tap={r.vehicle} transform="translate({r.x} {r.y})">
+				<circle
+					r={8 * upp}
+					class="lamp"
+					class:timetable={r.lost}
+					stroke={r.routeId === 'WALK' ? 'var(--ink-2)' : r.mode === 'ferry' ? 'var(--harbor)' : (color.get(r.routeId) ?? 'var(--ink)')}
+					stroke-width={2.6 * upp}
+				/>
+				<rect x={-3.6 * upp} y={-3.6 * upp} width={7.2 * upp} height={7.2 * upp} class="crate" stroke-width={1.2 * upp} />
+				{#if labelled.has(r.key)}
+					{@const left = labelled.get(r.key) === 'left'}
+					<text x={(left ? -13 : 13) * upp} y={4 * upp} text-anchor={left ? 'end' : undefined} font-size={12 * upp} stroke-width={3 * upp} class="name cargo-name">{r.text}</text>
+				{/if}
+			</g>
 		{/each}
 	</svg>
 	<div class="ctl">
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 0.6)} aria-label="Zoom in">+</button>
 		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
-		<button onclick={() => fit(focus)} aria-label="Fit the whole area" class="word">Fit</button>
+		<button onclick={() => (takeHold(), fit(focus))} aria-label="Fit the whole area" class="word">Fit</button>
 		<button onclick={() => (layersOpen = !layersOpen)} aria-expanded={layersOpen} aria-controls="map-layers" aria-label="What the map shows">
 			<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 2 7l8 4 8-4z M2 10.5l8 4 8-4 M2 14l8 4 8-4" /></svg>
 		</button>
 		{#if layersOpen}
 			<div class="layers" id="map-layers" role="group" aria-label="What the map shows">
-				<label><input type="checkbox" bind:checked={crOn} />Commuter Rail</label>
-				{#if hasBoats}<label><input type="checkbox" bind:checked={boatsOn} />Ferries</label>{/if}
-				{#if hasBuses}<label><input type="checkbox" bind:checked={busesOn} />Frequent buses</label>{/if}
+				{#if !itsLines}<label><input type="checkbox" bind:checked={crOn} />Commuter Rail</label>{/if}
+				{#if hasBoats && !itsLines}<label><input type="checkbox" bind:checked={boatsOn} />Ferries</label>{/if}
+				{#if hasBuses && !itsLines}<label><input type="checkbox" bind:checked={busesOn} />Frequent buses</label>{/if}
 				{#if old}<label><input type="checkbox" checked={oldOn} onchange={toggleOld} />The {(old.year ?? '1903').split('-').at(-1)} survey</label>{/if}
 			</div>
 		{/if}
@@ -783,6 +949,9 @@
 	}
 	.train {
 		transition: transform 8s linear;
+		cursor: pointer;
+	}
+	.tap {
 		cursor: pointer;
 	}
 	.lamp {

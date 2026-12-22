@@ -5,8 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { clockWords } from '#lib/feed.ts';
 	import { clockWords as clockAt } from '#lib/game/engine/clock.ts';
-	import RailMap, { type Mark } from '#lib/components/RailMap.svelte';
-	import type { Leg } from '#lib/game/routing.ts';
+	import RailMap, { type Mark, type MapLeg } from '#lib/components/RailMap.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import ShipmentCard from '#lib/game/ui/ShipmentCard.svelte';
@@ -48,40 +47,37 @@
 		}
 		return m;
 	});
-	// Each shipment's way across the map: the part still to ride in its line colours, the part behind it faint.
+	// Each shipment's way across the map: the part still to ride in its line colours, the part behind it faint. The leg
+	// under way carries what rides it, and the map splits it there.
 	const inTransitRoute = $derived(transitLegs(active));
 	function transitLegs(list: typeof active) {
-		const out: (Leg & { faded?: boolean })[] = [];
+		const out: MapLeg[] = [];
 		const seen = new Set<string>();
-		const push = (shId: string, l: Leg, faded: boolean) => {
-			if (l.stops.length < 2) return;
-			const key = `${shId}|${l.routeId}|${l.stops[0]}|${l.stops.at(-1)}|${faded}`;
-			if (seen.has(key)) return;
-			seen.add(key);
-			out.push({ ...l, faded });
-		};
 		for (const sh of list)
 			for (const lot of sh.lots)
 				lot.legs.forEach((l, i) => {
-					if (lot.state === 'delivered' || i < lot.leg) return push(sh.id, l, true);
-					// The leg it is riding now: split at the train, faint behind it and bold ahead.
-					const v = i === lot.leg && lot.state === 'riding' && lot.vehicleId ? live.vehicles[lot.vehicleId] : undefined;
-					const k = v?.stop ? l.stops.indexOf(v.stop) : -1;
-					if (k > 0) {
-						push(sh.id, { ...l, stops: l.stops.slice(0, k + 1) }, true);
-						push(sh.id, { ...l, stops: l.stops.slice(k) }, false);
-					} else push(sh.id, l, false);
+					if (l.stops.length < 2) return;
+					const faded = lot.state === 'delivered' || i < lot.leg;
+					const v = i === lot.leg && lot.state === 'riding' && lot.vehicleId !== 'messenger' ? lot.vehicleId : undefined;
+					const key = `${sh.id}|${l.routeId}|${l.stops[0]}|${l.stops.at(-1)}|${faded}|${v === 'cart' ? lot.id : v}`;
+					if (seen.has(key)) return;
+					seen.add(key);
+					const label = `${lot.crates} ${sh.contract.goods}`;
+					out.push({
+						...l,
+						faded,
+						ride: !v
+							? undefined
+							: v === 'cart'
+								? { id: `${sh.id}|${lot.id}`, label, done: Math.max(0, Math.min(1, (now - (lot.boardedAt ?? now)) / 60_000 / Math.max(1, lot.rideMinutes ?? l.minutes))) }
+								: { id: v, vehicle: v, label, seen: lot.seen?.at(-1) }
+					});
 				});
 		return out;
 	}
 	const anyWaiting = $derived(active.some((sh) => sh.lots.some((l) => l.state === 'waiting' || l.state === 'handling')));
 	const mapFocus = $derived(active.length ? [...new Set(inTransitRoute.flatMap((l) => l.stops))] : []);
-	const cargoOf = (list: typeof active) =>
-		list.flatMap((sh) =>
-			sh.lots.filter((l) => l.state === 'riding' && l.vehicleId && l.vehicleId !== 'cart').map((l) => ({ vehicle: l.vehicleId!, label: `${l.crates} ${sh.contract.goods}` }))
-		);
-	const cargo = $derived(cargoOf(active));
-	const anyAboard = $derived(cargo.length > 0);
+	const anyAboard = $derived(inTransitRoute.some((l) => l.ride));
 
 	// In transit: a short list; a tap opens the full waybill with the real lines it rides.
 	const projections = $derived.by(() => {
@@ -148,7 +144,12 @@
 		return m;
 	});
 	const openedFocus = $derived(cardSh ? [...new Set([cardSh.contract.from, cardSh.contract.to, ...openedRoute.flatMap((l) => l.stops)])] : []);
-	const openedCargo = $derived(cardSh ? cargoOf([cardSh]) : []);
+	/** On a wide screen the shipment opens over the list and the map beside it turns to it alone. */
+	const alone = $derived(wide.current && !!opened);
+	let listEl = $state<HTMLElement>();
+	$effect(() => {
+		if (opened) follow = null;
+	});
 	/** A finished shipment's story told again, in a sheet opened from Recently delivered. */
 	let storyId = $state<string | null>(null);
 	const storyOf = $derived(storyId ? (s?.shipments.find((x) => x.id === storyId) ?? null) : null);
@@ -186,16 +187,16 @@
 		<div class="otw-map">
 			<RailMap
 				height={wide.current ? 'calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - 120px)' : '38vh'}
-				{marks}
-				route={inTransitRoute}
-				focus={mapFocus}
+				marks={alone ? openedMapMarks : marks}
+				route={alone ? openedRoute : inTransitRoute}
+				focus={alone ? openedFocus : mapFocus}
+				{alone}
 				onstation={(id) => goto(`#/station/${id}`)}
 				quiet
 				cooperative
 				withCommuter
 				withBoats={modesFor(city, tier).includes('ferry')}
 				{follow}
-				{cargo}
 			/>
 			<!-- A key to the map, drawn with the map's own marks, naming only what this view shows. -->
 			<ul class="key small pad-x" aria-label="Map key">
@@ -204,7 +205,7 @@
 					<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" class="k-ring k-to" /><circle cx="12" cy="12" r="10" class="k-ring k-to k-outer" /></svg>Delivering to</li>
 					<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20" class="k-line" /></svg>Still to ride</li>
 					{#if anyAboard}<li>
-						<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5" class="k-lamp" /><rect x="13" y="3" width="8" height="8" class="k-crate" /></svg>Your cargo aboard
+						<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" class="k-lamp" /><rect x="8" y="8" width="8" height="8" class="k-crate" /></svg>Your cargo aboard
 					</li>{/if}
 					{#if anyWaiting}
 						<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" class="k-ring k-wait" stroke-dasharray="4 2.6" /></svg>Waiting to board</li>
@@ -212,7 +213,7 @@
 				{/if}
 			</ul>
 		</div>
-		<section class="pad otw-list">
+		<section class="pad otw-list" bind:this={listEl}>
 			{#each elsewhere as [c, n] (c)}
 				<p class="elsewhere">
 					{n}
@@ -247,22 +248,22 @@
 					{/each}
 				</ul>
 			{/if}
-			<Sheet open={!!opened} onclose={() => (openId = null)} label={opened ? cargoTitle(opened.contract) : 'Shipment'}>
+			<Sheet open={!!opened} onclose={() => (openId = null)} label={opened ? cargoTitle(opened.contract) : 'Shipment'} over={listEl}>
 				{#if opened}
-					<div class="sheet-map">
+					{#if !wide.current}<div class="sheet-map">
 						<RailMap
 							height="30vh"
 							marks={openedMapMarks}
 							route={openedRoute}
 							focus={openedFocus}
+							alone
 							onstation={(id) => goto(`#/station/${id}`)}
 							quiet
 							cooperative
 							withCommuter
 							withBoats={modesFor(city, tier).includes('ferry')}
-							cargo={openedCargo}
 						/>
-					</div>
+					</div>{/if}
 					<ShipmentCard
 						sh={cardSh ?? opened}
 						{now}

@@ -9,6 +9,9 @@
 import { chromium } from 'playwright';
 import { DRAWN, frames, playLocally, stageStates, TIMES } from './stages.mjs';
 
+// Every room's id, from the registry the building is drawn from.
+const ROOM_IDS = Object.values((await import('../../src/lib/game/hq/rooms.ts')).ROOM).filter((r) => !r.screen).map((r) => r.id);
+
 const BASE = (process.env.BASE ?? 'http://localhost:4173').replace(/\/$/, '');
 const SHOTS = process.env.SHOTS;
 const SIZES = {
@@ -219,6 +222,24 @@ for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === p
 					await p.keyboard.press('Escape');
 					await p.waitForTimeout(300);
 				}
+				// Every room opens from its own address, with this company's real contents in it.
+				const shut = [];
+				await p.waitForFunction(() => !location.hash.includes('room='), null, { timeout: 4000 }).catch(() => {});
+				await p.waitForTimeout(150);
+				for (const id of ROOM_IDS) {
+					await p.evaluate((h) => (location.hash = h), `#/?room=${id}`);
+					await p.locator('dialog.sheet[open] > .bar').waitFor({ timeout: 4000 }).catch(() => shut.push(id));
+					if (await p.getByText('Something broke').count()) {
+						shut.push(`${id} broke the page`);
+						break;
+					}
+					await p.keyboard.press('Escape');
+					// Closed, and its own address gone, before the next one is asked for.
+					await p.waitForFunction(() => !document.querySelector('dialog.sheet[open]') && !location.hash.includes('room='), null, { timeout: 4000 }).catch(() => shut.push(`${id} didn't close`));
+					await p.waitForTimeout(150);
+				}
+				if (shut.length) fail(`${city} stage ${stage}: rooms that didn't open: ${shut.join(', ')}`);
+				else ok(`${city} stage ${stage} every room opens`);
 				// The list names every room, whatever the stage.
 				await p.getByRole('button', { name: 'List', exact: true }).click();
 				await p.waitForTimeout(300);

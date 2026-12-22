@@ -20,6 +20,8 @@
 	import { CITIES, cityPack } from '#lib/game/meta.ts';
 	import { backTo, fullWidth, isDetail, lastNetworkView, pathOf, samePage, tabOf, TELEGRAPH, type Tab } from '#lib/hq/nav.ts';
 	import { back } from '#lib/back.svelte.ts';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { WIDE } from '#lib/wide.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -101,6 +103,8 @@
 		{ id: 'network', href: (void path, `#/${lastNetworkView()}`), label: 'Network' },
 		{ id: 'passport', href: '#/passport', label: 'Passport' }
 	]);
+	/** On a wide screen the tabs sit in the masthead; elsewhere they are the bar along the bottom. */
+	const wide = new MediaQuery(WIDE, false);
 	// The masthead's height, for a sheet docked under it on a wide screen.
 	let mastH = $state(60);
 	// Each screen has its version of the tune (music.svelte.ts).
@@ -140,6 +144,7 @@
 		<Logo size={40} />
 		<span class="name">Stand Clear</span>
 	</a>
+	{#if wide.current}{@render main_tabs()}{/if}
 	{#if cities.length > 1}
 		<label class="city">
 			<span class="sr">City</span>
@@ -199,12 +204,16 @@
 </main>
 </div>
 
-<nav class="tabs" aria-label="Main">
-	{#each tabs as t (t.id)}
-		<a href={t.href} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
-	{/each}
-</nav>
+{#if !wide.current}{@render main_tabs()}{/if}
 </div>
+
+{#snippet main_tabs()}
+	<nav class="tabs" aria-label="Main">
+		{#each tabs as t (t.id)}
+			<a href={t.href} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
+		{/each}
+	</nav>
+{/snippet}
 
 {#if game.state && !game.founding}<Fanfare />{/if}
 <Refusal />
@@ -391,6 +400,41 @@
 		color: var(--lamp);
 		border-top-color: var(--brass);
 		background: var(--slate-2);
+	}
+	/* Wide screens (src/lib/wide.ts): the tabs in the masthead, the page down to the foot of the window. */
+	@media (min-width: 1000px) and (orientation: landscape) {
+		.brand {
+			flex: none;
+		}
+		.mast .tabs {
+			flex: 1;
+			align-self: stretch;
+			display: flex;
+			height: auto;
+			margin: -8px 0 -8px 20px;
+			padding: 0;
+			background: none;
+		}
+		.mast .tabs a {
+			padding: 0 22px;
+			font-size: 1.15rem;
+			border-top: 0;
+			border-bottom: 4px solid transparent;
+			/* The label stays centred over the line. */
+			padding-top: 4px;
+		}
+		.mast .tabs a + a {
+			border-left: 0;
+		}
+		.mast .tabs a:hover {
+			color: var(--lamp);
+		}
+		.mast .tabs a[aria-current='page'] {
+			border-bottom-color: var(--brass);
+		}
+		main {
+			padding-bottom: calc(16px + env(safe-area-inset-bottom));
+		}
 	}
 	/* Zoomed in (or a very narrow screen): the top bar makes room. */
 	@media (max-width: 340px) {

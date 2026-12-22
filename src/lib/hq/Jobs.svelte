@@ -82,6 +82,9 @@
 			/* storage blocked */
 		}
 	});
+	/** The board with its map beside it: a job opens over the board, and the map turns to it. */
+	const beside = $derived(wide.current && view === 'board');
+	let listEl = $state<HTMLElement>();
 	const objectives = $derived(desk.objectives);
 	let objective = $state<string | null>(null);
 	/** Stations delivered to before today here, for "a station you have never served". */
@@ -428,7 +431,8 @@
 {#if !s}
 	<section class="pad"><p class="muted">Opening the express office…</p></section>
 {:else}
-	<section class="pad jobs-screen">
+	<div class:split={beside}>
+	<section class="pad jobs-screen" bind:this={listEl}>
 		{#each conds as c (c.id)}<p class="cond small">{c.label}</p>{/each}
 		{#if !office}
 			<div class="notice">
@@ -469,7 +473,7 @@
 			<button role="tab" aria-selected={view === 'carry'} onclick={() => (view = 'carry')}>Carry it</button>
 		</div>
 		{#if view === 'board'}
-			<div class="board-split" class:wide={wide.current}>
+			<div>
 				<div class="board-list">
 					{#if objective}
 						<p class="filtering small">
@@ -536,20 +540,6 @@
 						<p class="muted">You’ve taken every job you can today. A new board is posted when service starts tomorrow.</p>
 					{/if}
 				</div>
-				{#if wide.current}
-					<div class="board-map">
-						<RailMap
-							height="calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - 40px)"
-							{marks}
-							route={mapRoute}
-							focus={mapFocus}
-							onstation={(id) => goto(`#/station/${id}`)}
-							quiet
-							withCommuter
-							withBoats={modesFor(city, tier).includes('ferry')}
-						/>
-					</div>
-				{/if}
 			</div>
 		{:else if view === 'contracts'}
 			{#if office && (heldHere.length || bookingOffered.length)}
@@ -606,26 +596,27 @@
 				tookTimer = setTimeout(() => (tookNote = null), 6000);
 			}} />
 		{/if}
-		<Sheet open={!!openContract} onclose={() => (open = null)} label={sheetJob ? `${sheetJob.crates} ${sheetJob.goods}` : 'Job'}>
+		<Sheet open={!!openContract} onclose={() => (open = null)} label={sheetJob ? `${sheetJob.crates} ${sheetJob.goods}` : 'Job'} over={beside ? listEl : undefined}>
 			{#snippet head()}{#if sheetJob}<div class="sheet-job">{@render jobRow(sheetJob)}</div>{/if}{/snippet}
 			{#if sheetJob}
 				{@const c = sheetJob}
 				{@const client = c.client ? clientById(city, c.client) : undefined}
 				{@const trust = c.client ? (s.clients[c.client]?.trust ?? 0) : 0}
 				{@const win = Math.round(windowOn(c, opts[choice]) + (allowed?.minutes ?? 0))}
-				<div class="sheet-map">
+				{#if !beside}<div class="sheet-map">
 					<RailMap
 						height="30vh"
 						{marks}
 						route={mapRoute}
 						focus={mapFocus}
+						alone
 						onstation={(id) => goto(`#/station/${id}`)}
 						quiet
 						cooperative
 						withCommuter
 						withBoats={modesFor(city, tier).includes('ferry')}
 					/>
-				</div>
+				</div>{/if}
 				<div class="ticket">
 					<p>
 						<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
@@ -713,6 +704,22 @@
 			</div>
 		{/if}
 	</section>
+	{#if beside}
+		<div class="board-map">
+			<RailMap
+				height="calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - 80px)"
+				{marks}
+				route={mapRoute}
+				focus={mapFocus}
+				alone={!!openContract}
+				onstation={(id) => goto(`#/station/${id}`)}
+				quiet
+				withCommuter
+				withBoats={modesFor(city, tier).includes('ferry')}
+			/>
+		</div>
+	{/if}
+	</div>
 {/if}
 
 {#snippet jobRow(c: Contract)}
@@ -839,15 +846,15 @@
 		margin: 0 0 10px;
 		color: var(--caution);
 	}
-	.board-split.wide {
+	.split {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
 		align-items: start;
 	}
 	.board-map {
 		position: sticky;
 		top: 64px;
+		margin: 12px 16px 0 0;
 		border: 2px solid var(--ink);
 	}
 	.pad {

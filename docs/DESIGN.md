@@ -29,10 +29,12 @@ In the app, the line strip: each line drawn as a printed timetable column with t
 
 ## Patterns
 
-- **The bottom bar** (Office, Network, Passport) and the Network's views (Board, Timetable, Almanac) stay put; a room opens over the building as a sheet, docked to the right on a wide screen. Switching jumps straight to the top of the new section if you'd scrolled past it, and the new content fades in for a moment; no long smooth scroll over changing content.
+- **The tabs** (Office, Network, Passport: a bar along the bottom, or in the masthead on a wide screen) and the Network's views (Board, Timetable, Almanac) stay put; a room opens over the building as a sheet, docked to the right on a wide screen. Switching jumps straight to the top of the new section if you'd scrolled past it, and the new content fades in for a moment; no long smooth scroll over changing content.
 - **Charts** follow the dataviz method: one series in brass, a sequential single hue, values in ink beside the bar end (never paper on brass), no text under 13 px on a 390 px phone, station names wrap rather than truncate, and every chart has "Show as a table".
 - **The map** is drawn by the app (no tiles, no WebGL). Zoomed out it shows hubs and terminals only; the game's map is quiet (faint line colours, only your stations and trains), and station names are placed most important first, skipping any that would overlap.
 - **Stamps** measure themselves: lettering shrinks to fit its frame (condensing very long names), long names on octagons take two lines, and each picture is scaled to its frame from its own measured extent.
+- **A route is drawn along the real track** (`src/lib/tracks.ts`), never station to station. The train or cart carrying your goods is a brass crate in a lamp on that line: faint behind it, bold ahead, all three placed by one sum, so they always meet. It glides to each new report. A quiet map shows only what it was given: with one job or shipment open, that one alone, over only the lines it rides.
+- **On a wide screen a job or shipment opens over its list**, and the map beside the list glides to it and back (one map, not a second in the panel). On a phone the sheet has its own map.
 - **The survey map** sits under the lines in a sepia multiply, its edges fade into the paper, and the 1903 button turns it off.
 
 ## The building (headquarters steps 2 to 4)

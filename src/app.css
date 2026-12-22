@@ -25,6 +25,12 @@
 	--nav-h: 64px;
 	color-scheme: light;
 }
+/* Wide screens (src/lib/wide.ts): the tabs are in the masthead, so nothing stands along the bottom. */
+@media (min-width: 1000px) and (orientation: landscape) {
+	:root {
+		--nav-h: 0px;
+	}
+}
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='day']) {
 		--paper: #1b2427;
