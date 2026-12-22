@@ -6,7 +6,8 @@
 	import { branchesIn } from '#lib/game/engine.ts';
 	import { desk } from '../desk.svelte.ts';
 	import type { NextMove } from '../move.ts';
-	import Front, { FRONT_HEIGHT } from '../art/Front.svelte';
+	import Front from '../art/Front.svelte';
+	import { FRONT_HEIGHT } from '../art/scene.ts';
 	import { artFor, frameFor } from '#lib/game/hq/frames.ts';
 
 	let { move, onladder }: { move: NextMove; onladder: () => void } = $props();

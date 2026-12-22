@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The loading dock: the work under way and what was delivered lately (the telegraph's log is in its room). Moved
 	// from the Office's old In transit tab. On a wide screen the list and the map sit side by side.
+	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { clockWords } from '#lib/feed.ts';
@@ -16,14 +17,14 @@
 	import CargoIcon from '#lib/game/ui/CargoIcon.svelte';
 	import { cargoTitle } from '#lib/game/engine/messenger.ts';
 	import type { Shipment } from '#lib/game/engine/types.ts';
-	import { storyLines, whereIs, type StoryLine } from '#lib/game/engine.ts';
+	import { CARGO, SERVICE, storyLines, whereIs, type StoryLine } from '#lib/game/engine.ts';
 	import { CITIES, modesFor } from '#lib/game/meta.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import { scrollPageTo } from '#lib/scroller.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from './desk.svelte.ts';
-	import { JOBS, TELEGRAPH } from './nav.ts';
+	import { jobOf, JOBS, ON_THE_WAY, TELEGRAPH } from './nav.ts';
 	import ScreenHead from './ScreenHead.svelte';
 
 	const net = $derived(desk.net!);
@@ -155,12 +156,35 @@
 	const storyOf = $derived(storyId ? (s?.shipments.find((x) => x.id === storyId) ?? null) : null);
 	let lastStory: Shipment | null = null;
 	const storySh = $derived.by(() => (storyOf ? (lastStory = storyOf) : lastStory));
-	// Another page (a car's waybill) asked for one of these jobs: open its waybill.
+	// Another page (a car's waybill) or a notification asked for one of these jobs: open its waybill, or the trip's story
+	// once it is delivered, in whichever city it rides.
 	$effect(() => {
 		const want = jump.job;
-		if (!want || !active.some((x) => x.id === want)) return;
+		const sh = want ? s?.shipments.find((x) => x.id === want) : undefined;
+		if (!sh) return;
+		if (desk.cityOf(sh) !== city.id) return void untrack(() => goToCity(desk.cityOf(sh)));
 		jump.job = null;
-		openId = want;
+		asked = sh.id;
+		if (sh.status === 'active') openId = sh.id;
+	});
+	/** Asked for by a notification that may be ahead of this device: when the save catches up and it's in, its story opens. */
+	let asked = $state<string | null>(null);
+	$effect(() => {
+		const sh = asked ? s?.shipments.find((x) => x.id === asked) : undefined;
+		if (!sh || sh.status === 'active') return;
+		asked = null;
+		openId = null;
+		if (sh.story?.length) storyId = sh.id;
+	});
+	// The address with a shipment in it goes back to the screen's own first, so Close or back leaves the list.
+	function fromAddress() {
+		const want = jobOf(location.hash);
+		if (want) goto(ON_THE_WAY, { shallow: true, replace: true, state: {} }).then(() => (jump.job = want));
+	}
+	onMount(() => {
+		fromAddress();
+		addEventListener('hashchange', fromAddress);
+		return () => removeEventListener('hashchange', fromAddress);
 	});
 
 	// RailMap's newest props (quiet, withCommuter, follow, cargo) are passed through here.
@@ -248,7 +272,17 @@
 					{/each}
 				</ul>
 			{/if}
-			<Sheet open={!!opened} onclose={() => (openId = null)} label={opened ? cargoTitle(opened.contract) : 'Shipment'} over={listEl}>
+			<Sheet open={!!opened} onclose={() => ((openId = null), (asked = null))} label={opened ? cargoTitle(opened.contract) : 'Shipment'} over={listEl}>
+				{#snippet head()}{#if cardSh}
+					<span class="way-head">
+						<CargoIcon kind={cardSh.contract.kind} size={28} />
+						<span class="what">
+							<b>{cargoTitle(cardSh.contract)}</b>
+							<span class="small muted">{CARGO[cardSh.contract.kind].label}{cardSh.service && cardSh.service !== 'standard' ? `, ${SERVICE[cardSh.service].name.toLowerCase()}` : ''}</span>
+						</span>
+						<span class="side num"><b>{toGoWords(cardSh)}</b><span class="small muted">{spareWords(cardSh)}</span></span>
+					</span>
+				{/if}{/snippet}
 				{#if opened}
 					{#if !wide.current}<div class="sheet-map">
 						<RailMap
@@ -378,6 +412,23 @@
 	.job {
 		border: 2px solid var(--ink);
 		background: var(--paper);
+	}
+	/* The open shipment's name and time to go, beside Close. */
+	.way-head {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 0;
+		flex: 1;
+		line-height: 1.25;
+	}
+	.way-head .side {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		margin-left: auto;
+		padding-right: 10px;
+		white-space: nowrap;
 	}
 	.story-head {
 		display: flex;

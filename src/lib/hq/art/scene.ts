@@ -1,6 +1,7 @@
 // What each room's drawing shows of the company this minute: porters on the bench by their level, crates on
 // the dock for the work under way, a lamp lit in the telegraph room while the wire is busy, a client waiting in
 // the parlour. Read from what the screen already knows (RoomLive) and the save; never an invented movement.
+import type { Art } from '#lib/game/hq/frames.ts';
 import type { CityPack } from '#lib/game/city/pack.ts';
 import type { GameState } from '#lib/game/engine/types.ts';
 import { levelsIn, lineIn } from '#lib/game/engine/levels.ts';
@@ -54,3 +55,11 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 		tier
 	};
 }
+
+/**
+ * Each closed front's height in its own units (all are 60 wide), so two can be shown side by side to scale. In
+ * every city each stage stands well above the last, or a move would look like a step down (scene.test.ts).
+ */
+export const FRONT_HEIGHT: Record<Art, number> = { rented: 50, small: 74, hq: 104, walkup: 60, loft: 86, castiron: 124 };
+/** The same in floors of the building beside it, for the neighbours along the street. */
+export const frontFloors = (kind: Art) => FRONT_HEIGHT[kind] / 18;

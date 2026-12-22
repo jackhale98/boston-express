@@ -20,7 +20,8 @@
 	import RoomSheet from '#lib/hq/RoomSheet.svelte';
 	import Defs from '#lib/hq/art/Defs.svelte';
 	import Front from '#lib/hq/art/Front.svelte';
-	import { artFor, frameFor, type Art } from '#lib/game/hq/frames.ts';
+	import { artFor, frameFor } from '#lib/game/hq/frames.ts';
+	import { frontFloors } from '#lib/hq/art/scene.ts';
 	import { stageIn } from '#lib/game/engine.ts';
 	import { isDusk } from '#lib/hq/art/sun.ts';
 
@@ -80,9 +81,8 @@
 	const theme = $derived(s ? frameFor(desk.city, stageIn(s, desk.city.id)).theme : undefined);
 	const neighbours = $derived.by(() => {
 		const [one, two, three] = ([1, 2, 3] as const).map((st) => artFor(desk.city, st));
-		const floors: Record<Art, number> = { rented: 2.9, small: 4.1, hq: 5.8, walkup: 5.1, loft: 4.8, castiron: 6.9 };
 		const order = theme === 'nyc' ? [two, three, one, two, three, one, two, three] : [two, three, one, three, two, three, one, two];
-		return order.map((k) => ({ kind: k, floors: floors[k] }));
+		return order.map((k) => ({ kind: k, floors: frontFloors(k) }));
 	});
 	const dusk = $derived(isDusk(now, desk.city.center));
 	let officeEl = $state<HTMLElement>();
@@ -188,8 +188,9 @@
 		overflow-y: auto;
 		padding-right: 6px;
 	}
+	/* Never shorter than its floors: in a very short window the column scrolls, and the wire stays clear of it. */
 	.office.wide .hq > :global(.building) {
-		flex: 1;
+		flex: 1 0 auto;
 	}
 	.ledger {
 		display: grid;

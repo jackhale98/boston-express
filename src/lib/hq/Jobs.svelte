@@ -36,7 +36,8 @@
 		allowanceWhy,
 		probationOf,
 		PROBATION_DAYS,
-		totalsOf
+		totalsOf,
+		handlingMinutes
 	} from '#lib/game/engine.ts';
 	import { chanceWords, quantile } from '#lib/game/delays.ts';
 	import { clockWords as clockIn } from '#lib/game/engine/clock.ts';
@@ -52,6 +53,7 @@
 	import { desk } from './desk.svelte.ts';
 	import { counts, FILTERS, SHORT } from './objectives.ts';
 	import { ON_THE_WAY, roomHref } from './nav.ts';
+	import { firstTrain, lastCallFor, shutWords } from './departure.ts';
 	import ScreenHead from './ScreenHead.svelte';
 
 	const net = $derived(network.net!);
@@ -193,12 +195,12 @@
 		}
 		return Date.parse(`${day}T23:59:00-05:00`) + 3 * 3600_000;
 	}
+	/** Outside the hours the job can start in: when it opens, or that it has closed. */
+	const shut = (c: Contract) => shutWords(c, bostonClock(now, city.timezone).hour, now, (t) => clockIn(t, city.timezone));
 	/** What taking the job asks (the engine's accept), and a way to run it now: lines the company may use, none suspended, before the last trains. */
 	function canTakeNow(c: Contract): boolean {
 		if (!s) return false;
-		const { hour } = bostonClock(now, city.timezone);
-		if (c.hours && (hour < c.hours[0] || hour >= c.hours[1])) return false;
-		if (c.open && (now < c.open[0] || now > c.open[1])) return false;
+		if (shut(c)) return false;
 		if (c.needs && here[c.needs.upgrade] < c.needs.level) return false;
 		if (s.taken.includes(c.id) || (c.branch && !s.branches.some((b) => b.station === c.branch))) return false;
 		if (probationBusy(c.kind)) return false;
@@ -366,6 +368,20 @@
 			arrivals.set(k, (w = `Live: arrives ${a === b ? a : `${a}–${b}`} · Deadline ${t(win)}`));
 		}
 		return w;
+	}
+	const handling = $derived(handlingMinutes(here.porters));
+	/** The train the chosen way would catch if the job were taken now, and the last moment to take it for tonight's connections. */
+	const catches = $derived.by(() => {
+		void now;
+		void live.updatedAt;
+		const o = opts[choice];
+		return o && !(openContract && shut(openContract)) ? firstTrain(o, handling, serverNow(), live.vehicles) : null;
+	});
+	const lastCall = $derived.by(() => (void now, opts[choice] ? lastCallFor(opts[choice], handling, serverNow()) : null));
+	/** A way close to tonight's last trains: the last moment to take it, or the minutes in hand where that isn't known. */
+	function lastTrainWords(o: Way): string {
+		const by = lastCallFor(o, handling, serverNow());
+		return by ? `last train, take by ${clockIn(by, city.timezone)}` : `last train, ${Math.max(0, Math.round(o.lastCall?.minutesLeft ?? 0))} min spare`;
 	}
 	/** The chance this way misses full pay with `spare` minutes in hand, from how the lines really run (the engine's gauge, which the "Safest" tag follows too). */
 	function chanceOf(o: Way, spare: number, c?: Contract): number {
@@ -627,12 +643,29 @@
 					{#if opts[choice]}
 						{@const spare = Math.round(win - opts[choice].minutes)}
 						<div class="spare-bar" role="img" aria-label={spare >= 0 ? `${spare} min to spare` : `${-spare} min over`}><span class:tight={spare < 5} style:width="{Math.min(100, (opts[choice].minutes / win) * 100)}%"></span></div>
-						{#if classRates()}<p class="small num">{arrivesOf(opts[choice], c, win)}</p>{/if}
+						{#if shut(c)}
+							<dl class="catch small">
+								{#if c.hours}<div><dt>Hours</dt><dd>{hoursWords(c.hours)}</dd></div>{/if}
+								<div class="last"><dt>Now</dt><dd><b>{shut(c)}</b></dd></div>
+							</dl>
+						{:else if classRates()}<p class="small num">{arrivesOf(opts[choice], c, win)}</p>{/if}
+						{#if !shut(c) && (catches || lastCall)}
+							<dl class="catch small">
+								{#if catches}
+									<div>
+										<dt>Catches</dt>
+										<dd><Chip id={catches.routeId} link={false} /> {catches.about ? 'about ' : ''}<b class="num">{clockIn(catches.dep, city.timezone)}</b>{catches.takeBy && catches.takeBy > catches.dep ? ', held' : ''} from {name(catches.from)}</dd>
+									</div>
+									{#if catches.takeBy && !(lastCall && lastCall <= catches.takeBy)}<div><dt>Take by</dt><dd><b class="num">{clockIn(catches.takeBy, city.timezone)}</b></dd></div>{/if}
+								{/if}
+								{#if lastCall}<div class="last"><dt>Last call tonight</dt><dd><b class="num">{clockIn(lastCall, city.timezone)}</b></dd></div>{/if}
+							</dl>
+						{/if}
 					{/if}
 					{#if client}<p class="small muted">For {client.name}, {client.trade}. {trustWords(trust)}.</p>{/if}
 					{#if c.event && c.event.type !== 'season'}<p class="small">Live job: {c.event.reason}.</p>{/if}
 					{#if c.branch}<p class="small">Posted by your {name(c.branch)} branch{c.id.includes(':canvass:') ? ': a station you’ve never served' : ''}.</p>{/if}
-					{#if c.hours}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
+					{#if c.hours && !shut(c)}<p class="small">Can only start from {hoursWords(c.hours)}.</p>{/if}
 					{#if c.kind === 'heavy'}<p class="small">Needs working elevators where it loads and changes.</p>{/if}
 					{#if probationOf(s, city.id, c.kind)}
 						{@const p = probationOf(s, city.id, c.kind)!}
@@ -680,7 +713,7 @@
 										{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
 										{#if o.lastCall}
 											<span class={o.lastCall.status === 'miss' ? 'bad' : 'warnish'}
-												>{o.lastCall.status === 'miss' ? 'misses last train' : `last train, ${Math.max(0, Math.round(o.lastCall.minutesLeft))} min spare`}</span
+												>{o.lastCall.status === 'miss' ? 'misses last train' : lastTrainWords(o)}</span
 											>
 										{/if}
 									</span>
@@ -690,8 +723,8 @@
 						{#if opts[choice]}
 							<RouteLadder legs={opts[choice].legs} />
 						{/if}
-						<button class="btn primary" onclick={() => take(c)} disabled={!opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
-							Take it for ${opts[choice]?.tariff ?? 0} {classRates() ? 'class rate' : 'tariff'}
+						<button class="btn primary" onclick={() => take(c)} disabled={!!shut(c) || !opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
+							{shut(c) ?? `Take it for $${opts[choice]?.tariff ?? 0} ${classRates() ? 'class rate' : 'tariff'}`}
 						</button>
 					{/if}
 				</div>
@@ -1133,6 +1166,25 @@
 		margin: 0 0 4px;
 	}
 	/* The waybill's spare-time bar (not the In transit rows' "min to spare" text, which is .spare). */
+	/* The train it would catch, and the last moment to take it. */
+	.catch {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 18px;
+		margin: 0 0 10px;
+		padding: 8px 10px;
+		border-left: 4px solid var(--brass);
+		background: var(--paper-2);
+	}
+	.catch dt {
+		color: var(--ink-2);
+	}
+	.catch dd {
+		margin: 0;
+	}
+	.catch .last dd {
+		color: var(--oxblood);
+	}
 	.spare-bar {
 		height: 7px;
 		margin: 8px 0 2px;

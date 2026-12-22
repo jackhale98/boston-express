@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { b64url, fromB64url } from '../src/codec';
 import { generateEcdhPair, generateVapidKeys, VAPID_TTL_S, vapidAuth } from '../src/push';
 import { makeDispatcher } from './support/harness';
+import { newsUrl } from '../src/dispatcher';
+import { jobHref, TELEGRAPH } from '../../src/lib/hq/nav';
 import { newGame, type LogEntry } from '../../src/lib/game/engine';
 
 const T0 = Date.parse('2026-12-14T17:00:00Z');
@@ -107,5 +109,12 @@ describe('VAPID tokens', () => {
 		const tb = await vapidAuth('https://push.example.org/x', b.publicKey, b.privateKey, 'mailto:test@example.com', T0);
 		expect(tb).not.toBe(ta);
 		expect(tb.endsWith(`k=${b.publicKey}`)).toBe(true);
+	});
+});
+
+describe('where a notification opens the app', () => {
+	it('is the shipment it is about, or the wire', () => {
+		expect(newsUrl(delivered)).toBe(jobHref('sh1'));
+		expect(newsUrl({ ...delivered, shipment: undefined })).toBe(TELEGRAPH);
 	});
 });
