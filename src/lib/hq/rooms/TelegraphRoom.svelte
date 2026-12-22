@@ -20,7 +20,9 @@
 	const zone = $derived(desk.city.timezone);
 	const FIRST = 10;
 	let all = $state(false);
-	const slips = $derived(s.log.slice(0, all ? s.log.length : FIRST));
+	// By when each thing happened: one from before midnight can reach the log after it.
+	const wire = $derived([...s.log].sort((a, b) => b.t - a.t));
+	const slips = $derived(wire.slice(0, all ? wire.length : FIRST));
 
 	// The wire a day at a time, under the day's name.
 	const dateOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
@@ -102,10 +104,10 @@
 	</div>
 	{#if s.log.length}
 		<div class="tape">
-			{#each days as d (d.day)}
+			{#each days as d, i (i)}
 				<h3 class="day small">{d.day}</h3>
 				<ol class="wirelog">
-					{#each d.slips as m (m.id)}
+					{#each d.slips as m, k (`${m.id}|${k}`)}
 						{@const trip = replayable(m)}
 						<li class={m.kind}>
 							<span class="t num">{clockWords(m.t, zone)}</span>

@@ -17,6 +17,7 @@
 		label,
 		head,
 		href,
+		over,
 		children
 	}: {
 		open: boolean;
@@ -26,6 +27,8 @@
 		head?: Snippet;
 		/** The address its history entry carries (a room's own), so what's open can be linked to. */
 		href?: string;
+		/** On a wide screen, the column it opens over, under the page's head, so what's beside that column stays in view. */
+		over?: HTMLElement;
 		children: Snippet;
 	} = $props();
 
@@ -86,6 +89,20 @@
 			}
 		});
 	});
+	// Docked over a column: laid on it exactly, whatever width the window gives it.
+	let box = $state<{ top: number; left: number; width: number } | null>(null);
+	$effect(() => {
+		if (!over || !open) return;
+		const lay = () => {
+			const r = over.getBoundingClientRect();
+			const top = document.querySelector('.screen-head')?.getBoundingClientRect().bottom ?? 0;
+			box = { top, left: r.left, width: r.width };
+		};
+		lay();
+		const ro = new ResizeObserver(lay);
+		ro.observe(over);
+		return () => ro.disconnect();
+	});
 	function unpush() {
 		if (!pushed) return;
 		pushed = false;
@@ -140,7 +157,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Escape closes it natively) -->
-<dialog bind:this={dlg} class="sheet" class:docked tabindex="-1" aria-label={label} onclose={closed} onclick={outside}>
+<dialog bind:this={dlg} class="sheet" class:docked class:over={!!over} style:--top={box && `${box.top}px`} style:--left={box && `${box.left}px`} style:--width={box && `${box.width}px`} tabindex="-1" aria-label={label} onclose={closed} onclick={outside}>
 	{#if open}
 		<div class="bar">
 			<div class="head">{@render head?.()}</div>
@@ -190,6 +207,13 @@
 			border-radius: 0;
 			box-shadow: -10px 0 24px rgb(0 0 0 / 0.16);
 		}
+		.sheet.over {
+			inset: var(--top, var(--mast-h, 60px)) auto calc(var(--nav-h) + env(safe-area-inset-bottom)) var(--left, 0);
+			width: var(--width, 50vw);
+			border-left: 0;
+			border-right: 3px solid var(--ink);
+			box-shadow: 10px 0 24px rgb(0 0 0 / 0.16);
+		}
 	}
 	.bar {
 		position: sticky;
@@ -219,6 +243,9 @@
 		.sheet.docked[open] {
 			animation: slide 0.2s ease-out;
 		}
+		.sheet.docked.over[open] {
+			animation-name: slide-over;
+		}
 		.sheet[open]::backdrop {
 			animation: shade 0.22s ease-out;
 		}
@@ -232,6 +259,12 @@
 	@keyframes slide {
 		from {
 			transform: translateX(24px);
+			opacity: 0;
+		}
+	}
+	@keyframes slide-over {
+		from {
+			transform: translateX(-24px);
 			opacity: 0;
 		}
 	}
