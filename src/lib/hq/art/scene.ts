@@ -43,7 +43,7 @@ export interface Scene {
 }
 
 /** The rooms drawn as a stage 72 units wide in their own sheet, and inked there (the rest are drawn at two bays). */
-export const STAGED: readonly RoomId[] = ['counter', 'porters', 'telegraph'];
+export const STAGED: readonly RoomId[] = ['counter', 'porters', 'telegraph', 'dock', 'hoist', 'cold', 'depot'];
 
 /** A day of the calendar, counted from 1970. */
 export const dayCount = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);

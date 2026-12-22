@@ -22,7 +22,7 @@
 		});
 	}
 
-	export { customer, porter, cat, dog, parcel, fern, stove, pigeon };
+	export { customer, porter, cat, dog, parcel, fern, stove, pigeon, gull, hen, penguin, terrier, stool, letter };
 </script>
 
 {#snippet parcel(x: number, y: number, w: number, h: number, c = '#C9A46E')}
@@ -207,4 +207,47 @@
 		<g class="mv-peck"><path d="M.2-2.8Q.4-5.4 1.8-5.4 3-5.4 3-4.4 2.8-3.4 1.9-2Z" fill="#5E8A84" /><path d="M2.9-4.7 4-4.2 2.9-4Z" fill="#D49A2A" /><circle cx="2.1" cy="-4.6" r=".32" fill="#F7F3E6" /><circle cx="2.2" cy="-4.6" r=".16" fill={INK} stroke="none" /></g>
 		<path d="M-1-.4V.5M.2-.4V.5" stroke="#B0453A" stroke-width=".35" /><rect x="-1.5" y="-.3" width="1" height=".7" fill="#F7F3E6" stroke-width=".18" />
 	</g>
+{/snippet}
+
+{#snippet gull(x: number, y: number, flip = false)}
+	<!-- With an eye on somebody's lunch. -->
+	<g transform="translate({x} {y}) scale({flip ? -1 : 1} 1)" stroke={INK} stroke-width=".28" stroke-linejoin="round">
+		<path d="M-.6-1.6V0H.4M.8-1.6V0H1.8" stroke="#D49A2A" stroke-width=".45" fill="none" />
+		<path d="M-3.6-2.4Q-1.4-5.2 1.6-4.4 2.8-1.6.4-1.3-2-1.2-3.6-2.4Z" fill="#F7F3E6" /><path d="M-4.8-2.7Q-2-5 .6-3.9-.8-1.9-4.8-2.7Z" fill="#8C9AA2" />
+		<g class="mv-peck"><path d="M.6-3.8Q.8-7 2.2-7 3.6-7 3.5-5.7 3.2-4.4 2.4-3Z" fill="#F7F3E6" /><path d="M3.4-6.2 5.2-5.6 3.4-5.2Z" fill="#D49A2A" /><circle cx="2.6" cy="-6" r=".26" fill={INK} stroke="none" /></g>
+	</g>
+{/snippet}
+
+{#snippet hen(x: number, y = 32)}
+	<g transform="translate({x} {y})" stroke={INK} stroke-width=".28" stroke-linejoin="round">
+		<path d="M-.5-1.4V0H.4M.7-1.4V0H1.6" stroke="#D49A2A" stroke-width=".4" fill="none" />
+		<path d="M-3-4.6Q-2-3 .6-3.6 2.6-3.6 2.2-2 1.4-1-.4-1-2.8-1.2-3-4.6Z" fill="#B5652B" /><path d="M-1.6-2.9Q0-3.4.9-2.6-.2-1.6-1.6-2.9Z" fill="#8A4A24" />
+		<g class="mv-peck"><path d="M.8-3Q.9-5.4 2-5.4 3-5.4 2.9-4.5 2.8-3.4 2.2-2.4Z" fill="#B5652B" /><path d="M1.3-5.3 1.6-6.1 2-5.5 2.5-6 2.7-5.2Z" fill="#B0453A" /><path d="M2.9-4.8 3.8-4.4 2.8-4.1Z" fill="#D49A2A" /><circle cx="2.3" cy="-4.7" r=".2" fill={INK} stroke="none" /></g>
+	</g>
+{/snippet}
+
+{#snippet penguin(x: number, y: number)}
+	<!-- Nobody has asked who ordered it. -->
+	<g transform="translate({x} {y})"><g class="mv-shift" stroke={INK} stroke-width=".28" stroke-linejoin="round">
+		<path d="M-1.4 0Q-.8-.7-.1 0ZM.2 0Q.9-.7 1.5 0Z" fill="#D49A2A" />
+		<path d="M-1.7-.3Q-2.2-3.6-1.2-5-1.2-6.8.2-6.8 1.6-6.8 1.6-5.2 2.3-3.4 1.8-.3Z" fill="#33403F" /><path d="M-.6-.3Q-1-3.4.4-4.5 1.6-3.4 1.4-.3Z" fill="#F7F3E6" />
+		<path d="M1.5-5.8 2.7-5.3 1.4-5Z" fill="#D49A2A" /><circle cx=".8" cy="-5.8" r=".26" fill="#F7F3E6" stroke="none" />
+	</g></g>
+{/snippet}
+
+{#snippet terrier(x: number)}
+	<!-- Attached to the postman. -->
+	<g transform="translate({x} 32)" stroke={INK} stroke-width=".3" stroke-linejoin="round">
+		<path class="mv-wag" d="M-3-3.4Q-4.4-4.2-4.2-5.6" stroke-width=".9" fill="none" />
+		<path d="M-3.2 0V-2.6Q-3.4-4 -1.6-4H1.4L2.2-2.4V0H1.2V-1.6H-1.8V0Z" fill="#E8DDB5" /><path d="M-2.6-3.8Q-1-4.4.2-3.9 0-2.6-1.4-2.5-2.4-2.6-2.6-3.8Z" fill="#8A5A3C" stroke="none" />
+		<path d="M.8-4Q1-6.2 2.6-6.2 3.8-6.2 4-5.2L5.6-4.7V-3.5L3.4-3.2 2-2.8Z" fill="#E8DDB5" /><path d="M1.6-6 1.2-7.4 2.8-6.2Z" fill="#8A5A3C" /><circle cx="3.1" cy="-5.1" r=".25" fill={INK} stroke="none" /><circle cx="5.5" cy="-4.5" r=".35" fill={INK} stroke="none" />
+	</g>
+{/snippet}
+
+{#snippet stool(x: number, seat = 27.6)}
+	<g stroke={INK} stroke-width=".3"><rect x={x - 2.4} y={seat} width="4.4" height="1.1" fill="#8A5A3C" /><path d="M{x - 1.8} {seat + 1.1} {x - 2.4} 32M{x + 1.4} {seat + 1.1} {x + 2} 32" stroke="#5E3C28" stroke-width=".8" /></g>
+{/snippet}
+
+{#snippet letter(x: number, y: number, c = '#F7F3E6')}
+	<g transform="translate({x} {y})" stroke={INK} stroke-width=".25"><rect width="3.2" height="2.2" fill={c} /><path d="M0 0 1.6 1.2 3.2 0" fill="none" /></g>
 {/snippet}

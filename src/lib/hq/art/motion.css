@@ -115,6 +115,29 @@
 	animation: mv-sweep 1.8s infinite alternate;
 	transform-origin: 50% 0;
 }
+.hqa .mv-swish {
+	animation: mv-swish 4.4s infinite;
+	transform-origin: 90% 0;
+}
+.hqa .mv-ride {
+	animation: mv-ride 3.8s infinite alternate;
+}
+.hqa .mv-pass {
+	animation: mv-pass 9s infinite;
+}
+.hqa .mv-chug {
+	animation: mv-chug 5s infinite alternate;
+}
+.hqa .mv-toss {
+	animation: mv-toss 2.4s infinite;
+}
+.hqa .mv-ring {
+	animation: mv-ring 3.2s infinite;
+	transform-origin: 50% 100%;
+}
+.hqa .mv-look {
+	animation: mv-look 8s infinite;
+}
 /* The key, the sounder and the operator's hand, in one another's time: a letter or two of code. */
 .hqa .mv-key,
 .hqa .mv-code .mv-near {
@@ -244,4 +267,34 @@
 @keyframes mv-call {
 	0%, 49% { opacity: 1; }
 	50%, 100% { opacity: 0; }
+}
+
+@keyframes mv-swish {
+	0%, 56%, 100% { transform: none; }
+	66%, 86% { transform: rotate(16deg); }
+	76% { transform: rotate(-6deg); }
+}
+@keyframes mv-ride {
+	to { transform: translateY(-1.8px); }
+}
+@keyframes mv-pass {
+	from { transform: translateX(-3.6px); }
+	to { transform: translateX(3.6px); }
+}
+@keyframes mv-chug {
+	to { transform: translateX(1.4px); }
+}
+@keyframes mv-toss {
+	0% { opacity: 1; transform: none; }
+	60% { opacity: 1; transform: translate(-6px, -5px) rotate(-200deg); }
+	61%, 100% { opacity: 0; transform: translate(-6px, -5px); }
+}
+@keyframes mv-ring {
+	0%, 40%, 100% { transform: none; }
+	5%, 15%, 25%, 35% { transform: rotate(5deg); }
+	10%, 20%, 30% { transform: rotate(-5deg); }
+}
+@keyframes mv-look {
+	0%, 40%, 100% { transform: none; }
+	50%, 90% { transform: translateX(0.5px); }
 }

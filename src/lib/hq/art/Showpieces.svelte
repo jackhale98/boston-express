@@ -73,10 +73,10 @@
 	<g stroke={INK} stroke-width=".35">
 		<path d="M{cab + 1} 6.4v2M{cab + 6} 6.4v2" stroke="#3B4246" stroke-width=".8" />
 		<rect x={cab} y="8" width="7" height="8.6" fill="#8E2F2A" />
-		<rect class="gl" x={cab + 0.8} y="8.9" width="5.4" height="4.2" />
+		<rect class="gl" x={cab + 0.8} y="8.9" width="5.4" height="4.6" />
 	</g>
-	<path d="M{cab + 1.7} 13.1v-1.2l.9-.7h1.8l.9.7v1.2Z" fill={INK} />
-	<circle cx={cab + 3.5} cy="10.2" r="1" fill={INK} />
+	<Folk who="chauffeur" x={cab + 3.4} foot={18.2} size={0.42} flip bust />
+	<path d="M{cab} 13.5h7v3.1h-7Z" fill="#8E2F2A" stroke={INK} stroke-width=".35" />
 	<path d="M{cab + 1} 14.8h5" stroke={BRASS} stroke-width=".7" />
 {/snippet}
 
@@ -215,7 +215,7 @@
 	<path d="M{x + 13.4} 19.4C{x + 18} 22 {x + 22} 20 {x + 27} 18.6" fill="none" stroke="#3A2A22" stroke-width=".5" />
 {/snippet}
 
-{#snippet birdcage(loading: boolean)}
+{#snippet birdcage(loading: boolean, taken = false)}
 	<!-- A birdcage elevator in its open shaft: a domed cage of brass bars between green iron columns. -->
 	<g stroke={INK} stroke-width=".3">
 		<path d="M0 0V3" stroke="#8C7A5A" stroke-width=".7" />
@@ -231,7 +231,7 @@
 	</g>
 	{#if loading}
 		{@render crate(-3.6, 19.2, 7.2, 6.6)}
-	{:else}
+	{:else if !taken}
 		<path d="M-3.5 25.8v-3.4l1.2-2.2h3.6l1.2 2.2v3.4Z" fill="#CDBF9C" stroke={INK} stroke-width=".3" />
 	{/if}
 	<!-- The bars stop at an arch over the doorway, so what it carries can be seen. -->

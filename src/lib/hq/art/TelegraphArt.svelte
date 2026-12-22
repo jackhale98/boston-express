@@ -4,7 +4,7 @@
 	// 5: the exchange, corded, and a second operator. While work is under way the lamp is lit and the wire is busy:
 	// the key goes, the tape runs, a call flashes on the board and the messenger waits.
 	import { frame, jacks, lamp, sash, sounder } from './Bits.svelte';
-	import { cat, fern, pigeon } from './Cast.svelte';
+	import { cat, fern, pigeon, stool } from './Cast.svelte';
 	import Folk from './Folk.svelte';
 	import type { Scene } from './scene.ts';
 	import { wireless } from './Showpieces.svelte';
@@ -38,10 +38,6 @@
 			: 'M0 19.4Q-2.8 19.6-1.8 23T-3.4 27.6Q-5.4 30-2.4 30.6T1 28.6'
 	);
 </script>
-
-{#snippet stool(x: number)}
-	<g stroke={INK} stroke-width=".3"><rect x={x - 2.4} y="27.6" width="4.4" height="1.1" fill="#8A5A3C" /><path d="M{x - 1.8} 28.7 {x - 2.4} 32M{x + 1.4} 28.7 {x + 2} 32" stroke="#5E3C28" stroke-width=".8" /></g>
-{/snippet}
 
 {#if wide}
 	{@render sash(plan.sash, 2.2, ny)}

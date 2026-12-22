@@ -7,7 +7,11 @@
 	import type { Theme } from '#lib/game/hq/frames.ts';
 	import type { RoomId } from '#lib/game/hq/rooms.ts';
 	import { bucket, can, clock, crate, firemark, flowers, frame, handcart, horse, hung, ice, jacks, lamp, locker, pendant, sash, sounder, trolley, trunk, van, wagon } from './Bits.svelte';
+	import ColdArt from './ColdArt.svelte';
 	import CounterArt from './CounterArt.svelte';
+	import DepotArt from './DepotArt.svelte';
+	import DockArt from './DockArt.svelte';
+	import HoistArt from './HoistArt.svelte';
 	import Person from './Person.svelte';
 	import PortersArt from './PortersArt.svelte';
 	import { billiards, birdcage, clocks, conveyor, crane, globe, icePlant, marble, paradePair, piano, railroad, statue, tubes, vault, wireless } from './Showpieces.svelte';
@@ -26,248 +30,18 @@
 	const LINES = ['#B0453A', '#3C6E96', '#2E6A4A', '#D49A2A'];
 	// A signal box's levers by their colours: red the stop signals, yellow the distant, black the points, blue the lock.
 	const LEVERS = ['#B0453A', '#D49A2A', '#3C6E96', '#B0453A', '#F7F3E6', '#D49A2A'];
-
-	// The dock's crates, stacked from the floor: as many across as the room allows beside its door.
-	const dock = $derived.by(() => {
-		const door = span >= 4 ? { c: 12, w: 22 } : span >= 3 ? { c: 9, w: 20 } : { c: 6, w: 16 };
-		const left = -H + 1.5;
-		const right = door.c - door.w / 2 - 3.5;
-		const across = Math.max(1, Math.floor((right - left) / 7.6));
-		const rows = [across, Math.max(1, across - 1), Math.max(1, across - 2)];
-		const at: { x: number; y: number; held: boolean }[] = [];
-		let i = 0;
-		rows.forEach((n, r) => {
-			const x0 = left + r * 3.8;
-			for (let k = 0; k < n && i < sc.crates.length; k++, i++) at.push({ x: x0 + k * 7.6, y: 32 - 7 * (r + 1), held: sc.crates[i] });
-		});
-		return { door, at };
-	});
-
-	// The depot: a narrow rack for each of its places, stocked where a shipment has the place. The conveyor runs
-	// under racks two shelves high.
-	const depot = $derived.by(() => {
-		const n = lv.depot + 2;
-		const w = Math.min(7, (2 * H - 2) / 7);
-		const x0 = -(n * w) / 2;
-		const [used, cap] = sc.depot;
-		const full = cap > 0 ? Math.min(n, Math.ceil((used / cap) * n)) : 0;
-		const shelves = piece ? [10, 17] : [15, 22.2, 29.4];
-		const parcels: { x: number; y: number; w: number; h: number; c: string }[] = [];
-		for (let i = 0; i < full; i++)
-			shelves.forEach((y, k) => {
-				const a = 3.4 + ((i + k) % 2) * 1.1;
-				const pw = (w - 2.6) / 2;
-				parcels.push({ x: x0 + i * w + 1.2, y: y - a, w: pw, h: a, c: (i + k) % 3 ? '#C9A46E' : '#F7F3E6' });
-				parcels.push({ x: x0 + i * w + 1.4 + pw, y: y - 3, w: pw, h: 3, c: k % 2 ? '#A8854F' : '#C9A46E' });
-			});
-		return { n, w, x0, shelves, top: piece ? 3 : 8, foot: piece ? 18 : 32, parcels };
-	});
 </script>
 
 {#if id === 'counter'}
 	<CounterArt {sc} {ny} {piece} />
 {:else if id === 'dock'}
-	{@const d = dock.door}
-	<g stroke={INK} stroke-width=".35">
-		<rect x={d.c - d.w / 2 - 2} y="3" width={d.w + 4} height="29" fill="#5E3C28" />
-		<rect class="op" x={d.c - d.w / 2} y="5" width={d.w} height="27" stroke="none" />
-		<rect class="opd" x={d.c - d.w / 2} y="25" width={d.w} height="7" stroke="none" />
-		<path d="M{d.c - d.w / 2 - 5} 5 {d.c - d.w / 2} 6.5V32H{d.c - d.w / 2 - 5}Z" fill="#8A5A3C" />
-		<path d="M{d.c + d.w / 2} 6.5 {d.c + d.w / 2 + 5} 5V32H{d.c + d.w / 2}Z" fill="#78533B" />
-	</g>
-	{#if span >= 3 && !piece}
-		<!-- The hoist beam over the door, its hook. -->
-		<g stroke={INK} stroke-width=".3">
-			<rect x={d.c - 9} y="1" width="18" height="1.4" fill="#3B4246" />
-			<path d="M{d.c - 5} 2.4V10" stroke="#3B4246" />
-			<path d="M{d.c - 5.8} 10h1.6v1.2l-.8 1-1-.6" fill="none" stroke="#3B4246" stroke-width=".5" />
-		</g>
-	{/if}
-	{#each dock.at as c, i (i)}{@render crate(c.x, c.y, 7.2, 7, c.held)}{/each}
-	{#if sc.loading}<Person x={piece ? d.c + 6 : d.c} pose="carry" />{/if}
-	{#if span >= 3}
-		<!-- A hand truck, waiting. -->
-		<g stroke={INK} stroke-width=".3">
-			{@render crate(H - 10, 22.6, 6.4, 8.4)}
-			<path d="M{H - 8} 31.6 {H - 3} 12.5M{H - 4.6} 13.5h3" stroke="#3B4246" stroke-width=".8" fill="none" />
-			<rect x={H - 11} y="31" width="6" height=".9" fill="#3B4246" />
-			<circle cx={H - 6.5} cy="30.2" r="1.8" fill="#3B4246" />
-		</g>
-	{/if}
-	{#if piece}{@render crane(H, d.c - (wide && span < 3 ? 1.6 : 3))}{/if}
+	<DockArt {sc} {span} {piece} />
 {:else if id === 'hoist'}
-	<!-- 0: a rope and a hook between two posts. 1: a platform on iron rails under a wheel. 2: a cage with a lattice
-	     gate, its floor told by a dial. 3: a winding engine at the foot, the cage enclosed and lit. -->
-	{#if piece}
-		{@render birdcage(sc.loading)}
-	{:else if lv.hoist === 0}
-		<g stroke={INK} stroke-width=".3">
-			<rect x="-7" y="0" width="1.8" height="32" fill="#8A5A3C" />
-			<rect x="5.2" y="0" width="1.8" height="32" fill="#8A5A3C" />
-			<rect x="-8" y="3.4" width="16" height="1.8" fill="#5E3C28" />
-			<circle cx="0" cy="6.8" r="1.9" fill="#3B4246" />
-			<circle cx="0" cy="6.8" r=".6" fill="#D9B66A" />
-			<path d="M1.8 7C2.4 14 3.4 20 5.4 23.4" stroke="#8C7A5A" stroke-width=".5" fill="none" />
-			<path d="M4.4 23.6h1.4" stroke="#8C7A5A" stroke-width="1.6" />
-			<path d="M-1.8 7V16" stroke="#8C7A5A" stroke-width=".5" />
-			<path d="M-1.8 16 -4.2 19.4M-1.8 16 .6 19.4" stroke="#8C7A5A" stroke-width=".45" />
-		</g>
-		{#if sc.loading}
-			{@render crate(-5, 19.4, 6.4, 6)}
-		{:else}
-			<path d="M-4.6 25.4 -4.9 21.6 -3.4 19.2H-.2L1.3 21.6 1 25.4Z" fill="#CDBF9C" stroke={INK} stroke-width=".3" />
-		{/if}
-	{:else}
-		{@const wall = lv.hoist >= 3}
-		<g stroke={INK} stroke-width=".3">
-			<rect x="-6.8" y="0" width="1.4" height="32" fill="#3B4246" />
-			<rect x="5.4" y="0" width="1.4" height="32" fill="#3B4246" />
-			<path d="M-1.2 3.6V15M1.2 3.6V15" stroke="#8C7A5A" stroke-width=".4" />
-			{#if lv.hoist === 1}
-				<circle cx="0" cy="2.6" r="2.4" fill="#3B4246" />
-				<circle cx="0" cy="2.6" r=".8" fill="#D9B66A" />
-				<rect x="-5.4" y="15" width="10.8" height="1" fill="#3B4246" />
-				<path d="M-5 16 -5 24M5 16 5 24" stroke="#3B4246" stroke-width=".4" />
-			{:else}
-				<!-- The dial over the shaft. -->
-				<path d="M-4.4 9.6a4.4 4.4 0 0 1 8.8 0Z" fill="#D9B66A" />
-				<path d="M-3.2 9.6a3.2 3.2 0 0 1 6.4 0Z" fill="#F7F3E6" />
-				<path d="M0 9.5 {wall ? '1.9 7.4' : '-1.9 7.4'}" stroke="#B0453A" stroke-width=".7" stroke-linecap="round" />
-				<rect x="-8.4" y="9.6" width="16.8" height="1.6" fill={wall ? '#8E2F2A' : '#8A5A3C'} />
-				<!-- The cage. -->
-				<rect x="-5.4" y="13" width="10.8" height="11" fill={wall ? '#2E4A3A' : '#C9D1CF'} />
-				<rect x="-5.4" y="13" width="10.8" height="1.4" fill={wall ? '#D9B66A' : '#3B4246'} />
-				{#if wall}
-					<rect x="-4.2" y="15.2" width="8.4" height="8.8" fill="#F2D88E" />
-				{/if}
-			{/if}
-			<rect x="-5.4" y="24" width="10.8" height="1.4" fill="#8A5A3C" />
-		</g>
-		{#if sc.loading}
-			{@render crate(-3.6, 17.4, 7.2, 6.6)}
-		{:else}
-			<path d="M-3.5 24v-3.4l1.2-2.2h3.6l1.2 2.2V24Z" fill="#CDBF9C" stroke={INK} stroke-width=".3" />
-		{/if}
-		{#if lv.hoist === 2}
-			<path d="M-5 14.8 5 23.6M-5 23.6 5 14.8M-5 19.2-2.5 14.8M5 19.2 2.5 14.8M-5 19.2-2.5 23.6M5 19.2 2.5 23.6" stroke="#3B4246" stroke-width=".4" fill="none" />
-		{/if}
-		{#if wall}
-			<!-- The winding engine: a drum with the rope on it, and its red wheel. -->
-			<g stroke={INK} stroke-width=".3">
-				<rect x="-5.4" y="30.4" width="10.8" height="1.6" fill="#3B4246" />
-				<rect x="-4.8" y="26.8" width="5" height="4" fill="#8C7A5A" />
-				<path d="M-3.8 26.8v4M-2.8 26.8v4M-1.8 26.8v4M-.8 26.8v4" stroke="#5E3C28" stroke-width=".3" />
-				<circle cx="2.7" cy="28.8" r="2.7" fill="#B0453A" />
-				<circle cx="2.7" cy="28.8" r="1.6" fill="none" stroke="#D9B66A" stroke-width=".5" />
-				<circle cx="2.7" cy="28.8" r=".6" fill="#D9B66A" />
-			</g>
-		{:else}
-			<!-- The gate at the foot. -->
-			<path d="M-5.4 26.5 5.4 32M-5.4 32 5.4 26.5M-5.4 29.25H5.4" stroke="#3B4246" stroke-width=".3" fill="none" />
-		{/if}
-	{/if}
-	{#if wide}
-		<Person x={-13} pose="point" flip />
-		{#if lv.hoist >= 1}{@render crate(10.4, 25.6, 6.8, 6.4)}{/if}
-		{#if lv.hoist >= 2}{@render trunk(10.8, 21.2, 6, 4.4)}{/if}
-	{/if}
+	<HoistArt {sc} {span} {ny} {piece} />
 {:else if id === 'cold'}
-	<!-- 0: shut, a sack by the door. 1: ice, a box of fish. 2: more ice, flowers. 3: a rail of hanging fish, milk
-	     cans. 4: open, and stocked to the back. -->
-	{@const open = lv.cold >= 4}
-	{@const dx = piece ? -17 : -8}
-	{#if lv.cold >= 3 && !piece}
-		<g stroke={INK} stroke-width=".3"><rect x={wide ? -H + 1 : 3.4} y={wide ? 3 : 8.2} width={wide ? 2 * H - 2 : 5.4} height="1.2" fill="#8C9AA2" /></g>
-		{#each wide ? [-14.4, -10.8, 6.4, 10.4, 14.4] : [6.4] as x (x)}{@render hung(x, wide ? 4.2 : 9.4)}{/each}
-	{/if}
-	<g stroke={INK} stroke-width=".35">
-		<rect x={dx} y="6" width="11" height="26" fill="#C9D1CF" />
-		{#if open}
-			<rect x={dx + 1} y="7" width="9" height="25" fill="#33505C" />
-			<!-- The shelves inside, and the lamp. -->
-			<path d="M{dx + 1} 14.6h9M{dx + 1} 21.4h9" stroke="#8C9AA2" stroke-width=".9" />
-			<g stroke-width=".25">
-				<rect x={dx + 2} y="11.6" width="3" height="2.6" fill="#F7F3E6" />
-				<rect x={dx + 5.8} y="11" width="3.2" height="3.2" fill="#C9A46E" />
-				<circle cx={dx + 3.4} cy="19.5" r="1.4" fill="#B0453A" />
-				<circle cx={dx + 6} cy="19.5" r="1.4" fill="#D49A2A" />
-				<circle cx={dx + 8.4} cy="19.5" r="1.4" fill="#B0453A" />
-			</g>
-			<rect x={dx + 4.6} y="7" width="1.8" height="1.2" fill="#F2D88E" />
-		{:else}
-			<rect x={dx + 1} y="7" width="9" height="25" fill="#E6EEEC" />
-			<rect x={dx + 8} y="17.5" width="3.6" height="1.2" fill="#3B4246" />
-		{/if}
-		<rect x={dx - 0.6} y="11" width="2" height="1.4" fill="#3B4246" />
-		<rect x={dx - 0.6} y="25" width="2" height="1.4" fill="#3B4246" />
-	</g>
-	{#if open}{@render ice(dx + 1.4, 28.3)}{@render ice(dx + 5.6, 28.3)}{@render ice(dx + 3.4, 24.6)}{/if}
-	{#if piece}
-		{@render icePlant()}
-	{:else if !wide}
-		{#if lv.cold === 0}<path d="M4 32l.8-3.6h3l.8 3.6Z" fill="#CDBF9C" stroke={INK} stroke-width=".3" />{/if}
-		{#if lv.cold >= 1}{@render ice(4.4, 28.3)}{/if}
-		{#if lv.cold === 1 || lv.cold === 2}{@render ice(4.4, 24.6)}{/if}
-		{#if lv.cold >= 2}<g transform="translate(5 {lv.cold >= 3 ? 8.4 : 4.7}) scale(.62)">{@render flowers(0)}</g>{/if}
-	{:else}
-		{#if lv.cold === 0}
-			<path d="M7 32l1-3.4h6l1 3.4Z" fill="#CDBF9C" stroke={INK} stroke-width=".3" />
-		{:else}
-			<!-- Fish in a box of ice. -->
-			<g stroke={INK} stroke-width=".3">
-				{#each [2.4, 5.2, 7.8] as x (x)}<path d="M{-H + x - 0.7} 27 {-H + x - 0.3} 24.8 {-H + x - 1.4} 22.4 {-H + x} 23.2 {-H + x + 1.4} 22.4 {-H + x + 0.3} 24.8 {-H + x + 0.7} 27Z" fill="#8C9AA2" />{/each}
-				<rect x={-H + 1} y="26" width="8.6" height="6" fill="#D2AE74" />
-				<path d="M{-H + 1} 29h8.6" stroke="#9C7A46" />
-			</g>
-			{@render ice(lv.cold >= 3 ? 3.3 : 5, 28.3)}
-			{#if lv.cold < 2}{@render ice(9, 28.3)}{/if}
-			{#if lv.cold >= 2}{@render ice(lv.cold >= 3 ? 3.3 : 5, 24.6)}{@render flowers(11.2)}{/if}
-			{#if lv.cold >= 3}{@render can(7)}{/if}
-		{/if}
-	{/if}
+	<ColdArt {sc} {span} {piece} />
 {:else if id === 'depot'}
-	<!-- A rack more for each level; a lamp over them from 2, a ladder on its rail from 3, a second lamp at 4, a
-	     carved cornice with a clock at 5. -->
-	{@const dp = depot}
-	{@const end = dp.x0 + dp.n * dp.w}
-	<path d="M-400 1.2H400" stroke="#5E3C28" stroke-width="1.4" />
-	{#if !piece}
-		<g transform="translate(0 {lv.depot >= 5 ? -2.4 : 0})">
-			{#if lv.depot >= 2}{@render pendant(lv.depot >= 4 ? H * 0.42 : 0)}{/if}
-			{#if lv.depot >= 4}{@render pendant(-H * 0.42)}{/if}
-		</g>
-		{#if lv.depot >= 5}
-			<g stroke={INK} stroke-width=".3">
-				<rect x={dp.x0 - 0.8} y="6.4" width={dp.n * dp.w + 1.6} height="2" fill="#5E3C28" />
-				<path d="M{dp.x0} 7.4h{dp.n * dp.w}" stroke="#D9B66A" stroke-width=".5" />
-				<path d="M-6 6.4C-4.6 6-4 3.6 0 1.6 4 3.6 4.6 6 6 6.4Z" fill="#5E3C28" />
-			</g>
-			{@render clock(0, 5, 2.5, 8, 10, '#D9B66A')}
-		{/if}
-	{/if}
-	{#each upTo(dp.n) as i (i)}
-		{@const x = dp.x0 + i * dp.w}
-		<g stroke={INK} stroke-width=".3" fill="#8A5A3C">
-			<rect x={x + 0.25} y={dp.top} width=".9" height={dp.foot - dp.top} />
-			<rect x={x + dp.w - 1.15} y={dp.top} width=".9" height={dp.foot - dp.top} />
-			{#each dp.shelves as y (y)}<rect x={x + 0.25} {y} width={dp.w - 0.5} height="1" />{/each}
-			<rect x={x + dp.w / 2 - (dp.w < 6 ? 0.8 : 1.2)} y={dp.top + 0.7} width={dp.w < 6 ? 1.6 : 2.4} height="1.4" fill="#D9B66A" stroke-width=".2" />
-		</g>
-	{/each}
-	<g stroke={INK} stroke-width=".25">
-		{#each dp.parcels as p, i (i)}<rect x={p.x} y={p.y} width={p.w} height={p.h} fill={p.c} />{/each}
-	</g>
-	{#if piece}
-		{@render conveyor(H)}
-	{:else if lv.depot >= 3}
-		<g stroke={INK} stroke-width=".3">
-			<rect x={dp.x0 - 1} y={dp.top - 0.4} width={end - dp.x0 + 2} height=".8" fill="#3B4246" />
-			<path d="M{end - 8.6} {dp.top}L{end - 4.2} 32M{end - 5.6} {dp.top}L{end - 1.2} 32" stroke="#E3CB98" stroke-width=".9" />
-			{#each [12, 16, 20, 24, 28] as y (y)}<path d="M{end - 8.6 + (y - 8) * 0.183} {y}h3" stroke="#E3CB98" stroke-width=".7" />{/each}
-			<circle cx={end - 8.6} cy={dp.top} r=".9" fill="#D9B66A" />
-			<circle cx={end - 5.6} cy={dp.top} r=".9" fill="#D9B66A" />
-		</g>
-	{/if}
+	<DepotArt {sc} {span} {piece} />
 {:else if id === 'wagons'}
 	<!-- 0: a handcart. 1: a wagon. 2: two. 3: a horse to them. 4: a motor van. Someone is aboard or carrying while
 	     work is under way. -->

@@ -2,7 +2,7 @@
 	// The company's people, in the house style's clear line: big heads, small bodies, period clothes, a dot for an eye.
 	// Each is somebody: a clerk with a waxed moustache, an old porter asleep under his cap. About 20 units tall with a
 	// hat on, the feet at `foot`; seated, on a seat 4 above it. All face right; `flip` turns one round.
-	export type Hat = 'none' | 'bowler' | 'cap' | 'shade' | 'plume' | 'boater' | 'low';
+	export type Hat = 'none' | 'bowler' | 'cap' | 'shade' | 'plume' | 'boater' | 'low' | 'topper' | 'pill' | 'scarf' | 'goggles';
 	export interface Look {
 		skin: string;
 		hair: string;
@@ -23,6 +23,7 @@
 		/** Brass buttons down the front. */
 		buttons?: boolean;
 		tie?: string;
+		apron?: string;
 	}
 	export const LOOKS = {
 		clerk: { skin: '#EBC09A', hair: '#6B4A3B', cut: 'bald', hat: 'none', face: 'wax', specs: true, coat: '#8E2F2A', sleeve: '#F7F3E6', garter: '#2E4A3A', legs: '#3B4246', tie: '#263238' },
@@ -38,7 +39,32 @@
 		reader: { skin: '#EBC09A', hair: '#B5652B', cut: 'curls', hat: 'cap', hatColor: '#3C5670', face: 'wax', specs: true, coat: '#3C5670', legs: '#2C4054', buttons: true },
 		sweeper: { skin: '#8A5638', hair: '#2A1E1A', cut: 'short', hat: 'cap', hatColor: '#3C5670', face: 'smile', coat: '#3C5670', legs: '#2C4054', buttons: true },
 		cellist: { skin: '#F0C9A0', hair: '#3A2A22', cut: 'curls', hat: 'none', face: 'beard', coat: '#33403F', legs: '#33403F', tie: '#F7F3E6' },
-		gran: { skin: '#EBC09A', hair: '#C9C4B6', cut: 'bun', hat: 'none', face: 'smile', specs: true, coat: '#2E6A4A', legs: '#5E6B5F', skirt: true, tie: '#F7F3E6' }
+		gran: { skin: '#EBC09A', hair: '#C9C4B6', cut: 'bun', hat: 'none', face: 'smile', specs: true, coat: '#2E6A4A', legs: '#5E6B5F', skirt: true, tie: '#F7F3E6' },
+		docker: { skin: '#C98F63', hair: '#3A2A22', cut: 'short', hat: 'low', hatColor: '#7C8A88', face: 'beard', coat: '#5E6B5F', sleeve: '#E8DDB5', legs: '#4A3528', belly: 1.2, tie: '#B0453A' },
+		tally: { skin: '#8A5638', hair: '#2A1E1A', cut: 'bun', hat: 'boater', specs: true, coat: '#3C6E96', legs: '#2C4054', skirt: true, tie: '#F7F3E6' },
+		hoistman: { skin: '#EBC09A', hair: '#C9C4B6', cut: 'bald', hat: 'bowler', hatColor: '#3B4246', face: 'walrus', coat: '#6B4A3B', sleeve: '#F7F3E6', garter: '#B0453A', legs: '#3B4246', belly: 1, tie: '#2E4A3A' },
+		liftboy: { skin: '#A86F47', hair: '#2A1E1A', cut: 'short', hat: 'pill', hatColor: '#8E2F2A', face: 'smile', coat: '#8E2F2A', legs: '#33403F', buttons: true },
+		iceman: { skin: '#F0C9A0', hair: '#B5652B', cut: 'curls', hat: 'low', hatColor: '#4A3528', face: 'beard', coat: '#3C6E96', sleeve: '#9FB7BA', legs: '#3B4246', apron: '#A8774F' },
+		fish: { skin: '#EBC09A', hair: '#C9C4B6', cut: 'bun', hat: 'scarf', hatColor: '#B0453A', face: 'smile', coat: '#3C5670', legs: '#33403F', skirt: true, apron: '#F7F3E6' },
+		keeper: { skin: '#7A4B30', hair: '#C9C4B6', cut: 'bald', hat: 'none', face: 'beard', specs: true, coat: '#A8774F', legs: '#4A3528', tie: '#2E4A3A' },
+		stock: { skin: '#F0C9A0', hair: '#6B4A3B', cut: 'bun', hat: 'none', face: 'smile', coat: '#2E6A4A', sleeve: '#F7F3E6', legs: '#4A3528', tie: '#D49A2A' },
+		carter: { skin: '#C98F63', hair: '#6B4A3B', cut: 'short', hat: 'bowler', hatColor: '#3B4246', face: 'walrus', coat: '#8A6A44', legs: '#4A3528', belly: 1.3, tie: '#B0453A' },
+		groom: { skin: '#8A5638', hair: '#2A1E1A', cut: 'curls', hat: 'low', hatColor: '#A8774F', face: 'smile', coat: '#B0453A', sleeve: '#E8DDB5', legs: '#5E3C28' },
+		chauffeur: { skin: '#EBC09A', hair: '#3A2A22', cut: 'short', hat: 'goggles', hatColor: '#4A3528', face: 'wax', coat: '#D2AE74', legs: '#4A3528', buttons: true },
+		signalman: { skin: '#7A4B30', hair: '#2A1E1A', cut: 'short', hat: 'cap', hatColor: '#33403F', face: 'walrus', coat: '#33403F', sleeve: '#F7F3E6', garter: '#D49A2A', legs: '#3B4246', tie: '#B0453A' },
+		surveyor: { skin: '#C98F63', hair: '#3A2A22', cut: 'bun', hat: 'boater', face: 'smile', coat: '#8A6A44', legs: '#6B4A3B', skirt: true, tie: '#2E6A4A' },
+		cartographer: { skin: '#EBC09A', hair: '#C9C4B6', cut: 'bald', hat: 'none', face: 'beard', specs: true, coat: '#3C5670', sleeve: '#F7F3E6', legs: '#3B4246', tie: '#8E2F2A' },
+		polisher: { skin: '#8A5638', hair: '#2A1E1A', cut: 'bun', hat: 'scarf', hatColor: '#D49A2A', face: 'smile', coat: '#5E6B5F', legs: '#4A3528', skirt: true, apron: '#F7F3E6' },
+		dispatcher: { skin: '#F0C9A0', hair: '#3A2A22', cut: 'bun', hat: 'shade', face: 'smile', specs: true, coat: '#8E2F2A', sleeve: '#F7F3E6', garter: '#2E4A3A', legs: '#33403F', tie: '#263238' },
+		plotter: { skin: '#A86F47', hair: '#2A1E1A', cut: 'curls', hat: 'none', face: 'smile', coat: '#2E4A3A', sleeve: '#F7F3E6', garter: '#B0453A', legs: '#3B4246', tie: '#D49A2A' },
+		ledger: { skin: '#A86F47', hair: '#C9C4B6', cut: 'bun', hat: 'none', face: 'smile', specs: true, coat: '#3C5670', legs: '#33403F', skirt: true, tie: '#F7F3E6' },
+		cashier: { skin: '#F0C9A0', hair: '#6B4A3B', cut: 'bald', hat: 'shade', face: 'wax', coat: '#5E6B5F', sleeve: '#F7F3E6', garter: '#8E2F2A', legs: '#3B4246', belly: 1.4, tie: '#B0453A' },
+		postie: { skin: '#EBC09A', hair: '#B5652B', cut: 'short', hat: 'cap', hatColor: '#2E4A3A', face: 'puff', coat: '#2E4A3A', legs: '#33403F', buttons: true },
+		sorter: { skin: '#F0C9A0', hair: '#D49A2A', cut: 'bun', hat: 'none', face: 'smile', coat: '#6A3F58', sleeve: '#F7F3E6', garter: '#D49A2A', legs: '#33403F', skirt: true, tie: '#263238' },
+		client: { skin: '#EBC09A', hair: '#C9C4B6', cut: 'short', hat: 'topper', hatColor: '#33403F', face: 'wax', specs: true, coat: '#33403F', legs: '#7C8A88', belly: 1.7, tie: '#8E2F2A' },
+		dowager: { skin: '#7A4B30', hair: '#C9C4B6', cut: 'bun', hat: 'plume', hatColor: '#2E6A4A', face: 'smile', coat: '#2E6A4A', legs: '#2E6A4A', skirt: true, tie: '#D9B66A' },
+		maid: { skin: '#F0C9A0', hair: '#3A2A22', cut: 'bun', hat: 'none', face: 'smile', coat: '#33403F', legs: '#33403F', skirt: true, apron: '#F7F3E6', tie: '#F7F3E6' },
+		pianist: { skin: '#A86F47', hair: '#2A1E1A', cut: 'curls', hat: 'none', face: 'smile', coat: '#263238', legs: '#33403F', tie: '#F7F3E6' }
 	} satisfies Record<string, Look>;
 	export type Who = keyof typeof LOOKS;
 </script>
@@ -55,18 +81,21 @@
 		size = 1,
 		act = '',
 		seated = false,
+		bust = false,
 		holding
 	}: {
 		who: Who;
 		x: number;
 		foot?: number;
-		pose?: 'stand' | 'carry' | 'reach' | 'write' | 'sit' | 'tap' | 'mug' | 'doze' | 'hoist' | 'lean' | 'hip' | 'read';
+		pose?: 'stand' | 'carry' | 'reach' | 'write' | 'sit' | 'tap' | 'mug' | 'doze' | 'hoist' | 'lean' | 'hip' | 'read' | 'pull';
 		flip?: boolean;
 		size?: number;
 		/** The whole figure's movement, a class in motion.css. */
 		act?: string;
 		/** On a seat, in a pose that could as well be standing. */
 		seated?: boolean;
+		/** Seen over a panel: no legs. */
+		bust?: boolean;
 		/** What's in the hands, drawn in the figure's own units, over the body and under the near arm. */
 		holding?: Snippet;
 	} = $props();
@@ -88,6 +117,7 @@
 		doze: ['M.2 4.6 1.6 6.9 3.6 7.6', 'M-.8 4.6.8 7.4 3.2 7.7'],
 		hoist: ['M.2 4.6 2.6 5.8 4.9 3.4', 'M-1.6 4.4-1.8 7-.6 8.4'],
 		hip: ['M-.4 4.6-3 6.6-1 8.7', 'M.6 4.6 3.4 6.4 1.8 8.4'],
+		pull: ['M.2 4.6 3 6 4 2.8', 'M-.8 4.6 2.4 4.8 3.6 .6'],
 		lean: ['M.2 4.8 2.4 6.6 4.8 8.6', 'M-.8 4.8 1.6 7 4.8 7.6']
 	} as const;
 	const arms = $derived(ARMS[pose]);
@@ -120,7 +150,9 @@
 		{@render arm(arms[1], 'mv-far')}
 		<!-- Legs, or a skirt over boots. -->
 		<g stroke={INK} stroke-width=".3" stroke-linejoin="round">
-			{#if sits}
+			{#if bust}
+				<!-- Nothing below the coat. -->
+			{:else if sits}
 				{#if p.skirt}
 					{@render shoe(4)}
 					<path d="M-2.2 8.6Q1 8 4 8.8 5.6 9.4 5.6 14H1.6L1 11.6H-2.2Z" fill={p.legs} />
@@ -138,6 +170,10 @@
 			<!-- The coat. -->
 			<path d="M-2 3.6Q0 2.6 1.7 3.5Q{2.5 + b * 1.4} 6.4 {2.2 + b} {p.skirt ? 8 : 9.9}H-2.3Q-2.6 6-2 3.6Z" fill={p.coat} />
 			{#if p.sleeve && !p.skirt}<path d="M.9 3.3 1.7 3.5 2.2 5.4 1.3 5.6Z" fill="#F7F3E6" stroke="none" />{/if}
+			{#if p.apron && !bust}
+				<path d={sits ? 'M-.4 4.4H2L2.4 8.4 5 8.8V12.6H1.4L-.6 9Z' : 'M-.6 4.4H2L2.5 8.4 2.9 13.8H-1.4L-.9 8.4Z'} fill={p.apron} />
+				<path d="M-2.3 8H2.5" stroke-width=".22" />
+			{/if}
 			{#if p.buttons}{#each [5, 6.6, 8.2] as y (y)}<circle cx={1.4 + b * 0.75} cy={y} r=".34" fill="#D9B66A" stroke-width=".15" />{/each}{/if}
 			<!-- Collar and tie. -->
 			<path d="M-.8 2.1H1.4L1.8 3.7H-1Z" fill="#F7F3E6" />
@@ -198,6 +234,25 @@
 				<path d="M-1.8-1.9Q-1.6-3.9.4-3.9T2.4-2Z" fill={p.hatColor} />
 				<path d="M-3.6-1.5Q0-2.9 4-1.9" stroke-width="1.1" stroke={INK} fill="none" />
 				<path d="M-3.6-1.5Q0-2.9 4-1.9" stroke-width=".6" stroke={p.hatColor} fill="none" />
+			{:else if p.hat === 'boater'}
+				<path d="M-1.8-1.9V-3.9H2.2V-2.1Z" fill="#E3CB98" />
+				<path d="M-1.8-2.4 2.2-2.6" stroke="#8E2F2A" stroke-width=".8" />
+				<path d="M-3.2-1.6Q0-2 3.8-1.9" stroke-width="1.05" fill="none" /><path d="M-3.2-1.6Q0-2 3.8-1.9" stroke="#E3CB98" stroke-width=".55" fill="none" />
+			{:else if p.hat === 'topper'}
+				<path d="M-1.8-1.8-2.1-6.2Q.2-6.8 2.6-6.3L2.2-1.9Z" fill={p.hatColor} />
+				<path d="M-1.8-2.4 2.2-2.6" stroke="#8E2F2A" stroke-width=".8" />
+				<path d="M-3.1-1.5Q0-1.3 3.6-1.9" stroke-width=".95" fill="none" />
+			{:else if p.hat === 'pill'}
+				<path d="M-1.9-1.8V-4Q.2-4.6 2.2-4V-2Q0-1.5-1.9-1.8Z" fill={p.hatColor} />
+				<path d="M-1.9-2.2Q0-1.9 2.2-2.4" stroke="#D9B66A" stroke-width=".5" fill="none" />
+				<path d="M-1.6-1.7Q-.4 2.4 2 1.9" stroke-width=".25" fill="none" />
+			{:else if p.hat === 'scarf'}
+				<path d="M-1.2 1.2Q-3 .8-2.7-1.2-2.2-3.2.4-3.2 2.4-3 2.5-1.3.6-1.9-.2-.6Z" fill={p.hatColor} />
+				<path d="M-2.6.2-4.2 0-3.4 1.4-2 1.1Z" fill={p.hatColor} />
+				<circle cx="-1.2" cy="-1.6" r=".28" fill="#F7F3E6" stroke="none" /><circle cx=".4" cy="-2.3" r=".28" fill="#F7F3E6" stroke="none" />
+			{:else if p.hat === 'goggles'}
+				<path d="M-2.4-.9Q-2.8-3.7.2-3.7 3.1-3.7 2.7-1.4Z" fill={p.hatColor} />
+				<path d="M-2.4-1.7 2.8-2.1" stroke-width=".7" /><circle cx="1.8" cy="-2.1" r="1" fill="#9FB7BA" stroke="#8A6A2C" stroke-width=".4" />
 			{:else if p.hat === 'low'}
 				<!-- Pulled down: over the eyes when dozing. -->
 				<path d="M-2.4{pose === 'doze' ? '-.6' : '-1.3'}Q-2.8-3.6.2-3.6 3.2-3.6 2.9{pose === 'doze' ? '-.5' : '-1.5'}Z" fill={p.hatColor} />
