@@ -157,7 +157,7 @@ export function replanOption(s: GameState, ctx: Ctx, c: Contract, sent: Pick<Rou
 	if (!['standard', 'economy', 'priority'].includes(service) || !Array.isArray(sent.legs)) return null;
 	const { avoidRoutes, avoidStops, avoidEnds, noHandling } = constraints(s, ctx, alerts, c.kind);
 	if (c.via) noHandling.delete(c.via);
-	const legs = relayLegs(ctx.net, graphFor(s, ctx), sent.legs, { avoidRoutes, avoidStops, avoidEnds, noHandling });
+	const legs = relayLegs(ctx.net, graphFor(s, ctx), sent.legs, { avoidRoutes, avoidStops, avoidEnds, noHandling }, c.via);
 	if (!legs || legs[0].from !== c.from || legs[legs.length - 1].to !== c.to) return null;
 	if (c.via && !legs.slice(1).some((l) => l.from === c.via)) return null;
 	const riskAlerts = alerts.filter((a) => a.lifecycle !== 'UPCOMING' || s.upgrades.telegraph >= 2);
