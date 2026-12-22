@@ -30,6 +30,8 @@ export const LOG_CODES = {
 	'branch-opened': 'good',
 	/** The company moved: into its own building, or headquarters downtown (building.ts). */
 	moved: 'good',
+	/** A showpiece bought for a room at headquarters (hq/showpieces.ts). */
+	fitted: 'good',
 	'office-opened': 'good',
 	'new-charter': 'good',
 	/** A logbook entry met (standing.ts). */

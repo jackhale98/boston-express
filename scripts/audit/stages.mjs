@@ -76,6 +76,7 @@ function make(city, now, tier, o) {
 	});
 	if (s.shipments.length > 2) s.shipments[1].stranded = 'Held by a signal problem';
 	if (o.downtown) s = settle(s, { type: 'move' }, ctx(now - 2 * DAY));
+	if (o.pieces) s.building.pieces = o.pieces;
 	s.cash = o.cash;
 	s.medals = Array.from({ length: o.medals ?? 0 }, (_, i) => ({ routeId: at.lines[i % 4], t: now - i * DAY }));
 	s.milestones = Array.from({ length: o.records ?? 0 }, (_, i) => ({ id: ['first', 'ten', 'hundred', 'rush', 'rescue'][i % 5], t: now - i * DAY }));
@@ -100,7 +101,8 @@ export function stageStates(now, city = 'boston') {
 			downtown: true,
 			mail: 3,
 			medals: 4,
-			records: 5
+			records: 5,
+			pieces: ['counter', 'counting', 'maproom', 'parlour', 'depot', 'porters']
 		})
 	};
 }

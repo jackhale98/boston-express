@@ -35,6 +35,7 @@ export const PLAYER_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['
 	'close-branch',
 	'open-office',
 	'move',
+	'fit-out',
 	'reset'
 ]);
 
@@ -113,11 +114,13 @@ export function cleanRules(r: Partial<Rules> | undefined): Rules {
  * claimed that wasn't reached or held), and a short station id. Null when it is damaged.
  */
 function cleanBuilding(raw: unknown, city: CityPack, charters: string[]): GameState['building'] | null {
-	const b = raw as { stage?: unknown; station?: unknown } | null;
+	const b = raw as { stage?: unknown; station?: unknown; pieces?: unknown } | null;
 	if (!b || typeof b !== 'object' || Array.isArray(b) || !Number.isInteger(b.stage) || (b.stage as number) < 1 || (b.stage as number) > 3) return null;
 	if (b.station !== undefined && (typeof b.station !== 'string' || b.station.length > 60)) return null;
+	if (b.pieces !== undefined && (!Array.isArray(b.pieces) || b.pieces.length > 40 || !b.pieces.every((x) => typeof x === 'string' && x.length <= 40))) return null;
 	const stage = Math.min(b.stage as number, stageHeld(city, heldIndex(city, charters))) as 1 | 2 | 3;
-	return { stage, ...(typeof b.station === 'string' && stage === 3 ? { station: b.station } : {}) };
+	const pieces = stage === 3 ? [...new Set((b.pieces ?? []) as string[])] : [];
+	return { stage, ...(typeof b.station === 'string' && stage === 3 ? { station: b.station } : {}), ...(pieces.length ? { pieces } : {}) };
 }
 
 export const isUpgrade = (k: unknown): k is keyof typeof UPGRADES => typeof k === 'string' && Object.hasOwn(UPGRADES, k);

@@ -11,6 +11,7 @@ import { ENGINE_VERSION, migrate } from './save.ts';
 import { log, name, routeName } from './text.ts';
 import { perks } from './career.ts';
 import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
+import { fitOut } from '../hq/showpieces.ts';
 import { isHeadquarters, moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
 import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots } from './tuning.ts';
 import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
@@ -211,6 +212,11 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				throw new GameError(at < 0 ? `The move downtown isn’t offered in ${city.name} yet.` : `The move downtown comes with the ${city.ladder[at].name} charter.`);
 			}
 			const refused = moveDowntown(s, ctx, typeof ev.station === 'string' ? ev.station : undefined);
+			if (refused) throw new GameError(refused);
+			break;
+		}
+		case 'fit-out': {
+			const refused = fitOut(s, ctx, ev.room);
 			if (refused) throw new GameError(refused);
 			break;
 		}

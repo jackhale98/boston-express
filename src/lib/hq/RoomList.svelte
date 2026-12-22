@@ -4,6 +4,7 @@
 	// the building of this stage has no place for yet come last, and the next move after them.
 	import { frameFor, roomsOf } from '#lib/game/hq/frames.ts';
 	import { ROOM, ROOMS, roomView, type RoomLive } from '#lib/game/hq/rooms.ts';
+	import { piecesIn } from '#lib/game/hq/showpieces.ts';
 	import { stageIn } from '#lib/game/engine.ts';
 	import { desk } from './desk.svelte.ts';
 	import { nextMove } from './move.ts';
@@ -51,6 +52,16 @@
 					<b>{move.name}</b>
 					<span class="small">{move.price ? '$' + move.price.toLocaleString('en-US') : 'Free'} · {move.charter} charter</span>
 					{#if move.open}<span class="flag">Offered</span>{/if}
+				</button>
+			</li>
+		</ul>
+	{:else if frame.stage === 3}
+		<h2 class="floor-name small">Fitting out</h2>
+		<ul>
+			<li>
+				<button class="item" aria-haspopup="dialog" onclick={() => onopen('pieces')}>
+					<b>Showpieces</b>
+					<span class="small">{piecesIn(desk.s!, desk.city.id).length} of {ROOMS.length}</span>
 				</button>
 			</li>
 		</ul>

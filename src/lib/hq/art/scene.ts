@@ -6,7 +6,8 @@ import type { CityPack } from '#lib/game/city/pack.ts';
 import type { GameState } from '#lib/game/engine/types.ts';
 import { levelsIn, lineIn } from '#lib/game/engine/levels.ts';
 import { branchesIn } from '#lib/game/engine/pay.ts';
-import type { RoomLive } from '#lib/game/hq/rooms.ts';
+import type { RoomId, RoomLive } from '#lib/game/hq/rooms.ts';
+import { piecesIn } from '#lib/game/hq/showpieces.ts';
 
 export interface Scene {
 	/** Customers at the counter: jobs on offer, a few at most. */
@@ -15,7 +16,7 @@ export interface Scene {
 	crates: boolean[];
 	/** A porter carrying, while something is being loaded. */
 	loading: boolean;
-	levels: { porters: number; depot: number; telegraph: number; wagons: number; hoist: number; cold: number; charters: number };
+	levels: { porters: number; depot: number; telegraph: number; wagons: number; hoist: number; cold: number; charters: number; insurance: number };
 	/** Depot places in use, of those it has. */
 	depot: [number, number];
 	/** The wire is busy: work under way. */
@@ -32,6 +33,8 @@ export interface Scene {
 	waiting: boolean;
 	/** The charter held here, by its place on the ladder. */
 	tier: number;
+	/** The rooms with their showpiece in (headquarters only; hq/showpieces.ts). */
+	pieces: RoomId[];
 }
 
 export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: number, lineColor: (id: string) => string | null): Scene {
@@ -42,7 +45,7 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 		queue: Math.min(2, live.jobs ? 1 + Math.floor(live.jobs / 6) : 0),
 		crates: live.active.slice(0, 8).map((sh) => !!sh.stranded),
 		loading: lots.some((l) => l.state === 'handling'),
-		levels: { porters: lv.porters, depot: lv.depot, telegraph: lv.telegraph, wagons: lv.wagons, hoist: lv.hoist, cold: lv.cold, charters: lv.charters },
+		levels: { porters: lv.porters, depot: lv.depot, telegraph: lv.telegraph, wagons: lv.wagons, hoist: lv.hoist, cold: lv.cold, charters: lv.charters, insurance: lv.insurance },
 		depot: live.depot,
 		wire: live.active.length > 0,
 		line: id ? lineColor(id) : null,
@@ -52,7 +55,8 @@ export function sceneOf(s: GameState, city: CityPack, live: RoomLive, tier: numb
 		rules: [s.rules.reroute, s.rules.liftOut, s.rules.crowdLimit !== null],
 		mail: s.city === city.id ? s.mail.length : 0,
 		waiting: live.waiting > 0,
-		tier
+		tier,
+		pieces: piecesIn(s, city.id)
 	};
 }
 

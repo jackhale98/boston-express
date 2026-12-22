@@ -22,6 +22,7 @@ describe('the app’s addresses', () => {
 		expect(roomOf(roomHref('porters'))).toBe('porters');
 		expect(roomOf('#/?room=maproom&x=1')).toBe('maproom');
 		expect(roomOf(roomHref('move'))).toBe('move');
+		expect(roomOf(roomHref('pieces'))).toBe('pieces');
 		expect(roomOf('#/?room=attic')).toBeNull();
 		expect(roomOf('#/?room=constructor')).toBeNull();
 		expect(roomOf('#/jobs?room=porters')).toBeNull();

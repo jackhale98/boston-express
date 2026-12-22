@@ -110,10 +110,10 @@ for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === p
 				const p = await ctx.newPage();
 				await playLocally(p, BASE, states[stage], theme);
 				await check(p, `${city} stage ${stage} ${time} ${theme} building`);
-				if (stage < 3) {
+				{
 					await p.locator('button.move').click();
 					await p.waitForTimeout(600);
-					await check(p, `${city} stage ${stage} ${time} ${theme} the next move`);
+					await check(p, `${city} stage ${stage} ${time} ${theme} ${stage < 3 ? 'the next move' : 'the showpieces'}`);
 				}
 				await ctx.close();
 			}

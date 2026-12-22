@@ -34,7 +34,7 @@ export function buildingIn(s: Pick<GameState, 'city' | 'building' | 'offices'>, 
 
 export const stageIn = (s: Pick<GameState, 'city' | 'building' | 'offices'>, city: string): Stage => buildingIn(s, city).stage;
 
-function setBuilding(s: GameState, city: string, b: Building) {
+export function setBuilding(s: GameState, city: string, b: Building) {
 	if (city === s.city) s.building = b;
 	else if (s.offices[city]) s.offices[city].building = b;
 }

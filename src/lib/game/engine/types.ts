@@ -236,6 +236,8 @@ export interface Building {
 	stage: Stage;
 	/** Headquarters' station: the branch it moved into (stage 3). */
 	station?: string;
+	/** The rooms given their showpiece, in the order they were bought (stage 3; hq/showpieces.ts). */
+	pieces?: string[];
 }
 
 export interface Rules {
@@ -443,6 +445,8 @@ export type GameEvent = (
 	| { type: 'open-office'; at: string }
 	/** Buy the move downtown in the city being played: headquarters in one of the company's branches there (the oldest, unless named). */
 	| { type: 'move'; station?: string }
+	/** Buy a room's showpiece at headquarters in the city being played (hq/showpieces.ts). */
+	| { type: 'fit-out'; room: string }
 	/** Start over: erase the company and open a new one. */
 	| { type: 'reset'; home?: string }
 ) & { city?: string };
