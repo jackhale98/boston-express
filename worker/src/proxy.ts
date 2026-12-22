@@ -4,6 +4,7 @@
 // list values in one canonical order (so the same question always hits the same cache entry), a cap on
 // page[limit], a per-address rate limit, and a deadline on the MBTA's answer.
 import type { Env } from './env';
+import { withinLimit } from './limits';
 
 const MBTA_PATHS = /^\/(vehicles|alerts|predictions|schedules|routes|route_patterns|stops|trips|shapes|lines|facilities)(\/[\w.-]+)?$/;
 /** The longest the pass-through waits for the MBTA before telling the app it timed out. */
@@ -88,23 +89,6 @@ export function cleanMbtaQuery(path: string, search: URLSearchParams): { query: 
 	return { query: new URLSearchParams(out) };
 }
 
-/**
- * Whether this address may make another pass-through request now: MBTA_PROXY_LIMIT, wrangler.jsonc's "ratelimits"
- * (120 a minute per address, per Cloudflare location; a station page open makes about 4, each Telegraph lot riding 2).
- * No binding (tests, local dev, an environment that doesn't declare it): always.
- */
-async function allowed(req: Request, env: Env): Promise<boolean> {
-	if (!env.MBTA_PROXY_LIMIT) return true;
-	try {
-		const { success } = await env.MBTA_PROXY_LIMIT.limit({ key: `mbta|${req.headers.get('cf-connecting-ip') ?? 'unknown'}` });
-		return success;
-	} catch (e) {
-		// The limiter failing shouldn't take the station pages down with it.
-		console.warn('rate limiter failed', e);
-		return true;
-	}
-}
-
 function json(body: unknown, status: number, h: Record<string, string>): Response {
 	return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
 }
@@ -123,7 +107,8 @@ export async function mbtaProxy(req: Request, url: URL, env: Env, ctx: Execution
 	if (!MBTA_PATHS.test(path)) return json({ error: 'Not found' }, 404, h);
 	const checked = cleanMbtaQuery(path, url.searchParams);
 	if ('error' in checked) return json({ error: checked.error }, 400, h);
-	if (!(await allowed(req, env))) return json({ error: 'Too many requests from here; wait a minute.' }, 429, { ...h, 'retry-after': '60' });
+	// 120 a minute per address (wrangler.jsonc): a station page open makes about 4, each Telegraph lot riding 2.
+	if (!(await withinLimit(env.MBTA_PROXY_LIMIT, req, 'mbta'))) return json({ error: 'Too many requests from here; wait a minute.' }, 429, { ...h, 'retry-after': '60' });
 	const q = checked.query;
 	// Live feeds change every few seconds; the network itself, much more slowly.
 	const ttl = /^\/(routes|route_patterns|stops|lines|shapes|facilities)/.test(path) ? 3600 : /^\/schedules/.test(path) ? 300 : 8;

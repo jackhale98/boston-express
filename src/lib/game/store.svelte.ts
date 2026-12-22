@@ -242,11 +242,13 @@ class Game {
 	}
 
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	/** The company has left this device (sync.svelte.ts, leaveCompany): nothing more of it is written here. */
+	closed = false;
 	/** Player actions save at once; ticks are batched to one write every 20 s. */
 	save(now = false) {
 		const write = () => {
 			this.saveTimer = null;
-			if (this.state) idbSet(SAVE_KEY, $state.snapshot(this.state)).catch(() => {});
+			if (this.state && !this.closed) idbSet(SAVE_KEY, $state.snapshot(this.state)).catch(() => {});
 		};
 		if (now) {
 			if (this.saveTimer) clearTimeout(this.saveTimer);

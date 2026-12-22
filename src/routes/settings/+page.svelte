@@ -2,6 +2,7 @@
 	import { SOUND_KEY, soundOn } from '#lib/components/Fanfare.svelte';
 	import { music } from '#lib/music.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
+	import { passport } from '#lib/passport.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import {
 		accountSummary,
@@ -13,13 +14,14 @@
 		passkeysSupported,
 		redeemLinkCode,
 		refreshPushState,
+		signOutOthers,
 		testPush,
 		server,
 		SERVER_URL,
 		type AccountSummary,
 		type Player
 	} from '#lib/dispatcher.svelte.ts';
-	import { disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
+	import { deleteEverything, disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
 	import { onMount } from 'svelte';
 	import { city } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
@@ -114,6 +116,22 @@
 			devBusy = false;
 		}
 	}
+	let confirmOut = $state(false);
+	let outKeys = $state(false);
+	async function signOut() {
+		devBusy = true;
+		devNote = '';
+		try {
+			acct = await signOutOthers(outKeys);
+			link = null;
+			devNote = 'Signed out. Only this device has the company now.';
+			confirmOut = outKeys = false;
+		} catch (e) {
+			devNote = (e as Error).message;
+		} finally {
+			devBusy = false;
+		}
+	}
 	async function showCode() {
 		devBusy = true;
 		devNote = '';
@@ -174,6 +192,20 @@
 	// The same switch as the top bar's note button.
 	const tune = $derived(music.on);
 	const setTune = (on: boolean) => music.set(on);
+	let confirmDelete = $state(false);
+	let deleting = $state(false);
+	let deleteNote = $state('');
+	async function deleteAll() {
+		deleting = true;
+		deleteNote = '';
+		try {
+			// The app opens afresh once it is done.
+			await deleteEverything();
+		} catch (e) {
+			deleteNote = `Nothing was deleted. ${(e as Error).message}`;
+			deleting = false;
+		}
+	}
 	let confirmReset = $state(false);
 	/** Where a new company is founded: the city on screen unless the player picks another. */
 	let newHome = $state(city.id);
@@ -253,7 +285,20 @@
 				<div class="actions">
 					{#if passkeysSupported()}<button class="btn small" disabled={devBusy} onclick={savePasskey}>Save a passkey</button>{/if}
 					<button class="btn small" disabled={devBusy} onclick={showCode}>Show a link code</button>
+					{#if acct && acct.devices > 1 && !confirmOut}<button class="btn small" disabled={devBusy} onclick={() => (confirmOut = true)}>Sign out the other devices</button>{/if}
 				</div>
+				{#if confirmOut && acct}
+					<div class="confirm">
+						<p>The company is cleared from {acct.devices === 2 ? 'the other device' : `the other ${acct.devices - 1} devices`} and stays here.</p>
+						{#if acct.passkeys}
+							<label class="check"><input type="checkbox" bind:checked={outKeys} /> Also remove the saved passkey{acct.passkeys === 1 ? '' : 's'}, so {acct.passkeys === 1 ? 'it' : 'they'} can’t sign back in</label>
+						{/if}
+						<div class="actions">
+							<button class="btn small danger" disabled={devBusy} onclick={signOut}>Sign {acct.devices === 2 ? 'it' : 'them'} out</button>
+							<button class="btn small" disabled={devBusy} onclick={() => (confirmOut = false)}>Leave signed in</button>
+						</div>
+					</div>
+				{/if}
 				{#if link}
 					<p class="code num" aria-live="polite">{link.code}</p>
 					<p class="muted">Enter it in Settings on the other device before {new Date(link.expires).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.</p>
@@ -297,6 +342,23 @@
 		{/if}
 	</section>
 
+	{#if game.state || Object.keys(passport.stamps).length}
+		<section class="group">
+			<h2>Delete everything</h2>
+			{#if !confirmDelete}
+				<p>Your company, stamps, passkeys and sign-ins, from every device and the server.</p>
+				<div class="actions"><button class="btn small" onclick={() => (confirmDelete = true)}>Delete my company and stamps</button></div>
+			{:else}
+				<p>This can’t be undone.</p>
+				<div class="actions">
+					<button class="btn small danger" disabled={deleting} onclick={deleteAll}>{deleting ? 'Deleting…' : 'Delete it all'}</button>
+					<button class="btn small" disabled={deleting} onclick={() => (confirmDelete = false)}>Keep my company</button>
+				</div>
+			{/if}
+			{#if deleteNote}<p class="note" role="status">{deleteNote}</p>{/if}
+		</section>
+	{/if}
+
 	<section class="group">
 		<h2>Train data</h2>
 		<p>Live trains refresh every 10 seconds, through the Dispatcher. {city.pack.name}’s network was fetched {network.net ? new Date(network.net.fetchedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p>
@@ -308,7 +370,7 @@
 	<section class="group">
 		<h2>About</h2>
 		<p>Stand Clear is an unofficial, open-source app, not affiliated with or endorsed by the MBTA or the MTA. Boston’s data comes from the MBTA V3 API under the MassDOT Developers License Agreement, and New York’s from the MTA’s open data feeds. Either may lag or be wrong, so check official sources before you travel. Water and shoreline © OpenStreetMap contributors. The old base maps are the U.S. Geological Survey’s sheets of the 1890s and 1900s, in the public domain.</p>
-		<p class="links"><a href="welcome/">About Stand Clear</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
+		<p class="links"><a href="#/privacy">Privacy</a><a href="welcome/">About Stand Clear</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code on GitHub</a></p>
 	</section>
 </section>
 
@@ -371,6 +433,25 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px 20px;
+	}
+	.confirm {
+		margin-top: 14px;
+		padding: 12px 14px;
+		border-left: 6px solid var(--oxblood);
+		background: var(--paper-2);
+	}
+	.check {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		font-size: 0.95rem;
+		line-height: 1.4;
+	}
+	.check input {
+		width: 20px;
+		height: 20px;
+		flex: none;
+		margin: 0;
 	}
 	.code-row {
 		display: grid;

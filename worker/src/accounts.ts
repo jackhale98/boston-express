@@ -31,6 +31,8 @@ export interface Pending {
 	put(key: string, value: string, ttlMs: number): void;
 	/** Read and delete in one step, so a challenge or code is good once. */
 	take(key: string): string | null;
+	/** Forget a company's codes and challenges not used yet. */
+	drop(playerId: string): void;
 }
 
 export function newLinkCode(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
@@ -163,6 +165,11 @@ export class Accounts {
 			.bind(v.authenticationInfo.newCounter, Date.now(), row.id)
 			.run();
 		return this.session(row.player_id, 'passkey');
+	}
+
+	/** A company's codes and challenges not used yet no longer work. */
+	forget(playerId: string) {
+		this.pending.drop(playerId);
 	}
 
 	// ---------- link codes ----------

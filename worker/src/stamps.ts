@@ -2,8 +2,8 @@
 // 10% more pay on jobs from or to its station, and the book rides in every save, so only real stations that
 // take a stamp are kept, each entry in the shape the app makes, and nothing a device sends can grow the save
 // without bound. Merging is otherwise as before (src/lib/book.ts): the union of both books, earliest first
-// visit, most visits, the latest 20 trains.
-import { mergeBooks, type Book, type Stamp } from '../../src/lib/book';
+// visit, most visits, the latest 20 trains. Dates only, never the time of day (book.ts dayOnly).
+import { dayOnly, mergeBooks, type Book, type Stamp } from '../../src/lib/book';
 import { isRail, type Network } from '../../src/lib/netbuild';
 
 /** More than both cities' stampable stations together (about 1,000). */
@@ -46,8 +46,9 @@ function cleanStamp(id: string, raw: unknown): Stamp | null {
 		.filter((t): t is Stamp['trains'][number] => !!t && typeof t === 'object' && isText(t.label, 40) && isText(t.routeId, 64) && isTime(t.at))
 		.map((t) => ({ label: t.label, routeId: t.routeId, at: t.at }))
 		.sort((a, b) => b.at - a.at)
-		.slice(0, MAX_TRAINS_PER_STAMP);
-	return { station: id, firstAt: s.firstAt, visits, trains };
+		.slice(0, MAX_TRAINS_PER_STAMP)
+		.map((t) => ({ ...t, at: dayOnly(t.at) }));
+	return { station: id, firstAt: dayOnly(s.firstAt), visits, trains };
 }
 
 /**

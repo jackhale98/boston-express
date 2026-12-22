@@ -183,7 +183,7 @@
 
 <section class="pad">
 	<h1>The Ticket Book</h1>
-	<p>Collect a stamp at every station you visit in person. Your location is read only while you tap, stays on your phone and is never stored; only the station you stamp is kept. Stamped stations become local agents for your express company and add 10% to contracts that start or end there.</p>
+	<p>Collect a stamp at every station you visit in person. Your phone finds the station and your position never leaves it; the station and the day are kept with your company (<a href="#/privacy">privacy</a>). Stamped stations become local agents for your express company and add 10% to contracts that start or end there.</p>
 
 	<div class="checkin">
 		{#if status === 'idle' || status === 'error' || status === 'far'}
@@ -245,7 +245,7 @@
 				<h2>{net.stations[peek].name}</h2>
 				{#if net.stations[peek].area}<p class="small muted">{areaOf(peek)}</p>{/if}
 				{#if st}
-					<p>Stamped {new Date(st.firstAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, {st.visits} visit{st.visits === 1 ? '' : 's'}.</p>
+					<p>Stamped {new Date(st.firstAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })}, {st.visits} visit{st.visits === 1 ? '' : 's'}.</p>
 					{#if st.trains.length}<p class="small">Trains logged here: {st.trains.map((t) => t.label).join(', ')}.</p>{/if}
 					{#if info}
 						{#if flipped}

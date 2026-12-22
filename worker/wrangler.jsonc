@@ -21,7 +21,13 @@
 	],
 	// Per-address rate limit on the /mbta/* pass-through (src/proxy.ts), per Cloudflare location. namespace_id is any
 	// integer unique within the Cloudflare account. Not inherited by named environments: the code allows all without it.
-	"ratelimits": [{ "name": "MBTA_PROXY_LIMIT", "namespace_id": "4170", "simple": { "limit": 120, "period": 60 } }],
+	// API_LIMIT covers a company's own requests (an open app makes about 5 a minute; many phones can share one address on
+	// a carrier or a station's Wi-Fi). ACCOUNT_LIMIT covers sign-up, sign-in, codes, test notifications and deletion.
+	"ratelimits": [
+		{ "name": "MBTA_PROXY_LIMIT", "namespace_id": "4170", "simple": { "limit": 120, "period": 60 } },
+		{ "name": "API_LIMIT", "namespace_id": "4172", "simple": { "limit": 600, "period": 60 } },
+		{ "name": "ACCOUNT_LIMIT", "namespace_id": "4173", "simple": { "limit": 30, "period": 60 } }
+	],
 	// Watchdog only: the Dispatcher's own alarm does the real work every TICK_SECONDS.
 	"triggers": { "crons": ["*/5 * * * *"] },
 	"vars": {
@@ -51,7 +57,11 @@
 					"database_id": "6f9d0214-f5e9-4342-a3c6-f150fea416ce"
 				}
 			],
-			"ratelimits": [{ "name": "MBTA_PROXY_LIMIT", "namespace_id": "4171", "simple": { "limit": 120, "period": 60 } }],
+			"ratelimits": [
+				{ "name": "MBTA_PROXY_LIMIT", "namespace_id": "4171", "simple": { "limit": 120, "period": 60 } },
+				{ "name": "API_LIMIT", "namespace_id": "4174", "simple": { "limit": 600, "period": 60 } },
+				{ "name": "ACCOUNT_LIMIT", "namespace_id": "4175", "simple": { "limit": 30, "period": 60 } }
+			],
 			"triggers": { "crons": [] },
 			"vars": {
 				"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:4173",

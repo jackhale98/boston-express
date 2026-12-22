@@ -15,10 +15,10 @@
 		<!-- Fonts load without holding up the first paint: on a slow connection the page shows at once in the
 		     fallback faces and switches when the fonts arrive (they are kept for next time by the service worker). -->
 		<link
+			id="fonts"
 			rel="stylesheet"
 			href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"
 			media="print"
-			onload="this.media='all'"
 		/>
 		<!-- What shows while the app starts: the name on the paper, not a dark screen. The app covers it once it's up. -->
 		<style>
@@ -29,6 +29,11 @@
 		</style>
 		<title>Stand Clear</title>
 		<script>
+			(function (f) {
+				var on = function () { f.media = 'all'; };
+				if (f.sheet) on();
+				else f.addEventListener('load', on);
+			})(document.getElementById('fonts'));
 			// The chosen theme before anything paints, so the start screen is already the right shade.
 			try {
 				var th = localStorage.getItem('bx.theme');

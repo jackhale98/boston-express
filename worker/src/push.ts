@@ -115,6 +115,20 @@ export async function vapidAuth(endpoint: string, publicKey: string, privateKey:
 	return value;
 }
 
+/** The push services browsers use: Chrome, Edge and Samsung (Google), Safari (Apple), Firefox (Mozilla), Edge on Windows (Microsoft). */
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)$|^jmt17\.google\.com$/;
+
+/** Whether an endpoint is a real push service's: the server sends nothing anywhere else, whatever a device asks. */
+export function pushEndpointOk(endpoint: unknown): endpoint is string {
+	if (typeof endpoint !== 'string' || endpoint.length > 1000) return false;
+	try {
+		const u = new URL(endpoint);
+		return u.protocol === 'https:' && !u.port && !u.username && PUSH_HOSTS.test(u.hostname);
+	} catch {
+		return false;
+	}
+}
+
 export interface PushTarget {
 	endpoint: string;
 	p256dh: string;

@@ -70,6 +70,20 @@ export async function fetchStats(cityId = 'boston'): Promise<unknown> {
 /** The server no longer knows this device's company (cleared after long disuse): it can put its own copy up again. */
 export class Forgotten extends Error {}
 
+/** Why a device's key no longer works, for good: its player deleted the company, or signed this device out of it. */
+export type GoneWhy = 'deleted' | 'signed-out';
+export class Gone extends Error {
+	constructor(
+		message: string,
+		readonly why: GoneWhy
+	) {
+		super(message);
+	}
+}
+/** What to do when that happens (sync.svelte.ts clears the device). */
+let onGone: ((why: GoneWhy) => void) | null = null;
+export const whenGone = (f: (why: GoneWhy) => void) => void (onGone = f);
+
 /** Forget this device's credentials, so the next call registers it afresh. */
 export function forgetPlayer() {
 	server.player = null;
@@ -82,7 +96,8 @@ export function forgetPlayer() {
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const headers = new Headers(init.headers);
-	if (server.player) headers.set('authorization', `Bearer ${server.player.id}.${server.player.secret}`);
+	const as = server.player;
+	if (as) headers.set('authorization', `Bearer ${as.id}.${as.secret}`);
 	if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
 	const sentAt = Date.now();
 	const res = await fetch(`${SERVER_URL}${path}`, { ...init, headers });
@@ -90,12 +105,18 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 	if (!res.ok && res.status !== 409) {
 		const text = await res.text().catch(() => '');
 		let msg = text;
+		let code: unknown;
 		try {
-			msg = JSON.parse(text).error ?? text;
+			({ error: msg = text, code } = JSON.parse(text));
 		} catch {
 			/* not JSON */
 		}
 		if (res.status === 401 && msg === 'Unknown player') throw new Forgotten(msg);
+		if (code === 'deleted' || code === 'signed-out') {
+			// An answer about a company this device has since left (it joined another) says nothing of the one it has.
+			if (as && as.secret === server.player?.secret) onGone?.(code);
+			throw new Gone(msg, code);
+		}
 		throw new Error(res.status >= 500 ? `The Dispatcher couldn’t answer (${res.status}). Try again in a minute.` : msg || `Dispatcher ${res.status}`);
 	}
 	return res.json() as Promise<T>;
@@ -237,6 +258,31 @@ export async function passkeySignIn(): Promise<Player> {
 	const optionsJSON = await call<Parameters<typeof startAuthentication>[0]['optionsJSON']>('/passkeys/login/options', { method: 'POST', body: '{}' });
 	const response = await startAuthentication({ optionsJSON });
 	return call<Player>('/passkeys/login/verify', { method: 'POST', body: JSON.stringify({ response }) });
+}
+
+/** This browser's push subscription, without waiting for a service worker that may never come. */
+async function pushSubscription(): Promise<PushSubscription | null> {
+	try {
+		return (await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription()) ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/** Sign every other device out of this company, and with `passkeys` remove the saved passkeys. */
+export async function signOutOthers(passkeys: boolean): Promise<AccountSummary> {
+	const endpoint = (await pushSubscription())?.endpoint;
+	return call<AccountSummary>('/devices/sign-out', { method: 'POST', body: JSON.stringify({ endpoint, passkeys }) });
+}
+
+/** Delete this company from the server: its save, stamps, passkeys, devices and copies. */
+export async function deleteAccount(): Promise<void> {
+	await call('/account', { method: 'DELETE' });
+}
+
+/** Stop this browser's notifications, for a device leaving its company. */
+export async function dropPush(): Promise<void> {
+	await (await pushSubscription())?.unsubscribe().catch(() => {});
 }
 
 export async function makeLinkCode(): Promise<{ code: string; expires: number }> {
