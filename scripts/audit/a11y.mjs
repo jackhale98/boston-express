@@ -1,5 +1,5 @@
 // Accessibility check with axe-core across the app's pages, both themes, both cities, and the Office: the
-// building and its list, a room and an unfinished one, Jobs with a job open, and On the way; and each city's
+// building and its list, a room (the counting house, the telegraph) and an unfinished one, Jobs with a job open, and On the way; and each city's
 // building at each of its three stages, by day and at dusk, with the next move's sheet.
 // Fails on any serious or critical finding, the viewport's zoom included: pinch zoom stays on.
 //
@@ -69,6 +69,7 @@ for (const [city, { name, pages }] of Object.entries(CITIES).filter(([c]) => !pr
 			await check(p, `${city} ${theme} office, the list of rooms`);
 			await p.getByRole('button', { name: 'List', exact: true }).click();
 			await at('#/?room=counting', 'office, a room');
+			await at('#/?room=telegraph', 'office, the telegraph room');
 			await at('#/', 'office, an unfinished room', async () => {
 				await p.locator('[data-room].unf').first().click();
 				await p.waitForTimeout(500);

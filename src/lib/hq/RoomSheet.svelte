@@ -15,6 +15,7 @@
 	import MoveSheet from './rooms/MoveSheet.svelte';
 	import CountingHouse from './rooms/CountingHouse.svelte';
 	import UpgradeRoom from './rooms/UpgradeRoom.svelte';
+	import TelegraphRoom from './rooms/TelegraphRoom.svelte';
 	import LeasedLine from './rooms/LeasedLine.svelte';
 	import MapRoom from './rooms/MapRoom.svelte';
 	import TrophyCase from './rooms/TrophyCase.svelte';
@@ -78,7 +79,10 @@
 				{:else if !v.finished}
 					<div class="art unf" aria-hidden="true"><span class="ladder"></span><span class="dust"></span></div>
 				{/if}
-				{#if !v.finished}
+				{#if v.room.id === 'telegraph'}
+					<!-- The wire is here from the first day; only the upgrade waits for its charter. -->
+					<TelegraphRoom room={v.room} finished={v.finished} onladder={ladder} />
+				{:else if !v.finished}
 					<ToLet room={v.room} onladder={ladder} />
 				{:else if v.room.id === 'counting'}
 					<CountingHouse />

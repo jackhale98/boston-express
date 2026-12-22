@@ -17,6 +17,7 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import { tierIn, unlocked } from '#lib/game/meta.ts';
 	import { jump } from '#lib/jump.svelte.ts';
+	import BackLink from '#lib/hq/BackLink.svelte';
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
@@ -322,9 +323,10 @@
 </script>
 
 {#if !station}
-	<section class="pad"><h1>Unknown station</h1><p><a href="#/timetable">Back to the timetable</a></p></section>
+	<section class="pad"><BackLink /><h1>Unknown station</h1><p><a href="#/timetable">Back to the timetable</a></p></section>
 {:else}
 	<section class="pad">
+		<BackLink />
 		<p class="lines">{#each [...new Set(station.routes)] as r (r)}<Chip id={r} />{/each}</p>
 		<h1>{station.name}</h1>
 		{#if station.area}<p class="where muted">{station.area}{station.borough && station.borough !== station.area ? `, ${station.borough}` : ''}</p>{/if}

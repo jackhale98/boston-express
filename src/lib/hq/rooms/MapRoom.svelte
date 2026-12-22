@@ -65,7 +65,7 @@
 	{#each s.branches as b, i (b.station)}
 		<div class="upgrade">
 			<div>
-				<h3>{name(b.station)}</h3>
+				<h3><a href="#/station/{b.station}">{name(b.station)}</a></h3>
 				<p class="small muted">Opened {dateWords(b.openedAt)}. Rent ${branchRents(s)[i]} a day.</p>
 			</div>
 			{#if isHeadquarters(s, b)}

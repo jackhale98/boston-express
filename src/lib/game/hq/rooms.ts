@@ -315,7 +315,7 @@ export const FEATURES: { feature: string; where: RoomId | 'network' | 'passport'
 	{ feature: 'Seasons', where: 'counter', marks: ['seasons'] },
 	{ feature: 'Under way', where: 'dock', marks: ['ShipmentCard'] },
 	{ feature: 'Recently delivered', where: 'dock', marks: ['Recently delivered', 'TripStory'] },
-	{ feature: 'The telegraph', where: 'dock', marks: ['wirelog', 'askNotify'] },
+	{ feature: 'The telegraph', where: 'telegraph', marks: ['wirelog', 'askNotify'] },
 	{ feature: 'Rank', where: 'counting', marks: ['careerRank'] },
 	{ feature: 'This week', where: 'counting', marks: ['bestWeek'] },
 	{ feature: 'Company history', where: 'counting', marks: ['history.done'] },

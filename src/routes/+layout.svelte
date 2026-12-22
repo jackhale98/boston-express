@@ -18,7 +18,8 @@
 	import { city } from '#lib/city.svelte.ts';
 	import { goToCity } from '#lib/goto.ts';
 	import { CITIES, cityPack } from '#lib/game/meta.ts';
-	import { fullWidth, lastNetworkView, ON_THE_WAY, pathOf, samePage, tabOf, type Tab } from '#lib/hq/nav.ts';
+	import { backTo, fullWidth, isDetail, lastNetworkView, pathOf, samePage, tabOf, TELEGRAPH, type Tab } from '#lib/hq/nav.ts';
+	import { back } from '#lib/back.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -81,6 +82,10 @@
 		});
 	});
 	afterNavigate((nav) => {
+		// A station, train or line opened from the Office keeps the way back there (nav.ts, backTo).
+		const to = nav.to?.url.hash ?? '';
+		back.to = backTo(nav.from?.url.hash, to, back.to, back.via);
+		if (isDetail(to) || pathOf(back.via ?? '') !== pathOf(to)) back.via = null;
 		// A sheet opening over the page (shallow) stays where the page is.
 		if (nav.type === 'popstate' || nav.shallow || fading) return;
 		if (nav.from && nav.to && samePage(nav.from.url.hash, nav.to.url.hash)) return;
@@ -170,7 +175,7 @@
 
 <!-- Not over the office's screens, which carry the telegraph themselves: showing it would push the page down under the player's finger. -->
 {#if latest && latest.id === shownId && tab !== 'office'}
-	<aside aria-label="Latest from the office"><a class="telegraph" href={ON_THE_WAY} class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
+	<aside aria-label="Latest from the office"><a class="telegraph" href={TELEGRAPH} class:bad={latest.kind === 'bad'}>{latest.text}</a></aside>
 {/if}
 
 <div class="scroll">

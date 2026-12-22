@@ -14,7 +14,7 @@
 	import { jump } from '#lib/jump.svelte.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from '#lib/hq/desk.svelte.ts';
-	import { ON_THE_WAY, roomOf, type SheetId } from '#lib/hq/nav.ts';
+	import { roomOf, TELEGRAPH, type SheetId } from '#lib/hq/nav.ts';
 	import Building from '#lib/hq/Building.svelte';
 	import RoomList from '#lib/hq/RoomList.svelte';
 	import RoomSheet from '#lib/hq/RoomSheet.svelte';
@@ -127,7 +127,7 @@
 				<Building {live} current={room} onopen={(id) => (room = id)} />
 			{/if}
 			{#if latest}
-				<a class="wire" class:bad={latest.kind === 'bad'} href={ON_THE_WAY}>
+				<a class="wire" class:bad={latest.kind === 'bad'} href={TELEGRAPH}>
 					<span class="t num">{clockWords(latest.t, desk.city.timezone)}</span>
 					<span class="w-text">{latest.text}</span>
 				</a>
