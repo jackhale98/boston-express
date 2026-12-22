@@ -5,7 +5,7 @@
 	import { get, indexIncluded, relId, type Doc } from '#lib/api.svelte.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import HourBars from '#lib/components/HourBars.svelte';
-	import { elevatorOutages, live, serviceAlerts } from '#lib/live.svelte.ts';
+	import { elevatorOutages, live, serviceAlerts, spareElevatorOut } from '#lib/live.svelte.ts';
 	import { clockWords } from '#lib/feed.ts';
 	import { departuresByHour, routeSchedule, timetableAt, useSchedule } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
@@ -297,7 +297,7 @@
 		// The MBTA sometimes repeats an alert word for word under two ids: once is enough.
 		const heads = new Set<string>();
 		const own = live.alerts.filter((a) => {
-			if (!a.stops.includes(id) || a.effect === 'ELEVATOR_CLOSURE' || heads.has(a.header)) return false;
+			if (!a.stops.includes(id) || a.effect === 'ELEVATOR_CLOSURE' || spareElevatorOut(a) || heads.has(a.header)) return false;
 			heads.add(a.header);
 			return true;
 		});

@@ -218,11 +218,14 @@ export function routeHealth(alerts: Alert[], routeId: string): Health {
 	return h;
 }
 
+/** An elevator that's out where another stands in for it: told at its station, but the station isn't cut off. */
+export const spareElevatorOut = (a: Alert) => a.effect === 'ACCESS_ISSUE' && a.facility;
+/** Elevators out: at a station every one, across the network only those with nothing standing in. */
 export function elevatorOutages(alerts: Alert[], stationId?: string) {
 	// Each alert once: the lists that show them are keyed by its id.
 	const seen = new Set<string>();
 	return alerts.filter((a) => {
-		if (a.effect !== 'ELEVATOR_CLOSURE' || (stationId && !a.stops.includes(stationId)) || seen.has(a.id)) return false;
+		if (!(a.effect === 'ELEVATOR_CLOSURE' || (stationId && spareElevatorOut(a))) || (stationId && !a.stops.includes(stationId)) || seen.has(a.id)) return false;
 		seen.add(a.id);
 		return true;
 	});

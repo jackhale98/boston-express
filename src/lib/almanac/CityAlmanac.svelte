@@ -445,7 +445,7 @@
 						{#if peak !== null}
 							<p>Busiest around {hourWords(peak)}, with about {thousands(complex.hours[peak])} people coming through the turnstiles in that hour.</p>
 						{/if}
-						<HourBars counts={complex.hours} label="{complexParts(complex).name}: average weekday rides by hour" />
+						<HourBars counts={complex.hours} unit="rides" label="{complexParts(complex).name}: average weekday rides by hour" />
 						<p class="small muted">Average weekday entries in each hour, from {dayWords(riders.from!)} to {dayYear(riders.to!)}.</p>
 					{/if}
 				{/if}
