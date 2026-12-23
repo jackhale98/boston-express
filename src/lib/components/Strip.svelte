@@ -4,6 +4,7 @@
 	import { elevatorOutages, live, type Vehicle } from '../live.svelte';
 	import { network, routeById, stripFor } from '../network.svelte';
 	import { game } from '../game/store.svelte';
+	import { isBusId } from '../netbuild';
 
 	/** `only`: show just these stations (a stretch being ridden) and one either side. */
 	let { routeId, only }: { routeId: string; only?: string[] } = $props();
@@ -67,7 +68,8 @@
 		for (const d of [0, 1]) {
 			const lane = out.filter((p) => p.v.direction === d).sort((a, b) => a.pos - b.pos);
 			for (let k = 1; k < lane.length; k++) {
-				if (lane[k].pos - lane[k - 1].pos <= 1) lane[k].bunched = lane[k - 1].bunched = true;
+				// Not for buses: the stops drawn are only the big ones, often miles apart.
+				if (!isBusId(routeId) && lane[k].pos - lane[k - 1].pos <= 1) lane[k].bunched = lane[k - 1].bunched = true;
 				if (lane[k].pos - lane[k - 1].pos < 0.8) lane[k].quiet = true;
 			}
 		}

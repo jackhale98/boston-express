@@ -15,6 +15,7 @@
 	const crName = $derived(cityPack(net.city).commuterName ?? 'Commuter Rail');
 	const crRoutes = $derived(net.routes.filter((r) => r.mode === 'commuter'));
 	const boatRoutes = $derived(net.routes.filter((r) => r.mode === 'ferry'));
+	const busName = $derived(cityPack(net.city).busName ?? 'Buses');
 	const busRoutes = $derived(net.routes.filter((r) => r.mode === 'bus'));
 	const modeOf = $derived(new Map(net.routes.map((r) => [r.id, r.mode])));
 	const order = $derived(new Map(net.routes.map((r, i) => [r.id, i])));
@@ -53,7 +54,7 @@
 				{#each cityRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 			</optgroup>
 			{#if boatRoutes.length}<option value="ferry">Ferries</option>{/if}
-			{#if busRoutes.length}<option value="bus">Silver Line and frequent buses</option>{/if}
+			{#if busRoutes.length}<option value="bus">{busName}</option>{/if}
 			{#if crRoutes.length}
 				<optgroup label={crName}>
 					{#each crRoutes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
@@ -65,7 +66,7 @@
 				</optgroup>
 			{/if}
 			{#if busRoutes.length}
-				<optgroup label="Silver Line and frequent buses">
+				<optgroup label={busName}>
 					{#each busRoutes as r (r.id)}<option value={r.id}>{r.desc ? `${r.name}, ${r.desc}` : r.name}</option>{/each}
 				</optgroup>
 			{/if}

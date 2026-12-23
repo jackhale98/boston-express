@@ -59,8 +59,8 @@ export function tabOf(path: string): Tab | null {
 	return null;
 }
 
-/** The Office's own screens use the whole width (the building, Jobs, On the way); the rest keep a reading column. */
-export const fullWidth = (path: string) => tabOf(path) === 'office';
+/** The Office's own screens use the whole width (the building, Jobs, On the way), as do the Board and a line's page, with their map beside the list; the rest keep a reading column. */
+export const fullWidth = (path: string) => tabOf(path) === 'office' || networkView(path) === 'board' || path.startsWith('/line/');
 
 /** The two addresses show the same screen (only a room or an anchor differs): no fade, no jump to the top. */
 export const samePage = (a: string, b: string) => pathOf(a) === pathOf(b);

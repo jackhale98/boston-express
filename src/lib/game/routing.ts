@@ -3,7 +3,7 @@
 import { haversineKm } from '../geo.ts';
 import type { ShuttleRun } from '../feed.ts';
 import { legMinutes, RAIL_MODES, type Mode as NetMode, type Network } from '../netbuild.ts';
-import { isCommuterId } from '../netbuild.ts';
+import { isBusId, isCommuterId } from '../netbuild.ts';
 import { RELIABILITY } from './reliability.gen.ts';
 import { BANDS, bandAt, headway, measured, MIDDAY, nextTrain, routeSchedule, runMinutes, running, scheduleEpoch, useSchedule, zoneOf, zoneOfCity } from '../schedule.ts';
 import {
@@ -335,10 +335,9 @@ export function setReliability(table: Record<string, number>) {
 export function reliability(routeId: string): number {
 	return reliabilityTable[routeId] ?? defaultReliability(routeId);
 }
-/** MBTA ferry ids start "Boat-"; bus ids are route numbers (the Silver Line too: 741, 742 and so on). */
 /** Boston's ferries are "Boat-F1"; New York's "nyc:NF-ER" (NYC Ferry) and "nyc:SF-…" (Staten Island Ferry). */
 export const isBoatRoute = (routeId: string) => /^(?:Boat-|nyc:(?:NF|SF)-)/.test(routeId);
-export const isBusRoute = (routeId: string) => /^\d+$/.test(routeId);
+export const isBusRoute = isBusId;
 
 /** Boats keep good time unless the weather turns; buses share the street with everyone else. */
 function defaultReliability(routeId: string): number {

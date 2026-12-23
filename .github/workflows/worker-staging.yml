@@ -53,10 +53,11 @@ jobs:
         working-directory: worker
         env:
           MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
+          MTA_BUS_KEY: ${{ secrets.MTA_BUS_KEY }}
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: |
-          node -e 'const e=process.env; require("fs").writeFileSync(process.env.RUNNER_TEMP + "/secrets.json", JSON.stringify({MBTA_API_KEY:e.MBTA_API_KEY||"", VAPID_PUBLIC_KEY:e.VAPID_PUBLIC_KEY||"", VAPID_PRIVATE_KEY:e.VAPID_PRIVATE_KEY||""}))'
+          node -e 'const e=process.env; require("fs").writeFileSync(process.env.RUNNER_TEMP + "/secrets.json", JSON.stringify({MBTA_API_KEY:e.MBTA_API_KEY||"", MTA_BUS_KEY:e.MTA_BUS_KEY||"", VAPID_PUBLIC_KEY:e.VAPID_PUBLIC_KEY||"", VAPID_PRIVATE_KEY:e.VAPID_PRIVATE_KEY||""}))'
       - name: Apply database schema (idempotent)
         working-directory: worker
         env:

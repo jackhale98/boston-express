@@ -115,10 +115,25 @@ describe('saves', () => {
 		expect(tierIn(checkUpload({ ...newGame(T0), offices: { testville: { charters: chartersTo(TESTVILLE, 1), openedAt: 0 } } }, T0), TESTVILLE)).toBe(1);
 	});
 });
+describe('New York’s Street routes charter', () => {
+	const at = Date.parse('2026-12-23T15:00:00Z');
+	const ny = cityPack('nyc');
+	const holding = (...charters: string[]) => migrate({ ...newGame(at, 'nyc'), charters } as GameState, at);
+	it('comes with any charter past it, for companies there before it was', () => {
+		const s = holding('cartage', 'heavy', 'perishables', 'trunk');
+		expect(ny.ladder[tierIn(s, ny)].id).toBe('trunk');
+		expect(modesFor(ny, tierIn(s, ny))).toContain('bus');
+		expect(kindTier(ny, 'street')).toBeLessThan(tierIn(s, ny));
+	});
+	it('is still ahead of a company on Heavy freight', () => {
+		const s = holding('cartage', 'heavy');
+		expect(modesFor(ny, tierIn(s, ny))).not.toContain('bus');
+	});
+});
 describe('New York’s Harbor charter', () => {
 	it('sits after Railroads, and older saves keep their New York charters by name', () => {
 		const ny = cityPack('nyc');
-		expect(ny.ladder.map((t) => t.id)).toEqual(['cartage', 'heavy', 'perishables', 'trunk', 'harbor', 'mail', 'rules', 'rescue']);
+		expect(ny.ladder.map((t) => t.id)).toEqual(['cartage', 'heavy', 'street', 'perishables', 'trunk', 'harbor', 'mail', 'rules', 'rescue']);
 		const old = { ...newGame(Date.parse('2026-12-17T15:00:00Z'), 'nyc'), v: 8, tier: 5 } as GameState; // Rules, before Harbor
 		const home = migrate(old, Date.parse('2026-12-17T15:00:00Z'));
 		expect(ny.ladder[tierIn(home, ny)].id).toBe('rules');

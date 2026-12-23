@@ -246,7 +246,7 @@ export class Dispatcher extends DurableObject<Env> {
 				this.vehicles = Object.fromEntries(s.vehicles.map((v) => [v.id, v]));
 				this.liveJson = snap;
 			}
-			this.nyc = new NewYork({ get, put: (k, v) => this.put(k, v) });
+			this.nyc = new NewYork({ get, put: (k, v) => this.put(k, v) }, env.MTA_BUS_KEY);
 			const parents = get('stopParents:boston');
 			if (parents) this.platforms = JSON.parse(parents) as Record<string, string>;
 			const tt = get('timetable');

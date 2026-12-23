@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
+	import { WIDE } from '#lib/wide.ts';
 	import { followId } from '#lib/goto.ts';
 	import { page } from '$app/state';
 	import Chip from '#lib/components/Chip.svelte';
@@ -11,10 +13,14 @@
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
+	const wide = new MediaQuery(WIDE, false);
 	const route = $derived(routeById(net, id));
 	$effect(() => followId(id, !!route));
 	const alerts = $derived(serviceAlerts(live.alerts, id));
 	const trains = $derived(Object.values(live.vehicles).filter((v) => v.routeId === id));
+	const mode = $derived(net.routes.find((r) => r.id === id)?.mode);
+	const what = $derived(mode === 'bus' ? 'buses' : mode === 'ferry' ? 'boats' : 'trains');
+	const cap = $derived(what[0].toUpperCase() + what.slice(1));
 	const stations = $derived(Object.values(net.stations).filter((s) => s.routes.includes(id)).map((s) => s.id));
 	const health = $derived(routeHealth(live.alerts, id));
 	const words = { normal: 'Running normally', delays: 'Delays reported', disrupted: 'Service disrupted' };
@@ -24,11 +30,12 @@
 	<section class="pad"><BackLink /><h1>Unknown line</h1></section>
 {:else}
 	{#if back.to}<div class="pad-back"><BackLink /></div>{/if}
-	{#key id}<RailMap height="34vh" focus={stations} line={id} />{/key}
+	{#if !wide.current}{#key id}<RailMap height="34vh" focus={stations} line={id} />{/key}{/if}
+	<div class:split={wide.current}>
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
 		<h1>{route.name}</h1>
-		<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> trains reporting</p>
+		<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> {what} reporting</p>
 
 		{#if alerts.length}
 			<ul class="alerts">{#each alerts as a (a.id)}<li>{a.header}</li>{/each}</ul>
@@ -37,9 +44,9 @@
 		<h2>On the line</h2>
 		<Strip routeId={route.id} />
 
-		<h2>Trains</h2>
+		<h2>{cap}</h2>
 		{#if trains.length === 0}
-			<p class="muted">No trains reporting on this line right now.</p>
+			<p class="muted">No {what} reporting on this line right now.</p>
 		{:else}
 			<ul class="trains">
 				{#each trains as v (v.id)}
@@ -54,9 +61,25 @@
 			</ul>
 		{/if}
 	</section>
+	{#if wide.current}
+		<div class="side-map">{#key id}<RailMap height="calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - 66px)" focus={stations} line={id} />{/key}</div>
+	{/if}
+	</div>
 {/if}
 
 <style>
+	/* On a wide screen the list is on the left and the map stays put on the right, as on the Jobs page. */
+	.split {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: start;
+	}
+	.side-map {
+		position: sticky;
+		top: 12px;
+		margin: 12px 16px 0 0;
+		border: 2px solid var(--ink);
+	}
 	.pad {
 		padding: 16px;
 	}

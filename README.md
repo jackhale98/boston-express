@@ -40,6 +40,7 @@ Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 r
 **Repository secrets:**
 - `MBTA_API_KEY`, used by the server only. The public site carries no key.
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- `MTA_BUS_KEY` (optional): a free MTA Bus Time key for New York's buses, used by the server only.
 - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
 
 **Repository variable:** `SERVER_URL` (the Worker's address).

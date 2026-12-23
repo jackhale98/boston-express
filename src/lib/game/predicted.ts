@@ -3,6 +3,7 @@
 // lot's leg; for a lot on the platform, when the next train it can board gets there. The projection reads these
 // (track.ts `predicted`) for the card's estimate and words only: cargo still moves by where trains are.
 import { vehicleServes, type GameState, type VehicleView } from './engine.ts';
+import { turnedBack } from './engine/movement.ts';
 import { rideFor, WALK } from './routing.ts';
 
 /** A train as /live serves it: the engine's view, plus its predicted arrivals (station, ms) in order. */
@@ -22,8 +23,8 @@ export function predictedArrivals(s: GameState, vehicles: Record<string, Predict
 			if (!leg || leg.routeId === WALK) continue;
 			if (lot.state === 'riding') {
 				const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
-				// Not once it is on another trip: that isn't the run the cargo is on.
-				if (!v?.arrivals?.length || (lot.boardedTrip && v.tripId && v.tripId !== lot.boardedTrip)) continue;
+				// Not once it has turned back: that isn't the run the cargo is on.
+				if (!v?.arrivals?.length || turnedBack(lot, v)) continue;
 				const at = arrivalAt(v.arrivals, leg.stops, leg.to, rideFor(leg, lot.boardedAt ?? now));
 				if (at !== null) out[lot.id] = at;
 			} else if (lot.state === 'waiting' || lot.state === 'handling') {

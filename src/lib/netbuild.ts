@@ -10,6 +10,10 @@ export const isRail = (m: Mode | string) => m === 'subway' || m === 'light' || m
 /** Subway and streetcar: the city lines every company starts on. */
 /** Commuter Rail route ids: Boston's "CR-Lowell", and other cities' with their prefix ("nyc:CR-LI1"). */
 export const isCommuterId = (id: string) => /^(?:[a-z]+:)?CR-/.test(id);
+/** New York's buses: the MTA's "M15+" (Select Bus Service) is "nyc:B-M15-SBS", its "M42" "nyc:B-M42". */
+export const nycBusId = (raw: string) => `nyc:B-${raw.replace(/\+$/, '-SBS')}`;
+/** Bus route ids: Boston's are plain numbers ("28", the Silver Line's "741" included), New York's "nyc:B-...". */
+export const isBusId = (id: string) => /^(?:\d+|nyc:B-.+)$/.test(id);
 export const isCityRail = (m: Mode | string) => m === 'subway' || m === 'light';
 
 export interface Route {

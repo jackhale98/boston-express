@@ -67,7 +67,7 @@
 		withCommuter?: boolean;
 		/** Start with ferry routes shown. */
 		withBoats?: boolean;
-		/** Start with the Silver Line and frequent buses shown (drawn only when zoomed in). */
+		/** Start with the buses shown (drawn only when zoomed in). */
 		withBuses?: boolean;
 		/** The line this map is about (a line page): always drawn, whatever layers are on, with the rest faded behind it. */
 		line?: string | null;
@@ -161,7 +161,7 @@
 						...s,
 						x: px(s.lon),
 						y: py(s.lat),
-						hub: s.routes.length > 1,
+						hub: s.routes.filter((r) => modeOf.get(r) !== 'bus' || silverIds.has(r)).length > 1,
 						commuter: s.routes.every((r) => isCommuterId(r)),
 						own: !!line && s.routes.includes(line),
 						city: s.routes.some((r) => isCityRail(modeOf.get(r) ?? 'bus')),
@@ -705,10 +705,10 @@
 			{#if l.silver}
 				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
 			{:else if l.mode === 'bus'}
-				<!-- Other buses only when zoomed in, and never in the quiet game view unless on the planned route. -->
+				<!-- Other buses only when zoomed in, unless the player asked for them, and never in the quiet game view unless on the planned route. -->
 				{#if l.own}
 					<path d={l.d} class="line" stroke={l.color} stroke-width={2.2 * upp} />
-				{:else if near && !quiet}
+				{:else if (near || (busesOn && !withBuses)) && !quiet}
 					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={back ? 0.22 : 0.7} />
 				{/if}
 			{:else if l.mode === 'ferry'}
@@ -817,7 +817,7 @@
 		</button>
 		{#if layersOpen}
 			<div class="layers" id="map-layers" role="group" aria-label="What the map shows">
-				{#if !itsLines}<label><input type="checkbox" bind:checked={crOn} />Commuter Rail</label>{/if}
+				{#if !itsLines}<label><input type="checkbox" bind:checked={crOn} />{cityPack(here).commuterName ?? 'Commuter Rail'}</label>{/if}
 				{#if hasBoats && !itsLines}<label><input type="checkbox" bind:checked={boatsOn} />Ferries</label>{/if}
 				{#if hasBuses && !itsLines}<label><input type="checkbox" bind:checked={busesOn} />Frequent buses</label>{/if}
 				{#if old}<label><input type="checkbox" checked={oldOn} onchange={toggleOld} />The {(old.year ?? '1903').split('-').at(-1)} survey</label>{/if}

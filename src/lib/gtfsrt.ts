@@ -2,7 +2,8 @@
 // fields the game uses, and New York's trains and alerts turned into the same Vehicle and Alert shapes
 // the MBTA's feed becomes (feed.ts). Pure: the Dispatcher fetches, this decodes, the tests feed it bytes.
 import { arrivalsOf, leftAtOf, type Alert, type Vehicle } from './feed.ts';
-import type { Network } from './netbuild.ts';
+import { haversineKm } from './geo.ts';
+import { nycBusId, type Network } from './netbuild.ts';
 
 // ---------- protobuf, just enough ----------
 
@@ -207,6 +208,11 @@ export interface RtIds {
 export const SUBWAY_IDS: RtIds = { route: (id) => `nyc:${id}`, stop: (id) => `nyc:${id}`, trip: (id) => `nyc:${id}` };
 /** The ferries' ids: lines "nyc:NF-ER" (never "CR-", which marks a railroad), landings "nyc:NF87". */
 export const ferryIds = (key: 'NF' | 'SF'): RtIds => ({ route: (id) => `nyc:${key}-${id}`, stop: (id) => `nyc:${key}${id}`, trip: (id) => `nyc:${key}${id}` });
+/**
+ * Where each bus stop is on the network, by the MTA's route and stop ids (scripts/cities/nyc-buses.ts): `at` a
+ * station, with the kerb's own place, or along the way (`via`) to the next one.
+ */
+export type BusStops = Record<string, { at: Record<string, [station: string, lat: number, lon: number]>; via: Record<string, string> }>;
 /** NYC Ferry's realtime feeds: positions and trip updates, no key. The Staten Island Ferry publishes none. */
 export const NYC_FERRY_FEEDS = [
 	'http://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/vehicleposition',
@@ -559,6 +565,80 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 	return next;
 }
 
+// ---------- New York's buses ----------
+
+/** Every bus on the road, with its route, direction, next stop and place. The MTA asks for a free key (`?key=`). */
+export const NYC_BUS_FEED = 'https://gtfsrt.prod.obanyc.com/vehiclePositions';
+/** A bus this close to the kerb it is heading for is standing at it. */
+const AT_KERB_KM = 0.045;
+
+/**
+ * Minutes until a bus's trip begins, by the start in its number ("...-137600_BX19_340" leaves at 1,376.00 minutes
+ * past midnight); 0 once it has begun, or when the number doesn't say. The feed names a bus's next trip while it
+ * finishes the last one or lays over.
+ */
+export function busWaits(tripId: string | undefined, nowMs: number): number {
+	const m = /-(\d{6})_/.exec(tripId ?? '');
+	if (!m) return 0;
+	const [h, min] = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).format(new Date(nowMs)).split(':').map(Number);
+	// Round the clock: trips after midnight count on past 1,440. Beyond an hour and a half it isn't a wait.
+	const wait = ((((Number(m[1]) / 100 - h * 60 - min + 720) % 1440) + 1440) % 1440) - 720;
+	return wait > 0 && wait <= 90 ? wait : 0;
+}
+
+/**
+ * The game's buses from the MTA's bus positions. The feed names each bus's next stop: one at a station the network
+ * keeps, or a kerb on the way to it (`stops`, see BusStops). A bus is known by its number, so one that turns round
+ * at its terminal is the same bus on another trip, as Boston's are.
+ */
+export function nycBuses(feed: { entities: RtEntity[] }, net: Network, stops: BusStops, prev: Record<string, Vehicle>, nowMs: number): Record<string, Vehicle> {
+	const routes = new Map(net.routes.filter((r) => r.mode === 'bus').map((r) => [r.id, r]));
+	const next: Record<string, Vehicle> = {};
+	for (const e of feed.entities) {
+		const vp = e.vehicle;
+		const raw = vp?.trip?.routeId;
+		const known = raw ? stops[raw] : undefined;
+		if (!vp?.position || !vp.stopId || !raw || !known) continue;
+		const route = routes.get(nycBusId(raw));
+		if (!route) continue;
+		const ts = (vp.timestamp ?? 0) * 1000;
+		if (ts && (nowMs - ts > 5 * 60_000 || ts - nowMs > 60_000)) continue;
+		const { lat, lon } = vp.position;
+		const heading = vp.trip!.direction;
+		// Its trip hasn't begun: it takes nothing on along the way, and is bound for the start of its route.
+		const starts = busWaits(vp.trip!.tripId, nowMs) > 1 ? net.patterns.filter((x) => x.routeId === route.id && x.direction === heading).map((x) => net.stations[x.stops[0]]) : [];
+		const start = starts.length ? starts.reduce((a, b) => (haversineKm(lat, lon, b.lat, b.lon) < haversineKm(lat, lon, a.lat, a.lon) ? b : a)) : null;
+		const kerb = start ? undefined : known.at[vp.stopId];
+		const stop = start?.id ?? kerb?.[0] ?? known.via[vp.stopId];
+		if (!stop || !net.stations[stop]) continue;
+		const number = (vp.train?.id ?? e.id).replace(/^.*[_ ]/, '');
+		const id = `nyc:B${number}`;
+		const p = prev[id];
+		const direction = vp.trip!.direction ?? p?.direction ?? 0;
+		const seen = ts || nowMs;
+		const left = leftAtOf(p, stop, seen);
+		next[id] = {
+			id,
+			label: number,
+			routeId: route.id,
+			direction,
+			lat: +lat.toFixed(5),
+			lon: +lon.toFixed(5),
+			bearing: 0,
+			status: kerb && haversineKm(lat, lon, kerb[1], kerb[2]) <= AT_KERB_KM ? 'STOPPED_AT' : 'IN_TRANSIT_TO',
+			stop,
+			prevStop: p ? (p.stop !== stop ? p.stop : p.prevStop) : null,
+			...(left !== undefined ? { leftAt: left } : {}),
+			headsign: route.directionDestinations[direction] ?? '',
+			tripId: vp.trip!.tripId || null,
+			updatedAt: seen,
+			carriages: [],
+			occupancy: null
+		};
+	}
+	return next;
+}
+
 const EFFECTS = ['', 'NO_SERVICE', 'REDUCED_SERVICE', 'SIGNIFICANT_DELAYS', 'DETOUR', 'ADDITIONAL_SERVICE', 'MODIFIED_SERVICE', 'OTHER_EFFECT', 'UNKNOWN_EFFECT', 'STOP_MOVED', 'NO_EFFECT', 'ACCESSIBILITY_ISSUE'];
 const CAUSES = ['', 'UNKNOWN_CAUSE', 'OTHER_CAUSE', 'TECHNICAL_PROBLEM', 'STRIKE', 'DEMONSTRATION', 'ACCIDENT', 'HOLIDAY', 'WEATHER', 'MAINTENANCE', 'CONSTRUCTION', 'POLICE_ACTIVITY', 'MEDICAL_EMERGENCY'];
 /** How far ahead an alert that hasn't started yet is shown as upcoming (as Boston's, feed.ts UPCOMING_HOURS). */
@@ -652,7 +732,15 @@ function nycLifecycle(periods: { start?: number; end?: number }[], now: number):
  * - notices (boarding changes, holiday schedules, extra or reduced service) are SERVICE_CHANGE.
  * Planned work counts from its active periods: in force now, or UPCOMING within six hours.
  */
-export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: number): Alert[] {
+/** The MTA's alerts for its buses. */
+export const NYC_BUS_ALERTS_URL = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fbus-alerts';
+/** Trouble on the game's bus routes: detours, delays and suspensions. A stop moved along the kerb changes nothing here. */
+export function nycBusAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: number): Alert[] {
+	const told = feed.entities.filter((e) => e.alert && nycAlertKind(e.alert.type, EFFECTS[e.alert.effect ?? 0] ?? '', e.alert.header).kind !== 'skipped');
+	return nycAlerts({ entities: told }, net, nowMs, nycBusId).filter((a) => ['DETOUR', 'DELAY', 'SUSPENSION'].includes(a.effect) && a.routes.length);
+}
+
+export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: number, routeOf: (raw: string) => string = P): Alert[] {
 	const out: Alert[] = [];
 	const now = nowMs / 1000;
 	const station = (s: string) => net.childToParent[P(s)] ?? P(s);
@@ -661,13 +749,13 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 		if (!a || !a.header) continue;
 		const lifecycle = nycLifecycle(a.periods ?? (a.start || a.end ? [{ start: a.start, end: a.end }] : []), now);
 		if (!lifecycle) continue;
-		const routes = a.routes.map(P).filter((r) => net.routes.some((x) => x.id === r));
+		const routes = [...new Set(a.routes.map(routeOf))].filter((r) => net.routes.some((x) => x.id === r));
 		let stops = [...new Set(a.stops.map(station).filter((s) => net.stations[s]))];
 		if (!routes.length && !stops.length) continue;
 		const raw = EFFECTS[a.effect ?? 0] ?? '';
 		const { kind, severity } = nycAlertKind(a.type, raw, a.header);
 		// Which way: an alert whose every station is named for one direction of its line applies that way only.
-		const informed = (a.informed ?? []).filter((x) => x.route && routes.includes(P(x.route)));
+		const informed = (a.informed ?? []).filter((x) => x.route && routes.includes(routeOf(x.route)));
 		const byRoute = new Map<string, Set<number | undefined>>();
 		for (const x of informed) (byRoute.get(x.route!) ?? byRoute.set(x.route!, new Set()).get(x.route!)!).add(x.direction);
 		const oneWay = byRoute.size > 0 && [...byRoute.values()].every((d) => d.size === 1 && !d.has(undefined));

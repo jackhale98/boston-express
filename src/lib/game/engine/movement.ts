@@ -24,6 +24,7 @@ import {
 	estimateMinutes,
 	paidMinutes,
 	isBoatRoute,
+	isBusRoute,
 	makeOption,
 	plan,
 	rideFor,
@@ -115,7 +116,7 @@ export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | '
 	if (isBoatRoute(routeId)) return 'ferry';
 	if (isCommuterId(routeId)) return 'commuter';
 	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
-	if (/^\d+$/.test(routeId)) return 'bus'; // MBTA bus ids, the Silver Line's (741...) included
+	if (isBusRoute(routeId)) return 'bus';
 	return null;
 }
 export const legFamily = (leg: Leg) => (leg.mode === 'subway' || leg.mode === 'light' ? 'rapid' : leg.mode);
@@ -366,9 +367,24 @@ const tripsEndAt = (leg: Leg) => {
 	return acc.length > 0 && acc.every((a) => a.stops[a.stops.length - 1] === leg.to);
 };
 
-/** Is this the train the cargo boarded, still on the same run? Not once it runs the other way or on another trip. */
-const turnedBack = (lot: Lot, v: VehicleView) =>
-	(lot.boardedDir !== undefined && v.direction !== lot.boardedDir) || (!!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip);
+/** Is the train the cargo boarded running under another trip's number now? */
+const renumbered = (lot: Lot, v: VehicleView) => !!lot.boardedTrip && !!v.tripId && v.tripId !== lot.boardedTrip;
+
+/**
+ * Has the train the cargo boarded turned back? Yes once it runs the other way. Another trip's number alone doesn't
+ * say so: the agencies renumber trains as they go (one Green Line trip in ten, often at Blandford St, December 2026;
+ * New York's buses all the time). Renumbered, it is still the cargo's train while it serves the leg and is no
+ * further back than the cargo was last seen.
+ */
+export function turnedBack(lot: Lot, v: VehicleView): boolean {
+	if (lot.boardedDir !== undefined && v.direction !== lot.boardedDir) return true;
+	if (!renumbered(lot, v)) return false;
+	const pat = vehicleServes(v, lot.legs[lot.leg]);
+	if (!pat) return true;
+	if (!v.stop) return false;
+	const at = pat.stops.indexOf(v.stop);
+	return at < 0 || at < Math.max(...(lot.seen ?? [lot.at]).map((x) => pat.stops.indexOf(x)));
+}
 
 /** Has a train gone past the end of the cargo's leg on its run (seen from where it is now, not stop by stop)? */
 function passedEnd(v: VehicleView, leg: Leg): boolean {
@@ -1119,7 +1135,8 @@ export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]
 					const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
 					if (v) {
 						const turned = turnedBack(lot, v);
-						if (!(turned ? ctx.now >= due : passedEnd(v, leg))) break;
+						// On another trip's number after a time away it may have been round and back: by its due time it arrived.
+						if (!((turned || renumbered(lot, v)) && ctx.now >= due) && (turned || !passedEnd(v, leg))) break;
 						done = Math.min(ctx.now, Math.max(s.lastTick, due));
 					} else if (feed) {
 						const lost = lostTrain(s, ctx, lot, feed.vehicles, alerts, false);

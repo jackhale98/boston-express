@@ -1,6 +1,6 @@
 # 13: New York up to parity (plan for the owner)
 
-Status: first batch (gaps 1 to 3) built 22 Dec, on the work branch; the rest is a draft. What Boston has that New York doesn't, checked in the code and against the live feeds, in the order I'd build it.
+Status: gaps 1 to 3 and the almanac (5) are live. Buses, with their charter, clients and objective (4 and 6), were built 23 Dec on the work branch and aren't live yet. What Boston has that New York doesn't, checked in the code and against the live feeds, in the order I'd build it.
 
 ## Already level
 

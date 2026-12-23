@@ -9,7 +9,7 @@
 	import { clockWords } from '#lib/feed.ts';
 	import { hoursOf, localHour, routeSchedule, serviceByHour, type ServiceHours, timetableAt, useSchedule, zoneOfCity } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
-	import { passport } from '#lib/passport.svelte.ts';
+	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
 	import { bostonClock } from '#lib/game/meta.ts';
 	import { city } from '#lib/city.svelte.ts';
@@ -257,12 +257,15 @@
 	 * With no live departures to be had, the timetable kept on the phone: railroads and boats train by train,
 	 * the lines that come every few minutes as how often.
 	 */
-	const fallback = $derived.by(() => {
-		if (!depError || !station) return null;
+	const fallback = $derived.by(() => (depError && station ? byTimetable(station.routes) : null));
+	/** New York's buses send positions but no arrivals here: how often they come is the timetable's, beside the trains' live times. */
+	const buses = $derived.by(() => (city.mbta || fallback || !station ? null : byTimetable(station.routes.filter((r) => routeById(net, r)?.mode === 'bus'))));
+	function byTimetable(routes: string[]) {
+		if (!routes.length) return { timed: [], every: [] };
 		keepSchedule();
 		const timed: Dep[] = [];
 		const every: { key: string; routeId: string; headsign: string; text: string }[] = [];
-		for (const r of station.routes) {
+		for (const r of routes) {
 			if (only && r !== only) continue;
 			for (const row of timetableAt(r, id, now - 60_000, now + 3 * 3600_000)) {
 				const headsign = net.stations[row.to]?.name ?? row.to;
@@ -280,10 +283,11 @@
 		}
 		// Each line, way and destination once, however many rows the timetable gives it.
 		return { timed: timed.sort((a, b) => a.at - b.at), every: [...new Map(every.map((e) => [e.key, e])).values()] };
-	});
+	}
+	const everyRow = $derived([...(fallback?.every ?? []), ...(buses?.every ?? [])]);
 	const groups = $derived.by(() => {
 		const m = new Map<string, Dep[]>();
-		for (const d of fallback ? fallback.timed : deps) {
+		for (const d of fallback ? fallback.timed : [...deps, ...(buses?.timed ?? [])]) {
 			if (only && d.routeId !== only) continue;
 			const k = `${d.routeId}|${d.direction}|${d.headsign}`;
 			if (!m.has(k)) m.set(k, []);
@@ -333,6 +337,11 @@
 	const alertsUnknown = $derived(!live.alertsAt && live.checked);
 	const lifts = $derived(elevatorOutages(live.alerts, id));
 	const stamp = $derived(passport.stamps[id]);
+	// Bus terminals take no stamp.
+	const stampable = $derived.by(() => {
+		const ok = stampRoutes(net);
+		return !!net.stations[id]?.routes.some((r) => ok.has(r));
+	});
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 15_000);
 	onDestroy(() => clearInterval(tick));
@@ -362,7 +371,7 @@
 		{#if station.area}<p class="where muted">{station.area}{station.borough && station.borough !== station.area ? `, ${station.borough}` : ''}</p>{/if}
 		{#if stamp}
 			<p class="stamped">Stamped, {stamp.visits} visit{stamp.visits === 1 ? '' : 's'}</p>
-		{:else}
+		{:else if stampable}
 			<p class="small muted">Not in your passport yet. <a href="#/passport">Check in here</a> when you visit.</p>
 		{/if}
 
@@ -390,7 +399,7 @@
 		{/if}
 		{#if depsFor !== id && !fallback}
 			<p class="muted">Looking up departures…</p>
-		{:else if groups.length === 0 && !fallback?.every.length}
+		{:else if groups.length === 0 && !everyRow.length}
 			<p class="muted">{only ? `No ${routeById(net, only)?.name ?? 'trains'} leave from here in the next three hours` : 'Nothing leaves from here in the next three hours'}{fallback ? ' by the timetable on this phone.' : '.'}</p>
 		{:else}
 			<table class="deps">
@@ -411,6 +420,13 @@
 								{#each g.list as d, i (i)}{i ? ', ' : ''}<span class:sched={d.scheduled} title={d.scheduled ? 'From the timetable' : 'Live prediction'}>{when(d)}</span>{/each}
 								{#if note}<span class="status">{note}</span>{/if}
 							</td>
+						</tr>
+					{/each}
+					{#each buses?.every ?? [] as g (g.key)}
+						<tr>
+							<td><Chip id={g.routeId} /></td>
+							<td>{g.headsign}</td>
+							<td class="times sched">{g.text}</td>
 						</tr>
 					{/each}
 				</tbody>

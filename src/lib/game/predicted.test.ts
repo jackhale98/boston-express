@@ -112,8 +112,10 @@ describe('the train’s arrival for cargo aboard', () => {
 		expect(arrivalAt([['b1', 1000]], leg, 'a5', 9)).toBeNull();
 	});
 
-	it('is none once the train has started another trip', () => {
+	it('is none once the train has turned back, but stands when the train is only renumbered', () => {
 		const { s, t } = aboard();
-		expect(predictedArrivals(s, { T1: train('T1', 'a3', [['a5', t + 5 * MIN]], { tripId: 'another' }) }, t)).toEqual({});
+		const lot = s.shipments[0].lots[0].id;
+		expect(predictedArrivals(s, { T1: train('T1', 'a3', [['a5', t + 5 * MIN]], { tripId: 'another', direction: 1 }) }, t)).toEqual({});
+		expect(predictedArrivals(s, { T1: train('T1', 'a3', [['a5', t + 5 * MIN]], { tripId: 'another' }) }, t)).toEqual({ [lot]: t + 5 * MIN });
 	});
 });

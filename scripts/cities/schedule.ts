@@ -9,6 +9,7 @@
 //   subway    New York's subway: "nyc:A", "nyc:631"
 //   LI, MN    the Long Island Rail Road and Metro-North: lines "nyc:CR-LI1", stations "nyc:LI237"
 //   NF, SF    NYC Ferry and the Staten Island Ferry: lines "nyc:NF-ER", landings "nyc:NF12"
+//   bus       New York's buses as nyc-buses.ts wrote them out: lines "nyc:B-M15-SBS", stops already the network's
 //
 // Output (see src/lib/schedule.ts for the reader):
 //   { v, city, dates: {weekday, saturday, sunday} (most lines'; each line is read from its own), days: {date: kind} (holidays), bands: [...],
@@ -19,11 +20,9 @@
 // Each chain may also carry y: { date: [each train's departure from its first stop, minutes after that service
 // day's midnight] } for the real dates in `on` (yesterday to the day after tomorrow, as of the build): the app
 // times those days by their own trains, and the kinds of day above stand in for any other.
-import { createReadStream, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { keepBus } from '../../src/lib/netbuild.ts';
+import { keepBus, nycBusId } from '../../src/lib/netbuild.ts';
 import { BANDS, MIDDAY } from '../../src/lib/schedule.ts';
+import { csv, stopTimes } from './gtfs.ts';
 
 const [CITY, ...FEEDS] = process.argv.slice(2);
 if (!CITY || !FEEDS.length) throw new Error('usage: schedule.ts <city> <gtfs dir>:<system> ...');
@@ -31,67 +30,6 @@ if (!CITY || !FEEDS.length) throw new Error('usage: schedule.ts <city> <gtfs dir
 const DAYS = ['weekday', 'saturday', 'sunday'] as const;
 type Day = (typeof DAYS)[number];
 
-function csv(dir: string, file: string): Record<string, string>[] {
-	let text: string;
-	try {
-		text = readFileSync(join(dir, file), 'utf8').replace(/^\uFEFF/, '');
-	} catch {
-		return [];
-	}
-	const rows: string[][] = [];
-	let row: string[] = [],
-		f = '',
-		q = false;
-	for (let i = 0; i < text.length; i++) {
-		const c = text[i];
-		if (q) {
-			if (c === '"' && text[i + 1] === '"') (f += '"'), i++;
-			else if (c === '"') q = false;
-			else f += c;
-		} else if (c === '"') q = true;
-		else if (c === ',') (row.push(f), (f = ''));
-		else if (c === '\n' || c === '\r') {
-			if (c === '\r' && text[i + 1] === '\n') i++;
-			row.push(f);
-			f = '';
-			if (row.length > 1 || row[0] !== '') rows.push(row);
-			row = [];
-		} else f += c;
-	}
-	if (f || row.length) rows.push([...row, f]);
-	const [head, ...body] = rows;
-	if (!head) return [];
-	return body.map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] ?? '').trim()])));
-}
-
-/** stop_times.txt is the big one (millions of rows): read it line by line, keeping only the trips wanted. */
-async function stopTimes(dir: string, keep: Set<string>, each: (trip: string, seq: number, stop: string, arr: number, dep: number) => void) {
-	const rl = createInterface({ input: createReadStream(join(dir, 'stop_times.txt')), crlfDelay: Infinity });
-	let idx: Record<string, number> | null = null;
-	for await (let line of rl) {
-		if (!idx) {
-			const head = line.replace(/^\uFEFF/, '').split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-			idx = Object.fromEntries(head.map((h, i) => [h, i]));
-			continue;
-		}
-		if (!line) continue;
-		// Quoted fields are rare in stop_times; strip any quotes and split.
-		if (line.includes('"')) line = line.replace(/"/g, '');
-		const p = line.split(',');
-		const trip = p[idx.trip_id];
-		if (!keep.has(trip)) continue;
-		const arr = secs(p[idx.arrival_time]);
-		const dep = secs(p[idx.departure_time]);
-		if (arr === null && dep === null) continue; // untimed stops
-		each(trip, Number(p[idx.stop_sequence]), p[idx.stop_id], arr ?? dep!, dep ?? arr!);
-	}
-}
-
-const secs = (t: string | undefined): number | null => {
-	if (!t) return null;
-	const m = /^(\d+):(\d\d):(\d\d)$/.exec(t.trim());
-	return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
-};
 const median = (xs: number[]) => {
 	const s = [...xs].sort((a, b) => a - b);
 	return s.length ? s[Math.floor((s.length - 1) / 2)] : 0;
@@ -170,6 +108,7 @@ function system(name: string): System {
 			keepRoute: (r) => r.route_type !== '3' || keepBus(r.route_short_name, r.route_desc)
 		};
 	if (name === 'subway') return { route: (id) => `nyc:${id}`, stop: (id) => `nyc:${id}`, keepRoute: () => true };
+	if (name === 'bus') return { route: nycBusId, stop: (id) => id, keepRoute: () => true };
 	return {
 		route: (id) => (ferry ? `nyc:${name}-${id}` : `nyc:CR-${name}${id}`),
 		stop: (id) => `nyc:${name}${id}`,
