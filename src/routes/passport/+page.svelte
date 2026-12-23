@@ -3,7 +3,8 @@
 	import StationStamp from '#lib/components/StationStamp.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { isCityRail, isRail, network, stripFor } from '#lib/network.svelte.ts';
-	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
+	import { passport } from '#lib/passport.svelte.ts';
+	import { isSilverLine, stampRoutes, stampStations } from '#lib/netbuild.ts';
 	import { loadNycArt, nycArtLoaded, stationInfo } from '#lib/stationArt.ts';
 
 	const net = $derived(network.net!);
@@ -60,7 +61,7 @@
 			.join(' ');
 		return `${st.name} (${lines})`;
 	};
-	// Trains and boats standing at the station, for the book's train log: buses passing the door aren't logged.
+	// Trains and boats standing at the station, for the book's train log: other lines' buses passing the door aren't logged.
 	const here = $derived.by(() => {
 		if (!found) return [];
 		const ok = stampRoutes(net);
@@ -101,6 +102,10 @@
 				return { r: r as { id: string; name: string; color: string }, ids, have: ids.filter((id) => passport.stamps[id]).length };
 			});
 		const boats = new Set(net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id));
+		// The Silver Line's branches share one page: the waterfront and Chelsea, then Washington Street.
+		const takes = stampStations(net);
+		const silver = [...new Set(['743', '749', '751', '741', '742', '746'].flatMap((r) => net.patterns.find((p) => p.routeId === r)?.stops ?? []))].filter((id) => takes.has(id));
+		if (silver.length) lines.push({ r: { id: 'silver', name: 'Silver Line', color: net.routes.find((r) => isSilverLine(r.id))!.color }, ids: silver, have: silver.filter((id) => passport.stamps[id]).length });
 		const landings = Object.values(net.stations)
 			.filter((x) => x.routes.some((r) => boats.has(r)))
 			.sort((a, b) => a.lon - b.lon)
@@ -175,10 +180,10 @@
 	const total = $derived(Object.keys(passport.stamps).length);
 	const inkFor = (id: string) => {
 		const rs = net.routes.filter((x) => net.stations[id]?.routes.includes(x.id));
-		return (rs.find((x) => isCityRail(x.mode)) ?? rs.find((x) => isRail(x.mode)) ?? rs[0])?.color ?? '#7d2121';
+		return (rs.find((x) => isCityRail(x.mode)) ?? rs.find((x) => isRail(x.mode)) ?? rs.find((x) => isSilverLine(x.id)) ?? rs[0])?.color ?? '#7d2121';
 	};
 	const lineName = (id: string) =>
-		net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? (net.stations[id]?.routes.some((r) => ferryIds.has(r)) ? 'Ferry' : '');
+		net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? (net.stations[id]?.routes.some((r) => ferryIds.has(r)) ? 'Ferry' : net.stations[id]?.routes.some(isSilverLine) ? 'Silver Line' : '');
 </script>
 
 <section class="pad">

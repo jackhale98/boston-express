@@ -4,7 +4,7 @@
 // without bound. Merging is otherwise as before (src/lib/book.ts): the union of both books, earliest first
 // visit, most visits, the latest 20 trains. Dates only, never the time of day (book.ts dayOnly).
 import { dayOnly, mergeBooks, type Book, type Stamp } from '../../src/lib/book';
-import { isRail, type Network } from '../../src/lib/netbuild';
+import { stampStations, type Network } from '../../src/lib/netbuild';
 
 /** More than both cities' stampable stations together (about 1,000). */
 export const MAX_STAMPS = 2000;
@@ -21,12 +21,11 @@ const MAX_VISITS = 100_000;
 export type Stampable = (id: string) => boolean | null;
 
 const stampableByNet = new WeakMap<Network, Set<string>>();
-/** The stations of a network that take a stamp: those on a railway or a ferry, as the app's check-in allows. */
+/** The stations of a network that take a stamp, as the app's check-in allows (netbuild.ts), worked out once. */
 export function stampableStations(net: Network): Set<string> {
 	let set = stampableByNet.get(net);
 	if (!set) {
-		const lines = new Set(net.routes.filter((r) => isRail(r.mode) || r.mode === 'ferry').map((r) => r.id));
-		set = new Set(Object.values(net.stations ?? {}).filter((s) => s.routes?.some((r) => lines.has(r))).map((s) => s.id));
+		set = stampStations(net);
 		stampableByNet.set(net, set);
 	}
 	return set;

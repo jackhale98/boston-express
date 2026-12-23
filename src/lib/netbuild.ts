@@ -14,6 +14,22 @@ export const isCommuterId = (id: string) => /^(?:[a-z]+:)?CR-/.test(id);
 export const nycBusId = (raw: string) => `nyc:B-${raw.replace(/\+$/, '-SBS')}`;
 /** Bus route ids: Boston's are plain numbers ("28", the Silver Line's "741" included), New York's "nyc:B-...". */
 export const isBusId = (id: string) => /^(?:\d+|nyc:B-.+)$/.test(id);
+/** Boston's Silver Line: buses, but with stations of their own. */
+export const isSilverLine = (id: string) => /^(?:74[1236]|749|751)$/.test(id);
+/** The lines whose stations take a passport stamp: every railway, every ferry and the Silver Line. Other buses have none. */
+export const stampRoutes = (net: Pick<Network, 'routes'>) => new Set(net.routes.filter((r) => isRail(r.mode) || r.mode === 'ferry' || isSilverLine(r.id)).map((r) => r.id));
+/**
+ * The stations that take a stamp, for the app's check-in and the server's check alike: on a railway or a ferry, or
+ * a Silver Line station (the MBTA's own station ids, "place-..."; its stops at the kerb have bare numbers).
+ */
+export function stampStations(net: Pick<Network, 'routes' | 'stations'>): Set<string> {
+	const lines = stampRoutes(net);
+	return new Set(
+		Object.values(net.stations ?? {})
+			.filter((s) => s.routes?.some((r) => lines.has(r) && (!isSilverLine(r) || s.id.startsWith('place-'))))
+			.map((s) => s.id)
+	);
+}
 export const isCityRail = (m: Mode | string) => m === 'subway' || m === 'light';
 
 export interface Route {

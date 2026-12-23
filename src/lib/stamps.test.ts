@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { stampStations } from './netbuild.ts';
 import { ICONS, stampFor } from './stamps.ts';
 import { STATION_ART, STATION_GROUPS, stationInfo } from './stationArt.ts';
 
 const entries = Object.entries(STATION_ART);
 
 describe('station art table', () => {
-	it('covers every station on the network but the bus terminals, which take no stamp', () => {
+	it('covers every station that takes a stamp', () => {
+		const net = JSON.parse(readFileSync(new URL('../../static/data/cities/boston/network.json', import.meta.url), 'utf8'));
+		expect([...stampStations(net)].filter((id) => !STATION_ART[id])).toEqual([]);
 		expect(entries.length).toBe(274);
 		const grouped = STATION_GROUPS.flatMap(([, ids]) => ids);
 		expect(new Set(grouped).size).toBe(grouped.length);

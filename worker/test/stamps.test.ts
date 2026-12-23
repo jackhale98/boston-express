@@ -16,22 +16,26 @@ const boston = net(
 		['place-pktrm', ['Red', 'Green-B']],
 		['place-sstat', ['Red', 'CR-Worcester']],
 		['Boat-Hingham', ['Boat-F1']],
-		['1234', ['39']]
+		['1234', ['39']],
+		['place-crtst', ['741']],
+		['17091', ['741']],
+		['place-wtrsq', ['39']]
 	],
 	[
 		['Red', 'subway'],
 		['Green-B', 'light'],
 		['CR-Worcester', 'commuter'],
 		['Boat-F1', 'ferry'],
-		['39', 'bus']
+		['39', 'bus'],
+		['741', 'bus']
 	]
 );
 const known = (id: string) => stampableStations(boston).has(id);
 const stamp = (station: string, over: Record<string, unknown> = {}) => ({ station, firstAt: T, visits: 1, trains: [], ...over });
 
 describe('ticket book from a device', () => {
-	it('takes stations on a railway or a ferry, not bus stops or made-up ids', () => {
-		expect([...stampableStations(boston)].sort()).toEqual(['Boat-Hingham', 'place-pktrm', 'place-sstat']);
+	it('takes stations on a railway, a ferry or the Silver Line, not bus stops or made-up ids', () => {
+		expect([...stampableStations(boston)].sort()).toEqual(['Boat-Hingham', 'place-crtst', 'place-pktrm', 'place-sstat']);
 		const book = cleanBook({ 'place-pktrm': stamp('place-pktrm'), '1234': stamp('1234'), 'place-fake': stamp('place-fake'), 'Boat-Hingham': stamp('Boat-Hingham') }, known, true);
 		expect(Object.keys(book).sort()).toEqual(['Boat-Hingham', 'place-pktrm']);
 	});
