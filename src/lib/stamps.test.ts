@@ -5,8 +5,8 @@ import { STATION_ART, STATION_GROUPS, stationInfo } from './stationArt.ts';
 const entries = Object.entries(STATION_ART);
 
 describe('station art table', () => {
-	it('covers every station on the network', () => {
-		expect(entries.length).toBe(284);
+	it('covers every station on the network but the bus terminals, which take no stamp', () => {
+		expect(entries.length).toBe(274);
 		const grouped = STATION_GROUPS.flatMap(([, ids]) => ids);
 		expect(new Set(grouped).size).toBe(grouped.length);
 		expect(grouped.sort()).toEqual(Object.keys(STATION_ART).sort());

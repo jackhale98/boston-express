@@ -112,7 +112,18 @@ export function weatherOf(now: number, alerts: AlertView[]): Weather {
 }
 
 /** The kind of service a route id belongs to: rapid transit, Commuter Rail, ferry or bus. */
-export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | 'bus' | null {
+type Family = 'rapid' | 'commuter' | 'ferry' | 'bus' | null;
+export function routeFamily(routeId: string): Family {
+	let f = families.get(routeId);
+	if (f === undefined) {
+		// Ids come in saves too: never more than a few hundred kept.
+		if (families.size > 1000) families.clear();
+		families.set(routeId, (f = familyOf(routeId)));
+	}
+	return f;
+}
+const families = new Map<string, Family>();
+function familyOf(routeId: string): Family {
 	if (isBoatRoute(routeId)) return 'ferry';
 	if (isCommuterId(routeId)) return 'commuter';
 	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
@@ -122,22 +133,25 @@ export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | '
 export const legFamily = (leg: Leg) => (leg.mode === 'subway' || leg.mode === 'light' ? 'rapid' : leg.mode);
 /** The routes that may carry a leg: never a bus for a train leg (or the reverse), even in a save made before this rule. */
 export function legAccepts(leg: Leg): Leg['accept'] {
-	return leg.accept.filter((a) => {
-		const f = routeFamily(a.routeId);
-		return f === null || f === legFamily(leg);
-	});
+	return leg.accept.filter((a) => mayCarry(a.routeId, leg));
 }
+const mayCarry = (routeId: string, leg: Leg) => {
+	const f = routeFamily(routeId);
+	return f === null || f === legFamily(leg);
+};
 
 /** Does this vehicle run the leg, and if it is on a branch, the right branch? */
 export function vehicleServes(v: VehicleView, leg: Leg): Leg['accept'][number] | null {
-	const cands = legAccepts(leg).filter((a) => a.routeId === v.routeId && a.direction === v.direction);
-	if (!cands.length) return null;
-	if (v.headsign && leg.reject?.includes(v.headsign)) return null;
-	if (v.headsign) {
-		const exact = cands.find((a) => a.headsign === v.headsign);
-		if (exact) return exact;
+	// Asked of every vehicle in the city for every waiting lot, each tick: the cheap questions first, and no lists made.
+	let first: Leg['accept'][number] | null = null;
+	for (const a of leg.accept) {
+		if (a.routeId !== v.routeId || a.direction !== v.direction || !mayCarry(a.routeId, leg)) continue;
+		if (!v.headsign) return a;
+		if (!first && leg.reject?.includes(v.headsign)) return null;
+		if (a.headsign === v.headsign) return a;
+		first ??= a;
 	}
-	return cands[0];
+	return first;
 }
 
 export function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {

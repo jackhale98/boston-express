@@ -105,10 +105,12 @@ all.push(...audit('nyc', ny));
 const bos = await boston();
 if (bos) {
 	all.push(...audit('boston', bos));
-	// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure.
+	// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure. Stops only buses serve take no stamp.
 	const { STATION_ART } = await import('../../src/lib/stationArt.ts');
-	const missing = Object.values(bos.stations).filter((st) => !STATION_ART[st.id]);
-	console.log(`boston passport: ${Object.keys(bos.stations).length - missing.length} of ${Object.keys(bos.stations).length} stations have a card`);
+	const buses = new Set(bos.routes.filter((r) => r.mode === 'bus').map((r) => r.id));
+	const stamped = Object.values(bos.stations).filter((st) => st.routes.some((r) => !buses.has(r)));
+	const missing = stamped.filter((st) => !STATION_ART[st.id]);
+	console.log(`boston passport: ${stamped.length - missing.length} of ${stamped.length} stations have a card`);
 	for (const st of missing) console.log(`  no card: ${st.id} | ${st.name} | ${st.lat.toFixed(4)},${st.lon.toFixed(4)} | ${st.routes.join(',')}`);
 }
 for (const p of all) console.log(`  ${p}`);

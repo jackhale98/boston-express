@@ -169,6 +169,8 @@ const sameKind = (routeId: string, mode: Mode) => {
 };
 /** How far into an evenly spaced gap a rider arriving at random waits, with a little for trains that bunch. */
 const WAIT_SHARE = 0.6;
+/** A stretch whose trains take this much longer to come than the one boarded for is a rarer service, not chance. */
+const RARE_WAIT = 10;
 /** No train in this part of the week: the wait the planner charges, so it looks for another way. */
 export const NO_SERVICE_WAIT = 60;
 
@@ -562,6 +564,8 @@ interface Node {
 	dir: number;
 	/** "station|route|dir", the search's key for it. */
 	key: string;
+	/** The wait charged for the train it is on. */
+	wait: number;
 }
 /** The key of the node an edge arrives at: the same every time the edge is followed, so worked out once per edge. */
 const arrivals = new WeakMap<Edge, { to: string; routeId: string; dir: number | undefined; key: string }>();
@@ -597,8 +601,22 @@ function waitsFor(band: number, at: number | undefined): WeakMap<Edge, { at: str
  * Dijkstra over (station, current route and direction) so changing trains costs a wait plus handling time.
  * The wait to board is the timetable's for that line, station and part of the week; a typical one where the
  * timetable says nothing.
+ *
+ * The search charges a train's wait where it is boarded, by how often the line runs to the next stop. Where only a
+ * few of its trains go on to the leg's end (a late 4 down the local track), the cargo waits for one of those: then it
+ * searches again with that counted, and the quicker of the two ways stands.
  */
 export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOptions = {}): Leg[] | null {
+	const first = search(net, g, from, to, o, false);
+	if (!first?.some((l) => isRapid(l) && waitFor(l, o.at) > waitFor({ ...l, to: l.stops[1] ?? l.to, accept: [] }, o.at) + RARE_WAIT)) return first;
+	const second = search(net, g, from, to, o, true);
+	const minutes = (legs: Leg[]) => estimateMinutes(legs, o.handlingMinutes ?? 4, o.at) + (o.transferPenalty ?? 0) * (legs.length - 1);
+	return second && minutes(second) < minutes(first) ? second : first;
+}
+const isRapid = (e: { mode: Mode }) => e.mode === 'subway' || e.mode === 'light';
+
+/** One search for plan(). `rare`: a stretch only some of the train's line go on to costs their wait. */
+function search(net: Network, g: Graph, from: string, to: string, o: PlanOptions, rare: boolean): Leg[] | null {
 	if (from === to) return null;
 	const handling = o.handlingMinutes ?? 4;
 	const band = o.at === undefined ? MIDDAY : bandAt(o.at, zoneOfCity(net.city));
@@ -616,7 +634,7 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 	const key = (n: Node) => n.key;
 	const dist = new Map<string, number>();
 	const prev = new Map<string, { node: Node; edge: Edge | null }>();
-	const start: Node = { station: from, route: null, dir: 0, key: `${from}||0` };
+	const start: Node = { station: from, route: null, dir: 0, key: `${from}||0`, wait: 0 };
 	dist.set(key(start), 0);
 	const heap: [number, Node][] = [[0, start]];
 	const push = (d: number, n: Node) => {
@@ -666,8 +684,19 @@ export function plan(net: Network, g: Graph, from: string, to: string, o: PlanOp
 			// Two cart rides in a row are one longer cart ride; don't chain them.
 			if (e.routeId === WALK && n.route === WALK) continue;
 			let cost = e.minutes * (o.penalty?.get(e.routeId) ?? 1) * (o.modeWeight?.[e.mode] ?? 1);
-			if (changing) cost += boardWait(e, n.station) + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
-			const nn: Node = { station: e.to, route: e.routeId, dir, key: arrivalKey(e) };
+			let wait = n.wait;
+			if (changing) {
+				wait = boardWait(e, n.station);
+				cost += wait + (n.route ? handling + (o.transferPenalty ?? 0) : 0);
+			} else if (rare && isRapid(e)) {
+				// It has to be aboard one of the trains that go on from the start, so theirs is the wait.
+				const w = boardWait(e, n.station);
+				if (w > wait + RARE_WAIT) {
+					cost += w - wait;
+					wait = w;
+				}
+			}
+			const nn: Node = { station: e.to, route: e.routeId, dir, key: arrivalKey(e), wait };
 			const nd = d + cost;
 			const knn = key(nn);
 			if (nd < (dist.get(knn) ?? Infinity)) {

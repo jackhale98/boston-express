@@ -23,7 +23,8 @@ const FONT_CSS = 'https://fonts.googleapis.com';
 const FONT_FILES = 'https://fonts.gstatic.com';
 const policy = {
 	'default-src': ["'self'"],
-	'script-src': ["'self'", ...hashes],
+	// Cloudflare adds its visitor counter to each page as it serves it; the counter reports to the site's own address.
+	'script-src': ["'self'", 'https://static.cloudflareinsights.com', ...hashes],
 	'style-src': ["'self'", "'unsafe-inline'", FONT_CSS],
 	'font-src': ["'self'", FONT_FILES],
 	'img-src': ["'self'", 'data:', 'blob:'],
