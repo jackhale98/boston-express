@@ -10,10 +10,10 @@ const network = JSON.parse(readFileSync(new URL('../../static/data/cities/nyc/ne
 };
 
 describe('New York station art table', () => {
-	it('covers every station and ferry landing on the New York network, and nothing else', () => {
+	it('covers every station, ferry landing and bus terminal on the New York network, and nothing else', () => {
 		const stations = Object.keys(network.stations);
 		expect(Object.keys(STATION_ART_NYC).sort()).toEqual(stations.sort());
-		expect(entries.length).toBe(755);
+		expect(entries.length).toBe(782);
 	});
 
 	it('groups every station exactly once', () => {

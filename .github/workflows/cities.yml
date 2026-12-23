@@ -70,6 +70,16 @@ jobs:
           for d in nycferry siferry; do
             if [ ! -f .gtfs/$d/stops.txt ]; then f=$(find .gtfs/$d -name stops.txt | head -1); [ -n "$f" ] && mv "$(dirname "$f")"/* .gtfs/$d/ || true; fi
           done
+      - name: Fetch the MTA's bus GTFS
+        # Six feeds, by depot: a route's trips can be spread over several, so it is all six or none. If one can't be
+        # had the job stops here and yesterday's network stands: without buses, cargo on its way by bus would be stranded.
+        run: |
+          for b in m bx b q si busco; do
+            mkdir -p .gtfs/bus/$b
+            curl -fsSL --retry 3 -o .gtfs/bus/$b.zip https://rrgtfsfeeds.s3.amazonaws.com/gtfs_$b.zip && unzip -o -q .gtfs/bus/$b.zip -d .gtfs/bus/$b &
+          done
+          wait
+          for b in m bx b q si busco; do [ -f .gtfs/bus/$b/stop_times.txt ] || { echo "no bus timetable for $b"; exit 1; }; rm .gtfs/bus/$b.zip; done
       - name: Fetch New York's neighbourhood boundaries
         # The city's 2020 Neighborhood Tabulation Areas. If this fails, the last build's areas are kept.
         continue-on-error: true
@@ -87,6 +97,9 @@ jobs:
           [ -f .gtfs/nycferry/stops.txt ] && FERRY="$FERRY --nycferry=.gtfs/nycferry"
           [ -f .gtfs/siferry/stops.txt ] && FERRY="$FERRY --siferry=.gtfs/siferry"
           node scripts/cities/nyc-network.ts .gtfs/nyc $RAIL $FERRY > static/data/cities/nyc/network.json.new
+          # The buses go in once the trains and boats are there: they call at those stations. Also writes the stops the
+          # server reads the live bus feed through, and a small timetable of just these routes for schedule.ts.
+          node scripts/cities/nyc-buses.ts static/data/cities/nyc/network.json.new static/data/cities/nyc/bus-stops.json .gtfs/busout .gtfs/bus/{m,bx,b,q,si,busco}
           node scripts/cities/areas.ts static/data/cities/nyc/network.json.new .gtfs/nyc-areas.geojson .gtfs/nyc-previous.json ntaname boroname
           mv static/data/cities/nyc/network.json.new static/data/cities/nyc/network.json
           # Metro-North's positions name trains by number only: the server matches them through this.
@@ -100,6 +113,7 @@ jobs:
           [ -n "$RAIL" ] && FEEDS="$FEEDS .gtfs/lirr:LI .gtfs/mnr:MN"
           [ -f .gtfs/nycferry/stop_times.txt ] && FEEDS="$FEEDS .gtfs/nycferry:NF"
           [ -f .gtfs/siferry/stop_times.txt ] && FEEDS="$FEEDS .gtfs/siferry:SF"
+          FEEDS="$FEEDS .gtfs/busout:bus"
           node scripts/cities/schedule.ts nyc $FEEDS > static/data/cities/nyc/schedule.json.new && mv static/data/cities/nyc/schedule.json.new static/data/cities/nyc/schedule.json
           ls -la static/data/cities/nyc
       - name: How the trains really run, from the Dispatcher's recorded trips
@@ -111,7 +125,7 @@ jobs:
         run: |
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
-          git add static/data/cities/nyc/network.json
+          git add static/data/cities/nyc/network.json static/data/cities/nyc/bus-stops.json
           [ -f static/data/cities/nyc/mnr-trains.json ] && git add static/data/cities/nyc/mnr-trains.json
           for f in sf-timetable nf-timetable schedule; do [ -f static/data/cities/nyc/$f.json ] && git add static/data/cities/nyc/$f.json; done
           true

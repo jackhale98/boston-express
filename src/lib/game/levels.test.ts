@@ -89,7 +89,7 @@ describe('levels city by city', () => {
 		const s = bostonWithOffice(0);
 		s.offices.nyc.upgrades = { porters: 2 };
 		// Boston holds every charter, but New York's ladder decides New York's levels.
-		expect(() => settle(s, { type: 'buy', upgrade: 'porters' }, ctxIn(NEW_YORK))).toThrow(/Level 3 of Porters comes with the Perishables charter in New York/);
+		expect(() => settle(s, { type: 'buy', upgrade: 'porters' }, ctxIn(NEW_YORK))).toThrow(/Level 3 of Porters comes with the Street routes charter in New York/);
 		expect(() => settle(s, { type: 'buy', upgrade: 'hoist' }, ctxIn(NEW_YORK))).toThrow(/Freight hoist come with the .* charter in New York/);
 		const up = { ...s, offices: { nyc: { ...s.offices.nyc, charters: chartersTo(NEW_YORK, 2) } } };
 		expect(settle(up, { type: 'buy', upgrade: 'porters' }, ctxIn(NEW_YORK)).offices.nyc.upgrades?.porters).toBe(3);
@@ -199,9 +199,9 @@ describe('the engine 14 migration', () => {
 		const s = migrate(v13(), T0);
 		expect(s.v).toBe(ENGINE_VERSION);
 		expect(s.upgrades).toEqual({ porters: 6, depot: 5, telegraph: 5, insurance: 3, wagons: 4, hoist: 3, cold: 2, charters: 2 });
-		// New York at Perishables (third charter): porters and depot to 4, hoist and wagons to 2, cold storage 2, no charters yet.
-		expect(s.offices.nyc.upgrades).toEqual({ porters: 4, depot: 4, wagons: 2, hoist: 2, cold: 2 });
-		expect(levelsIn(s, NEW_YORK)).toEqual({ porters: 4, depot: 4, telegraph: 5, insurance: 3, wagons: 2, hoist: 2, cold: 2, charters: 0 });
+		// New York at Perishables (its fourth charter since Street routes joined the ladder, its third when this was saved).
+		expect(s.offices.nyc.upgrades).toEqual({ porters: 4, depot: 4, wagons: 4, hoist: 3, cold: 2 });
+		expect(levelsIn(s, NEW_YORK)).toEqual({ porters: 4, depot: 4, telegraph: 5, insurance: 3, wagons: 4, hoist: 3, cold: 2, charters: 0 });
 		// The New York line moves to the office; Boston's chartered line was never one of its own.
 		expect(s.offices.nyc.charterLine).toBe('nyc:A');
 		expect(s.charterLine).toBeNull();

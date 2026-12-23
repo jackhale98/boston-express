@@ -10,6 +10,8 @@ export interface Env {
 	MBTA_BASE?: string;
 	VAPID_SUBJECT: string;
 	MBTA_API_KEY?: string;
+	/** The MTA's Bus Time key for New York's bus positions (free, from the MTA). Without one the feed is asked plainly. */
+	MTA_BUS_KEY?: string;
 	VAPID_PUBLIC_KEY?: string;
 	VAPID_PRIVATE_KEY?: string;
 	/** The commit this deploy was built from, shown on /health. */

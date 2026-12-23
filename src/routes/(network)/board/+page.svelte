@@ -12,6 +12,7 @@
 	const crName = $derived(cityPack(net.city).commuterName ?? 'Commuter Rail');
 	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
 	const boats = $derived(net.routes.filter((r) => r.mode === 'ferry'));
+	const busName = $derived(cityPack(net.city).busName ?? 'Buses');
 	const buses = $derived(net.routes.filter((r) => r.mode === 'bus'));
 	// The Red Line in Boston; elsewhere the city's first line.
 
@@ -177,7 +178,7 @@
 			</ul>
 		{/if}
 		{#if buses.length}
-			<h2 class:first={!boats.length}>Silver Line and frequent buses</h2>
+			<h2 class:first={!boats.length}>{busName}</h2>
 			<ul class="health">
 				{#each buses as r (r.id)}
 					{@const h = routeHealth(live.alerts, r.id)}

@@ -7,18 +7,23 @@ import {
 	elevatorStations,
 	ferryIds,
 	NYC_ALERTS_URL,
+	NYC_BUS_ALERTS_URL,
+	NYC_BUS_FEED,
 	NYC_EQUIPMENT_URL,
 	NYC_FEEDS,
 	NYC_FERRY_FEEDS,
 	NYC_OUTAGES_URL,
 	NYC_RAIL_FEEDS,
 	nycAlerts,
+	nycBusAlerts,
+	nycBuses,
 	nycDepartures,
 	nycElevators,
 	nycFeedUrl,
 	nycVehicles,
 	railIds,
 	timetableEntities,
+	type BusStops,
 	type Departure,
 	type Elevator,
 	type NycEquipment,
@@ -26,7 +31,7 @@ import {
 	type RtEntity,
 	type Timetable
 } from '../../src/lib/gtfsrt';
-import type { Network } from '../../src/lib/netbuild';
+import { isBusId, type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { bostonClock, cityPack } from '../../src/lib/game/meta';
@@ -39,6 +44,8 @@ const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
 /** Ferry timetables (scripts/cities/timetable.ts): the Staten Island Ferry's only source, NYC Ferry's fallback. */
 /** How full each subway line usually is, hour by hour, from turnstile counts (scripts/etl/nyc_history.py). */
 const CROWDING_URL = 'https://standclear.org/data/cities/nyc/history/crowding.json';
+/** Where each bus stop is on the network (scripts/cities/nyc-buses.ts): what the live bus feed is read through. */
+const BUS_STOPS_URL = 'https://standclear.org/data/cities/nyc/bus-stops.json';
 interface Crowding {
 	weekendFactor: number;
 	routes: Record<string, number[]>;
@@ -99,7 +106,11 @@ export class NewYork implements CityLive {
 	/** The versions of the site's files loaded now, told to the apps in /live. */
 	print: DataPrint | null = null;
 
-	constructor(private store: { get(k: string): string | undefined; put(k: string, v: string): void }) {
+	constructor(
+		private store: { get(k: string): string | undefined; put(k: string, v: string): void },
+		/** The MTA's Bus Time key, if one is set (secret MTA_BUS_KEY). The feed answers without one today. */
+		private busKey?: string
+	) {
 		const saved = store.get('network:nyc');
 		const savedSched = store.get('schedule:nyc');
 		if (saved) this.setNetwork({ ...JSON.parse(saved), ...(savedSched ? { schedule: JSON.parse(savedSched) } : {}) });
@@ -130,14 +141,15 @@ export class NewYork implements CityLive {
 			if (!this.net) return;
 			let changed = false;
 			if (now - this.at >= VEHICLE_EVERY - 1000) {
-				const [feeds, rails] = await Promise.all([
+				const [feeds, rails, buses] = await Promise.all([
 					Promise.allSettled(NYC_FEEDS.map((f) => bytes(nycFeedUrl(f)).then(decodeFeed))),
 					// The railroads only once the network has their lines.
 					Promise.allSettled(
 						NYC_RAIL_FEEDS.filter((f) => this.net!.routes.some((r) => r.id.startsWith(`nyc:CR-${f.key}`))).map((f) =>
 							bytes(f.url).then((b) => ({ key: f.key, feed: decodeFeed(b) }))
 						)
-					)
+					),
+					this.liveBuses(now)
 				]);
 				const ok = feeds.filter((f): f is PromiseFulfilledResult<ReturnType<typeof decodeFeed>> => f.status === 'fulfilled').map((f) => f.value);
 				this.railFeeds = {};
@@ -168,6 +180,7 @@ export class NewYork implements CityLive {
 						return { vehicles: {}, deps: {} as Record<string, Departure[]> };
 					});
 					Object.assign(fresh, boats.vehicles);
+					Object.assign(fresh, buses);
 					this.estimateCrowding(fresh, now);
 					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
 					const deps = nycDepartures(ok, this.net, now);
@@ -189,7 +202,14 @@ export class NewYork implements CityLive {
 				try {
 					const alerts = nycAlerts(decodeFeed(await bytes(NYC_ALERTS_URL)), this.net, now);
 					await this.refreshOutages(now);
-					this.alerts = [...alerts, ...this.outages];
+					if (this.hasBuses()) {
+						// The buses' own alerts: last time's stand if they can't be had, as the trains' are what matter most.
+						this.busAlerts = await bytes(NYC_BUS_ALERTS_URL).then(
+							(b) => nycBusAlerts(decodeFeed(b), this.net!, now),
+							() => this.busAlerts
+						);
+					}
+					this.alerts = [...alerts, ...this.busAlerts, ...this.outages];
 					this.alertsAt = now;
 					changed = true;
 				} catch (e) {
@@ -255,14 +275,14 @@ export class NewYork implements CityLive {
 	/**
 	 * Give each subway train the crowding its line usually has at this hour, marked as an estimate, so packed
 	 * trains, the "skip packed trains" rule and packed-train jobs work in New York as they do on Boston's
-	 * reporting lines. Railroads and ferries are left alone.
+	 * reporting lines. Railroads, ferries and buses are left alone.
 	 */
 	private estimateCrowding(vehicles: Record<string, Vehicle>, now: number) {
 		if (!this.crowding) return;
 		const { hour, weekday } = bostonClock(now, cityPack('nyc').timezone);
 		const factor = weekday === 0 || weekday === 6 ? this.crowding.weekendFactor : 1;
 		for (const v of Object.values(vehicles)) {
-			if (/^nyc:(CR-|NF-|SF-)/.test(v.routeId) || v.carriages.length) continue;
+			if (/^nyc:(CR-|NF-|SF-|B-)/.test(v.routeId) || v.carriages.length) continue;
 			const table = this.crowding.routes[v.routeId] ?? this.crowding.routes[v.routeId.replace(/X$/, '')];
 			if (!table) continue;
 			v.carriages = [{ label: 'Usual', occupancy: 'ESTIMATE', pct: Math.round(table[hour] * factor) }];
@@ -310,6 +330,29 @@ export class NewYork implements CityLive {
 		}
 		return { vehicles, deps };
 	}
+	private hasBuses = () => !!this.net?.routes.some((r) => r.mode === 'bus');
+	/** Where each bus stop is on the network, fetched with it. */
+	private busStops: BusStops | null = null;
+	private busAlerts: Alert[] = [];
+	/** What the bus feed gave last time, for /health. */
+	buses: { asked: boolean; buses: number; error?: string } = { asked: false, buses: 0 };
+	/** The buses on the road now. If the feed fails, those heard from in the last few minutes. */
+	private async liveBuses(now: number): Promise<Record<string, Vehicle>> {
+		if (!this.hasBuses() || !this.busStops) {
+			this.buses = { asked: false, buses: 0 };
+			return {};
+		}
+		try {
+			const feed = decodeFeed(await bytes(this.busKey ? `${NYC_BUS_FEED}?key=${encodeURIComponent(this.busKey)}` : NYC_BUS_FEED));
+			const got = nycBuses(feed, this.net!, this.busStops, this.vehicles, now);
+			this.buses = { asked: true, buses: Object.keys(got).length };
+			return got;
+		} catch (e) {
+			// The address can carry the key: say what went wrong without it.
+			this.buses = { asked: true, buses: 0, error: String((e as Error)?.message ?? e).replace(/\?key=\S*/g, '').slice(0, 120) };
+			return Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => isBusId(v.routeId) && now - v.updatedAt < 3 * 60_000));
+		}
+	}
 	private idsFor(key: 'LI' | 'MN') {
 		const ids = railIds(key);
 		return key === 'MN' ? { ...ids, routeOfTrain: (train: string) => this.mnrTrains[train] } : ids;
@@ -317,7 +360,7 @@ export class NewYork implements CityLive {
 
 	/**
 	 * The network and timetable from the site's files, reloaded when data.json names new ones (looked at
-	 * every few minutes); the extras that come with them (crowding, ferry timetables, train numbers) twice a day.
+	 * every few minutes); the extras that come with them (crowding, ferry timetables, train numbers, bus stops) twice a day.
 	 */
 	private async ensureNetwork(now: number) {
 		if (this.net && now - this.netCheckedAt < DATA_EVERY) return;
@@ -331,6 +374,8 @@ export class NewYork implements CityLive {
 				this.schedText = got.schedText;
 				this.print = got.print;
 				this.setNetwork(got.net);
+				// Its bus stops were built with it: read them again too.
+				this.busStops = null;
 			}
 		} catch (e) {
 			console.warn('nyc network refresh failed', e);
@@ -352,6 +397,13 @@ export class NewYork implements CityLive {
 				console.warn(`${key} timetable unavailable`, e);
 			}
 		}
+		if (this.hasBuses()) {
+			try {
+				this.busStops = (await extra<BusStops>(BUS_STOPS_URL)) ?? this.busStops;
+			} catch (e) {
+				console.warn('bus stops unavailable', e);
+			}
+		}
 		try {
 			const list = await extra<NycEquipment[]>(NYC_EQUIPMENT_URL, {});
 			if (list) this.elevators = elevatorStations(list, net);
@@ -366,7 +418,7 @@ export class NewYork implements CityLive {
 	}
 	private extrasAt = 0;
 	private extrasMissing() {
-		return !this.crowding || !Object.keys(this.mnrTrains).length || !Object.keys(this.elevators).length;
+		return !this.crowding || !Object.keys(this.mnrTrains).length || !Object.keys(this.elevators).length || (this.hasBuses() && !this.busStops);
 	}
 
 	status() {
@@ -378,6 +430,7 @@ export class NewYork implements CityLive {
 			railFeeds: this.railFeeds,
 			mnrTrainNumbers: Object.keys(this.mnrTrains).length,
 			ferries: this.ferries,
+			buses: this.buses,
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
 			elevators: { known: Object.keys(this.elevators).length, out: this.outages.length, at: this.outagesAt },

@@ -98,7 +98,7 @@ export const routeName = (net: Network, id: string) => {
 	if (id === WALK) return 'porter’s cart';
 	const r = net.routes.find((x) => x.id === id);
 	if (!r) return id;
-	return r.mode === 'commuter' ? `${r.name} train` : r.mode === 'bus' ? `${r.name} bus` : r.name;
+	return r.mode === 'commuter' ? `${r.name} train` : r.mode === 'bus' && !/ bus$/i.test(r.name) ? `${r.name} bus` : r.name;
 };
 /** "Red Line 1854", "Route 28 bus 1702", "the 7:40 am Hingham/Hull Ferry". */
 export function vehicleWords(net: Network, v: VehicleView): string {

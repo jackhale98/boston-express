@@ -1,5 +1,6 @@
 // A new company, and bringing an older save up to the current engine.
 import { BOSTON } from '../city/boston.ts';
+import type { CityPack } from '../city/pack.ts';
 import { CITIES, DEFAULT_CITY, chartersTo, cityPack, heldIndex, stageHeld, tierIndex, tierReached } from '../meta.ts';
 import { CITY_UPGRADES, levelsAllowed } from './levels.ts';
 import { careerProfit, careerRank } from './career.ts';
@@ -11,6 +12,14 @@ import { NO_UPGRADES } from './tuning.ts';
 import type { GameState, LedgerEntry, LogEntry } from './types.ts';
 
 export const ENGINE_VERSION = 17;
+
+/** New York's ladder while saves still held a position on it (up to engine 11): Street routes joined it later. */
+const NYC_LADDER_11 = ['cartage', 'heavy', 'perishables', 'trunk', 'harbor', 'mail', 'rules', 'rescue'];
+/** A position on a city's ladder as engine 11 had it, as a position on the ladder now. */
+function positionNow(city: CityPack, was: unknown): number {
+	const n = Number.isInteger(was) ? Math.max(0, was as number) : 0;
+	return city.id === 'nyc' ? tierIndex(city, NYC_LADDER_11[Math.min(n, NYC_LADDER_11.length - 1)]) : n;
+}
 
 const OPENING = 'Your express office opens for business. Take a contract from the board.';
 
@@ -168,11 +177,11 @@ const STEPS: Record<number, (s: any, st: Step) => any> = {
 	// migration. A position past the end of the ladder keeps the last charter.
 	11: (s, st) => {
 		const home = CITIES[s.city] ? cityPack(s.city) : cityPack(DEFAULT_CITY);
-		if (!Array.isArray(s.charters) || typeof s.tier === 'number') s.charters = chartersTo(home, Number.isInteger(s.tier) ? s.tier : 0);
+		if (!Array.isArray(s.charters) || typeof s.tier === 'number') s.charters = chartersTo(home, positionNow(home, s.tier));
 		delete s.tier;
 		for (const [id, o] of Object.entries<any>(s.offices ?? {})) {
 			if (!o || !CITIES[id]) continue;
-			if (!Array.isArray(o.charters) || typeof o.tier === 'number') o.charters = chartersTo(cityPack(id), Number.isInteger(o.tier) ? o.tier : 0);
+			if (!Array.isArray(o.charters) || typeof o.tier === 'number') o.charters = chartersTo(cityPack(id), positionNow(cityPack(id), o.tier));
 			delete o.tier;
 		}
 		backfill(s);

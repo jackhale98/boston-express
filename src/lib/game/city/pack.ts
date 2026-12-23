@@ -80,6 +80,8 @@ export interface CityPack {
 	oldMap?: string;
 	/** What riders call the city's Commuter Rail, for headings and filters. */
 	commuterName?: string;
+	/** What the city's buses in the game are called together, where it has any. */
+	busName?: string;
 	/** One line on what running a company here is like, for choosing where to start. */
 	pitch?: string;
 	/** The transit agency, as riders call it ("MTA"): the Almanac quotes its published records. */

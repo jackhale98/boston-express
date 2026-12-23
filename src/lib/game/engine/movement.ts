@@ -24,6 +24,7 @@ import {
 	estimateMinutes,
 	paidMinutes,
 	isBoatRoute,
+	isBusRoute,
 	makeOption,
 	plan,
 	rideFor,
@@ -115,7 +116,7 @@ export function routeFamily(routeId: string): 'rapid' | 'commuter' | 'ferry' | '
 	if (isBoatRoute(routeId)) return 'ferry';
 	if (isCommuterId(routeId)) return 'commuter';
 	if (/^(Red|Orange|Blue|Mattapan|Green)/.test(routeId)) return 'rapid';
-	if (/^\d+$/.test(routeId)) return 'bus'; // MBTA bus ids, the Silver Line's (741...) included
+	if (isBusRoute(routeId)) return 'bus';
 	return null;
 }
 export const legFamily = (leg: Leg) => (leg.mode === 'subway' || leg.mode === 'light' ? 'rapid' : leg.mode);

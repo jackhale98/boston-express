@@ -67,7 +67,7 @@
 		withCommuter?: boolean;
 		/** Start with ferry routes shown. */
 		withBoats?: boolean;
-		/** Start with the Silver Line and frequent buses shown (drawn only when zoomed in). */
+		/** Start with the buses shown (drawn only when zoomed in). */
 		withBuses?: boolean;
 		/** The line this map is about (a line page): always drawn, whatever layers are on, with the rest faded behind it. */
 		line?: string | null;
@@ -161,7 +161,7 @@
 						...s,
 						x: px(s.lon),
 						y: py(s.lat),
-						hub: s.routes.length > 1,
+						hub: s.routes.filter((r) => modeOf.get(r) !== 'bus' || silverIds.has(r)).length > 1,
 						commuter: s.routes.every((r) => isCommuterId(r)),
 						own: !!line && s.routes.includes(line),
 						city: s.routes.some((r) => isCityRail(modeOf.get(r) ?? 'bus')),

@@ -12,6 +12,7 @@ export const NEW_YORK: CityPack = {
 	oldMap: 'data/cities/nyc/oldmap',
 	allNight: true,
 	commuterName: 'LIRR and Metro-North',
+	busName: 'Select Bus and frequent buses',
 	agency: 'MTA',
 	pitch: 'The subway never stops: work around the clock across five boroughs, then reach the suburbs on the LIRR and Metro-North and cross the harbor by ferry.',
 	baseModes: ['subway'],
@@ -43,11 +44,22 @@ export const NEW_YORK: CityPack = {
 			upgrades: ['hoist', 'wagons']
 		},
 		{
+			id: 'street',
+			name: 'Street routes',
+			blurb: 'Select Bus Service and the busiest buses',
+			rule: 'Select Bus Service and the busiest crosstown and borough buses join your network, calling at stations and their own terminals. Cheap, and they cross where no train does, but a bus holds a few crates, and traffic and snow hit it hardest.',
+			need: { deliveries: 18, onTime: 11 },
+			days: 2,
+			kinds: ['street'],
+			upgrades: [],
+			modes: ['bus']
+		},
+		{
 			id: 'perishables',
 			name: 'Perishables',
 			blurb: 'Fish, flowers, VIP express, two-stop parcels and branch offices',
 			rule: 'Fish from Fulton Market and flowers lose value fast once late. VIP express pays double for a tight window. Some parcels drop off at a stop on the way. Branch offices open.',
-			need: { deliveries: 25, onTime: 16 },
+			need: { deliveries: 35, onTime: 24 },
 			days: 4,
 			kinds: ['perishables', 'vip', 'multidrop'],
 			upgrades: ['cold'],
@@ -117,7 +129,7 @@ export const NEW_YORK: CityPack = {
 	],
 	/** Recurring customers. Invented firms of the period, not real ones. */
 	clients: [
-		{ id: 'courier', name: 'The Morning Courier', trade: 'newspaper', kinds: ['newspapers', 'parcels'] },
+		{ id: 'courier', name: 'The Morning Courier', trade: 'newspaper', kinds: ['newspapers', 'parcels', 'street'] },
 		{ id: 'bijou', name: 'The Broadway Bijou', trade: 'theatre', kinds: ['programmes', 'vip'] },
 		{ id: 'fulton', name: 'Fulton Market Fishmongers', trade: 'fishmongers', kinds: ['perishables'] },
 		{ id: 'hudson', name: 'Hudson Glassworks', trade: 'glassmakers', kinds: ['fragile'] },
@@ -125,6 +137,8 @@ export const NEW_YORK: CityPack = {
 		{ id: 'washington', name: 'Washington Market Provisions', trade: 'grocers', kinds: ['bulk', 'perishables'] },
 		{ id: 'bleecker', name: 'Bleecker Street Milliners', trade: 'hatters', kinds: ['parcels', 'vip', 'multidrop'] },
 		{ id: 'pearl', name: 'Pearl Street Apothecary', trade: 'chemists', kinds: ['fragile', 'vip', 'multidrop'] },
+		{ id: 'concourse', name: 'Grand Concourse Dry Goods', trade: 'drapers', kinds: ['street', 'parcels'] },
+		{ id: 'steinway', name: 'Astoria Piano Movers', trade: 'piano movers', kinds: ['heavy', 'street'] },
 		{ id: 'gpo', name: 'General Post Office', trade: 'mail', kinds: ['mail'] },
 		{ id: 'harlemvalley', name: 'Harlem Valley Dairymen', trade: 'dairy', kinds: ['mainline', 'perishables'] },
 		{ id: 'southstreet', name: 'South Street Shipping Agents', trade: 'shipping agents', kinds: ['harbor', 'bulk'] }
@@ -138,6 +152,7 @@ export const NEW_YORK: CityPack = {
 		{ id: 'heavy', text: 'Deliver a load of heavy freight', reward: 50, after: 'heavy' },
 		{ id: 'fresh', text: 'Deliver perishables on time', reward: 55, after: 'perishables' },
 		{ id: 'commuter', text: 'Send something on the LIRR or Metro-North', reward: 70, after: 'trunk' },
+		{ id: 'bus', text: 'Deliver something that rode a bus', reward: 35, after: 'street' },
 		{ id: 'boat', text: 'Deliver something that crossed the water by boat', reward: 65, after: 'harbor' },
 		{ id: 'rescue', text: 'Complete a rescue job', reward: 80 },
 		{ id: 'event', text: 'Seize a live job', reward: 60, after: 'heavy' },

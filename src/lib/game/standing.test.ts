@@ -94,7 +94,7 @@ describe('good days', () => {
 
 	it('gate each charter from Street routes up, and cost nothing when missed', () => {
 		expect(BOSTON.ladder.map((t) => t.days ?? 0)).toEqual([0, 0, 2, 4, 7, 10, 14, 18, 24]);
-		expect(NEW_YORK.ladder.map((t) => t.days ?? 0)).toEqual([0, 0, 4, 7, 10, 14, 18, 24]);
+		expect(NEW_YORK.ladder.map((t) => t.days ?? 0)).toEqual([0, 0, 2, 4, 7, 10, 14, 18, 24]);
 		const p = { deliveries: 50, onTime: 40, repTotal: 0, lines: 2, mailRuns: 0, rescues: 0, medals: 0 };
 		expect(charterReached(BOSTON, p, {})).toBe(at(BOSTON, 'heavy'));
 		expect(charterReached(BOSTON, p, { good: [3, 0] })).toBe(at(BOSTON, 'street'));
@@ -321,10 +321,12 @@ describe('saves from before the slow gates (engine 11)', () => {
 	});
 
 	it('map each city’s charter by its own ladder, and clamp one past the end to the last', () => {
-		const ny = migrate({ ...v11(at(NEW_YORK, 'harbor')), city: 'nyc' }, T0);
+		// New York's ladder had no Street routes then: Harbor was its fifth charter, Railroads its fourth.
+		const ny = migrate({ ...v11(4), city: 'nyc' }, T0);
 		expect(ny.charters.at(-1)).toBe('harbor');
-		const office = migrate(v11(at(BOSTON, 'rules'), { offices: { nyc: { tier: at(NEW_YORK, 'trunk'), openedAt: 0 } } }), T0);
-		expect(office.offices.nyc.charters).toEqual(['cartage', 'heavy', 'perishables', 'trunk']);
+		expect(migrate({ ...v11(42), city: 'nyc' }, T0).charters.at(-1)).toBe('rescue');
+		const office = migrate(v11(at(BOSTON, 'rules'), { offices: { nyc: { tier: 3, openedAt: 0 } } }), T0);
+		expect(office.offices.nyc.charters).toEqual(['cartage', 'heavy', 'street', 'perishables', 'trunk']);
 		expect(tierIn(office, NEW_YORK)).toBe(at(NEW_YORK, 'trunk'));
 		const past = migrate(v11(42), T0);
 		expect(tierIn(past, BOSTON)).toBe(BOSTON.ladder.length - 1);
