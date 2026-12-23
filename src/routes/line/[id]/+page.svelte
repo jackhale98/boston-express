@@ -15,6 +15,9 @@
 	$effect(() => followId(id, !!route));
 	const alerts = $derived(serviceAlerts(live.alerts, id));
 	const trains = $derived(Object.values(live.vehicles).filter((v) => v.routeId === id));
+	const mode = $derived(net.routes.find((r) => r.id === id)?.mode);
+	const what = $derived(mode === 'bus' ? 'buses' : mode === 'ferry' ? 'boats' : 'trains');
+	const cap = $derived(what[0].toUpperCase() + what.slice(1));
 	const stations = $derived(Object.values(net.stations).filter((s) => s.routes.includes(id)).map((s) => s.id));
 	const health = $derived(routeHealth(live.alerts, id));
 	const words = { normal: 'Running normally', delays: 'Delays reported', disrupted: 'Service disrupted' };
@@ -28,7 +31,7 @@
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
 		<h1>{route.name}</h1>
-		<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> trains reporting</p>
+		<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> {what} reporting</p>
 
 		{#if alerts.length}
 			<ul class="alerts">{#each alerts as a (a.id)}<li>{a.header}</li>{/each}</ul>
@@ -37,9 +40,9 @@
 		<h2>On the line</h2>
 		<Strip routeId={route.id} />
 
-		<h2>Trains</h2>
+		<h2>{cap}</h2>
 		{#if trains.length === 0}
-			<p class="muted">No trains reporting on this line right now.</p>
+			<p class="muted">No {what} reporting on this line right now.</p>
 		{:else}
 			<ul class="trains">
 				{#each trains as v (v.id)}

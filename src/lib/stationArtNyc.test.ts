@@ -10,10 +10,11 @@ const network = JSON.parse(readFileSync(new URL('../../static/data/cities/nyc/ne
 };
 
 describe('New York station art table', () => {
-	it('covers every station, ferry landing and bus terminal on the New York network, and nothing else', () => {
-		const stations = Object.keys(network.stations);
+	it('covers every station and ferry landing on the New York network, and nothing else', () => {
+		// Bus terminals take no stamp, so they have no card.
+		const stations = Object.keys(network.stations).filter((id) => !id.startsWith('nyc:BT-'));
 		expect(Object.keys(STATION_ART_NYC).sort()).toEqual(stations.sort());
-		expect(entries.length).toBe(782);
+		expect(entries.length).toBe(755);
 	});
 
 	it('groups every station exactly once', () => {

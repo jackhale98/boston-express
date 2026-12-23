@@ -34,11 +34,11 @@ export const BRANCH_PAY = 0.15;
  * (audit/12) it pays back in two to four weeks. The room can be changed later for part of the price.
  */
 export const AGENCY = { price: 2500, rent: 20, change: 1000 };
-/** A freight desk: the loads its branch posts are half as big again. */
+/** A freight desk: the loads its branch posts are half as big again, and priced by the crate. */
 export const DESK_LOADS = 1.5;
 export type BranchRoom = 'desk' | 'baggage';
 export const BRANCH_ROOMS: Record<BranchRoom, { name: string; does: string }> = {
-	desk: { name: 'Freight desk', does: 'Its loads are half as big again' },
+	desk: { name: 'Freight desk', does: 'Its jobs carry 50% more crates, so they pay more' },
 	baggage: { name: 'Baggage room', does: 'One job here takes no depot place' }
 };
 export const isBranchRoom = (x: unknown): x is BranchRoom => typeof x === 'string' && Object.hasOwn(BRANCH_ROOMS, x);

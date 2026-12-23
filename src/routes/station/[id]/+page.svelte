@@ -9,7 +9,7 @@
 	import { clockWords } from '#lib/feed.ts';
 	import { hoursOf, localHour, routeSchedule, serviceByHour, type ServiceHours, timetableAt, useSchedule, zoneOfCity } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
-	import { passport } from '#lib/passport.svelte.ts';
+	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
 	import { bostonClock } from '#lib/game/meta.ts';
 	import { city } from '#lib/city.svelte.ts';
@@ -337,6 +337,11 @@
 	const alertsUnknown = $derived(!live.alertsAt && live.checked);
 	const lifts = $derived(elevatorOutages(live.alerts, id));
 	const stamp = $derived(passport.stamps[id]);
+	// Bus terminals take no stamp.
+	const stampable = $derived.by(() => {
+		const ok = stampRoutes(net);
+		return !!net.stations[id]?.routes.some((r) => ok.has(r));
+	});
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 15_000);
 	onDestroy(() => clearInterval(tick));
@@ -366,7 +371,7 @@
 		{#if station.area}<p class="where muted">{station.area}{station.borough && station.borough !== station.area ? `, ${station.borough}` : ''}</p>{/if}
 		{#if stamp}
 			<p class="stamped">Stamped, {stamp.visits} visit{stamp.visits === 1 ? '' : 's'}</p>
-		{:else}
+		{:else if stampable}
 			<p class="small muted">Not in your passport yet. <a href="#/passport">Check in here</a> when you visit.</p>
 		{/if}
 
