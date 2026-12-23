@@ -32,4 +32,27 @@ Art and history for every station (755), the three headquarters buildings, the o
 
 The first batch in the simulator (one company, 28 days, a real morning's 17 outages all month): every charter came on the same day as without them, and the month's profit was 9% higher, from the hoist jobs Boston already has.
 
-The bus feed was 517 KB at 7:40 am on a weekday, against 50 KB in the small hours. How long the server takes to read it is still to be measured.
+## The bus feed, measured (22 December)
+
+The $5 plan can take it. All figures are for the whole city's feed, before keeping only our routes.
+
+| | Evening (9:30 pm) | Morning peak | Limit |
+|---|---|---|---|
+| Buses on the road, by the timetable | 1,432 | 3,556 | |
+| Positions feed | 214 KB | 517 KB (measured at 7:40 am) | |
+| Time to read it | 5 ms | 7 to 13 ms (the evening's feed two and three times over) | 30,000 ms a tick |
+| New York's `/live` with 480 buses added, compressed | | 30 KB, from 20 KB | |
+
+- **Skip the arrival-times feed.** It is 1.6 MB in the evening and about 4 MB at the peak, and takes some 120 ms to read. Boston's buses go without arrival predictions too.
+- **Positions are fresh:** half are under 15 seconds old, nine in ten under 26.
+- **Trips to record:** about 8,300 a day on the routes below.
+- **Billed time was the real risk.** Fetch timers left running kept the server awake 15 to 20 seconds a tick, so production and staging together were on course for about 383,000 of the 400,000 GB-seconds the plan includes in a month. Stopping them cut a staging tick from 20.8 seconds to 1.8.
+
+**Routes to start with (24),** the busiest by riders in October 2025 that also link subway stations, favouring those that cross between lines:
+
+- **Manhattan:** M15+, M14D+, M23+, M42, M86+, M96, M101, M60+
+- **The Bronx:** BX6+, BX9, BX12+, BX19, BX36
+- **Brooklyn:** B1, B6, B35, B38, B41, B82+
+- **Queens:** Q25, Q44+, Q53+, Q58, Q60
+
+Left out though busy: Q27, Q26, Q23, Q88 and B46+, which reach at most one subway station, so a parcel has nowhere to change.
