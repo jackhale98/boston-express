@@ -56,6 +56,7 @@ describe('the tick', () => {
 		s.nyc.mockRejectedValueOnce(new Error('feeds down'));
 		await d.alarm();
 		expect(priv.lastError).toBe('nyc: feeds down');
+		priv.nextTick = 0; // the next tick is due
 		await d.alarm();
 		expect(priv.lastError).toBe('');
 	});
@@ -67,6 +68,49 @@ describe('the tick', () => {
 		for (const f of Object.values(s)) f.mockRejectedValue(new Error('x'.repeat(500)));
 		await d.alarm();
 		expect(priv.lastError.length).toBeLessThanOrEqual(200);
+	});
+});
+
+describe('staying in memory between ticks', () => {
+	/** Run the alarms as they fall due for `ms`; when each came, and how many were ticks. */
+	async function run(start: string, ms: number, env = {}) {
+		quiet();
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const t0 = Date.parse(start);
+			vi.setSystemTime(t0);
+			const { d, priv, alarm } = makeDispatcher(env);
+			const s = stubStages(priv);
+			const ticks: number[] = [];
+			s.boston.mockImplementation(async () => void ticks.push(Date.now() - t0));
+			await d.alarm();
+			let gap = 0;
+			for (let last = t0; alarm()! <= t0 + ms; ) {
+				vi.setSystemTime(alarm()!);
+				gap = Math.max(gap, Date.now() - last);
+				last = Date.now();
+				await d.alarm();
+			}
+			return { ticks, gap, settled: s.settle.mock.calls.length };
+		} finally {
+			vi.useRealTimers();
+		}
+	}
+
+	it('is never idle for ten seconds, and still ticks every fifteen', async () => {
+		const r = await run('2026-12-14T17:00:00Z', 60_000);
+		expect(r.ticks).toEqual([0, 15_000, 30_000, 45_000, 60_000]);
+		expect(r.settled).toBe(5);
+		expect(r.gap).toBeLessThan(9_000);
+	});
+
+	it('holds on staging and overnight, when ticks are further apart', async () => {
+		const staging = await run('2026-12-14T17:00:00Z', 120_000, { TICK_SECONDS: '60' });
+		expect(staging.ticks).toEqual([0, 60_000, 120_000]);
+		expect(staging.gap).toBeLessThan(9_000);
+		const night = await run('2026-12-14T08:00:00Z', 240_000);
+		expect(night.ticks).toEqual([0, 120_000, 240_000]);
+		expect(night.gap).toBeLessThan(9_000);
 	});
 });
 

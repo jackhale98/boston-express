@@ -20,7 +20,7 @@ Vehicles that haven't reported for 15 minutes are dropped, so trains that have f
 
 ## The Dispatcher (Cloudflare Worker + Durable Object + D1)
 
-Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 2:30 and 4:45 am Boston time the alarm slows to every two minutes rather than stopping, so the snapshot never freezes with the night's last trains on it.
+Code: `worker/`. Deployed by `.github/workflows/worker.yml`. The account is on Workers Paid; the Dispatcher runs on a **Durable Object alarm** (every `TICK_SECONDS`, 15 s by default) rather than a cron trigger, because an alarm can fire more often than once a minute and keeps hot state in the same object. A cron trigger every 5 minutes is only a watchdog that restarts the alarm loop if it ever stops. Between 2:30 and 4:45 am Boston time the alarm slows to every two minutes rather than stopping, so the snapshot never freezes with the night's last trains on it. Between ticks the alarm also comes every 7.5 s and does nothing (`AWAKE_MS`): Cloudflare drops an idle object from memory after 10 s, and a timer left waiting would hold it but is billed for every second. `/health`'s `since` says when the object was last loaded.
 
 ```
 MBTA V3 API ──(vehicles and predictions every 15 s, alerts every 60 s)──> Dispatcher Durable Object
