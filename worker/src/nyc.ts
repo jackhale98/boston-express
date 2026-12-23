@@ -31,6 +31,7 @@ import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { bostonClock, cityPack } from '../../src/lib/game/meta';
 import { DATA_EVERY, loadCity } from './citydata';
+import { fetchWithin } from './deadline';
 import type { DataPrint } from '../../src/lib/feed';
 
 /** Metro-North's train numbers -> the timetable's route id (scripts/cities/train-numbers.ts). */
@@ -67,10 +68,15 @@ export interface CityLive {
 }
 
 async function bytes(url: string): Promise<Uint8Array> {
-	const res = await fetch(url, { signal: AbortSignal.timeout(15_000), headers: { accept: 'application/x-protobuf' } });
-	if (!res.ok) throw new Error(`${res.status} from ${url}`);
-	return new Uint8Array(await res.arrayBuffer());
+	return fetchWithin(15_000, url, { headers: { accept: 'application/x-protobuf' } }, async (res) => {
+		if (!res.ok) throw new Error(`${res.status} from ${url}`);
+		return new Uint8Array(await res.arrayBuffer());
+	});
 }
+
+/** One of the extras as JSON, or null when it isn't there. */
+const extra = <T>(url: string, init: RequestInit = { cf: { cacheTtl: 300 } } as RequestInit): Promise<T | null> =>
+	fetchWithin(20_000, url, init, async (res) => (res.ok ? ((await res.json()) as T) : null));
 
 export class NewYork implements CityLive {
 	id = 'nyc';
@@ -223,9 +229,11 @@ export class NewYork implements CityLive {
 		if (now - this.outagesTriedAt < OUTAGES_EVERY - 1000 || !Object.keys(this.elevators).length) return;
 		this.outagesTriedAt = now;
 		try {
-			const res = await fetch(NYC_OUTAGES_URL, { signal: AbortSignal.timeout(15_000) });
-			if (!res.ok) throw new Error(`${res.status} from the elevator list`);
-			this.outages = nycElevators((await res.json()) as NycOutage[], this.elevators, this.net!, now);
+			const list = await fetchWithin(15_000, NYC_OUTAGES_URL, {}, (res) => {
+				if (!res.ok) throw new Error(`${res.status} from the elevator list`);
+				return res.json() as Promise<NycOutage[]>;
+			});
+			this.outages = nycElevators(list, this.elevators, this.net!, now);
 			this.outagesAt = now;
 		} catch (e) {
 			console.warn('nyc elevators refresh failed', e);
@@ -332,29 +340,26 @@ export class NewYork implements CityLive {
 		this.extrasAt = now;
 		const net = this.net!;
 		try {
-			const c = await fetch(CROWDING_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-			if (c.ok) this.crowding = (await c.json()) as Crowding;
+			this.crowding = (await extra<Crowding>(CROWDING_URL)) ?? this.crowding;
 		} catch (e) {
 			console.warn('crowding estimates unavailable', e);
 		}
 		for (const key of ['NF', 'SF'] as const) {
 			if (!net.routes.some((r) => r.id.startsWith(`nyc:${key}-`))) continue;
 			try {
-				const t = await fetch(TIMETABLE_URL(key), { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-				if (t.ok) this.timetables[key] = (await t.json()) as Timetable;
+				this.timetables[key] = (await extra<Timetable>(TIMETABLE_URL(key))) ?? this.timetables[key];
 			} catch (e) {
 				console.warn(`${key} timetable unavailable`, e);
 			}
 		}
 		try {
-			const t = await fetch(NYC_EQUIPMENT_URL, { signal: AbortSignal.timeout(20_000) });
-			if (t.ok) this.elevators = elevatorStations((await t.json()) as NycEquipment[], net);
+			const list = await extra<NycEquipment[]>(NYC_EQUIPMENT_URL, {});
+			if (list) this.elevators = elevatorStations(list, net);
 		} catch (e) {
 			console.warn('the elevator list is unavailable', e);
 		}
 		try {
-			const t = await fetch(MNR_TRAINS_URL, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 300 } } as RequestInit);
-			if (t.ok) this.mnrTrains = (await t.json()) as Record<string, string>;
+			this.mnrTrains = (await extra<Record<string, string>>(MNR_TRAINS_URL)) ?? this.mnrTrains;
 		} catch (e) {
 			console.warn('Metro-North train numbers unavailable', e);
 		}

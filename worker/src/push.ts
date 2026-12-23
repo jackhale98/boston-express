@@ -1,5 +1,6 @@
 // Web Push on Workers with Web Crypto only: RFC 8291 (aes128gcm message encryption) and
 // RFC 8292 (VAPID). No Node APIs, so it runs in the Workers runtime and in Node for tests.
+import { fetchWithin } from './deadline';
 import { b64url, concat, fromB64url } from './codec';
 
 const enc = new TextEncoder();
@@ -151,10 +152,11 @@ export async function sendPush(
 		authorization: await vapidAuth(target.endpoint, vapid.publicKey, vapid.privateKey, vapid.subject)
 	};
 	if (opts.topic) headers.topic = opts.topic.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
-	const res = await fetch(target.endpoint, { method: 'POST', headers, body: body as Uint8Array<ArrayBuffer>, signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) });
-	// Apple and the others explain a refusal in the body (BadJwtToken, VapidPkHashMismatch, ExpiredSubscription...).
-	const reason = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
-	return { status: res.status, reason };
+	return fetchWithin(PUSH_TIMEOUT_MS, target.endpoint, { method: 'POST', headers, body: body as Uint8Array<ArrayBuffer> }, async (res) => {
+		// Apple and the others explain a refusal in the body (BadJwtToken, VapidPkHashMismatch, ExpiredSubscription...).
+		const reason = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
+		return { status: res.status, reason };
+	});
 }
 
 /** Generate a VAPID key pair (base64url public point and private scalar). */

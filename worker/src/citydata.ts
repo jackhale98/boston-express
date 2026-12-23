@@ -5,15 +5,17 @@
 import type { DataPrint } from '../../src/lib/feed';
 import { NETWORK_VERSION, type Network } from '../../src/lib/netbuild';
 import type { Schedule } from '../../src/lib/schedule';
+import { fetchWithin } from './deadline';
 
 export const SITE = 'https://standclear.org';
 /** How often to look at data.json. */
 export const DATA_EVERY = 5 * 60_000;
 
 async function text(url: string): Promise<string> {
-	const res = await fetch(url, { signal: AbortSignal.timeout(20_000), cf: { cacheTtl: 60 } } as RequestInit);
-	if (!res.ok) throw new Error(`${res.status} for ${url}`);
-	return res.text();
+	return fetchWithin(20_000, url, { cf: { cacheTtl: 60 } } as RequestInit, (res) => {
+		if (!res.ok) throw new Error(`${res.status} for ${url}`);
+		return res.text();
+	});
 }
 
 /** The versions the site serves now. */
