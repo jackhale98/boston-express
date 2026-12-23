@@ -51,6 +51,9 @@ describe('the app’s addresses', () => {
 		expect(samePage('#/', '#/?room=depot')).toBe(true);
 		expect(samePage('#/', '#/jobs')).toBe(false);
 		expect(fullWidth('/jobs')).toBe(true);
+		expect(fullWidth('/board')).toBe(true);
+		expect(fullWidth('/line/Red')).toBe(true);
+		expect(fullWidth('/timetable')).toBe(false);
 		expect(fullWidth('/almanac')).toBe(false);
 	});
 

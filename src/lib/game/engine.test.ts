@@ -187,6 +187,12 @@ describe('a delivery on real-looking vehicles', () => {
 		expect(off.at).toBe('s2');
 		expect(off.legs[off.leg].from).toBe('s2');
 		expect(off.legs.at(-1)!.to).toBe('s6');
+		// Given another trip's number on its way (Green Line trains often are): the cargo stays aboard.
+		const same = settle(structuredClone(s), { type: 'tick', vehicles: [veh('a1', 'A', 's2', { tripId: 't2' })], alerts: [] }, ctx(ready + 3 * 60_000));
+		expect(same.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleId: 'a1' });
+		// Renumbered and back where it began, though: another run.
+		const again = settle(same, { type: 'tick', vehicles: [veh('a1', 'A', 's1', { tripId: 't3' })], alerts: [] }, ctx(ready + 6 * 60_000));
+		expect(again.shipments[0].lots[0].state).not.toBe('riding');
 		// An express seen heading for s2 then straight for s4: it ran through s3, the change.
 		let x = settle(structuredClone(s), { type: 'tick', vehicles: [veh('a1', 'A', 's2', { status: 'IN_TRANSIT_TO', tripId: 't1' })], alerts: [] }, ctx(ready + 2 * 60_000));
 		x = settle(x, { type: 'tick', vehicles: [veh('a1', 'A', 's4', { status: 'STOPPED_AT', prevStop: 's2', tripId: 't1' })], alerts: [] }, ctx(ready + 5 * 60_000));

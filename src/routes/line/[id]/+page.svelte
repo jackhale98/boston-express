@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
+	import { WIDE } from '#lib/wide.ts';
 	import { followId } from '#lib/goto.ts';
 	import { page } from '$app/state';
 	import Chip from '#lib/components/Chip.svelte';
@@ -11,6 +13,7 @@
 
 	const id = $derived(page.params.id ?? '');
 	const net = $derived(network.net!);
+	const wide = new MediaQuery(WIDE, false);
 	const route = $derived(routeById(net, id));
 	$effect(() => followId(id, !!route));
 	const alerts = $derived(serviceAlerts(live.alerts, id));
@@ -27,7 +30,8 @@
 	<section class="pad"><BackLink /><h1>Unknown line</h1></section>
 {:else}
 	{#if back.to}<div class="pad-back"><BackLink /></div>{/if}
-	{#key id}<RailMap height="34vh" focus={stations} line={id} />{/key}
+	{#if !wide.current}{#key id}<RailMap height="34vh" focus={stations} line={id} />{/key}{/if}
+	<div class:split={wide.current}>
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
 		<h1>{route.name}</h1>
@@ -57,9 +61,25 @@
 			</ul>
 		{/if}
 	</section>
+	{#if wide.current}
+		<div class="side-map">{#key id}<RailMap height="calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - 66px)" focus={stations} line={id} />{/key}</div>
+	{/if}
+	</div>
 {/if}
 
 <style>
+	/* On a wide screen the list is on the left and the map stays put on the right, as on the Jobs page. */
+	.split {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: start;
+	}
+	.side-map {
+		position: sticky;
+		top: 12px;
+		margin: 12px 16px 0 0;
+		border: 2px solid var(--ink);
+	}
 	.pad {
 		padding: 16px;
 	}

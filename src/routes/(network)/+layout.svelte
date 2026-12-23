@@ -23,7 +23,10 @@
 	.views {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
-		margin: 10px 16px 8px;
+		/* The same place in all three views, though the Board is wider than the others. */
+		width: calc(100% - 32px);
+		max-width: 868px;
+		margin: 10px auto 8px;
 		border: 2px solid var(--ink);
 		border-radius: 3px;
 		overflow: hidden;

@@ -251,7 +251,8 @@ found.forEach((raw, i) => {
 		directionNames: names,
 		directionDestinations: ends,
 		sort: 300 + i,
-		desc: row.route_long_name
+		// The MTA's own words, with its slips tidied ("Coney Island -spring Creek Towers").
+		desc: row.route_long_name.replace(/\s+-\s*|\s*-\s+/g, ' - ').replace(/- ([a-z])/g, (_: string, c: string) => `- ${c.toUpperCase()}`)
 	});
 	// Every stop its buses call at: at a station (and where its kerb is), or on the way to the next one.
 	const at: BusStops[string]['at'] = {},

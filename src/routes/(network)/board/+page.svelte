@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
+	import { WIDE } from '#lib/wide.ts';
 	import Chip from '#lib/components/Chip.svelte';
 	import RailMap from '#lib/components/RailMap.svelte';
 	import { elevatorOutages, live, routeHealth, serviceAlerts as service } from '#lib/live.svelte.ts';
@@ -8,6 +10,7 @@
 	import { revealSection } from '#lib/tabs.ts';
 
 	const net = $derived(network.net!);
+	const wide = new MediaQuery(WIDE, false);
 	const city = $derived(net.routes.filter((r) => r.mode === 'subway' || r.mode === 'light'));
 	const crName = $derived(cityPack(net.city).commuterName ?? 'Commuter Rail');
 	const commuter = $derived(net.routes.filter((r) => r.mode === 'commuter' && r.id !== 'CR-Foxboro'));
@@ -93,8 +96,9 @@
 	</span>
 {/snippet}
 
-<RailMap />
-
+{#if !wide.current}<RailMap />{/if}
+<div class:split={wide.current}>
+<div>
 <div bind:this={sectionsAnchor} aria-hidden="true"></div>
 <div class="sections" role="tablist" aria-label="Board sections">
 	<button role="tab" aria-selected={section === 'lines'} onclick={() => show('lines')}>Subway</button>
@@ -228,8 +232,25 @@
 		{/if}
 	{/if}
 </section>
+</div>
+{#if wide.current}
+	<div class="side-map"><RailMap height="calc(100dvh - var(--mast-h, 60px) - var(--nav-h) - 130px)" /></div>
+{/if}
+</div>
 
 <style>
+	/* On a wide screen the list is on the left and the map stays put on the right, as on the Jobs page. */
+	.split {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: start;
+	}
+	.side-map {
+		position: sticky;
+		top: 12px;
+		margin: 12px 16px 0 0;
+		border: 2px solid var(--ink);
+	}
 	.pad {
 		padding: 16px;
 	}

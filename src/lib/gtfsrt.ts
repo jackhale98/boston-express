@@ -573,6 +573,20 @@ export const NYC_BUS_FEED = 'https://gtfsrt.prod.obanyc.com/vehiclePositions';
 const AT_KERB_KM = 0.045;
 
 /**
+ * Minutes until a bus's trip begins, by the start in its number ("...-137600_BX19_340" leaves at 1,376.00 minutes
+ * past midnight); 0 once it has begun, or when the number doesn't say. The feed names a bus's next trip while it
+ * finishes the last one or lays over.
+ */
+export function busWaits(tripId: string | undefined, nowMs: number): number {
+	const m = /-(\d{6})_/.exec(tripId ?? '');
+	if (!m) return 0;
+	const [h, min] = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).format(new Date(nowMs)).split(':').map(Number);
+	// Round the clock: trips after midnight count on past 1,440. Beyond an hour and a half it isn't a wait.
+	const wait = ((((Number(m[1]) / 100 - h * 60 - min + 720) % 1440) + 1440) % 1440) - 720;
+	return wait > 0 && wait <= 90 ? wait : 0;
+}
+
+/**
  * The game's buses from the MTA's bus positions. The feed names each bus's next stop: one at a station the network
  * keeps, or a kerb on the way to it (`stops`, see BusStops). A bus is known by its number, so one that turns round
  * at its terminal is the same bus on another trip, as Boston's are.
@@ -589,10 +603,14 @@ export function nycBuses(feed: { entities: RtEntity[] }, net: Network, stops: Bu
 		if (!route) continue;
 		const ts = (vp.timestamp ?? 0) * 1000;
 		if (ts && (nowMs - ts > 5 * 60_000 || ts - nowMs > 60_000)) continue;
-		const kerb = known.at[vp.stopId];
-		const stop = kerb?.[0] ?? known.via[vp.stopId];
-		if (!stop || !net.stations[stop]) continue;
 		const { lat, lon } = vp.position;
+		const heading = vp.trip!.direction;
+		// Its trip hasn't begun: it takes nothing on along the way, and is bound for the start of its route.
+		const starts = busWaits(vp.trip!.tripId, nowMs) > 1 ? net.patterns.filter((x) => x.routeId === route.id && x.direction === heading).map((x) => net.stations[x.stops[0]]) : [];
+		const start = starts.length ? starts.reduce((a, b) => (haversineKm(lat, lon, b.lat, b.lon) < haversineKm(lat, lon, a.lat, a.lon) ? b : a)) : null;
+		const kerb = start ? undefined : known.at[vp.stopId];
+		const stop = start?.id ?? kerb?.[0] ?? known.via[vp.stopId];
+		if (!stop || !net.stations[stop]) continue;
 		const number = (vp.train?.id ?? e.id).replace(/^.*[_ ]/, '');
 		const id = `nyc:B${number}`;
 		const p = prev[id];

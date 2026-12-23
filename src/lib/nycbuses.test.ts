@@ -1,6 +1,6 @@
 // New York's buses: ids, the live feed read through the stop list, and alerts.
 import { describe, expect, it } from 'vitest';
-import { nycBusAlerts, nycBuses, type BusStops, type RtEntity } from './gtfsrt';
+import { busWaits, nycBusAlerts, nycBuses, type BusStops, type RtEntity } from './gtfsrt';
 import { isBusId, nycBusId, type Network } from './netbuild';
 import { isBusRoute, reliability } from './game/routing';
 import { routeFamily } from './game/engine/movement';
@@ -14,7 +14,7 @@ const net = {
 		{ id: 'nyc:B-M42', name: 'M42 bus', short: 'M42', mode: 'bus', directionNames: ['', ''], directionDestinations: ['', ''] }
 	],
 	stations: { 'nyc:A': st('nyc:A', 40.7, -74), 'nyc:B': st('nyc:B', 40.72, -74) },
-	patterns: [],
+	patterns: [{ id: 'p', routeId: 'nyc:B-M15-SBS', direction: 0, headsign: 'Uptown', stops: ['nyc:A', 'nyc:B'] }],
 	childToParent: {}
 } as unknown as Network;
 const stops: BusStops = { 'M15+': { at: { '1': ['nyc:A', 40.7, -74.001], '3': ['nyc:B', 40.72, -74] }, via: { '2': 'nyc:B' } } };
@@ -48,6 +48,15 @@ describe('the live bus feed', () => {
 		expect(at['nyc:B6204']).toMatchObject({ stop: 'nyc:A', status: 'STOPPED_AT' });
 		const later = read(bus('2', 40.703, -74, { timestamp: T / 1000 + 30 }), at, T + 30_000)['nyc:B6204'];
 		expect(later).toMatchObject({ prevStop: 'nyc:A', stop: 'nyc:B', leftAt: T + 30_000 });
+	});
+	it('sends a bus whose trip hasn’t begun to the start of its route, not standing where it happens to pass', () => {
+		const at = (min: number) => read(bus('3', 40.72, -74, { trip: { tripId: `OF_D6-Weekday-${String(min).padStart(4, '0')}00_SBS15_454`, routeId: 'M15+', direction: 0 } }))['nyc:B6204'];
+		// It is 4 pm, 960 minutes past midnight.
+		expect(at(975)).toMatchObject({ stop: 'nyc:A', status: 'IN_TRANSIT_TO' });
+		expect(at(940)).toMatchObject({ stop: 'nyc:B', status: 'STOPPED_AT' });
+		// Just past midnight, a trip numbered on past 1,440.
+		const midnight = Date.parse('2026-12-23T05:05:00Z');
+		expect([busWaits('X-144900_A_1', midnight), busWaits('X-000900_A_1', midnight), busWaits('X-143800_A_1', midnight), busWaits('47367765-LGPD6', midnight)]).toEqual([4, 4, 0, 0]);
 	});
 	it('leaves out routes and stops the network doesn’t keep, and buses gone quiet', () => {
 		expect(read(bus('1', 40.7, -74, {}, 'M103'))).toEqual({});
