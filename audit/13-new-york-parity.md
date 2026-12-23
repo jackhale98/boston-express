@@ -15,7 +15,7 @@ Art and history for every station (755), the three headquarters buildings, the o
 | 3 | **Service by hour** on a station's page. | The section is missing | Small. The timetable is already built for the app |
 | 4 | **Regular clients and daily objectives**: 11 and 12, to Boston's 13 and 13. | A little less variety | Small; two of the clients and one objective come with buses |
 | 5 | **Almanac.** Boston's also has the longest waits, elevators out the longest, where trains lose time, the fleet, trip planning and the spacing of trains now. | A shorter page | Medium. The live spacing, longest waits and trip planning can come from data we have; the rest needs a source checked |
-| 6 | **Buses.** No bus routes, so no Street routes charter: eight charters to Boston's nine. | One less step on the ladder, no street parcels, no cheap way past a closed stretch | Large. The MTA's live bus feed answers without a key |
+| 6 | **Buses.** No bus routes, so no Street routes charter: eight charters to Boston's nine. | One less step on the ladder, no street parcels, no cheap way past a closed stretch | Large. The MTA's live bus feed needs a free key |
 
 ## Buses, in short
 
@@ -44,6 +44,7 @@ The $5 plan can take it. All figures are for the whole city's feed, before keepi
 | New York's `/live` with 480 buses added, compressed | | 30 KB, from 20 KB | |
 
 - **Skip the arrival-times feed.** It is 1.6 MB in the evening and about 4 MB at the peak, and takes some 120 ms to read. Boston's buses go without arrival predictions too.
+- **A key first.** The feed answers without one today, but the MTA's Bus Time page says one is required (free, with an account), so it could stop at any time.
 - **Positions are fresh:** half are under 15 seconds old, nine in ten under 26.
 - **Trips to record:** about 8,300 a day on the routes below.
 - **Billed time was the real risk.** Fetch timers left running kept the server awake 15 to 20 seconds a tick, so production and staging together were on course for about 383,000 of the 400,000 GB-seconds the plan includes in a month. Stopping them cut a staging tick from 20.8 seconds to 1.8.
