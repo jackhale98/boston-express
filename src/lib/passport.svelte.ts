@@ -3,7 +3,7 @@
 // company on the Dispatcher, so the company's other devices show the same book.
 import { haversineKm } from './geo';
 import type { Network } from './network.svelte';
-import { isRail } from './netbuild';
+import { stampStations } from './netbuild';
 
 import { datesOnly, dayOnly, mergeBooks, type Book, type Stamp } from './book';
 export type { Stamp };
@@ -19,10 +19,6 @@ export interface Located {
 	accuracyKm: number;
 }
 
-/** The lines whose stations take a stamp: every railway and every ferry. Bus stops have none. */
-export function stampRoutes(net: Network): Set<string> {
-	return new Set(net.routes.filter((r) => isRail(r.mode) || r.mode === 'ferry').map((r) => r.id));
-}
 export const CHECKIN_RADIUS_KM = 0.15;
 
 class Passport {
@@ -112,9 +108,9 @@ class Passport {
 	async locate(net: Network): Promise<Located> {
 		const pos = await this.fix();
 		// Stamps are for stations and ferry landings: bus stops have none.
-		const rail = stampRoutes(net);
+		const takes = stampStations(net);
 		const all = Object.values(net.stations)
-			.filter((s) => s.routes.some((r) => rail.has(r)))
+			.filter((s) => takes.has(s.id))
 			.map((s) => ({ id: s.id, km: haversineKm(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon) }))
 			.sort((a, b) => a.km - b.km);
 		// The phone's own error counts in the player's favour (to half a kilometre): a fix that says

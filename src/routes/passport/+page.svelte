@@ -3,7 +3,8 @@
 	import StationStamp from '#lib/components/StationStamp.svelte';
 	import { live } from '#lib/live.svelte.ts';
 	import { isCityRail, isRail, network, stripFor } from '#lib/network.svelte.ts';
-	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
+	import { passport } from '#lib/passport.svelte.ts';
+	import { isSilverLine, stampRoutes, stampStations } from '#lib/netbuild.ts';
 	import { loadNycArt, nycArtLoaded, stationInfo } from '#lib/stationArt.ts';
 
 	const net = $derived(network.net!);
@@ -60,7 +61,7 @@
 			.join(' ');
 		return `${st.name} (${lines})`;
 	};
-	// Trains and boats standing at the station, for the book's train log: buses passing the door aren't logged.
+	// Trains and boats standing at the station, for the book's train log: other lines' buses passing the door aren't logged.
 	const here = $derived.by(() => {
 		if (!found) return [];
 		const ok = stampRoutes(net);
@@ -91,6 +92,7 @@
 	// The book: one page per line, stations in line order.
 	// Ferry landings share one page, west to east: the boats are few and their landings fewer.
 	const FERRIES = { id: 'ferries', name: 'Ferry landings', color: '#1d5f7a' };
+	const SILVER = 'silver';
 	const books = $derived.by(() => {
 		const lines = net.routes
 			.filter((r) => r.id !== 'CR-Foxboro' && isRail(r.mode))
@@ -101,6 +103,12 @@
 				return { r: r as { id: string; name: string; color: string }, ids, have: ids.filter((id) => passport.stamps[id]).length };
 			});
 		const boats = new Set(net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id));
+		// The Silver Line's branches share one page: the waterfront and Chelsea, then Washington Street.
+		const takes = stampStations(net);
+		const calls = (of: (id: string) => boolean) => net.patterns.filter((p) => of(p.routeId)).flatMap((p) => p.stops);
+		const downtown = calls((r) => isSilverLine(r)).sort((a, b) => net.stations[b].lat - net.stations[a].lat);
+		const silver = [...new Set([...calls((r) => r === '743'), ...downtown])].filter((id) => takes.has(id));
+		if (silver.length) lines.push({ r: { id: SILVER, name: 'Silver Line', color: net.routes.find((r) => isSilverLine(r.id))!.color }, ids: silver, have: silver.filter((id) => passport.stamps[id]).length });
 		const landings = Object.values(net.stations)
 			.filter((x) => x.routes.some((r) => boats.has(r)))
 			.sort((a, b) => a.lon - b.lon)
@@ -175,10 +183,10 @@
 	const total = $derived(Object.keys(passport.stamps).length);
 	const inkFor = (id: string) => {
 		const rs = net.routes.filter((x) => net.stations[id]?.routes.includes(x.id));
-		return (rs.find((x) => isCityRail(x.mode)) ?? rs.find((x) => isRail(x.mode)) ?? rs[0])?.color ?? '#7d2121';
+		return (rs.find((x) => isCityRail(x.mode)) ?? rs.find((x) => isRail(x.mode)) ?? rs.find((x) => isSilverLine(x.id)) ?? rs[0])?.color ?? '#7d2121';
 	};
 	const lineName = (id: string) =>
-		net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? (net.stations[id]?.routes.some((r) => ferryIds.has(r)) ? 'Ferry' : '');
+		net.routes.find((x) => isRail(x.mode) && net.stations[id]?.routes.includes(x.id))?.name ?? (net.stations[id]?.routes.some((r) => ferryIds.has(r)) ? 'Ferry' : net.stations[id]?.routes.some(isSilverLine) ? 'Silver Line' : '');
 </script>
 
 <section class="pad">
@@ -298,7 +306,7 @@
 	<div class="tabs" role="tablist" aria-label="Choose a line">
 		{#each books as b (b.r.id)}
 			<button role="tab" aria-selected={page === b.r.id} onclick={() => (page = b.r.id)} title={b.r.name}>
-				{#if b.r.id === FERRIES.id}<b class="boats">Boats</b>{:else}<Chip id={b.r.id} link={false} />{/if}
+				{#if b.r.id === FERRIES.id}<b class="boats">Boats</b>{:else if b.r.id === SILVER}<b class="boats">Silver</b>{:else}<Chip id={b.r.id} link={false} />{/if}
 				<span class="num small">{b.have}/{b.ids.length}</span>
 			</button>
 		{/each}

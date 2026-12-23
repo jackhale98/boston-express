@@ -4,7 +4,7 @@
 // Boston's network comes from the MBTA (MBTA_API_KEY), as the app builds it; New York's from the built file.
 // Run: MBTA_API_KEY=... node scripts/audit/maps.ts   (exits 1 on any problem)
 import { readFileSync } from 'node:fs';
-import { buildNetwork, isRail, patternParams, ROUTE_PARAMS, routesFrom, type Network } from '../../src/lib/netbuild.ts';
+import { buildNetwork, isRail, patternParams, ROUTE_PARAMS, routesFrom, stampStations, type Network } from '../../src/lib/netbuild.ts';
 
 const km = (aLat: number, aLon: number, bLat: number, bLon: number) => {
 	const dLat = ((bLat - aLat) * Math.PI) / 180,
@@ -105,10 +105,10 @@ all.push(...audit('nyc', ny));
 const bos = await boston();
 if (bos) {
 	all.push(...audit('boston', bos));
-	// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure. Stops only buses serve take no stamp.
+	// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure. Bus stops take no stamp.
 	const { STATION_ART } = await import('../../src/lib/stationArt.ts');
-	const buses = new Set(bos.routes.filter((r) => r.mode === 'bus').map((r) => r.id));
-	const stamped = Object.values(bos.stations).filter((st) => st.routes.some((r) => !buses.has(r)));
+	const takes = stampStations(bos);
+	const stamped = Object.values(bos.stations).filter((st) => takes.has(st.id));
 	const missing = stamped.filter((st) => !STATION_ART[st.id]);
 	console.log(`boston passport: ${stamped.length - missing.length} of ${stamped.length} stations have a card`);
 	for (const st of missing) console.log(`  no card: ${st.id} | ${st.name} | ${st.lat.toFixed(4)},${st.lon.toFixed(4)} | ${st.routes.join(',')}`);

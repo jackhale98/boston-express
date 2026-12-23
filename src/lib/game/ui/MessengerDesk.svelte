@@ -3,7 +3,8 @@
 	// and checks in at both ends (engine/messenger.ts). Kept small on the board: one line until opened.
 	import StationPicker, { type PickerLine } from '#lib/components/StationPicker.svelte';
 	import { network } from '#lib/network.svelte.ts';
-	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
+	import { passport } from '#lib/passport.svelte.ts';
+	import { stampStations } from '#lib/netbuild.ts';
 	import { game } from '../store.svelte';
 	import { cargoTitle, carrying, messengerJobs, START_WITHIN_MIN } from '../engine/messenger';
 	import type { Contract } from '../engine';
@@ -35,13 +36,10 @@
 	});
 
 	const net = $derived(network.net);
-	// Stations that take a check-in: railway stations and ferry landings in this city.
+	// Stations that take a check-in, as for a stamp.
 	const stations = $derived.by(() => {
 		if (!net) return [];
-		const ok = stampRoutes(net);
-		return Object.values(net.stations)
-			.filter((s) => s.routes.some((r) => ok.has(r)))
-			.map((s) => s.id)
+		return [...stampStations(net)]
 			.sort((a, b) => name(a).localeCompare(name(b)));
 	});
 	const valid = (id: string) => !!net?.stations[id];

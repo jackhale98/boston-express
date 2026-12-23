@@ -9,7 +9,8 @@
 	import { clockWords } from '#lib/feed.ts';
 	import { hoursOf, localHour, routeSchedule, serviceByHour, type ServiceHours, timetableAt, useSchedule, zoneOfCity } from '#lib/schedule.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
-	import { passport, stampRoutes } from '#lib/passport.svelte.ts';
+	import { passport } from '#lib/passport.svelte.ts';
+	import { stampStations } from '#lib/netbuild.ts';
 	import { serviceDay } from '#lib/game/contracts.ts';
 	import { bostonClock } from '#lib/game/meta.ts';
 	import { city } from '#lib/city.svelte.ts';
@@ -338,10 +339,7 @@
 	const lifts = $derived(elevatorOutages(live.alerts, id));
 	const stamp = $derived(passport.stamps[id]);
 	// Bus terminals take no stamp.
-	const stampable = $derived.by(() => {
-		const ok = stampRoutes(net);
-		return !!net.stations[id]?.routes.some((r) => ok.has(r));
-	});
+	const stampable = $derived(stampStations(net).has(id));
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 15_000);
 	onDestroy(() => clearInterval(tick));

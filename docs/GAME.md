@@ -249,7 +249,7 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
 - **Messenger jobs** (`engine/messenger.ts`): for a player who is about to ride the trains themselves. They name the trip (any two railway stations or ferry landings in the city), and two jobs are offered for it, worked out from the day and the two stations so the server builds the same ones. Each is one named packet, pays about twice a full load of parcels over the same trip (no tariff, no depot place), and has a window of 1.3 times the best train time plus 6 minutes.
 - Checking in (the phone's location, fresh, within 150 m plus its own error up to 500 m) at the first station within an hour picks it up and starts the clock; checking in at the last delivers it and stamps both stations in the ticket book. Trains never move it.
 - A check-in at the end sooner than 0.6 of the best train time is refused. A job not picked up within the hour, or not delivered within three windows, is dropped without pay; the player can also give one up from its waybill. One at a time.
-- Ferry landings take ticket-book stamps like stations; Boston's have a page of their own.
+- Ferry landings and Silver Line stations take ticket-book stamps too; in Boston each have a page of their own. Bus stops and terminals take none.
 
 ## Tuning principles
 
