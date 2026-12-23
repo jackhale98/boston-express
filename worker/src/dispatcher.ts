@@ -57,6 +57,12 @@ import { backUpSaves, companyRows, dateSaves, deleteCompany, readBackups, signOu
 const NIGHT_START = 150; // 2:30 am, minutes after midnight, Boston: slow polling starts (Friday and Saturday trains run to about 2)
 const NIGHT_END = 285; // 4:45 am
 const CHECKPOINT_MS = 5 * 60_000;
+/**
+ * Between ticks the alarm also comes this often and does nothing. Cloudflare drops an object from memory after ten
+ * idle seconds, and with it who has the app open (their news would come as notifications too), the companies loaded
+ * and progress waiting for its checkpoint. A waiting timer would keep it too, but is billed for every second.
+ */
+const AWAKE_MS = 7_500;
 const SNAPSHOT_PERSIST_MS = 60_000;
 /** Settle a city's companies only on trains seen this recently (see feedFresh). */
 const FEED_STALE_MS = 2 * 60_000;
@@ -267,6 +273,10 @@ export class Dispatcher extends DurableObject<Env> {
 		this.graph = buildGraph(net);
 	}
 	private lastRun = 0;
+	/** When the next tick is due: an alarm before it only keeps this object in memory. 0 at the start, so the first alarm ticks. */
+	private nextTick = 0;
+	/** When this object was loaded into memory, for /health. */
+	private since = Date.now();
 	private lastError = '';
 
 	private tickMs() {
@@ -287,6 +297,12 @@ export class Dispatcher extends DurableObject<Env> {
 		if (alarm === null || tooFar || quiet) await this.ctx.storage.setAlarm(now + 1000);
 	}
 
+	/** The next alarm: the tick, or a moment awake on the way to it (never one just before the tick). */
+	private nextWake(now: number): number {
+		return this.nextTick - now <= AWAKE_MS + 1000 ? this.nextTick : now + AWAKE_MS;
+	}
+
+	/** When the tick after one at `now` is due. */
 	private nextAlarm(now: number): number {
 		const m = bostonMinutes(now);
 		// Overnight the few trains still finishing their runs change slowly: look every two minutes.
@@ -301,6 +317,7 @@ export class Dispatcher extends DurableObject<Env> {
 	 */
 	async alarm(): Promise<void> {
 		const now = Date.now();
+		if (now < this.nextTick) return this.ctx.storage.setAlarm(this.nextWake(now));
 		this.lastRun = now;
 		const failed: string[] = [];
 		const stage = async (name: string, run: () => Promise<unknown>) => {
@@ -322,7 +339,8 @@ export class Dispatcher extends DurableObject<Env> {
 			await stage('stats', () => this.foldStats(now));
 		} finally {
 			this.lastError = failed.join('; ').slice(0, 200);
-			await this.ctx.storage.setAlarm(this.nextAlarm(now));
+			this.nextTick = this.nextAlarm(now);
+			await this.ctx.storage.setAlarm(this.nextWake(now));
 		}
 	}
 
@@ -686,8 +704,9 @@ export class Dispatcher extends DurableObject<Env> {
 		await this.ensureAlarm();
 		return {
 			build: (this.env.BUILD ?? '').slice(0, 7),
-			nextAlarm: await this.ctx.storage.getAlarm(),
+			nextAlarm: this.nextTick || (await this.ctx.storage.getAlarm()),
 			push: { configured: this.pushConfigured(), ...this.push },
+			since: this.since,
 			lastRun: this.lastRun,
 			lastError: this.lastError,
 			at: this.at,
