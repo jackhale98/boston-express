@@ -235,6 +235,9 @@ Upgrades cost base × 1.2 × 1.25^level × (1 + level); the 1.2 came in with rus
   | Snow | Salt and coal | 1.5× |
   | Foxboro event trains | | 2× |
   | Late Commuter Rail | | 1.3× |
+
+  A late train's job is on offer only while a train leaving now can still make its deadline (`inTime`). A job's pay goes by its minutes at midday, but each wait counts for at most 20 minutes on the subway or a bus and an hour on a railroad or boat (`PAID_WAIT`): a stop with three trains a day pays for the trip, not the hours between them. Its deadline still allows for them.
+
 - **Rush jobs:** a short parcel job posted about every 45 minutes from 6 am to 9:45 pm, open for an hour, so one or two are always on offer during the day. They pay 1.4× (1.5× until 21 Dec, then 1.25× for a day, which left them earning no more a minute than plain parcels) on a tight window (under the second balance, posted on the tight quantile), are open from the first charter, and are the same for every company. Improvements cost 20% more since they arrived, which keeps the pace of upgrades where it was.
 - **Daily objectives** (three a day, seeded), and this week's profit against the company's best week.
 - **Career ranks** (`engine/career.ts`), by lifetime profit (pay less tariffs, every city), never reset: Clerk, Agent ($1,000), Route agent ($3,000), Division agent ($7,000), Superintendent ($15,000), General superintendent ($30,000), Traffic manager ($60,000), Vice president ($120,000), President ($250,000), Chairman ($500,000). Most bring a lasting edge: a depot slot (Agent, Superintendent, Vice president), rush jobs paying 10%, 20%, then 30% more, branch rent 10% then 20% lower, and line medals paying 6% then 7% a line instead of 5%. Each promotion is logged once (`promoted`) and gets the certificate. Lifetime profit reads the folded totals' `profit` (counted from engine 10) and the kept ledger.

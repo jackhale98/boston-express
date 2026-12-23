@@ -22,6 +22,7 @@ import {
 	type Weather,
 	buildGraph,
 	estimateMinutes,
+	paidMinutes,
 	isBoatRoute,
 	makeOption,
 	plan,
@@ -680,7 +681,7 @@ export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 					return a && b ? [...a, ...b] : null;
 				})()
 			: plan(ctx.net, g, c.from, c.to, {});
-		best = legs ? estimateMinutes(legs, BASE_HANDLING) : null;
+		best = legs ? paidMinutes(legs, BASE_HANDLING) : null;
 		if (m.size > 2000) m.clear();
 		m.set(k, best);
 	}
