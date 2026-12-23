@@ -354,7 +354,7 @@
 	(() => {
 		try { localStorage.setItem('bx.welcomed', '1'); } catch {}
 		const LIVE = 'https://boston-express.fonur.workers.dev/live';
-		const ROUTES = {
+		const BOSTON = {
 			Red: ['RL', 'Red Line', '#da291c'],
 			Mattapan: ['M', 'Mattapan Line', '#da291c'],
 			Orange: ['OL', 'Orange Line', '#ed8b00'],
@@ -364,7 +364,8 @@
 			'Green-D': ['D', 'Green Line D', '#00843d'],
 			'Green-E': ['E', 'Green Line E', '#00843d']
 		};
-		const JOBS = [
+		let ROUTES = BOSTON;
+		const BOSTON_JOBS = [
 			['4 crates of oysters', 'Hollis and Daughters, fishmongers'],
 			['5 hat boxes', 'Beacon Hill Milliners'],
 			['8 bundles of the morning paper', 'The Evening Transcript'],
@@ -374,13 +375,30 @@
 			['4 chests of medicines', 'Scollay Apothecary'],
 			['6 barrels of flour', 'Faneuil Provisions']
 		];
+		// While Boston's trains are asleep, one of New York's, which run all night, for New York's customers.
+		const NYC_JOBS = [
+			['4 crates of oysters', 'Fulton Market Fishmongers'],
+			['5 hat boxes', 'Bleecker Street Milliners'],
+			['8 bundles of the morning paper', 'The Morning Courier'],
+			['3 stove castings', 'Red Hook Iron Works'],
+			['6 cases of glassware', 'Hudson Glassworks'],
+			['5 boxes of theatre programmes', 'The Broadway Bijou'],
+			['4 chests of medicines', 'Pearl Street Apothecary'],
+			['6 barrels of flour', 'Washington Market Provisions']
+		];
+		let JOBS = BOSTON_JOBS;
 		const $ = (id) => document.getElementById(id);
 		const fixChips = () => document.querySelectorAll('.chip[style*="#"]').forEach((el) => { const m = el.getAttribute('style').match(/#[0-9a-f]{6}/i); if (m) el.style.background = readable(m[0]); });
 		document.querySelectorAll('.marks span').forEach((el) => { const m = /background:(#[0-9a-f]{6});color:#ffffff/i.exec(el.getAttribute('style')); if (m) el.style.background = readable(m[1]); });
 		fixChips();
 		let names = {};
+		let boston = {};
+		let nyc = null;
+		let abroad = 0;
 		let current = null;
 		let looks = 0;
+		let away = 0;
+		let asleep = false;
 		let job = JOBS[Math.floor(Math.random() * JOBS.length)];
 
 		const where = (v) => {
@@ -402,7 +420,7 @@
 				sign.style.fontSize = `${Math.min(3.7, 90 / sign.textContent.length)}px`;
 				tram.querySelector('.line').textContent = r[0];
 			};
-			const plate = () => { $('s-stop').textContent = names[v.stop]; $('s-car').textContent = `${r[1]} car ${car}`; };
+			const plate = () => { $('s-stop').textContent = names[v.stop]; $('s-car').textContent = abroad ? `${r[1]}, New York` : `${r[1]} car ${car}`; };
 			if (shown === v.id || !tram.firstElementChild) return plate();
 			shown = v.id;
 			if (window.calm()) return dress(), plate();
@@ -418,10 +436,11 @@
 
 		function fill(v, all) {
 			const r = ROUTES[v.routeId];
-			const car = String(v.label || v.id).split('-')[0];
+			// New York names no cars: its train's number is the first of its trip's (nyc:120700_A..N55R).
+			const car = abroad ? v.id.replace(/^\D+/, '').slice(0, 4) : String(v.label || v.id).split('-')[0];
 			pull(v, r, car);
 			$('b-no').textContent = `No. ${car}`;
-			$('b-train').innerHTML = `<span class="chip" style="background:${readable(r[2])}">${r[0]}</span>${esc(r[1])}`;
+			$('b-train').innerHTML = `<span class="chip" style="${r[3] ? `background:${r[2]};color:${r[3]}` : `background:${readable(r[2])}`}">${r[0]}</span>${esc(r[1])}`;
 			$('b-dest').textContent = v.headsign || 'the end of the line';
 			$('b-now').innerHTML = `<span class="lamp tick"></span>${esc(where(v))}`;
 			$('b-goods').textContent = job[0];
@@ -429,8 +448,8 @@
 			const secs = Math.max(0, Math.round((Date.now() - v.updatedAt) / 1000));
 			$('b-note').textContent = `A real train, ${secs < 90 ? `${secs} seconds` : `${Math.round(secs / 60)} minutes`} ago.`;
 			const subway = all.filter((x) => ROUTES[x.routeId]).length;
-			const cr = all.filter((x) => String(x.routeId).startsWith('CR-')).length;
-			$('b-count').textContent = `${subway + cr} trains running right now.`;
+			const cr = all.filter((x) => /^(nyc:)?CR-/.test(x.routeId)).length;
+			$('b-count').textContent = `${subway + cr} trains running ${abroad ? 'in New York' : 'right now'}.`;
 		}
 
 		function night() {
@@ -438,9 +457,38 @@
 			$('b-count').textContent = '';
 		}
 
+		/** The way-bill goes to the other city, with its lines, its stations and its customers. */
+		function move(to) {
+			if (abroad === to) return;
+			abroad = to;
+			ROUTES = to ? nyc.routes : BOSTON;
+			names = to ? nyc.stations : boston;
+			JOBS = to ? NYC_JOBS : BOSTON_JOBS;
+			job = JOBS[Math.floor(Math.random() * JOBS.length)];
+			current = null;
+			looks = 0;
+		}
+
 		async function refresh() {
+			// In New York, a look back at Boston every five minutes: its trains may be up.
+			if (abroad && ++away % 20 === 0) move(0);
+			if (await look()) return;
+			if (abroad) return move(0);
+			const quiet = asleep;
 			try {
-				const res = await fetch(LIVE, { cache: 'no-cache' });
+				nyc ||= await fetch('nyc.json').then((r) => r.json());
+				move(1);
+				if (await look()) return;
+			} catch {}
+			if (nyc) move(0);
+			if (quiet) night();
+		}
+
+		/** Show a train of the city the way-bill is in; false when it has none to show. */
+		async function look() {
+			asleep = false;
+			try {
+				const res = await fetch(abroad ? `${LIVE}?city=nyc` : LIVE, { cache: 'no-cache' });
 				if (!res.ok) throw new Error(res.status);
 				const snap = await res.json();
 				// The Dispatcher sends vehicles packed (`vs`, short keys, ages in seconds before `at`); older servers sent `vehicles`.
@@ -454,21 +502,26 @@
 					const pool = moving.length ? moving : fresh.filter((x) => names[x.stop]);
 					v = pool[Math.floor(Math.random() * pool.length)];
 				}
-				if (!v) return night();
+				if (!v) return !(asleep = true);
 				current = v.id;
 				fill(v, all);
+				return true;
 			} catch {
 				/* Leave the printed example in place. */
+				return false;
 			}
 		}
 
 		fetch('stations.json')
 			.then((r) => r.json())
-			.then((n) => { names = n; })
+			.then((n) => { names = boston = n; })
 			.catch(() => {})
 			.finally(() => {
-				refresh();
-				setInterval(() => { if (!document.hidden) refresh(); }, 15_000);
+				// One look at a time: on a slow connection the last may still be under way.
+				let busy = false;
+				const next = () => { if (busy) return; busy = true; refresh().finally(() => (busy = false)); };
+				next();
+				setInterval(() => { if (!document.hidden) next(); }, 15_000);
 			});
 	})();
 </script>

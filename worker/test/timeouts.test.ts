@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { b64url } from '../src/codec';
 import { generateEcdhPair, generateVapidKeys, PUSH_TIMEOUT_MS, sendPush } from '../src/push';
+import { fetchWithin } from '../src/deadline';
 import { mbtaGet, MBTA_TIMEOUT_MS } from '../src/network';
 import { makeDispatcher } from './support/harness';
 
@@ -25,6 +26,28 @@ describe('timeouts', () => {
 		await mbtaGet('/vehicles', {}, '');
 		expect(signals).toHaveLength(2);
 		for (const s of signals) expect(s).toBeInstanceOf(AbortSignal);
+	});
+
+	it('leaves no timer running once the answer is read, and still gives up on a slow one', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.stubGlobal('fetch', async () => new Response('fine'));
+			expect(await fetchWithin(10_000, 'https://example.com', {}, (r) => r.text())).toBe('fine');
+			expect(vi.getTimerCount()).toBe(0);
+			vi.stubGlobal('fetch', async () => new Response('no', { status: 500 }));
+			await expect(
+				fetchWithin(10_000, 'https://example.com', {}, () => {
+					throw new Error('500');
+				})
+			).rejects.toThrow('500');
+			expect(vi.getTimerCount()).toBe(0);
+			vi.stubGlobal('fetch', (_u: unknown, init: RequestInit) => new Promise((_, no) => init.signal!.addEventListener('abort', () => no(init.signal!.reason))));
+			const slow = expect(fetchWithin(10_000, 'https://example.com', {}, (r) => r.text())).rejects.toMatchObject({ name: 'TimeoutError' });
+			await vi.advanceTimersByTimeAsync(10_000);
+			await slow;
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('a push service that times out fails that device only', async () => {

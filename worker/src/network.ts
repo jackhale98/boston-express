@@ -1,6 +1,8 @@
 // The MBTA's V3 API, with the server's key: live vehicles, alerts and the ferry timetable. The network
 // itself comes from the site's files (citydata.ts), the same ones every app loads.
 
+import { fetchWithin } from './deadline';
+
 export const MBTA = 'https://api-v3.mbta.com';
 
 interface Res {
@@ -27,7 +29,8 @@ export async function mbtaGet(path: string, params: Record<string, string>, key:
 	const url = new URL(base + path);
 	for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 	if (key) url.searchParams.set('api_key', key);
-	const res = await fetch(url, { headers: { accept: 'application/vnd.api+json' }, signal: AbortSignal.timeout(MBTA_TIMEOUT_MS) });
-	if (!res.ok) throw new Error(`MBTA ${res.status} for ${path}`);
-	return res.json();
+	return fetchWithin(MBTA_TIMEOUT_MS, url, { headers: { accept: 'application/vnd.api+json' } }, (res) => {
+		if (!res.ok) throw new Error(`MBTA ${res.status} for ${path}`);
+		return res.json() as Promise<Doc>;
+	});
 }

@@ -126,17 +126,15 @@ for (const city of Object.keys(CITIES)) {
 	await shot(`${city}-almanac`);
 }
 
-// The front page's way-bill: a real train while the trains run (it reads the server's live feed itself).
+// The front page's way-bill: a real train at any hour, New York's while Boston's are asleep (it reads the server's live feed itself).
 {
 	await page.goto(`${BASE}/welcome/`);
 	const bill = async () => (await page.locator('#b-note').textContent().catch(() => '')) ?? '';
 	const until = Date.now() + 30_000;
 	while (!/real train|asleep/i.test(await bill()) && Date.now() < until) await sleep(1000);
 	const text = (await bill()).trim();
-	const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
 	if (/real train/i.test(text)) ok(`the front page shows a live train (${(await page.locator('#b-count').textContent())?.trim()})`);
-	else if (hour >= 6 && hour < 23) fail(`the front page shows no live train at ${hour}:00 in Boston: "${text}"`);
-	else note(`the front page: "${text}" (night in Boston)`);
+	else fail(`the front page shows no live train: "${text}"`);
 	const rooms = await page.locator('.home svg').count();
 	if (rooms > 10) ok('the front page has its pictures');
 	else fail('the front page was built without its pictures (scripts/welcome/art.mjs)');
