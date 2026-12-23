@@ -50,7 +50,7 @@ export const SEASONS: Season[] = [
 	{
 		id: 'newyear',
 		name: 'New Year’s Eve',
-		blurb: 'The city sees the year out downtown tonight: supplies for the celebrations pay half again.',
+		blurb: 'The city sees the year out downtown tonight: supplies for the celebrations pay 50% more.',
 		span: (y) => [iso(y, 12, 31), iso(y, 12, 31)],
 		pay: { programmes: 1.3, vip: 1.2 },
 		jobs: {

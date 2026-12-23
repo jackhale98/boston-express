@@ -130,6 +130,8 @@ const hasCargo = (s: GameState) => s.shipments.some((x) => x.status === 'active'
 /** New companies an hour from one place, and in all. */
 const SIGNUPS_PER_PLACE = 10;
 const SIGNUPS_PER_HOUR = 300;
+/** How many companies a tick settles before it answers whatever requests came meanwhile. */
+const SETTLE_RUN = 5;
 /** A company tried for under a day is cleared after this long untouched; any without a passkey after IDLE_KEEP_MS. */
 const TRIED_KEEP_MS = 14 * 86_400_000;
 const IDLE_KEEP_MS = 180 * 86_400_000;
@@ -1242,7 +1244,10 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 			this.activeLoaded = true;
 		}
+		let done = 0;
 		for (const id of [...this.players.keys()]) {
+			// Requests wait while companies settle, and a line stopping makes hundreds slow at once: let them in between.
+			if (++done % SETTLE_RUN === 0) await new Promise((r) => setTimeout(r, 0));
 			// Each company on its own: one that fails (a bad save) is tried again next tick, and the rest carry on.
 			try {
 				const fresh = await this.withPlayer(id, () => this.settleOne(id, now));

@@ -202,7 +202,7 @@ A stamp keeps the day, never the time (`dayOnly` in `src/lib/book.ts`): dates ar
 
 ### Security headers
 
-`scripts/headers.mjs` writes `build/_headers` after each build; Cloudflare sends them with the site. The content policy allows only the app's own scripts (inline ones by hash) and the hosts it lists, so **a new outside host, or an inline `on…=` handler, needs a change there**. `vite preview` ignores the file: to try a build with its headers, run `npx wrangler dev --port 5173` at the top of the repo.
+`scripts/headers.mjs` writes `build/_headers` after each build; Cloudflare sends them with the site. The content policy allows only the app's own scripts (inline ones by hash), Cloudflare's visitor counter (Web Analytics, which Cloudflare adds to each page as it serves it) and the hosts it lists, so **a new outside host, or an inline `on…=` handler, needs a change there**. `vite preview` ignores the file: to try a build with its headers, run `npx wrangler dev --port 5173` at the top of the repo.
 
 Push addresses must belong to a real push service (`pushEndpointOk` in `worker/src/push.ts`), at most ten a company.
 
