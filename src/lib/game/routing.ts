@@ -910,6 +910,18 @@ export function estimateMinutes(legs: Leg[], handling: number, at?: number, svc?
 	return Math.round(m);
 }
 
+/**
+ * The longest wait for a train a job's pay counts, on each leg: about an hourly railroad's or a slow subway's.
+ * Where few trains call (three a day at Silver Hill) the usual wait is hours, and nobody pays for those.
+ */
+export const PAID_WAIT: Record<Mode, number> = { subway: 20, light: 20, bus: 20, commuter: 60, ferry: 60, walk: 0 };
+
+/** The minutes a job is paid by: estimateMinutes at midday, with each wait held to PAID_WAIT. */
+export function paidMinutes(legs: Leg[], handling: number): number {
+	const over = legs.reduce((n, l) => n + Math.max(0, boardTiming(l, undefined).wait - PAID_WAIT[l.mode]), 0);
+	return Math.round(estimateMinutes(legs, handling) - over);
+}
+
 export interface RiskAlert {
 	effect: string;
 	severity: number;

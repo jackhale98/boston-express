@@ -6,7 +6,7 @@ import { CARGO, RUSH, WINDOW, kmBetween, postedWindow, type AlertView, type Book
 import { classRates, CONSIGNMENT } from './engine/tuning.ts';
 import { bostonClock, cityPack, kindTier, tierIn, type CargoKind, type HoldsCharters } from './meta.ts';
 import { DEFAULT_ZONE, zoneOfCity } from '../schedule.ts';
-import { buildGraph, estimateMinutes, plan, type Graph, type Leg } from './routing.ts';
+import { buildGraph, estimateMinutes, paidMinutes, plan, type Graph, type Leg } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { type Season, seasonsOn } from './seasons.ts';
 import { type BranchRoom, DESK_LOADS } from './company.ts';
@@ -126,7 +126,7 @@ function make(
 		from,
 		to,
 		km: kmBetween(net, from, to),
-		bestMin: best,
+		bestMin: paidMinutes(legs, 3),
 		windowMin: Math.round(best * (extra.rescue ? 1.8 : spec.window * WINDOW.mul) + WINDOW.add),
 		rate: spec.rate,
 		client: clientFor(net, r, kind),
@@ -654,9 +654,16 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 			bonus: 1.3,
 			event: { type: 'delay', reason: `${ROUTE_WORDS(net, line)} trains are running late: a shipper needs space on the next one` }
 		});
-		if (c) out.push(c);
+		// "The next one" has to come: not at night's end, nor hours before a stop's next train.
+		if (c && inTime(net, g, c, now)) out.push(c);
 	}
 	return out;
+}
+
+/** Whether a job taken now can still make its deadline, by the timetable. */
+function inTime(net: Network, g: Graph, c: Contract, now: number): boolean {
+	const legs = plan(net, g, c.from, c.to, { at: now });
+	return !!legs && estimateMinutes(legs, 3, now) <= c.windowMin;
 }
 
 // ---------- long contracts ----------
