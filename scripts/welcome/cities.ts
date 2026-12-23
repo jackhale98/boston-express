@@ -1,10 +1,10 @@
 // The cities on the front page (drawn in by scripts/welcome/art.mjs), written before every build (npm's prebuild) from the city packs and
 // their network data, so a new city shows up on the front page by itself:
-//   node scripts/welcome/cities.ts > static/welcome/cities.json
+//   node scripts/welcome/cities.ts (writes static/welcome/cities.json and nyc.json)
 // Boston's network is built live from the MBTA's API, so its lines come from scripts/welcome/lines.json
 // (the front page map's job) and its stations from static/welcome/stations.json; other cities' come from
 // the network files CI builds.
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { CITIES } from '../../src/lib/game/meta.ts';
 import type { CityPack } from '../../src/lib/game/city/pack.ts';
 
@@ -57,4 +57,22 @@ const cards: CityCard[] = Object.values(CITIES).map((pack) => ({
 	...marksOf(pack),
 	allNight: !!pack.allNight
 }));
-process.stdout.write(JSON.stringify({ cities: cards }));
+const write = (name: string, data: unknown) => writeFileSync(new URL(`../../static/welcome/${name}`, import.meta.url), JSON.stringify(data));
+write('cities.json', { cities: cards });
+
+// New York's subway for the way-bill while Boston's trains are asleep: its lines (mark, name, colour, and the
+// lettering's where it isn't white) and its stations' names.
+const nyc = read('static/data/cities/nyc/network.json') as {
+	routes: { id: string; name: string; short: string; color: string; textColor: string; mode: string }[];
+	stations: Record<string, { name: string; routes: string[] }>;
+};
+const lines = nyc.routes.filter((r) => r.mode === 'subway' || r.mode === 'light');
+const ids = new Set(lines.map((r) => r.id));
+write('nyc.json', {
+	routes: Object.fromEntries(lines.map((r) => [r.id, [r.short, r.name, r.color, ...(/^#fff/i.test(r.textColor) ? [] : [r.textColor])]])),
+	stations: Object.fromEntries(
+		Object.entries(nyc.stations)
+			.filter(([, s]) => s.routes.some((r) => ids.has(r)))
+			.map(([id, s]) => [id, s.name])
+	)
+});

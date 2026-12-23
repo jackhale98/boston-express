@@ -24,6 +24,7 @@
 		<style>
 			#splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #dfe6d3; color: #1d2a23; font: 600 22px/1.2 Georgia, serif; }
 			#splash img { width: 76px; height: 76px; border-radius: 50%; }
+			#splash button { font: inherit; font-size: 18px; min-height: 44px; padding: 8px 20px; color: inherit; background: none; border: 2px solid; }
 			@media (prefers-color-scheme: dark) { :root:not([data-theme='day']) #splash { background: #1b2427; color: #eee3c0; } }
 			:root[data-theme='night'] #splash { background: #1b2427; color: #eee3c0; }
 		</style>
@@ -40,6 +41,35 @@
 				if (th === 'day' || th === 'night') document.documentElement.dataset.theme = th;
 				if (localStorage.getItem('bx.still') === 'on') document.documentElement.dataset.still = '';
 			} catch (e) {}
+			// A file of the app that can't be fetched while it starts (someone opening it in the seconds a new release
+			// takes to land) would leave the start screen up for good: start over, a little later each time, then
+			// leave it to the player. Once the app is up the start screen is gone, and this does nothing.
+			// hooks.client.ts calls it too, for the files of the first page.
+			(function () {
+				var WAITS = [1, 3, 6, 10];
+				var due = false;
+				window.startOver = function (message) {
+					var splash = document.getElementById('splash');
+					if (due || !splash || !/dynamically imported module|module script failed|preload CSS/i.test(message || '')) return;
+					due = true;
+					var tries = { n: 0, at: Date.now() };
+					try {
+						var kept = JSON.parse(sessionStorage.getItem('bx.again'));
+						if (kept && Date.now() - kept.at < 120000) tries = kept;
+						sessionStorage.setItem('bx.again', JSON.stringify({ n: tries.n + 1, at: tries.at }));
+					} catch (e) {
+						tries.n = WAITS.length;
+					}
+					if (tries.n < WAITS.length) return void setTimeout(function () { location.reload(); }, WAITS[tries.n] * 1000);
+					try { sessionStorage.removeItem('bx.again'); } catch (e) {}
+					var button = document.createElement('button');
+					button.textContent = 'Try again';
+					button.addEventListener('click', function () { location.reload(); });
+					splash.removeAttribute('aria-hidden');
+					splash.appendChild(button);
+				};
+				addEventListener('unhandledrejection', function (e) { window.startOver(e.reason && e.reason.message); });
+			})();
 			// First visit from the web: show the front page once. Installed apps and returning players go straight in.
 			try {
 				var seen = Object.keys(localStorage).some(function (k) { return k.indexOf('bx.') === 0; });

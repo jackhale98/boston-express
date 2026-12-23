@@ -12,6 +12,8 @@ export const handleError: HandleClientError = (input) => {
 		.map((l) => l.trim())
 		.join(' / ');
 	const detail = `${e.name}: ${e.message}`;
+	// While the app is still starting, a file that can't be fetched means starting over (app.html).
+	(window as { startOver?: (message: string) => void }).startOver?.(e.message);
 	try {
 		localStorage.setItem('bx.lastError', JSON.stringify({ at: new Date().toISOString(), route: input.event.url.hash || input.event.url.pathname, detail, where }));
 	} catch {
