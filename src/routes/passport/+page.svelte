@@ -92,6 +92,7 @@
 	// The book: one page per line, stations in line order.
 	// Ferry landings share one page, west to east: the boats are few and their landings fewer.
 	const FERRIES = { id: 'ferries', name: 'Ferry landings', color: '#1d5f7a' };
+	const SILVER = 'silver';
 	const books = $derived.by(() => {
 		const lines = net.routes
 			.filter((r) => r.id !== 'CR-Foxboro' && isRail(r.mode))
@@ -104,8 +105,10 @@
 		const boats = new Set(net.routes.filter((r) => r.mode === 'ferry').map((r) => r.id));
 		// The Silver Line's branches share one page: the waterfront and Chelsea, then Washington Street.
 		const takes = stampStations(net);
-		const silver = [...new Set(['743', '749', '751', '741', '742', '746'].flatMap((r) => net.patterns.find((p) => p.routeId === r)?.stops ?? []))].filter((id) => takes.has(id));
-		if (silver.length) lines.push({ r: { id: 'silver', name: 'Silver Line', color: net.routes.find((r) => isSilverLine(r.id))!.color }, ids: silver, have: silver.filter((id) => passport.stamps[id]).length });
+		const calls = (of: (id: string) => boolean) => net.patterns.filter((p) => of(p.routeId)).flatMap((p) => p.stops);
+		const downtown = calls((r) => isSilverLine(r)).sort((a, b) => net.stations[b].lat - net.stations[a].lat);
+		const silver = [...new Set([...calls((r) => r === '743'), ...downtown])].filter((id) => takes.has(id));
+		if (silver.length) lines.push({ r: { id: SILVER, name: 'Silver Line', color: net.routes.find((r) => isSilverLine(r.id))!.color }, ids: silver, have: silver.filter((id) => passport.stamps[id]).length });
 		const landings = Object.values(net.stations)
 			.filter((x) => x.routes.some((r) => boats.has(r)))
 			.sort((a, b) => a.lon - b.lon)
@@ -303,7 +306,7 @@
 	<div class="tabs" role="tablist" aria-label="Choose a line">
 		{#each books as b (b.r.id)}
 			<button role="tab" aria-selected={page === b.r.id} onclick={() => (page = b.r.id)} title={b.r.name}>
-				{#if b.r.id === FERRIES.id}<b class="boats">Boats</b>{:else}<Chip id={b.r.id} link={false} />{/if}
+				{#if b.r.id === FERRIES.id}<b class="boats">Boats</b>{:else if b.r.id === SILVER}<b class="boats">Silver</b>{:else}<Chip id={b.r.id} link={false} />{/if}
 				<span class="num small">{b.have}/{b.ids.length}</span>
 			</button>
 		{/each}
