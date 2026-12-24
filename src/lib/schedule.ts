@@ -69,7 +69,8 @@ export interface Schedule {
 
 // ---------- local time ----------
 // Every city's timetable runs on its own clock. Boston's and New York's are both Eastern; a city pack names its
-// zone (CityPack.timezone) and meta.ts registers each one here, so a schedule is read in its own city's time.
+// zone (CityPack.timezone) and meta.ts registers each one here, so a schedule is read in its own city's time. The
+// zone's name also keeps the city's calendar of holidays, so no two cities may share one.
 
 /** The zone of the first city (Boston): what a moment is read in where nothing names a city. */
 export const DEFAULT_ZONE = 'America/New_York';
@@ -83,8 +84,8 @@ export const zoneOfCity = (city: string | undefined) => (city && cityZones.get(c
 const routeZones = new Map<string, string>();
 export const zoneOf = (routeId: string) => routeZones.get(routeId) ?? DEFAULT_ZONE;
 
-/** Holidays by date, from every schedule loaded (the cities keep the same ones near enough). */
-const holidays = new Map<string, (typeof SCHEDULE_DAYS)[number]>();
+/** Each city's holidays by date, from its schedule, under its zone: on Martin Luther King Day New York runs Saturday's trains and Boston doesn't. */
+const holidays = new Map<string, Map<string, (typeof SCHEDULE_DAYS)[number]>>();
 const KINDS = ['sunday', 'weekday', 'weekday', 'weekday', 'weekday', 'weekday', 'saturday'] as const;
 /**
  * The holidays every agency in the game runs Sunday service on: New Year's Day, Memorial Day, Independence Day,
@@ -99,9 +100,9 @@ export function sundayHoliday(date: string): boolean {
 	if (wd === 1) return (month === 5 && day > 24) || (month === 9 && day <= 7);
 	return wd === 4 && month === 11 && day >= 22 && day <= 28;
 }
-/** A calendar date's kind of day: its timetable's, a holiday's where the agency runs another one. */
-function kindOf(date: string, wd: number): (typeof SCHEDULE_DAYS)[number] {
-	return holidays.get(date) ?? (sundayHoliday(date) ? 'sunday' : KINDS[wd]);
+/** A calendar date's kind of day in a city (by its zone): its timetable's, a holiday's where the agency runs another one. */
+function kindOf(date: string, wd: number, zone: string): (typeof SCHEDULE_DAYS)[number] {
+	return holidays.get(zone)?.get(date) ?? (sundayHoliday(date) ? 'sunday' : KINDS[wd]);
 }
 
 const table = new Map<string, RouteSchedule>();
@@ -134,11 +135,12 @@ export function atStations(s: Schedule, toStation?: Record<string, string>): Sch
 /** Make a city's schedule the one its routes are timed by (called wherever its network's graph is built). */
 export function useSchedule(s: Schedule | undefined | null, toStation?: Record<string, string>) {
 	if (!s?.r) return;
+	const zone = zoneOfCity(s.city);
 	for (const [id, r] of Object.entries(atStations(s, toStation).r)) {
 		table.set(id, s.on ? { ...r, on: s.on } : r);
-		routeZones.set(id, zoneOfCity(s.city));
+		routeZones.set(id, zone);
 	}
-	for (const [date, kind] of Object.entries(s.days ?? {})) holidays.set(date, kind);
+	holidays.set(zone, new Map(Object.entries(s.days ?? {})));
 	forgetLookups();
 }
 let epoch = 0;
@@ -214,7 +216,7 @@ function serviceClockOf(now: number, zone: string): { day: (typeof SCHEDULE_DAYS
 	const at = hour < 4 ? now - 12 * 3600_000 : now;
 	if (hour < 4) hour += 24;
 	const { date, wd } = localDate(at, zone);
-	return { day: kindOf(date, wd), hour, date };
+	return { day: kindOf(date, wd, zone), hour, date };
 }
 
 // ---------- real dates, train by train ----------
@@ -467,7 +469,7 @@ function calendarDay(at: number, zone: string): CalendarDay {
 function calendarDayOf(at: number, zone: string): CalendarDay {
 	const midnight = at - Math.round(localHour(at, zone) * 3600) * 1000 - (at % 1000);
 	const { date, wd } = localDate(at, zone);
-	const day = kindOf(date, wd);
+	const day = kindOf(date, wd, zone);
 	return { midnight, day, friday: wd === 5 && day === 'weekday', date };
 }
 

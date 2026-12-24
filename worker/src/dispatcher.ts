@@ -207,7 +207,7 @@ export class Dispatcher extends DurableObject<Env> {
 	/** What the companies' settling said this tick, sent once the tick's writes are done. */
 	private news: [string, LogEntry[]][] = [];
 	/** D1 writes since this object started, for /health. */
-	private writes = { batches: 0, statements: 0, saves: 0, seen: 0, failed: 0, lastError: '' };
+	private writes = { batches: 0, statements: 0, saves: 0, seen: 0, failed: 0, failedAt: 0, lastError: '' };
 	private activeLoaded = false;
 	/** Companies out of memory with mail routes, and when each next has a run due (0: not known yet, after a restart). */
 	private wakes = new Map<string, number>();
@@ -1318,6 +1318,7 @@ export class Dispatcher extends DurableObject<Env> {
 				}
 			} catch (e) {
 				this.writes.failed++;
+				this.writes.failedAt = Date.now();
 				this.writes.lastError = `one company: ${String((e as Error)?.message ?? e)}`.slice(0, 200);
 				console.error('could not write out company', id, e);
 			}
@@ -1337,6 +1338,7 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 		} catch (e) {
 			this.writes.failed++;
+			this.writes.failedAt = Date.now();
 			this.writes.lastError = String((e as Error)?.message ?? e).slice(0, 200);
 			if (this.tripRows.length + trips.length <= MAX_QUEUED) this.tripRows.unshift(...trips);
 			throw e;

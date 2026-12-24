@@ -1,0 +1,22 @@
+name: Test the game on the new data
+description: Before a night's files are committed, the maps check and every test run on them. A failure stops the commit, so last night's files stay up.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: |
+          package-lock.json
+          worker/package-lock.json
+    - shell: bash
+      run: npm ci && (cd worker && npm ci)
+    - name: Every line in both cities
+      shell: bash
+      env:
+        BUILT: '1'
+      run: node scripts/audit/maps.ts
+    - name: The app's and the server's tests
+      shell: bash
+      run: npm test && (cd worker && npm test)

@@ -3,6 +3,7 @@
 // and that it has stopping patterns both ways for the line page and the route planner.
 // Boston's network comes from the MBTA (MBTA_API_KEY), as the app builds it; New York's from the built file.
 // Run: MBTA_API_KEY=... node scripts/audit/maps.ts   (exits 1 on any problem)
+// BUILT=1 reads Boston's from its built file too: the check on the night's files before they are committed (cities.yml).
 import { readFileSync } from 'node:fs';
 import { buildNetwork, isRail, patternParams, ROUTE_PARAMS, routesFrom, stampStations, type Network } from '../../src/lib/netbuild.ts';
 
@@ -30,6 +31,7 @@ function toLine(lat: number, lon: number, lines: [number, number][][]): number {
 }
 
 async function boston(): Promise<Network | null> {
+	if (process.env.BUILT === '1') return JSON.parse(readFileSync('static/data/cities/boston/network.json', 'utf8')) as Network;
 	const key = process.env.MBTA_API_KEY ?? '';
 	const get = async (path: string, params: Record<string, string>) => {
 		const url = new URL(`https://api-v3.mbta.com${path}`);
@@ -102,16 +104,21 @@ function audit(city: string, net: Network): string[] {
 const all: string[] = [];
 const ny = JSON.parse(readFileSync('static/data/cities/nyc/network.json', 'utf8')) as Network;
 all.push(...audit('nyc', ny));
+// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure. Bus stops take no stamp.
+const { STATION_ART } = await import('../../src/lib/stationArt.ts');
+const { STATION_ART_NYC } = await import('../../src/lib/stationArtNyc.ts');
+function cards(city: string, net: Network, art: Record<string, unknown>) {
+	const takes = stampStations(net);
+	const stamped = Object.values(net.stations).filter((st) => takes.has(st.id));
+	const missing = stamped.filter((st) => !art[st.id]);
+	console.log(`${city} passport: ${stamped.length - missing.length} of ${stamped.length} stations have a card`);
+	for (const st of missing) console.log(`  no card: ${st.id} | ${st.name} | ${st.lat.toFixed(4)},${st.lon.toFixed(4)} | ${st.routes.join(',')}`);
+}
+cards('nyc', ny, STATION_ART_NYC);
 const bos = await boston();
 if (bos) {
 	all.push(...audit('boston', bos));
-	// Passport cards: stations with no written card fall back to the name rules. Listed, not a failure. Bus stops take no stamp.
-	const { STATION_ART } = await import('../../src/lib/stationArt.ts');
-	const takes = stampStations(bos);
-	const stamped = Object.values(bos.stations).filter((st) => takes.has(st.id));
-	const missing = stamped.filter((st) => !STATION_ART[st.id]);
-	console.log(`boston passport: ${stamped.length - missing.length} of ${stamped.length} stations have a card`);
-	for (const st of missing) console.log(`  no card: ${st.id} | ${st.name} | ${st.lat.toFixed(4)},${st.lon.toFixed(4)} | ${st.routes.join(',')}`);
+	cards('boston', bos, STATION_ART);
 }
 for (const p of all) console.log(`  ${p}`);
 process.exit(all.length ? 1 : 0);

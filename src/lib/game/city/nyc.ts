@@ -6,7 +6,8 @@ import type { CityPack } from './pack.ts';
 export const NEW_YORK: CityPack = {
 	id: 'nyc',
 	name: 'New York',
-	timezone: 'America/New_York',
+	// Eastern time under its other name: a zone's name also keeps its city's holidays (schedule.ts), and Boston has the first.
+	timezone: 'US/Eastern',
 	center: { lat: 40.735, lon: -73.97 },
 	feeds: { kind: 'server', network: 'data/cities/nyc/network.json' },
 	oldMap: 'data/cities/nyc/oldmap',

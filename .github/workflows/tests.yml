@@ -1,0 +1,55 @@
+name: Tests
+
+# Everything that must pass before the site (deploy.yml) or the server (worker.yml) is deployed: both call this and
+# wait for it. Runs on every branch too.
+on:
+  workflow_call:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npm run check
+      - name: Tests
+        run: npm test
+      - name: Every line in both cities
+        env:
+          BUILT: '1'
+        run: node scripts/audit/maps.ts
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
+      # The server bundles the shared game engine from src/lib, which imports the app's dependencies.
+      - run: npm ci
+      - run: npm ci
+        working-directory: worker
+      - name: Types
+        run: npx tsc --noEmit
+        working-directory: worker
+      - name: Tests
+        run: npm test
+        working-directory: worker
