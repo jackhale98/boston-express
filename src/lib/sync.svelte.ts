@@ -8,7 +8,7 @@ import { updated } from '$app/state';
 import { game } from './game/store.svelte';
 import type { GameEvent, GameState } from './game/engine';
 import { passport } from './passport.svelte';
-import { deleteAccount, dropPush, forgetPlayer, Forgotten, getSave, Gone, postEvents, putSave, server, SERVER_URL, setPlayer, whenGone, type GoneWhy, type Player } from './dispatcher.svelte';
+import { deleteAccount, dropPush, ensurePlayer, forgetPlayer, Forgotten, getSave, Gone, NoCompany, postEvents, putSave, server, SERVER_URL, setPlayer, whenGone, type GoneWhy, type Player } from './dispatcher.svelte';
 import type { Book } from './book';
 import { PLAYER_EVENTS } from './game/engine/verify.ts';
 import { live } from './live.svelte';
@@ -122,17 +122,31 @@ async function checkRules(theirs: string | undefined) {
 let flushPending = false;
 
 /**
- * The server cleared this company after long disuse: the copy on this device (its waiting actions already in
- * it) goes up again as a new company, and play carries on.
+ * The server has no company for this device: a new one, one whose first upload failed (no signal, or too many sign-ups
+ * from one place), or one cleared after long disuse. The copy here goes up at the next flush, and until it has the
+ * company plays on this device alone, so its cargo moves meanwhile.
  */
-async function putBackUp(): Promise<void> {
-	if (!game.state) return;
-	forgetPlayer();
-	box = { ...box, pending: [] };
+let uploadDue = false;
+function needsUpload() {
+	uploadDue = true;
+	game.serverDriven = false;
+}
+
+/** This device's copy goes up, with every action so far already in it; the server runs the company from here. */
+async function upload(): Promise<void> {
+	await ensurePlayer();
+	if (!game.state || left) return;
+	// The copy and the number of its last action, taken together: the server notes the number, so if this answer is lost
+	// it still knows which of the actions waiting it already holds.
+	const seq = box.seq;
+	const r = await putSave<GameState>(game.state, stamps(), null, book(), { device: box.device, seq });
+	if (left) return;
+	uploadDue = false;
+	game.serverDriven = sync.on;
+	// It had the company already (an earlier upload whose answer was lost): the actions waiting go to it as usual.
+	if (!r.conflict) box.pending = box.pending.filter((p) => p.seq > seq);
 	await saveBox();
-	const r = await putSave(game.state, stamps(), null, book());
-	server.rev = r.rev;
-	sync.error = '';
+	adopt(r.rev, r.state, r.book);
 }
 
 async function flush() {
@@ -140,12 +154,19 @@ async function flush() {
 		flushAgain = true;
 		return;
 	}
-	if (left || (!box.pending.length && !flushPending)) return;
+	if (left || !sync.on || (!box.pending.length && !flushPending && !uploadDue)) return;
 	flushPending = false;
 	flushing = true;
-	const batch = box.pending.slice(0, BATCH);
 	let retryIn = 0;
 	try {
+		if (!server.player) needsUpload();
+		if (uploadDue) {
+			await upload();
+			failures = 0;
+			sync.error = '';
+			return;
+		}
+		const batch = box.pending.slice(0, BATCH);
 		const r = await postEvents<GameState>(box.device, batch, stamps(), book());
 		// Done: everything up to the number the server reports (an old server reports none: all of this batch).
 		const done = typeof r.applied === 'number' ? r.applied : (batch.at(-1)?.seq ?? 0);
@@ -161,27 +182,24 @@ async function flush() {
 		}
 		checkRules(r.rules);
 	} catch (e) {
-		if (e instanceof Forgotten) {
-			await putBackUp().catch((x) => (sync.error = (x as Error).message));
-			flushing = false;
-			return;
-		}
-		sync.error = (e as Error).message;
+		if (e instanceof Forgotten) forgetPlayer();
+		if (e instanceof Forgotten || e instanceof NoCompany) needsUpload();
+		else sync.error = (e as Error).message;
 		// Offline or the server is busy: try again, waiting longer each time (up to a minute).
 		failures++;
 		retryIn = Math.min(60_000, 2000 * 2 ** Math.min(5, failures - 1));
 	} finally {
 		flushing = false;
-	}
-	if (retryIn) schedule(retryIn);
-	else if (box.pending.length || flushAgain) {
-		flushAgain = false;
-		schedule(0);
+		if (retryIn) schedule(retryIn);
+		else if (box.pending.length || flushAgain) {
+			flushAgain = false;
+			schedule(0);
+		}
 	}
 }
 
 async function pull() {
-	if (!sync.on || flushing || box.pending.length || document.hidden) return;
+	if (!sync.on || flushing || uploadDue || box.pending.length || document.hidden) return;
 	lastPull = Date.now();
 	const at = actions;
 	try {
@@ -190,14 +208,21 @@ async function pull() {
 		if (at !== actions || flushing || box.pending.length) return;
 		sync.at = Date.now(); // checked, even when nothing changed
 		sync.error = '';
+		if (!r.unchanged && !r.state) {
+			needsUpload();
+			schedule(0);
+		}
 		if (!r.unchanged && r.state && r.rev > server.rev) {
 			adopt(r.rev, r.state, r.book);
 			stir();
 		}
 		checkRules(r.rules);
 	} catch (e) {
-		if (e instanceof Forgotten) await putBackUp().catch((x) => (sync.error = (x as Error).message));
-		else sync.error = (e as Error).message;
+		if (e instanceof Forgotten) {
+			forgetPlayer();
+			needsUpload();
+			schedule(0);
+		} else sync.error = (e as Error).message;
 	}
 }
 
@@ -205,8 +230,11 @@ async function pull() {
 export async function startSync(): Promise<void> {
 	if (!syncWanted() || !game.state) return;
 	sync.on = true;
-	game.serverDriven = true;
-	if (started) return;
+	game.serverDriven = !uploadDue;
+	if (started) {
+		if (uploadDue) schedule(0);
+		return;
+	}
 	started = true;
 	await loadBox();
 
@@ -226,22 +254,27 @@ export async function startSync(): Promise<void> {
 	};
 
 	try {
-		if (box.pending.length) {
+		if (box.pending.length || !server.player) {
 			// Actions left from last time (the app was closed or offline): send them first; the answer brings the company.
+			// And a company the server has never heard of goes up as it is.
+			if (!server.player) needsUpload();
 			await flush();
 		} else {
 			const remote = await getSave<GameState>();
 			if (!remote.state) {
-				const r = await putSave(game.state, stamps(), null, book());
-				server.rev = r.rev;
+				needsUpload();
+				await flush();
 			} else {
 				adopt(remote.rev, remote.state, remote.book);
 			}
 			checkRules(remote.rules);
 		}
 	} catch (e) {
-		if (e instanceof Forgotten) await putBackUp().catch((x) => (sync.error = (x as Error).message));
-		else sync.error = (e as Error).message;
+		if (e instanceof Forgotten) {
+			forgetPlayer();
+			needsUpload();
+			await flush();
+		} else sync.error = (e as Error).message;
 	}
 
 	// A stamp collected here goes up with the next sync, so the other devices see it.
@@ -263,10 +296,10 @@ export async function startSync(): Promise<void> {
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) return;
 		stir();
-		if (box.pending.length) schedule(0);
+		if (box.pending.length || uploadDue) schedule(0);
 		else pull();
 	});
-	addEventListener('online', () => box.pending.length && schedule(0));
+	addEventListener('online', () => (box.pending.length || uploadDue) && schedule(0));
 }
 
 /** Opt in from Settings: upload this device's company and keep it running on the server. */
@@ -291,8 +324,9 @@ export async function joinCompany(p: Player): Promise<void> {
 	setPlayer(p);
 	localStorage.setItem(SYNC_KEY, '1');
 	await loadBox();
-	// Actions waiting for the old company mean nothing to this one.
+	// Actions waiting for the old company mean nothing to this one, nor does its upload.
 	box = { ...box, pending: [] };
+	uploadDue = false;
 	await saveBox();
 	const remote = await getSave<GameState>();
 	if (remote.state) adopt(remote.rev, remote.state, remote.book);

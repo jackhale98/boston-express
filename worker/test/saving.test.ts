@@ -164,6 +164,49 @@ describe('the tick writes in one batch', () => {
 		expect((await gunzipJson<{ state: GameState }>(row.state)).state.lastTick).toBe(later);
 	});
 
+	it('one company that can’t be written out keeps nobody else’s from being saved, and shows on /health', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { d, priv } = makeDispatcher();
+		const [broken, fine] = [await company(d), await company(d)];
+		for (const c of [broken, fine]) {
+			const doc = priv.players.get(c.id);
+			Object.assign(doc, { state: { ...doc.state, cash: doc.state.cash + 5 }, rev: nextRev(doc.rev, T0 + 15_000) });
+		}
+		priv.players.get(broken.id).state.shipments = [{ id: 'S1', status: 'active' }];
+		await priv.flushWrites(T0 + 15_000);
+		expect(priv.players.get(fine.id).savedRev).toBe(priv.players.get(fine.id).rev);
+		expect((await d.status()).writes).toMatchObject({ failed: 1, lastError: expect.stringMatching(/^one company: /) });
+	});
+
+	it('a damaged upload is turned down and never reaches the tick', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(T0);
+		const { d, priv } = makeDispatcher();
+		const p = await d.createPlayer();
+		const auth = `Bearer ${p.id}.${p.secret}`;
+		const route = { id: 'm', from: 'a', to: 'b', crates: 4, everyMin: 240, rate: 10, nextAt: T0, runs: 0 };
+		const mail = (over: object, n = 1) => ({ ...newGame(T0), mail: Array.from({ length: n }, (_, i) => ({ ...route, id: `m${i}`, ...over })) });
+		for (const state of [
+			{ ...newGame(T0), shipments: [{ id: 'S1', status: 'active', contract: { id: 'x', kind: 'parcels' }, lots: 'x' }] },
+			mail({ everyMin: 0 }),
+			mail({}, 4000)
+		])
+			await expect(d.putSave(auth, { state: state as unknown as GameState, baseRev: null })).rejects.toMatchObject({ status: 400 });
+		expect(priv.players.size).toBe(0);
+		await d.putSave(auth, { state: mail({}), baseRev: null });
+		expect(priv.players.size).toBe(1);
+	});
+
+	it('knows which of a device’s actions an upload already holds', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(T0);
+		const { d, priv } = makeDispatcher();
+		const p = await d.createPlayer();
+		await d.putSave(`Bearer ${p.id}.${p.secret}`, { state: newGame(T0), baseRev: null, device: 'device-abcdef', seq: 3 });
+		expect(priv.players.get(p.id).seqs).toEqual({ 'device-abcdef': 3 });
+	});
+
 	it('writes a boarding in the same tick', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		const { d, priv, db } = makeDispatcher();

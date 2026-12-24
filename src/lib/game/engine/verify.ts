@@ -11,6 +11,7 @@ import { replanOption } from './planning.ts';
 import { loadFromState } from './bookings.ts';
 import { isMessengerId, messengerJob } from './messenger.ts';
 import { dayOf } from './clock.ts';
+import { checkShape } from './shape.ts';
 import { cleanStanding } from './standing.ts';
 import type { AlertView, BookingOffer, Contract, Ctx, GameEvent, GameState, MailRoute, Rules } from './types.ts';
 import { legRouteIds, type RouteOption } from '../routing.ts';
@@ -173,6 +174,7 @@ export function checkUpload(raw: unknown, now: number): GameState {
 	if (s.shipments.some((sh) => !sh || typeof sh.id !== 'string' || !sh.contract || !isArr(sh.lots))) bad('a shipment is damaged');
 	if (s.ledger.some((l) => !l || !isNum(l.payout) || !isNum(l.tariff))) bad('a ledger line is damaged');
 	if (s.log.some((e) => !e || !isNum(e.id) || typeof e.text !== 'string')) bad('the log is damaged');
+	checkShape(s, now);
 	if (s.totals === undefined) s.totals = {};
 	if (!s.totals || typeof s.totals !== 'object' || Array.isArray(s.totals)) bad('its lifetime totals are damaged');
 	for (const [id, t] of Object.entries(s.totals)) {

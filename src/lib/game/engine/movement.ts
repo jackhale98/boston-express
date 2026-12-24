@@ -1062,17 +1062,24 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	s.lastTick = ctx.now;
 }
 
-/** Mail routes start a run every few hours during service, even while you are away. */
+/** Runs due longer ago than this are skipped, not made up: no inventing a day's worth of them. */
+const MAIL_MAKE_UP_MS = 12 * 3600_000;
 
+/** When a company's next mail run is due; null with no mail routes. */
+export const nextMail = (s: Pick<GameState, 'mail'>): number | null => (s.mail?.length ? Math.min(...s.mail.map((m) => m.nextAt)) : null);
+
+/** Mail routes start a run every few hours during service, even while you are away. */
 export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 	// Mail routes run in the home city.
 	if (ctx.city.id !== s.city) return;
 	for (const m of s.mail) {
+		const every = Math.max(60, m.everyMin || 0) * 60_000;
+		const missed = Math.ceil((ctx.now - MAIL_MAKE_UP_MS - m.nextAt) / every);
+		if (missed > 0) m.nextAt += missed * every;
 		let guard = 0;
 		while (m.nextAt <= ctx.now && guard++ < 4) {
 			const at = m.nextAt;
-			m.nextAt += m.everyMin * 60_000;
-			if (ctx.now - at > 12 * 3600_000) continue; // don't invent a day's worth of runs
+			m.nextAt += every;
 			const legs = plan(ctx.net, graphFor(s, ctx), m.from, m.to, { handlingMinutes: handlingMinutes(s.upgrades.porters), at });
 			if (!legs) continue;
 			// No mail while its first line is shut for the night, by the timetable (New York's subway never is).
@@ -1132,7 +1139,7 @@ export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]
 	const alerts = feed?.alerts ?? [];
 	if (feed) elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
 	markTrouble(s, ctx, alerts);
-	spawnMail(s, ctx);
+	spawnMail(s, ctx, alerts);
 	const byId = new Map((feed?.vehicles ?? []).map((v) => [v.id, v]));
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.carry || sh.stranded || !inCity(s, sh, ctx)) continue;

@@ -86,9 +86,22 @@ export const zoneOf = (routeId: string) => routeZones.get(routeId) ?? DEFAULT_ZO
 /** Holidays by date, from every schedule loaded (the cities keep the same ones near enough). */
 const holidays = new Map<string, (typeof SCHEDULE_DAYS)[number]>();
 const KINDS = ['sunday', 'weekday', 'weekday', 'weekday', 'weekday', 'weekday', 'saturday'] as const;
+/**
+ * The holidays every agency in the game runs Sunday service on: New Year's Day, Memorial Day, Independence Day,
+ * Labor Day, Thanksgiving and Christmas. Known here as well as from the timetables, so a build that misses one, or
+ * looks too short a way ahead, can't make Christmas morning a rush hour.
+ */
+export function sundayHoliday(date: string): boolean {
+	const md = date.slice(5);
+	if (md === '01-01' || md === '07-04' || md === '12-25') return true;
+	const [month, day] = md.split('-').map(Number);
+	const wd = new Date(`${date}T12:00:00Z`).getUTCDay();
+	if (wd === 1) return (month === 5 && day > 24) || (month === 9 && day <= 7);
+	return wd === 4 && month === 11 && day >= 22 && day <= 28;
+}
 /** A calendar date's kind of day: its timetable's, a holiday's where the agency runs another one. */
 function kindOf(date: string, wd: number): (typeof SCHEDULE_DAYS)[number] {
-	return holidays.get(date) ?? KINDS[wd];
+	return holidays.get(date) ?? (sundayHoliday(date) ? 'sunday' : KINDS[wd]);
 }
 
 const table = new Map<string, RouteSchedule>();

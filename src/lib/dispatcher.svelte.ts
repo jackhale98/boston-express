@@ -70,6 +70,9 @@ export async function fetchStats(cityId = 'boston'): Promise<unknown> {
 /** The server no longer knows this device's company (cleared after long disuse): it can put its own copy up again. */
 export class Forgotten extends Error {}
 
+/** The server knows this device but holds no company for it: the first upload never got there. */
+export class NoCompany extends Error {}
+
 /** Why a device's key no longer works, for good: its player deleted the company, or signed this device out of it. */
 export type GoneWhy = 'deleted' | 'signed-out';
 export class Gone extends Error {
@@ -112,6 +115,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 			/* not JSON */
 		}
 		if (res.status === 401 && msg === 'Unknown player') throw new Forgotten(msg);
+		// (The words, for a server from before the code.)
+		if (code === 'no-company' || (res.status === 404 && msg === 'Upload your company first')) throw new NoCompany(msg);
 		if (code === 'deleted' || code === 'signed-out') {
 			// An answer about a company this device has since left (it joined another) says nothing of the one it has.
 			if (as && as.secret === server.player?.secret) onGone?.(code);
@@ -149,12 +154,15 @@ export function setPlayer(p: Player) {
 	server.rev = 0;
 }
 
-/** Upload the whole save. With `baseRev` the server refuses (409) if its copy moved on meanwhile. */
-export async function putSave<S>(state: S, stamps: string[], baseRev: number | null, book?: Book): Promise<SaveResponse<S>> {
+/**
+ * Upload the whole save. With `baseRev` the server refuses (409) if its copy moved on meanwhile. `done` is this device's
+ * last action already in it, which the server then won't apply again.
+ */
+export async function putSave<S>(state: S, stamps: string[], baseRev: number | null, book?: Book, done?: { device: string; seq: number }): Promise<SaveResponse<S>> {
 	await ensurePlayer();
 	const r = await call<SaveResponse<S>>('/save', {
 		method: 'PUT',
-		body: JSON.stringify({ state, stamps, book, baseRev })
+		body: JSON.stringify({ state, stamps, book, baseRev, ...done })
 	});
 	server.rev = r.rev;
 	return r;

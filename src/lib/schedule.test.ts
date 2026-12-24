@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bandAt, BANDS, clearSchedules, headway, hoursOf, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceByHour, serviceSpan, timetableAt, useSchedule } from './schedule';
+import { conditions } from './game/meta';
 import { serviceWords } from './servicehours';
 
 // A small made-up feed (scripts/cities/fixtures/gtfs-mini): the Red Line A-B-C every 6 minutes on weekdays
@@ -58,6 +59,17 @@ describe('the real timetable', () => {
 		expect(BANDS[bandAt(at('2026-12-24T12:00:00-05:00'))].id).toBe('weekday midday');
 		// 2 to 4 am is still the night before.
 		expect(BANDS[bandAt(at('2026-12-19T03:00:00-05:00'))].id).toBe('weekday night');
+	});
+
+	it('never makes a rush hour of a holiday every agency runs Sunday service on, whatever the timetable says', () => {
+		clearSchedules();
+		const kind = (day: string) => BANDS[bandAt(at(`${day}T12:00:00-05:00`))].id;
+		for (const day of ['2026-12-25', '2027-01-01', '2027-05-31', '2026-05-25', '2026-07-04', '2026-09-07', '2027-09-06', '2026-11-26', '2027-11-25'])
+			expect(kind(day), day).toBe('sunday');
+		// The days either side, and the Mondays and Thursdays that only look like them.
+		for (const day of ['2026-12-24', '2026-12-31', '2027-05-24', '2027-09-13', '2026-11-19', '2027-01-18']) expect(kind(day), day).toBe('weekday midday');
+		expect(conditions(at('2026-12-25T08:30:00-05:00')).map((c) => c.id)).toEqual([]);
+		expect(conditions(at('2026-12-24T08:30:00-05:00')).map((c) => c.id)).toEqual(['rush']);
 	});
 
 	it('times runs and waits by the band of the week', () => {
@@ -266,7 +278,7 @@ describe('the remembered lookups', () => {
 		expect(running('Red', 'place-a', 'place-c', at('2026-12-16T01:30:00-05:00'))?.open).toBe(true);
 		// And the holidays with it: Christmas is a Saturday's timetable only once a schedule says so.
 		clearSchedules();
-		expect(BANDS[bandAt(at('2026-12-25T12:00:00-05:00'))].id).toBe('weekday midday');
+		expect(BANDS[bandAt(at('2026-12-25T12:00:00-05:00'))].id).toBe('sunday');
 		useSchedule(built);
 		expect(BANDS[bandAt(at('2026-12-25T12:00:00-05:00'))].id).toBe('saturday');
 	});
