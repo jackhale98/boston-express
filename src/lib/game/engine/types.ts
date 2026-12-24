@@ -118,6 +118,11 @@ export interface Lot {
 	 */
 	passed?: string[];
 	/**
+	 * The same, for trains whose own list of stops leaves out an end of the leg (`misses`): where they don't call, and
+	 * which they were. An express or two is ordinary, so it takes more of them, with none that calls on its way.
+	 */
+	missed?: { at: string; trains: string[] };
+	/**
 	 * When its train was last seen in the feed (refreshed about once a minute while it is, so a tick doesn't
 	 * rewrite the save), and the first tick it was missing. Together they say whether the train was watched
 	 * leaving the feed or went while nobody looked. Absent in saves from before this rule: boarding time.
@@ -382,6 +387,8 @@ export interface VehicleView {
 	 * the engine never reads them.
 	 */
 	skips?: string[];
+	/** Stations ahead its own list of stops leaves out: an express's (feed.Vehicle.misses). Absent when its stops aren't known. */
+	misses?: string[];
 }
 export interface AlertView {
 	id: string;
@@ -393,6 +400,8 @@ export interface AlertView {
 	lifecycle: string;
 	header?: string;
 	trips?: string[];
+	/** Only particular trains are affected (`trips`, where they are known), not their line (feed.Alert.trains). */
+	trains?: boolean;
 	/** Stations at the ends of a stopped stretch, still served from outside it (feed.Alert.ends). */
 	ends?: string[];
 	/** The replacement buses running in place of the trains (feed.Alert.shuttle). */

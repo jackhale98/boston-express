@@ -542,7 +542,7 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	const out: Contract[] = [];
 	const nm = (id: string) => net.stations[id]?.name ?? id;
 	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
-	const current = alerts.filter((a) => a.lifecycle !== 'UPCOMING');
+	const current = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && !a.trains);
 	const within = (r: () => number, from: string, lo: number, hi: number, pool = city) => {
 		for (let tries = 0; tries < 40; tries++) {
 			const to = pick(r, pool);

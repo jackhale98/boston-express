@@ -34,6 +34,11 @@ export interface Vehicle {
 	arrivals?: [string, number][];
 	/** Stations its trip is predicted to run through without calling (SKIPPED). The engine reads these (movement.ts). */
 	skips?: string[];
+	/**
+	 * Stations ahead on its line that its own list of stops leaves out (missesOf): an express's, or those past the end
+	 * of a short run. An empty list says it calls at every one; absent, its stops aren't known. The engine reads these.
+	 */
+	misses?: string[];
 }
 export interface Alert {
 	id: string;
@@ -49,6 +54,8 @@ export interface Alert {
 	updatedAt: number;
 	/** Individual trips named by the alert (a cancelled sailing, say). */
 	trips?: string[];
+	/** Only particular trains are affected (a late 9:05, say), not their line: told, but no trouble for the line. */
+	trains?: boolean;
 	/**
 	 * Of `stops`, those at the ends of a stopped stretch: the alert stops only boarding or only alighting there,
 	 * because trains from the open side still run in and turn back.
@@ -74,6 +81,7 @@ export interface FeedNet {
 	stations: Record<string, { lat: number; lon: number; routes: string[] }>;
 	childToParent: Record<string, string>;
 	passThrough?: Record<string, string>;
+	patterns?: { routeId: string; direction: number; headsign: string; stops: string[] }[];
 }
 
 interface Res {
@@ -126,6 +134,48 @@ export const ARRIVALS_MAX = 3;
 export const ARRIVALS_AHEAD_MS = 30 * 60_000;
 /** Predicted arrivals this far in the past still count: the train may be pulling in. */
 const ARRIVALS_BEHIND_MS = 60_000;
+
+type Patterns = NonNullable<FeedNet['patterns']>;
+const patternsByWay = new WeakMap<Patterns, Map<string, Patterns>>();
+/** A line's patterns one way, sorted out once per network. */
+function patternsOf(all: Patterns, routeId: string, direction: number): Patterns {
+	let by = patternsByWay.get(all);
+	if (!by) {
+		by = new Map();
+		for (const p of all) (by.get(`${p.routeId}|${p.direction}`) ?? by.set(`${p.routeId}|${p.direction}`, []).get(`${p.routeId}|${p.direction}`)!).push(p);
+		patternsByWay.set(all, by);
+	}
+	return by.get(`${routeId}|${direction}`) ?? [];
+}
+
+/**
+ * The stations ahead of a train, on the patterns of its line it might be running, that its own list of stops leaves
+ * out. Lines whose expresses and locals share a name and a destination (New York's A and F, a Commuter Rail express)
+ * can't be told apart any other way, and cargo was loaded on trains that ran past its station (audit, 24 Dec).
+ * `stops` is the trip's list from here on, skipped stops included; `toEnd` when the list is known to run to the end of
+ * the trip, so stations past its last stop are missed too. A null is a stop the network doesn't know (the MTA lists some
+ * timing points): it could be any station between its neighbours, so none of those is called missed.
+ */
+export function missesOf(net: FeedNet, v: Pick<Vehicle, 'routeId' | 'direction' | 'headsign' | 'stop'>, stops: (string | null)[], toEnd: boolean): string[] | undefined {
+	const listed = new Set(stops.filter((x): x is string => !!x));
+	if (!net.patterns || listed.size < (toEnd ? 1 : 2)) return undefined;
+	const all = patternsOf(net.patterns, v.routeId, v.direction);
+	// Its destination names its branch, as the engine reads it (vehicleServes); one no pattern has could be any of them.
+	const named = all.filter((p) => p.headsign === v.headsign);
+	const out = new Set<string>();
+	for (const p of named.length ? named : all) {
+		let from = v.stop ? p.stops.indexOf(v.stop) : -1;
+		if (from < 0) from = p.stops.findIndex((x) => listed.has(x));
+		if (from < 0) continue;
+		let end = p.stops.length;
+		if (!toEnd) while (end > 0 && !listed.has(p.stops[end - 1])) end--;
+		// Each unknown stop, as the stretch of this pattern between the nearest stops listed either side of it.
+		const on = stops.map((x) => (x ? p.stops.indexOf(x) : -1));
+		const unsure = stops.flatMap((x, k) => (x ? [] : [[on.slice(0, k).findLast((i) => i >= 0) ?? -1, on.slice(k + 1).find((i) => i >= 0) ?? p.stops.length]]));
+		for (let i = from + 1; i < end; i++) if (!listed.has(p.stops[i]) && !unsure.some(([a, b]) => i > a && i < b)) out.add(p.stops[i]);
+	}
+	return [...out];
+}
 
 /** The predictions request: one call for the rail and boat routes on the network (buses are left out). */
 export function predictionParams(net: FeedNet): Record<string, string> | null {
@@ -193,12 +243,18 @@ export function attachPredictions(vehicles: Record<string, Vehicle>, doc: FeedDo
 		});
 		by.set(v.id, list);
 	}
+	const railroads = new Set(net.routes.filter((r) => r.mode === 'commuter').map((r) => r.id));
 	for (const v of Object.values(vehicles)) {
 		delete v.arrivals;
 		delete v.skips;
+		delete v.misses;
 		const list = by.get(v.id);
+		if (!list) continue;
 		// In the order the train reaches them; skipped stops carry no time and only go to `skips`.
-		if (list) Object.assign(v, arrivalsOf(list.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), now));
+		Object.assign(v, arrivalsOf(list.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), now));
+		// Only the Commuter Rail has expresses. Its predictions may stop short of the trip's end, so nothing is read into that.
+		const misses = railroads.has(v.routeId) ? missesOf(net, v, list.map((x) => x.station), false) : undefined;
+		if (misses) v.misses = misses;
 	}
 	return [...unknown];
 }
@@ -222,10 +278,12 @@ export function keepPredictions(vehicles: Record<string, Vehicle>, prev: Record<
 		const p = prev[v.id];
 		delete v.arrivals;
 		delete v.skips;
+		delete v.misses;
 		if (!p || p.tripId !== v.tripId) continue;
 		const arrivals = p.arrivals?.filter(([, t]) => t >= now - ARRIVALS_BEHIND_MS);
 		if (arrivals?.length) v.arrivals = arrivals;
 		if (p.skips?.length) v.skips = p.skips;
+		if (p.misses) v.misses = p.misses;
 	}
 }
 
@@ -314,6 +372,9 @@ export function normalizeVehicles(doc: FeedDoc, net: FeedNet, prev: Record<strin
 	return next;
 }
 
+/** An alert naming more trains than this is trouble on their line, whatever it says of each. */
+export const TRAINS_MOST = 3;
+
 export function normalizeAlerts(doc: FeedDoc, net: FeedNet, now = Date.now()): Alert[] {
 	const routeIds = new Set(net.routes.map((r) => r.id));
 	const out: Alert[] = [];
@@ -331,12 +392,14 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet, now = Date.now()): A
 		const routes = new Set<string>();
 		const stops = new Set<string>();
 		let facility = false;
+		let line = false;
 		const trips = new Set<string>();
 		const ends = new Set<string>();
 		const stopping = a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE';
 		for (const e of a.informed_entity ?? []) {
 			if (e.route && routeIds.has(e.route)) routes.add(e.route);
 			if (e.trip && e.route && routeIds.has(e.route)) trips.add(e.trip);
+			else if (e.route) line = true;
 			const p = e.stop ? parentOfStop(net, e.stop) : null;
 			if (p) stops.add(p);
 			if (p && stopping && Array.isArray(e.activities) && (!e.activities.includes('BOARD') || !e.activities.includes('EXIT'))) ends.add(p);
@@ -356,6 +419,8 @@ export function normalizeAlerts(doc: FeedDoc, net: FeedNet, now = Date.now()): A
 			facility,
 			updatedAt: Date.parse(a.updated_at),
 			...(trips.size ? { trips: [...trips] } : {}),
+			// A day's sailings called off name every trip too, as a suspension: that is the line's.
+			...(trips.size && trips.size <= TRAINS_MOST && !line && !stopping ? { trains: true } : {}),
 			...(ends.size ? { ends: [...ends] } : {})
 		});
 	}

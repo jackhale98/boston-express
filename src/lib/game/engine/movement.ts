@@ -154,10 +154,34 @@ export function vehicleServes(v: VehicleView, leg: Leg): Leg['accept'][number] |
 	return first;
 }
 
+/** The end of the leg this vehicle's own list of stops leaves out, if it does: an express, or a run that ends short. */
+const missedEnd = (v: VehicleView, leg: Leg): string | null => (!v.misses?.length ? null : v.misses.includes(leg.from) ? leg.from : v.misses.includes(leg.to) ? leg.to : null);
+
+/**
+ * The pattern on which this vehicle will carry the leg: it runs it (vehicleServes) and, as far as is known of its own
+ * stops, calls at both ends of it. For cargo still to board; cargo aboard rides on whatever its train does (reached).
+ */
+export function carries(v: VehicleView, leg: Leg): Leg['accept'][number] | null {
+	const pat = vehicleServes(v, leg);
+	return pat && (missedEnd(v, leg) || v.skips?.includes(leg.to)) ? null : pat;
+}
+
+/** A train that will carry the leg is on its way to `at` (or heading into it), known from its own stops to call there. */
+export function callingAhead(vehicles: VehicleView[], leg: Leg, at: string): boolean {
+	return vehicles.some((v) => {
+		if (!v.misses || !v.stop || v.skips?.includes(at)) return false;
+		const pat = carries(v, leg);
+		if (!pat) return false;
+		const b = pat.stops.indexOf(v.stop);
+		return b >= 0 && b <= pat.stops.indexOf(at);
+	});
+}
+
 export function legBlocked(leg: Leg, alerts: AlertView[]): AlertView | null {
 	if (leg.routeId === WALK) return null;
 	for (const a of alerts) {
-		if (a.lifecycle === 'UPCOMING') continue;
+		// An alert about particular trains blocks nothing: the next one runs.
+		if (a.lifecycle === 'UPCOMING' || a.trains) continue;
 		if (!a.routes.some((r) => legAccepts(leg).some((x) => x.routeId === r))) continue;
 		if (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') {
 			if (!a.stops.length) return a;
@@ -183,14 +207,15 @@ const SLOWING = new Set(['DELAY', 'DETOUR']);
 /**
  * Trouble on a leg: an alert in force that blocks it (legBlocked: a suspension, shuttle buses or a closure on
  * the stretch, a cancelled day of sailings, a detoured bus's stop) or slows its line (a delay or detour on the
- * line, at one of the leg's stops if the alert names stops).
+ * line, at one of the leg's stops if the alert names stops). One about particular trains is no trouble on the leg
+ * but for cargo on one of them, or waiting for it (lateTrain).
  */
 export function troubleOn(leg: Leg, alerts: AlertView[]): AlertView | null {
 	if (leg.routeId === WALK) return null;
 	const blocked = legBlocked(leg, alerts);
 	if (blocked) return blocked;
 	const lines = new Set(legAccepts(leg).map((x) => x.routeId));
-	return alerts.find((a) => a.lifecycle !== 'UPCOMING' && SLOWING.has(a.effect) && a.routes.some((r) => lines.has(r)) && (!a.stops.length || a.stops.some((x) => leg.stops.includes(x)))) ?? null;
+	return alerts.find((a) => a.lifecycle !== 'UPCOMING' && !a.trains && SLOWING.has(a.effect) && a.routes.some((r) => lines.has(r)) && (!a.stops.length || a.stops.some((x) => leg.stops.includes(x)))) ?? null;
 }
 
 /**
@@ -199,28 +224,44 @@ export function troubleOn(leg: Leg, alerts: AlertView[]): AlertView | null {
  * count by the leg the player is on. Run on every tick and catch-up with the alerts in force, before anything
  * moves, so cargo delivered on the same tick is counted. Once marked, a shipment stays marked.
  */
-export function markTrouble(s: GameState, ctx: Ctx, alerts: AlertView[]) {
+export function markTrouble(s: GameState, ctx: Ctx, alerts: AlertView[], vehicles: VehicleView[] = []) {
 	if (!alerts.length) return;
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.contract.kind === 'mail' || !inCity(s, sh, ctx)) continue;
-		if (!sh.trouble && troubled(sh, alerts)) sh.trouble = true;
+		if (!sh.trouble && troubled(sh, alerts, vehicles)) sh.trouble = true;
 		// Priority's surcharge comes back for trouble that began after it was taken: an alert not in force on its way then.
 		if (sh.known && !sh.fresh) {
 			const later = alerts.filter((a) => !sh.known!.includes(a.id));
-			if (later.length && troubled(sh, later)) sh.fresh = true;
+			if (later.length && troubled(sh, later, vehicles)) sh.fresh = true;
 		}
 	}
 }
 
 /** Is any of a shipment's cargo waiting for, or riding, a leg with trouble on it, or heavy freight at a broken elevator? */
-function troubled(sh: Shipment, alerts: AlertView[]): boolean {
+function troubled(sh: Shipment, alerts: AlertView[], vehicles: VehicleView[]): boolean {
+	const named = alerts.filter((a) => a.trains && a.trips?.length && a.lifecycle !== 'UPCOMING' && (SLOWING.has(a.effect) || a.effect === 'CANCELLATION'));
 	for (const lot of sh.lots) {
 		if (lot.state === 'delivered') continue;
 		const leg = lot.legs[lot.leg];
 		const lift = sh.contract.kind === 'heavy' && lot.state !== 'riding' && elevatorOut(lot.at, alerts);
-		if (lift || (leg && troubleOn(leg, alerts))) return true;
+		if (lift || (leg && (troubleOn(leg, alerts) || lateTrain(lot, leg, named, vehicles)))) return true;
 	}
 	return false;
+}
+
+/** Is a lot aboard a train one of these alerts names, or waiting where the next train it can take is one? */
+function lateTrain(lot: Lot, leg: Leg, named: AlertView[], vehicles: VehicleView[]): boolean {
+	if (!named.length || leg.routeId === WALK) return false;
+	const late = (trip: string | null | undefined) => !!trip && named.some((a) => a.trips!.includes(trip));
+	if (lot.state === 'riding') return late(lot.boardedTrip);
+	let next: { d: number; trip: string | null | undefined } | null = null;
+	for (const v of vehicles) {
+		const pat = v.stop ? carries(v, leg) : null;
+		if (!pat) continue;
+		const d = pat.stops.indexOf(lot.at) - pat.stops.indexOf(v.stop!);
+		if (pat.stops.includes(v.stop!) && d >= 0 && (!next || d < next.d)) next = { d, trip: v.tripId };
+	}
+	return late(next?.trip);
 }
 
 /**
@@ -231,7 +272,8 @@ export function alertsOnWay(legs: Leg[], alerts: AlertView[], heavy = false): st
 	const ids = new Set<string>();
 	for (const a of alerts) {
 		if (a.lifecycle === 'UPCOMING') continue;
-		if (legs.some((l) => troubleOn(l, [a])) || (heavy && a.effect === 'ELEVATOR_CLOSURE' && legs.some((l) => a.stops.includes(l.from)))) ids.add(a.id);
+		const named = a.trains && legs.some((l) => legAccepts(l).some((x) => a.routes.includes(x.routeId)));
+		if (named || legs.some((l) => troubleOn(l, [a])) || (heavy && a.effect === 'ELEVATOR_CLOSURE' && legs.some((l) => a.stops.includes(l.from)))) ids.add(a.id);
 	}
 	return [...ids];
 }
@@ -291,10 +333,12 @@ export function reached(v: VehicleView, leg: Leg, to: string, seen?: string[]): 
  * ready before it left: a package can miss its train.
  */
 export function boardable(v: VehicleView, leg: Leg, at: string, readyAt?: number, holdMs = 0): boolean {
-	if (!vehicleServes(v, leg)) return false;
+	const pat = carries(v, leg);
+	return !!pat && atPlatform(v, pat, at, readyAt, holdMs);
+}
+function atPlatform(v: VehicleView, pat: Leg['accept'][number], at: string, readyAt?: number, holdMs = 0): boolean {
 	if (v.stop === at && v.status === 'STOPPED_AT') return true;
 	if (v.prevStop === at && v.stop !== at) {
-		const pat = vehicleServes(v, leg)!;
 		const i = pat.stops.indexOf(at);
 		if (i < 0 || pat.stops[i + 1] !== v.stop) return false;
 		// Feeds from before departures were noted (and timetable boats) keep the old leniency. A train held for the
@@ -321,9 +365,28 @@ export function passedBy(v: VehicleView, leg: Leg, at: string): boolean {
 }
 /** Trains seen running past a waiting lot's station before it is held there as not served (passedBy). */
 export const PASSED_TO_HOLD = 2;
+/**
+ * Trains in a row whose own stops leave out an end of the leg, with none that calls there on its way, before the
+ * station is taken as not served. Measured on two evenings' trips of the whole subway: four held every station no
+ * train was calling at and hardly another; two or three also held ones whose next local hadn't left its terminal.
+ */
+export const MISSED_TO_HOLD = 4;
+
+/** An express at a waiting lot's platform, or running past it: the end of its leg where that train doesn't call. */
+function missing(v: VehicleView, leg: Leg, at: string): string | null {
+	if (leg.mode !== 'subway' && leg.mode !== 'light') return null;
+	const end = missedEnd(v, leg);
+	const pat = end && vehicleServes(v, leg);
+	return pat && (passedBy(v, leg, at) || atPlatform(v, pat, at)) ? end : null;
+}
+
+/** The end of its leg a waiting lot's trains aren't calling at, once enough of them have gone by; null while it is served. */
+const unserved = (lot: Lot): string | null =>
+	(lot.passed?.length ?? 0) >= PASSED_TO_HOLD ? lot.at : (lot.missed?.trains.length ?? 0) >= MISSED_TO_HOLD ? lot.missed!.at : null;
 
 /**
- * The next trains due at a waiting lot's station on its leg, when each of them is predicted to run through it: the
+ * The next trains due at a waiting lot's station on its leg, when each of them is predicted to run through it (or
+ * through the station the leg ends at): the
  * agency marks the stop SKIPPED on their trips (`skips`, served with the trains, so the phone and the server read the
  * same). Then a bypass is known before the first train goes by. Only the nearest PASSED_TO_HOLD count, so one train
  * turning short while the one behind it calls holds nothing. Subway and light rail only, as passedBy: a railroad's
@@ -333,13 +396,14 @@ export function skippingAhead(vehicles: VehicleView[], leg: Leg, at: string): st
 	if (leg.mode !== 'subway' && leg.mode !== 'light') return [];
 	const due: { id: string; d: number; skips: boolean }[] = [];
 	for (const v of vehicles) {
-		const pat = vehicleServes(v, leg);
+		// An express that never calls here says nothing of the trains that do.
+		const pat = missedEnd(v, leg) ? null : vehicleServes(v, leg);
 		if (!pat || !v.stop) continue;
 		const i = pat.stops.indexOf(at);
 		const b = pat.stops.indexOf(v.stop);
 		// Still to come: heading for, or standing at, a station before it, or heading for it.
 		if (i < 0 || b < 0 || b > i || (b === i && v.status === 'STOPPED_AT')) continue;
-		due.push({ id: v.id, d: i - b + (v.status === 'STOPPED_AT' ? 0 : 0.5), skips: !!v.skips?.includes(at) });
+		due.push({ id: v.id, d: i - b + (v.status === 'STOPPED_AT' ? 0 : 0.5), skips: !!(v.skips?.includes(at) || v.skips?.includes(leg.to)) });
 	}
 	const next = due.sort((x, y) => x.d - y.d || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)).slice(0, PASSED_TO_HOLD);
 	return next.length === PASSED_TO_HOLD && next.every((x) => x.skips) ? next.map((x) => x.id) : [];
@@ -533,7 +597,7 @@ function noteMissed(sh: Shipment, lot: Lot, vehicles: VehicleView[], now: number
 	const since = arrivedAt(sh, lot.at);
 	for (const x of vehicles) {
 		if (x.leftAt === undefined || x.prevStop !== lot.at || x.stop === lot.at || x.leftAt < since || x.leftAt >= lot.readyAt - holdMs) continue;
-		const pat = vehicleServes(x, leg);
+		const pat = carries(x, leg);
 		const i = pat ? pat.stops.indexOf(lot.at) : -1;
 		if (i < 0 || pat!.stops[i + 1] !== x.stop) continue;
 		missedBeat(sh, now, lot.at, x.label, (lot.readyAt - holdMs - x.leftAt) / 60_000);
@@ -837,7 +901,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 			: Math.round(tariffFor(ctx.net, legs, charter) * 0.5);
 		lot.legs = legs;
 		lot.leg = 0;
-		lot.passed = undefined;
+		lot.passed = lot.missed = undefined;
 		from ??= lot.at;
 		changed++;
 	}
@@ -853,7 +917,7 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
 	// Before catching up, so changes made while away use this city's elevators, not the last city ticked.
 	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
-	markTrouble(s, ctx, alerts);
+	markTrouble(s, ctx, alerts, vehicles);
 	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx, { vehicles, alerts });
 	spawnMail(s, ctx, alerts);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
@@ -933,14 +997,23 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				// Trains running past without calling (a platform closed with no alert to say so): note each one; a train
 				// that calls clears them. Enough of them and the station is held as closed that way.
 				// The next trains on their way, predicted to run through it, count as well (skippingAhead).
-				if (vehicles.some((x) => boardable(x, leg, lot.at))) lot.passed = undefined;
+				// Expresses run past by design: while a train that calls is on its way, they count for nothing (callingAhead).
+				const ahead = skippingAhead(vehicles, leg, lot.at);
+				const calls = callingAhead(vehicles, leg, lot.at);
+				const boards = vehicles.some((x) => boardable(x, leg, lot.at));
+				if (boards || calls) lot.missed = undefined;
+				if (boards || (calls && !ahead.length)) lot.passed = undefined;
 				else
-					for (const x of [...vehicles.filter((x) => passedBy(x, leg, lot.at)).map((x) => x.id), ...skippingAhead(vehicles, leg, lot.at)])
-						if (!lot.passed?.includes(x)) lot.passed = [...(lot.passed ?? []), x].slice(-PASSED_TO_HOLD);
-				if ((lot.passed?.length ?? 0) >= PASSED_TO_HOLD) {
-					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set([leg.routeId]), new Set(), true)) continue;
-					strandedBy = `${routeName(ctx.net, leg.routeId)}: trains are running past ${name(ctx, lot.at)} without stopping`;
-					held = ['p', lot.at, leg.routeId];
+					for (const x of vehicles) {
+						const end = missing(x, leg, lot.at);
+						if (end && !calls && !lot.missed?.trains.includes(x.id)) lot.missed = { at: end, trains: [...(lot.missed?.trains ?? []), x.id].slice(-MISSED_TO_HOLD) };
+						if (!end && (passedBy(x, leg, lot.at) || ahead.includes(x.id)) && !lot.passed?.includes(x.id)) lot.passed = [...(lot.passed ?? []), x.id].slice(-PASSED_TO_HOLD);
+					}
+				const shut = unserved(lot);
+				if (shut) {
+					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set(legAccepts(leg).map((x) => x.routeId)), new Set(), true)) continue;
+					strandedBy = `${routeName(ctx.net, leg.routeId)}: trains are running past ${name(ctx, shut)} without stopping`;
+					held = ['p', lot.at, leg.routeId, ...(shut === lot.at ? [] : [name(ctx, shut)])];
 					continue;
 				}
 				if (heavy && !here.upgrades.hoist) {
@@ -995,7 +1068,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 				lot.boardedDir = v.direction;
 				if (v.tripId) lot.boardedTrip = v.tripId;
 				lot.seen = [lot.at];
-				lot.passed = undefined;
+				lot.passed = lot.missed = undefined;
 				const pct = crowdPct(v);
 				beat(sh, ctx.now, 'b', lot.at, v.routeId, v.label, lot.crates, ...(pct !== null ? [Math.round(pct)] : []));
 				log(s, ctx, 'loaded', `${lot.crates} crates loaded on ${vehicleWords(ctx.net, v)} at ${name(ctx, lot.at)}.`, sh.id);
@@ -1115,7 +1188,7 @@ export function spawnMail(s: GameState, ctx: Ctx, alerts: AlertView[] = []) {
 function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): boolean {
 	const leg = lot.legs[lot.leg];
 	if (leg.routeId === WALK) return false;
-	if (legBlocked(leg, alerts) || (lot.state === 'waiting' && (lot.passed?.length ?? 0) >= PASSED_TO_HOLD)) return true;
+	if (legBlocked(leg, alerts) || (lot.state === 'waiting' && unserved(lot))) return true;
 	return sh.contract.kind === 'heavy' && !levelsIn(s, sh.city ?? s.city).hoist && !hasBranch(s, lot.at) && elevatorOut(lot.at, alerts);
 }
 
@@ -1137,7 +1210,7 @@ function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): bo
 export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]; alerts: AlertView[] }) {
 	const alerts = feed?.alerts ?? [];
 	if (feed) elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
-	markTrouble(s, ctx, alerts);
+	markTrouble(s, ctx, alerts, feed?.vehicles);
 	spawnMail(s, ctx, alerts);
 	const byId = new Map((feed?.vehicles ?? []).map((v) => [v.id, v]));
 	for (const sh of s.shipments) {

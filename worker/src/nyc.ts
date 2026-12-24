@@ -13,6 +13,7 @@ import {
 	NYC_FEEDS,
 	NYC_FERRY_FEEDS,
 	NYC_OUTAGES_URL,
+	NYC_RAIL_ALERTS,
 	NYC_RAIL_FEEDS,
 	nycAlerts,
 	nycBusAlerts,
@@ -20,6 +21,7 @@ import {
 	nycDepartures,
 	nycElevators,
 	nycFeedUrl,
+	nycRailAlerts,
 	nycVehicles,
 	railIds,
 	timetableEntities,
@@ -60,6 +62,8 @@ const ALERT_EVERY = 60_000;
 const OUTAGES_EVERY = 5 * 60_000;
 /** Outages this old are dropped rather than trusted, if the MTA's list can't be read. */
 const OUTAGES_KEEP = 6 * 3600_000;
+/** How long the buses' and railroads' alerts stand when their feeds stop answering. */
+const ALERTS_KEEP = 30 * 60_000;
 
 export interface CityLive {
 	id: string;
@@ -202,14 +206,13 @@ export class NewYork implements CityLive {
 				try {
 					const alerts = nycAlerts(decodeFeed(await bytes(NYC_ALERTS_URL)), this.net, now);
 					await this.refreshOutages(now);
-					if (this.hasBuses()) {
-						// The buses' own alerts: last time's stand if they can't be had, as the trains' are what matter most.
-						this.busAlerts = await bytes(NYC_BUS_ALERTS_URL).then(
-							(b) => nycBusAlerts(decodeFeed(b), this.net!, now),
-							() => this.busAlerts
-						);
-					}
-					this.alerts = [...alerts, ...this.busAlerts, ...this.outages];
+					// The buses' and the railroads' own.
+					const net = this.net;
+					await Promise.all([
+						...(this.hasBuses() ? [this.moreAlerts('buses', NYC_BUS_ALERTS_URL, now, (f) => nycBusAlerts(f, net, now))] : []),
+						...NYC_RAIL_ALERTS.filter((f) => net.routes.some((r) => r.id.startsWith(`nyc:CR-${f.key}`))).map((f) => this.moreAlerts(f.key, f.url, now, (x) => nycRailAlerts(x, net, now, f.key)))
+					]);
+					this.alerts = [...alerts, ...[...this.others.values()].flatMap((x) => x.alerts), ...this.outages];
 					this.alertsAt = now;
 					changed = true;
 				} catch (e) {
@@ -333,7 +336,18 @@ export class NewYork implements CityLive {
 	private hasBuses = () => !!this.net?.routes.some((r) => r.mode === 'bus');
 	/** Where each bus stop is on the network, fetched with it. */
 	private busStops: BusStops | null = null;
-	private busAlerts: Alert[] = [];
+	/** The buses' and railroads' alerts, by feed: when each last answered, and what it said. */
+	private others = new Map<string, { at: number; alerts: Alert[]; error?: string }>();
+	/** Read one of those. If it can't be had, last time's stand for a while: the subway's are what matter most. */
+	private async moreAlerts(key: string, url: string, now: number, read: (feed: ReturnType<typeof decodeFeed>) => Alert[]) {
+		const had = this.others.get(key);
+		try {
+			this.others.set(key, { at: now, alerts: read(decodeFeed(await bytes(url))) });
+		} catch (e) {
+			const error = String((e as Error)?.message ?? e).slice(0, 120);
+			this.others.set(key, { at: had?.at ?? 0, alerts: had && now - had.at < ALERTS_KEEP ? had.alerts : [], error });
+		}
+	}
 	/** What the bus feed gave last time, for /health. */
 	buses: { asked: boolean; buses: number; error?: string } = { asked: false, buses: 0 };
 	/** The buses on the road now. If the feed fails, those heard from in the last few minutes. */
@@ -428,6 +442,7 @@ export class NewYork implements CityLive {
 			vehicles: Object.keys(this.vehicles).length,
 			lines: this.net?.routes.length ?? 0,
 			railFeeds: this.railFeeds,
+			alertFeeds: Object.fromEntries([...this.others].map(([k, x]) => [k, { alerts: x.alerts.length, at: x.at, ...(x.error ? { error: x.error } : {}) }])),
 			mnrTrainNumbers: Object.keys(this.mnrTrains).length,
 			ferries: this.ferries,
 			buses: this.buses,

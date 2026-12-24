@@ -32,7 +32,7 @@ class Desk {
 	boardJobs = $derived(this.s ? depotUsed(this.s, view.id) : 0);
 	/** Stations closed right now (some for good): jobs starting or ending there can't be done, so they're not shown. */
 	closed = $derived(
-		new Set(live.alerts.filter((a) => (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))
+		new Set(live.alerts.filter((a) => !a.trains && (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))
 	);
 	loads = $derived(this.s && game.day ? bookingJobs(this.s, view.id, game.day) : []);
 	available = $derived(

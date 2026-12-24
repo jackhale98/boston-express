@@ -1,7 +1,7 @@
 // GTFS-realtime, the binary feed New York (and most agencies) publish: a small protobuf reader for the
 // fields the game uses, and New York's trains and alerts turned into the same Vehicle and Alert shapes
 // the MBTA's feed becomes (feed.ts). Pure: the Dispatcher fetches, this decodes, the tests feed it bytes.
-import { arrivalsOf, leftAtOf, type Alert, type Vehicle } from './feed.ts';
+import { arrivalsOf, leftAtOf, missesOf, type Alert, type Vehicle } from './feed.ts';
 import { haversineKm } from './geo.ts';
 import { nycBusId, type Network } from './netbuild.ts';
 
@@ -91,8 +91,8 @@ export interface RtEntity {
 		start?: number;
 		end?: number;
 		periods?: { start?: number; end?: number }[];
-		/** Each informed entity: its route, stop and direction, as given. */
-		informed?: { route?: string; stop?: string; direction?: number }[];
+		/** Each informed entity: its route, stop, direction and trip, as given. */
+		informed?: { route?: string; stop?: string; direction?: number; trip?: string }[];
 		/** New York's Mercury extension: the MTA's own name for the alert ("Delays", "Planned - Part Suspended"...). */
 		type?: string;
 	};
@@ -181,7 +181,7 @@ export function decodeFeed(buf: Uint8Array): { timestamp?: number; entities: RtE
 				start: num(one(period, 1)),
 				end: num(one(period, 2)),
 				periods,
-				informed: informed.map((x) => ({ route: str(one(x, 2)) || undefined, stop: str(one(x, 5)) || undefined, direction: num(one(x, 6)) })),
+				informed: informed.map((x) => ({ route: str(one(x, 2)) || undefined, stop: str(one(x, 5)) || undefined, direction: num(one(x, 6)), ...(one(x, 4) ? { trip: str(one(msg(one(x, 4)), 1)) || undefined } : {}) })),
 				...(mercury ? { type: str(one(msg(mercury), 3)) || undefined } : {})
 			};
 		}
@@ -288,6 +288,20 @@ function arrivalsFrom(net: Network, ids: RtIds, tu: { stops: RtStopTime[] } | un
 		}),
 		nowMs
 	);
+}
+
+/** Places the subway's updates time a train at that aren't stations: its river tunnels, and junctions. */
+const TIMING_POINTS = /^(R60|R65|X22|H19)[NS]$/;
+/**
+ * The stations ahead that a train's own stops leave out (feed.ts `missesOf`). The MTA lists every stop left on a trip,
+ * to its end; the railroads' lists can begin before where the train is now.
+ */
+function missesFrom(net: Network, ids: RtIds, tu: { stops: RtStopTime[] } | undefined, v: Vehicle): Pick<Vehicle, 'misses'> {
+	if (!tu?.stops.length) return {};
+	const stops = tu.stops.filter((x) => !TIMING_POINTS.test(x.stopId ?? '')).map((x) => stationOf(net, ids, x.stopId));
+	const here = v.stop ? stops.indexOf(v.stop) : -1;
+	const misses = missesOf(net, v, here > 0 ? stops.slice(here) : stops, true);
+	return misses ? { misses } : {};
 }
 
 function stationOf(net: Network, ids: RtIds, raw: string | undefined): string | null {
@@ -515,6 +529,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				occupancy: null,
 				...arrivalsFrom(net, ids, tu, nowMs)
 			};
+			Object.assign(next[id], missesFrom(net, ids, tu, next[id]));
 			if (tu) placed.add(tu);
 		}
 	}
@@ -573,6 +588,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				occupancy: null,
 				...arrivalsFrom(net, ids, tu, nowMs)
 			};
+			Object.assign(next[id], missesFrom(net, ids, tu, next[id]));
 		}
 	}
 	return next;
@@ -658,11 +674,11 @@ const CAUSES = ['', 'UNKNOWN_CAUSE', 'OTHER_CAUSE', 'TECHNICAL_PROBLEM', 'STRIKE
 const NYC_UPCOMING_HOURS = 6;
 
 /** What an MTA alert says is happening, before it is put in the MBTA's terms. */
-export type NycAlertKind = 'suspension' | 'delay' | 'skipped' | 'reroute' | 'slower' | 'closed' | 'elevator' | 'notice';
+export type NycAlertKind = 'suspension' | 'buses' | 'cancelled' | 'delay' | 'skipped' | 'reroute' | 'slower' | 'closed' | 'elevator' | 'notice';
 
 /** "between X and Y" (or "from X to Y"): a part of a line named in a header, as two station names. */
 function stretchOf(header: string): [string, string] | null {
-	const m = /\b(?:between|from)\s+(.+?)\s+(?:and|to)\s+(.+?)(?:\s+-\s+|\s+in both directions|\s+while\b|\s+due\b|\s+for\b|\s+then\b|,\s*(?:then|take|and)\b|[.;]|$)/i.exec(header);
+	const m = /\b(?:between|from)\s+(.+?)\s+(?:and|to)\s+(.+?)(?:\s+-\s+|\s+in both directions|\s+while\b|\s+due\b|\s+because\b|\s+after\b|\s+following\b|\s+until\b|\s+for\b|\s+then\b|,\s*(?:then|take|and)\b|[.;]|$)/i.exec(header);
 	return m ? [m[1], m[2]] : null;
 }
 /** The station names in "skips A, B, C and D" or "no [C] at A, B and C". */
@@ -704,6 +720,8 @@ export function nycAlertKind(type: string | undefined, effect: string, header: s
 		if (/^delays$/.test(t)) return { kind: 'delay', severity: 5 };
 		if (/delays|slow speeds/.test(t)) return { kind: 'delay', severity: 3 };
 		if (/suspend|no scheduled service|no service/.test(t)) return { kind: 'suspension', severity: 7 };
+		if (/substitute bus/.test(t)) return { kind: 'buses', severity: 7 };
+		if (/cancel/.test(t)) return { kind: 'cancelled', severity: 4 };
 		if (/stops skipped|skip|local to express/.test(t)) return { kind: 'skipped', severity: 5 };
 		if (/express to local/.test(t)) return { kind: 'slower', severity: 3 };
 		if (/reroute|rerouted|detour/.test(t)) return none ? { kind: 'suspension', severity: 7 } : { kind: 'reroute', severity: 4 };
@@ -753,10 +771,48 @@ export function nycBusAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs
 	return nycAlerts({ entities: told }, net, nowMs, nycBusId).filter((a) => ['DETOUR', 'DELAY', 'SUSPENSION'].includes(a.effect) && a.routes.length);
 }
 
-export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: number, routeOf: (raw: string) => string = P): Alert[] {
+/** The railroads' service alerts: the subway's format, with each railroad's own line and station numbers. */
+export const NYC_RAIL_ALERTS: { key: 'LI' | 'MN'; url: string }[] = [
+	{ key: 'LI', url: 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Flirr-alerts' },
+	{ key: 'MN', url: 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fmnr-alerts' }
+];
+/** "The 10:49am train from Oyster Bay to Jamaica is…": the railroads' word for one train, or a few by name. */
+const ONE_TRAIN = /^\W*(?:the\s+)?\d{1,2}:\d{2}\s*[ap]\.?m\b.*\btrains?\b/is;
+/**
+ * What a railroad's alert is about. Its type is as the subway's (nycAlertKind), but its headers speak plainly, and a
+ * storm's alerts are kept up under their first type while the words move on: "delayed between" under "Part
+ * Suspended", "service will resume with the 12:03pm train", "trains have resumed stopping".
+ */
+export function railAlertKind(type: string | undefined, effect: string, header: string): { kind: NycAlertKind; severity: number; trains: boolean } {
+	const trains = ONE_TRAIN.test(header);
+	const said = nycAlertKind(type, effect, header);
+	if (/\b(have|has) resumed\b/i.test(header)) return { kind: 'notice', severity: 1, trains };
+	if (trains) {
+		if (/\bcancell?ed\b/i.test(header)) return { kind: 'cancelled', severity: 4, trains };
+		// However it is typed, it's one train: late at worst.
+		return ['suspension', 'buses'].includes(said.kind) ? { kind: 'delay', severity: 3, trains } : { ...said, trains };
+	}
+	if (['suspension', 'buses'].includes(said.kind)) {
+		if (/\bwill resume\b/i.test(header)) return { kind: 'delay', severity: 6, trains };
+		if (/\bdelay(s|ed)?\b/i.test(header) && !/\bsuspended\b|\bbuses\b/i.test(header)) return { kind: 'delay', severity: 7, trains };
+	}
+	return { ...said, trains };
+}
+export function nycRailAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: number, key: 'LI' | 'MN'): Alert[] {
+	const ids = railIds(key);
+	return nycAlerts(feed, net, nowMs, ids.route, { stop: ids.stop, id: (x) => `nyc:${key}:${x}`, kind: railAlertKind });
+}
+
+/** Where a feed other than the subway's differs: its station and alert ids, and how its alerts are worded. */
+interface AlertIds {
+	stop: (raw: string) => string;
+	id: (raw: string) => string;
+	kind: (type: string | undefined, effect: string, header: string) => { kind: NycAlertKind; severity: number; trains?: boolean };
+}
+export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: number, routeOf: (raw: string) => string = P, as: AlertIds = { stop: P, id: P, kind: nycAlertKind }): Alert[] {
 	const out: Alert[] = [];
 	const now = nowMs / 1000;
-	const station = (s: string) => net.childToParent[P(s)] ?? P(s);
+	const station = (s: string) => net.childToParent[as.stop(s)] ?? as.stop(s);
 	for (const e of feed.entities) {
 		const a = e.alert;
 		if (!a || !a.header) continue;
@@ -766,7 +822,8 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 		let stops = [...new Set(a.stops.map(station).filter((s) => net.stations[s]))];
 		if (!routes.length && !stops.length) continue;
 		const raw = EFFECTS[a.effect ?? 0] ?? '';
-		const { kind, severity } = nycAlertKind(a.type, raw, a.header);
+		const { kind, severity, trains } = as.kind(a.type, raw, a.header);
+		const trips = [...new Set((a.informed ?? []).map((x) => x.trip).filter((x): x is string => !!x))];
 		// Which way: an alert whose every station is named for one direction of its line applies that way only.
 		const informed = (a.informed ?? []).filter((x) => x.route && routes.includes(routeOf(x.route)));
 		const byRoute = new Map<string, Set<number | undefined>>();
@@ -775,7 +832,7 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 		let effect: string;
 		let sev = severity;
 		let ends: string[] = [];
-		if (kind === 'suspension') {
+		if (kind === 'suspension' || kind === 'buses') {
 			const stretch = stretchOf(a.header);
 			if (!stops.length && stretch) {
 				// Only the line is named: find the stretch on its own patterns.
@@ -799,7 +856,7 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 				// Part of the line, but which part can't be told: trouble on the line rather than the whole line stopped.
 				effect = 'DELAY';
 				sev = 6;
-			} else effect = oneWay ? 'DETOUR' : 'SUSPENSION';
+			} else effect = oneWay ? 'DETOUR' : kind === 'buses' ? 'SHUTTLE' : 'SUSPENSION';
 		} else if (kind === 'skipped') {
 			// The stations skipped, by name; the alert also names the stops either side, where trains still call.
 			let skipped = namesAfter(a.header, /\bskips?\b/i)
@@ -815,11 +872,11 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 				effect = oneWay ? 'DETOUR' : 'STOP_CLOSURE';
 			} else effect = 'DETOUR';
 		} else {
-			effect = { delay: 'DELAY', slower: 'DELAY', reroute: 'DETOUR', closed: 'STATION_CLOSURE', elevator: 'ELEVATOR_CLOSURE', notice: 'SERVICE_CHANGE' }[kind];
+			effect = { delay: 'DELAY', slower: 'DELAY', reroute: 'DETOUR', closed: 'STATION_CLOSURE', elevator: 'ELEVATOR_CLOSURE', cancelled: trains ? 'CANCELLATION' : 'DELAY', notice: 'SERVICE_CHANGE' }[kind];
 		}
 		const planned = /^planned\b/i.test(a.type ?? '');
 		out.push({
-			id: P(e.id),
+			id: as.id(e.id),
 			header: a.header,
 			short: a.header.length > 90 ? `${a.header.slice(0, 87)}…` : a.header,
 			effect,
@@ -830,6 +887,8 @@ export function nycAlerts(feed: { entities: RtEntity[] }, net: Network, nowMs: n
 			stops,
 			facility: kind === 'elevator',
 			updatedAt: nowMs,
+			// The trains named are only worth sending where they are what it's about.
+			...(trains ? { trains, ...(trips.length ? { trips } : {}) } : {}),
 			...(ends.length ? { ends } : {})
 		});
 	}

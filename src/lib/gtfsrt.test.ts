@@ -1,7 +1,7 @@
 // The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../static/data/cities/nyc/network.json';
-import { decodeFeed, elevatorStations, ferryIds, fields, nycAlerts, nycDepartures, nycElevators, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
+import { decodeFeed, elevatorStations, ferryIds, fields, nycAlerts, nycDepartures, nycElevators, nycRailAlerts, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
 import type { Network } from './netbuild';
 
 const net = nycNet as unknown as Network;
@@ -100,6 +100,31 @@ describe('New York from GTFS-realtime', () => {
 		expect(nycDepartures([d], net, NOW * 1000)['nyc:125']).toBeUndefined();
 	});
 
+	it('lists the stations ahead that a train’s own stops leave out', () => {
+		// A southbound A at 59 St: express to 42 St, 34 St, 14 St; it says nothing of 50 St or 23 St.
+		const at59 = (...stops: string[]) => {
+			const tu = [...sfield(1, 'tu9'), ...sfield(3, [...sfield(1, trip('072000_A..S58R', 'A', '12:00:00', 3)), ...stops.flatMap((x, i) => sfield(2, stu(x, NOW + 60 * i)))])];
+			const at = [...sfield(1, 'vp9'), ...sfield(4, [...sfield(1, trip('072000_A..S58R', 'A', '12:00:00', 3)), ...vfield(4, 1), ...vfield(5, NOW - 10), ...sfield(7, 'A24S')])];
+			return nycVehicles([decodeFeed(feed(tu, at))], net, {}, NOW * 1000)['nyc:072000_A..S58R'].misses;
+		};
+		const line = net.patterns.find((p) => p.routeId === 'nyc:A' && p.direction === 1 && p.stops.includes('nyc:A25'))!.stops;
+		const rest = line.slice(line.indexOf('nyc:A24')).map((x) => `${x.slice(4)}S`);
+		const has = (list: string[] | undefined, id: string) => !!list?.includes(id);
+		const express = at59(...rest.filter((x) => x !== 'A25S' && x !== 'A30S'));
+		expect(has(express, 'nyc:A25') && has(express, 'nyc:A30')).toBe(true);
+		expect(has(express, 'nyc:A27') || has(express, 'nyc:A24')).toBe(false);
+		// Its run ends at 14 St: every station past it is missed.
+		expect(has(at59('A24S', 'A27S', 'A28S', 'A31S'), 'nyc:A41')).toBe(true);
+		// A stop the network doesn't know might be any station between its neighbours: none of those is called missed.
+		const unsure = at59('A24S', 'Z99S', ...rest.filter((x) => !['A24S', 'A25S', 'A30S'].includes(x)));
+		expect(has(unsure, 'nyc:A25')).toBe(false);
+		expect(has(unsure, 'nyc:A30')).toBe(true);
+		// The MTA's own timing points, though, are known not to be stations.
+		expect(has(at59('A24S', 'R65S', ...rest.filter((x) => !['A24S', 'A25S', 'A30S'].includes(x))), 'nyc:A25')).toBe(true);
+		// No list of stops, nothing said.
+		expect(nycVehicles([decodeFeed(feed(vp))], net, {}, NOW * 1000)['nyc:071450_1..N03R'].misses).toBeUndefined();
+	});
+
 	it('remembers the station a train came from', () => {
 		const first = nycVehicles([decodeFeed(feed(vp))], net, {}, NOW * 1000);
 		const moved = [...sfield(1, 'vp1'), ...sfield(4, [...sfield(1, trip('071450_1..N03R', '1')), ...vfield(4, 2), ...vfield(5, NOW), ...sfield(7, '125N')])];
@@ -156,6 +181,51 @@ describe('New York from GTFS-realtime', () => {
 				['DELAY', 3]
 			]);
 			expect(a[2].routes).toEqual(['nyc:A', 'nyc:C', 'nyc:D']);
+		});
+
+		describe('the railroads’', () => {
+			// The wording of 24 December's: a tree on the Harlem Line, buses to Waterbury, single trains running late.
+			const on = (route: string, tripId?: string) => sfield(5, [...sfield(2, route), ...(tripId ? sfield(4, [...sfield(1, tripId), ...sfield(5, route)]) : [])]);
+			const rail = (key: 'LI' | 'MN', ...es: number[][]) => nycRailAlerts(decodeFeed(feed(...es)), net, NOW * 1000, key);
+
+			it('stop only the stretch they name, on their own lines and stations', () => {
+				const [a] = rail('MN', mta('h1', 'Part Suspended', 'Harlem Line service is suspended between Southeast and Goldens Bridge because of a track issue near Purdy’s.', [on('2'), on('2', 'x+1')]));
+				expect(a).toMatchObject({ id: 'nyc:MN:h1', effect: 'SUSPENSION', routes: ['nyc:CR-MN2'] });
+				expect(a.trains).toBeUndefined();
+				expect(a.ends!.map((x) => net.stations[x].name)).toEqual(['Southeast', 'Goldens Bridge']);
+				expect(a.stops).toHaveLength(5);
+				const [b] = rail('MN', mta('w1', 'Planned - Substitute Buses', 'Buses replace trains between Bridgeport and Waterbury', [on('6')]));
+				expect(b).toMatchObject({ effect: 'SHUTTLE', routes: ['nyc:CR-MN6'], lifecycle: 'NEW' });
+			});
+
+			it('are read by their words where a storm has moved them on from their type', () => {
+				const got = rail(
+					'MN',
+					mta('a', 'Part Suspended', 'Harlem Line service is delayed between Pleasantville and North White Plains because of a tree.', [on('2')]),
+					mta('b', 'Substitute Buses', 'Danbury Branch service will resume with the 12:03pm train from Danbury to South Norwalk.', [on('5')]),
+					mta('c', 'Some Delays', 'Eastbound trains have resumed stopping at Hollis following an earlier train experiencing equipment trouble.', [on('3')]),
+					mta('d', 'Delays', 'Port Jervis Line rail service is subject to up to 45-minute delays', [on('51')]) // not on our map
+				);
+				expect(got.map((x) => [x.effect, x.severity])).toEqual([
+					['DELAY', 7],
+					['DELAY', 6],
+					['SERVICE_CHANGE', 1]
+				]);
+			});
+
+			it('say when they are about one train, and which', () => {
+				const got = rail(
+					'LI',
+					mta('t1', 'Some Delays', 'The 10:49am train from Oyster Bay to Jamaica is operating 10-15 minutes late due to late-arriving equipment.', [on('3'), on('3', 'GO203_26_521')]),
+					mta('t2', 'Delays', 'The 5:12pm train from Jamaica to Babylon is canceled due to equipment trouble.', [on('1', 'GO203_26_77')]),
+					mta('t3', 'Delays', 'There are delays along the Montauk Branch due to trains experiencing equipment trouble.', [on('5'), on('5', 'GO203_26_9')])
+				);
+				expect(got.map((x) => [x.effect, x.trains, x.trips])).toEqual([
+					['DELAY', true, ['GO203_26_521']],
+					['CANCELLATION', true, ['GO203_26_77']],
+					['DELAY', undefined, undefined]
+				]);
+			});
 		});
 
 		it('reads a part suspension as the stopped stretch, its ends still reached from outside', () => {

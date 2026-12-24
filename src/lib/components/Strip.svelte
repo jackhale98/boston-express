@@ -84,7 +84,7 @@
 	const closed = $derived(
 		new Set(
 			live.alerts
-				.filter((a) => a.routes.includes(routeId) && ['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE'].includes(a.effect) && a.lifecycle !== 'UPCOMING')
+				.filter((a) => !a.trains && a.routes.includes(routeId) && ['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE'].includes(a.effect) && a.lifecycle !== 'UPCOMING')
 				.flatMap((a) => a.stops)
 		)
 	);

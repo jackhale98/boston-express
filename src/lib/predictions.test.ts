@@ -1,7 +1,7 @@
 // The MBTA's predictions laid on the trains the Dispatcher serves (feed.ts): each train's next arrivals and the
 // stations its trip skips, in the shape the V3 API answers with.
 import { describe, expect, it } from 'vitest';
-import { attachPredictions, keepPredictions, predictionParams, stopParents, type FeedDoc, type FeedNet, type Vehicle } from './feed';
+import { attachPredictions, keepPredictions, normalizeAlerts, predictionParams, stopParents, type FeedDoc, type FeedNet, type Vehicle } from './feed';
 
 const NOW = Date.parse('2026-12-21T14:15:00Z');
 const net: FeedNet = {
@@ -146,5 +146,47 @@ describe('predictions on the trains', () => {
 			['place-bbsta', NOW + 240_000],
 			['place-masta', NOW + 330_000]
 		]);
+	});
+});
+
+describe('Commuter Rail expresses', () => {
+	const stops = ['place-bbsta', 'place-masta', 'place-rugg', 'place-rcmnl', 'place-jaksn'];
+	const rail: FeedNet = { ...net, patterns: ['CR-Worcester', 'Orange'].map((routeId) => ({ routeId, direction: 0, headsign: 'Forest Hills', stops })) };
+	// Calls at the first and fourth stations; nothing is predicted past the fourth.
+	const calls = (id: string, trip: string) => [pred(id, trip, '70014', NOW + 20_000), pred(id, trip, '70008', NOW + 300_000)];
+
+	it('say which stations they run past, and nothing of those beyond the last prediction', () => {
+		const vs = { c1: train('c1', 't1', { routeId: 'CR-Worcester' }), o1: train('o1', 't2') };
+		const doc: FeedDoc = { data: [...calls('c1', 't1'), ...calls('o1', 't2')] };
+		attachPredictions(vs, doc, rail, NOW);
+		expect(vs.c1.misses).toEqual(['place-masta', 'place-rugg']);
+		// A gap in the subway's predictions is only a gap: no expresses there.
+		expect(vs.o1.misses).toBeUndefined();
+		const next = { c1: train('c1', 't1', { routeId: 'CR-Worcester' }) };
+		keepPredictions(next, vs, NOW + 15_000);
+		expect(next.c1.misses).toEqual(['place-masta', 'place-rugg']);
+	});
+
+	it('claim nothing around a platform the network doesn’t know yet', () => {
+		const vs = { c1: train('c1', 't1', { routeId: 'CR-Worcester' }) };
+		attachPredictions(vs, { data: [...calls('c1', 't1'), pred('c1', 't1', 'BNT-0000', NOW + 90_000)] }, rail, NOW);
+		expect(vs.c1.misses).toEqual([]);
+	});
+});
+
+describe('alerts about particular trains', () => {
+	const alert = (id: string, effect: string, entities: { route?: string; trip?: string; stop?: string }[]) => ({
+		id,
+		type: 'alert',
+		attributes: { header: id, short_header: null, effect, severity: 4, cause: 'UNKNOWN', lifecycle: 'NEW', updated_at: iso(NOW), active_period: [], informed_entity: entities.map((e) => ({ activities: ['BOARD', 'EXIT', 'RIDE'], ...e })) }
+	});
+	const read = (effect: string, entities: { route?: string; trip?: string; stop?: string }[]) => normalizeAlerts({ data: [alert('x', effect, entities)] }, net, NOW)[0];
+
+	it('are told from the line’s own: every part of them names a trip, and only a few', () => {
+		expect(read('DELAY', [{ route: 'CR-Worcester', trip: 't1', stop: '70014' }, { route: 'CR-Worcester', trip: 't1', stop: '70012' }])).toMatchObject({ trains: true, trips: ['t1'] });
+		expect(read('DELAY', [{ route: 'CR-Worcester' }, { route: 'CR-Worcester', trip: 't1' }]).trains).toBeUndefined();
+		expect(read('DELAY', ['t1', 't2', 't3', 't4'].map((trip) => ({ route: 'CR-Worcester', trip }))).trains).toBeUndefined();
+		// A day's sailings called off are named one by one, as a suspension: the whole line's.
+		expect(read('SUSPENSION', [{ route: 'Boat-F1', trip: 't1' }]).trains).toBeUndefined();
 	});
 });

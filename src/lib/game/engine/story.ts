@@ -241,8 +241,9 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				short = `Held: ${line(d[0])} alert`;
 				break;
 			case 'p':
-				text = `Held: ${line(d[0])} trains ran past without stopping`;
-				short = 'Held: trains ran past';
+				// The far end of the ride, where they don't call; else the station the cargo is at.
+				text = d[1] ? `Held: ${line(d[0])} trains aren’t stopping at ${d[1]}` : `Held: ${line(d[0])} trains ran past without stopping`;
+				short = d[1] ? `Held: no stop at ${d[1]}` : 'Held: trains ran past';
 				break;
 			case 'e':
 				text = `Held: the elevator was out, so heavy freight couldn’t be loaded`;

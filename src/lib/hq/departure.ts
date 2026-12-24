@@ -1,6 +1,6 @@
 // What a job would catch if it were taken now: the first train or boat of its way, when it leaves, and the last
 // moment to take the job and still be on it, or to be through before tonight's last connection.
-import { vehicleServes } from '#lib/game/engine.ts';
+import { carries } from '#lib/game/engine.ts';
 import type { PredictingVehicle } from '#lib/game/predicted.ts';
 import { boardTiming, doorMinutes, isTimedLeg, lastTrains, legRouteIds, serviceHandling, WALK, type RouteOption } from '#lib/game/routing.ts';
 import { nextTrain } from '#lib/schedule.ts';
@@ -53,7 +53,7 @@ export function firstTrain(o: Way, handling: number, at: number, vehicles: Recor
 	}
 	let best: Catch | null = null;
 	for (const v of Object.values(vehicles)) {
-		if (!v.arrivals?.length || v.skips?.includes(leg.from) || !vehicleServes(v, leg)) continue;
+		if (!v.arrivals?.length || v.skips?.includes(leg.from) || !carries(v, leg)) continue;
 		const due = v.arrivals.find(([st]) => st === leg.from)?.[1];
 		if (due === undefined || due < there || (best && due >= best.dep)) continue;
 		best = { routeId: v.routeId, from: leg.from, dep: due };
