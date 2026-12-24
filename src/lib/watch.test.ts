@@ -40,12 +40,23 @@ describe('the live watch', () => {
 		['New York’s feed has stopped', (s) => (s.health.nyc.at -= 15 * MIN), 'nyc-feed'],
 		['a railroad has gone', (s) => (s.health.nyc.railroads.metroNorth = 0), 'nyc-mnr'],
 		['the buses have gone', (s) => (s.health.nyc.buses.buses = 0), 'nyc-buses'],
+		['some of Boston’s lines have had no live data for a while', (s) => Object.assign(s.health, { silent: ['CR-Lowell'], silentSince: NOON - 30 * MIN }), 'boston-silent'],
+		['some of New York’s have not', (s) => Object.assign(s.health.nyc, { silent: ['nyc:A'], silentSince: NOON - 30 * MIN }), 'nyc-silent'],
+		['the daily copies keep failing', (s) => (s.health.upkeep = { done: {}, failing: { backups: { tries: 3 } } }), 'backups'],
 		['a save failed', (s) => (s.health.writes = { failed: 2, failedAt: NOON - MIN }), 'saves'],
 		['a timetable is running out', (s) => (s.dates.boston = ['2026-12-22', '2026-12-23', '2026-12-24']), 'dates-boston'],
 		['the Almanac is old', (s) => (s.almanac = '2026-12-15'), 'almanac'],
 		['a nightly job failed', (s) => (s.runs[1].conclusion = 'failure'), 'run-City networks'],
 		['a nightly job has stopped starting', (s) => (s.runs[2].at -= 4 * 86_400_000), 'run-Refresh Almanac data']
 	])('notices when %s', (_, change, id) => expect(ids(change)).toEqual([id]));
+
+	it('gives a frozen line, or a copy that failed once, time to come right by itself', () =>
+		expect(
+			ids((s) => {
+				Object.assign(s.health.nyc, { silent: ['nyc:A'], silentSince: NOON - 10 * MIN });
+				Object.assign(s.health, { silent: [], silentSince: 0, upkeep: { done: {}, failing: { backups: { tries: 1 } } } });
+			})
+		).toEqual([]));
 
 	it('isn’t troubled by the small hours, a missed night, or a deploy overtaken by the next', () => {
 		const night = Date.parse('2026-12-24T03:00:00-05:00');

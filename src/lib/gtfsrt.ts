@@ -194,6 +194,34 @@ export function decodeFeed(buf: Uint8Array): { timestamp?: number; entities: RtE
 
 /** The subway's realtime feeds, by the lines in each. */
 export const NYC_FEEDS = ['gtfs-ace', 'gtfs-bdfm', 'gtfs-g', 'gtfs-jz', 'gtfs-nqrw', 'gtfs-l', 'gtfs', 'gtfs-si'];
+/** The feed each of the subway's lines comes in. */
+const LINE_FEED: Record<string, string> = Object.fromEntries(
+	Object.entries({
+		'gtfs-ace': 'A C E H',
+		'gtfs-bdfm': 'B D F FX M FS',
+		'gtfs-g': 'G',
+		'gtfs-jz': 'J Z',
+		'gtfs-nqrw': 'N Q R W',
+		'gtfs-l': 'L',
+		gtfs: '1 2 3 4 5 6 6X 7 7X GS',
+		'gtfs-si': 'SI'
+	}).flatMap(([feed, lines]) => lines.split(' ').map((l) => [`nyc:${l}`, feed]))
+);
+/** The feed a New York line's trains come in: a subway feed, 'LI', 'MN' or 'buses'. Null for the boats, whose timetable stands in. */
+export function feedOfLine(routeId: string): string | null {
+	const rail = /^nyc:CR-(LI|MN)/.exec(routeId);
+	return rail ? rail[1] : routeId.startsWith('nyc:B-') ? 'buses' : (LINE_FEED[routeId] ?? null);
+}
+
+/** The trains' feeds are made afresh every few seconds, the buses' every half minute. One this old has stopped, however well it answers. */
+export const FROZEN_MS = 90_000;
+/** A feed of trains that is still being made, by its own time; an error for one that has frozen. (Alerts' feeds change only when an alert does.) */
+export function stillMoving<T extends { timestamp?: number }>(feed: T, nowMs: number, name: string): T {
+	const old = feed.timestamp ? nowMs - feed.timestamp * 1000 : 0;
+	if (old > FROZEN_MS) throw new Error(`${name} feed frozen ${Math.round(old / 60_000)} min ago`);
+	return feed;
+}
+
 export const nycFeedUrl = (feed: string) => `https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2F${feed}`;
 export const NYC_ALERTS_URL = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts';
 

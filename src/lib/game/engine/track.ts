@@ -63,16 +63,18 @@ export function projection(
 		const legs = lot.legs.slice(lot.leg);
 		const cur = legs[0];
 		let m = 0;
+		// With no live data for its line, reckoned from when there last was some: it is caught up from there.
+		const at = lot.silent ?? now;
 		// A hand delivery the player hasn't said which train it's on: taken as on the platform since the pickup,
 		// waiting for its first train, not as already aboard one.
 		const onFoot = lot.state === 'riding' && lot.vehicleId === 'messenger';
 		if (lot.state === 'riding' && !onFoot) {
 			const p = s.upgrades.telegraph >= 1 ? predicted[lot.id] : undefined;
 			if (p) {
-				m += Math.max(0, (p - now) / 60_000);
+				m += Math.max(0, (p - at) / 60_000);
 				live = true;
 			} else if (lot.vehicleId === 'cart') {
-				m += Math.max(0, (lot.rideMinutes ?? cur.minutes) - (now - (lot.boardedAt ?? now)) / 60_000);
+				m += Math.max(0, (lot.rideMinutes ?? cur.minutes) - (at - (lot.boardedAt ?? at)) / 60_000);
 			} else {
 				const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
 				const i = v?.stop ? cur.stops.indexOf(v.stop) : -1;
@@ -80,20 +82,20 @@ export function projection(
 				// The leg's run time at this hour's pace (rush-hour traffic, night running), as the timetable has it,
 				// counted down minute by minute from boarding. Where the train says where it is, the count is kept within
 				// a stop of that: a train held between stations shows as late, without the estimate jumping at each stop.
-				const ride = rideFor(cur, lot.boardedAt ?? now);
-				const left = Math.max(0, ride - (now - (lot.boardedAt ?? now)) / 60_000);
+				const ride = rideFor(cur, lot.boardedAt ?? at);
+				const left = Math.max(0, ride - (at - (lot.boardedAt ?? at)) / 60_000);
 				if (i >= 0 && hops > 0) {
 					const hop = ride / hops;
 					const byPlace = hop * (hops - i + (v!.status === 'STOPPED_AT' ? 0 : 0.5));
 					m += Math.min(byPlace + hop, Math.max(byPlace - hop, left));
 				} else m += left;
 			}
-			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: now + (m + handling(legs[1])) * 60_000, lot: lot.id, from: lot.leg + 1 });
+			if (legs.length > 1) onward.push({ legs: legs.slice(1), at: at + (m + handling(legs[1])) * 60_000, lot: lot.id, from: lot.leg + 1 });
 		} else {
-			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - now) / 60_000);
+			if (lot.state === 'handling') m += Math.max(0, (lot.readyAt - at) / 60_000);
 			// On the platform since it was ready: the rest of the wait for its train, not a fresh one every tick.
-			const waited = onFoot ? Math.max(0, (now - (lot.boardedAt ?? now)) / 60_000) : lot.state === 'waiting' ? Math.max(0, (now - lot.readyAt) / 60_000) : 0;
-			const from = now + m * 60_000;
+			const waited = onFoot ? Math.max(0, (at - (lot.boardedAt ?? at)) / 60_000) : lot.state === 'waiting' ? Math.max(0, (at - lot.readyAt) / 60_000) : 0;
+			const from = at + m * 60_000;
 			const t = boardTiming(cur, from, sh.service, waited);
 			// With the telegraph, the next train it can board as the agency predicts it, in place of the timetable's wait
 			// (economy still lets the packed ones go by). Not for a priority railroad train held for it, which goes at once.
@@ -107,9 +109,10 @@ export function projection(
 		// The rest by the timetable of the hour each leg starts (a railroad's by its next train).
 		for (const l of legs.slice(1)) {
 			m += handling(l);
-			const t = boardTiming(l, now + m * 60_000, sh.service);
+			const t = boardTiming(l, at + m * 60_000, sh.service);
 			m += t.wait + t.ride;
 		}
+		m = Math.max(0, m - (now - at) / 60_000);
 		eta = Math.max(eta, m);
 	}
 	const elapsed = activeMinutes(sh, now);
@@ -289,6 +292,16 @@ export function whereIs(net: Network, sh: Shipment, lot: Lot, vehicles: Record<s
 	if (lot.state === 'delivered') {
 		return { text: `Delivered to ${nm(sh.contract.to)}${lot.estimated ? ' (estimated)' : ''}`, next: null, stopsLeft: 0, stations, index: stations.length - 1, follow: { station: sh.contract.to } };
 	}
+	// Its line has no live data: where it was then.
+	if (lot.silent !== undefined && lot.state !== 'handling')
+		return {
+			text: `${lot.state === 'riding' ? `Aboard ${`${routeName(net, leg.routeId)} ${lot.vehicleLabel ?? ''}`.trim()}` : `At ${nm(lot.at)} for the ${routeName(net, leg.routeId)}`}. No live data for the line`,
+			next: null,
+			stopsLeft: leg.stops.length - 1,
+			stations,
+			index: base + (lot.state === 'riding' ? 0.5 : 0),
+			follow: { station: lot.at }
+		};
 	if (lot.state === 'waiting' || lot.state === 'handling') {
 		const what = lot.state === 'handling' ? `Changing trains at ${nm(lot.at)}, ready in ${Math.max(0, Math.ceil((lot.readyAt - now) / 60_000))} min` : `${leg.mode === 'ferry' ? 'On the wharf' : leg.mode === 'bus' ? 'At the bus stop' : 'On the platform'} at ${nm(lot.at)}, waiting for the next ${routeName(net, leg.routeId)} toward ${nm(leg.to)}`;
 		return { text: what, next: null, stopsLeft: leg.stops.length - 1, stations, index: base, follow: { station: lot.at } };

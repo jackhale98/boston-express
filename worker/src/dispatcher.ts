@@ -16,6 +16,7 @@ import {
 	normalizeVehicles,
 	predictionParams,
 	serviceDayOf,
+	silentLines,
 	shuttledRoutes,
 	stopParents,
 	shuttleParams,
@@ -142,6 +143,9 @@ const SIGNUPS_PER_HOUR = 300;
 /** How many companies a tick settles before it answers whatever requests came meanwhile. */
 const SETTLE_RUN = 5;
 /** A company tried for under a day is cleared after this long untouched; any without a passkey after IDLE_KEEP_MS. */
+/** A daily job that failed is tried again after this, then twice as long each time, up to the most. */
+const RETRY_MS = 10 * 60_000;
+const RETRY_MOST_MS = 6 * 3600_000;
 const TRIED_KEEP_MS = 14 * 86_400_000;
 const IDLE_KEEP_MS = 180 * 86_400_000;
 
@@ -183,14 +187,20 @@ export class Dispatcher extends DurableObject<Env> {
 	private liveJson = '';
 	/** Each city's /live answers, packed once per snapshot. */
 	private bodies = new Map<string, LiveBodies>();
+	/** Lines whose reports have stopped (silentLines). */
+	private frozen: string[] = [];
+	/** Those of them with no live data (boats have their timetable), and since when there have been any. */
+	private silent: string[] = [];
+	private silentSince = 0;
 	private trips = new Map<string, OpenTrip>();
 	/** New York's trips in progress, kept apart so each city's checkpoint stays small. */
 	private nycTrips = new Map<string, OpenTrip>();
 	private nycTripsSavedAt = 0;
 	private tripsSavedAt = 0;
-	private sweptDay = '';
+	/** The day's upkeep (sweep): the service day each job was last done for, and those tried since without success. */
+	private upkeep: { done: Record<string, string>; failing: Record<string, { tries: number; since: number; next: number; error: string }> } = { done: {}, failing: {} };
 	private signups = { reset: 0, all: 0, by: new Map<string, number>() };
-	private swept: { day: string; trips: number; companies?: number; backups?: number } | null = null;
+	private swept: { day: string; trips?: number; companies?: number; backups?: number } | null = null;
 	private snapshotSavedAt = 0;
 	private players = new Map<string, PlayerDoc>();
 	private maxPlayers = MAX_PLAYERS;
@@ -257,6 +267,7 @@ export class Dispatcher extends DurableObject<Env> {
 				this.alertsAt = s.alertsAt;
 				this.alerts = s.alerts;
 				this.vehicles = Object.fromEntries(s.vehicles.map((v) => [v.id, v]));
+				this.frozen = this.silent = s.silent ?? [];
 				this.liveJson = snap;
 			}
 			this.nyc = new NewYork({ get, put: (k, v) => this.put(k, v) }, env.MTA_BUS_KEY);
@@ -268,7 +279,11 @@ export class Dispatcher extends DurableObject<Env> {
 			if (trips) this.trips = new Map((JSON.parse(trips) as OpenTrip[]).map((t) => [t.tripId, t]));
 			const nycTrips = get('trips:nyc');
 			if (nycTrips) this.nycTrips = new Map((JSON.parse(nycTrips) as OpenTrip[]).map((t) => [t.tripId, t]));
-			this.sweptDay = get('swept') ?? '';
+			const upkeep = get('upkeep');
+			// One mark for all of it, from before each job had its own.
+			const swept = get('swept');
+			if (upkeep) this.upkeep = JSON.parse(upkeep);
+			else if (swept) this.upkeep.done = { trips: swept, companies: swept, backups: swept };
 		});
 	}
 
@@ -416,6 +431,13 @@ export class Dispatcher extends DurableObject<Env> {
 		// Only reported vehicles carry over: boats placed from the timetable are worked out afresh each time.
 		const reported = Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => !v.source));
 		this.vehicles = normalizeVehicles(vdoc, net, reported);
+		// In the small hours trains stand about with nothing to report as a matter of course.
+		const minute = bostonMinutes(now);
+		this.frozen = minute >= 60 && minute < 5 * 60 ? [] : silentLines(Object.values(this.vehicles), net.routes, now, this.frozen);
+		if (this.frozen.length) this.vehicles = Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => !this.frozen.includes(v.routeId)));
+		// Boats go by their timetable instead.
+		this.silent = this.frozen.filter((id) => net.routes.find((r) => r.id === id)?.mode !== 'ferry');
+		this.silentSince = this.silent.length ? this.silentSince || now : 0;
 		if (pdoc) {
 			const unknown = attachPredictions(this.vehicles, pdoc, net, now, this.platforms).filter((id) => !this.stopsLooked.has(id) && now >= this.stopsRetryAt);
 			// Platforms the network has no station for (terminal and railroad tracks): asked about once, then known.
@@ -445,7 +467,8 @@ export class Dispatcher extends DurableObject<Env> {
 			alerts: this.alerts,
 			ferries: ferryService(this.timetable),
 			offers: this.offers.onOffer(),
-			...(this.print ? { data: this.print } : {})
+			...(this.print ? { data: this.print } : {}),
+			...(this.silent.length ? { silent: this.silent } : {})
 		};
 		this.liveJson = JSON.stringify(snap);
 		if (now - this.snapshotSavedAt > SNAPSHOT_PERSIST_MS) {
@@ -555,39 +578,49 @@ export class Dispatcher extends DurableObject<Env> {
 		}
 	}
 
-	/**
-	 * Once a service day, clear recorded trips older than the keeping window. Nothing reads old trips yet,
-	 * and at several thousand a day they are the one table that grows without end.
-	 */
+	/** The day's upkeep, once a service day: each job by itself, so one that fails is tried again until it is done. */
 	private async sweep(now: number) {
 		const day = serviceDayOf(now);
-		if (this.sweptDay === day) return;
-		this.sweptDay = day;
-		this.put('swept', day);
-		try {
+		// Nothing reads old trips yet, and at several thousand a day they are the one table that grows without end.
+		await this.daily('trips', day, now, async () => {
 			const r = await this.env.DB.prepare('DELETE FROM trips WHERE service_day < ?').bind(tripsCutoff(now)).run();
-			this.swept = { day, trips: r.meta?.changes ?? 0, companies: 0 };
-		} catch (e) {
-			console.warn('trip sweep failed', e);
-		}
-		try {
-			const gone = await this.sweepCompanies(now);
-			if (this.swept) this.swept.companies = gone;
-		} catch (e) {
-			console.warn('company sweep failed', e);
-		}
-		try {
+			return r.meta?.changes ?? 0;
+		});
+		await this.daily('companies', day, now, () => this.sweepCompanies(now));
+		await this.daily('backups', day, now, async () => {
 			// Before the first copies are made, so none of them holds a time of day either.
 			if (!this.kv('dated')) {
 				await dateSaves(this.env.DB);
 				this.put('dated', '1');
 			}
-			const backups = await backUpSaves(this.env.DB, day);
+			// Only what has changed since its last copy, so a second go picks up where a failed one stopped.
+			const n = await backUpSaves(this.env.DB, day);
 			await sweepKept(this.env.DB, now);
-			if (this.swept) this.swept.backups = backups;
+			return n;
+		});
+	}
+
+	/**
+	 * One of the day's jobs, if it isn't done yet. A failed one waits ten minutes, then twenty, and so on up to six hours.
+	 * The try is noted before it starts: a job that brings the whole object down waits its turn too, not run at every restart.
+	 */
+	private async daily(name: 'trips' | 'companies' | 'backups', day: string, now: number, run: () => Promise<number>) {
+		const { done, failing } = this.upkeep;
+		const before = failing[name];
+		if (done[name] === day || (before && now < before.next)) return;
+		const tries = (before?.tries ?? 0) + 1;
+		failing[name] = { tries, since: before?.since ?? now, next: now + Math.min(RETRY_MOST_MS, RETRY_MS * 2 ** (tries - 1)), error: 'did not finish' };
+		this.put('upkeep', JSON.stringify(this.upkeep));
+		try {
+			const n = await run();
+			done[name] = day;
+			delete failing[name];
+			this.swept = { ...(this.swept?.day === day ? this.swept : { day }), [name]: n };
 		} catch (e) {
-			console.warn('company backups failed', e);
+			failing[name].error = String((e as Error)?.message ?? e).slice(0, 120);
+			console.warn(`daily ${name} failed, try ${tries}`, e);
 		}
+		this.put('upkeep', JSON.stringify(this.upkeep));
 	}
 
 	/**
@@ -736,6 +769,9 @@ export class Dispatcher extends DurableObject<Env> {
 			dataError: this.dataError,
 			stats: { days: this.statsDays.slice(-5), error: this.statsError },
 			swept: this.swept,
+			upkeep: this.upkeep,
+			silent: this.silent,
+			silentSince: this.silentSince,
 			nyc: { ...this.nyc.status(), openTrips: this.nycTrips.size }
 		};
 	}
@@ -1076,8 +1112,8 @@ export class Dispatcher extends DurableObject<Env> {
 
 	/** A city's trains and alerts right now, and what was on offer there. */
 	private feedOf(city: string) {
-		if (city === 'nyc') return { vehicles: Object.values(this.nyc.vehicles), alerts: this.nyc.alerts, offers: this.nyc.offers, ferries: null, ready: !!this.nyc.net };
-		return { vehicles: Object.values(this.vehicles), alerts: this.alerts, offers: this.offers, ferries: ferryService(this.timetable), ready: !!this.net };
+		if (city === 'nyc') return { vehicles: Object.values(this.nyc.vehicles), alerts: this.nyc.alerts, offers: this.nyc.offers, ferries: null, ready: !!this.nyc.net, silent: this.nyc.silent };
+		return { vehicles: Object.values(this.vehicles), alerts: this.alerts, offers: this.offers, ferries: ferryService(this.timetable), ready: !!this.net, silent: this.silent };
 	}
 
 	/**
@@ -1410,7 +1446,7 @@ export class Dispatcher extends DurableObject<Env> {
 				for (const city of cities) {
 					const feed = this.feedOf(city);
 					if (!feed.ready || !this.feedFresh(city, now)) continue;
-					after = settle(after, { type: 'tick', vehicles: feed.vehicles, alerts: feed.alerts }, this.ctxFor(doc.stamps, now, city));
+					after = settle(after, { type: 'tick', vehicles: feed.vehicles, alerts: feed.alerts, silent: feed.silent }, this.ctxFor(doc.stamps, now, city));
 				}
 			} catch (e) {
 				console.error('settle failed for', id, e);

@@ -5,6 +5,7 @@ import type { Alert, LiveSnapshot, Vehicle } from '../../src/lib/feed';
 import {
 	decodeFeed,
 	elevatorStations,
+	feedOfLine,
 	ferryIds,
 	NYC_ALERTS_URL,
 	NYC_BUS_ALERTS_URL,
@@ -24,6 +25,7 @@ import {
 	nycRailAlerts,
 	nycVehicles,
 	railIds,
+	stillMoving,
 	timetableEntities,
 	type BusStops,
 	type Departure,
@@ -33,13 +35,13 @@ import {
 	type RtEntity,
 	type Timetable
 } from '../../src/lib/gtfsrt';
-import { isBusId, type Network } from '../../src/lib/netbuild';
+import { type Network } from '../../src/lib/netbuild';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { bostonClock, cityPack } from '../../src/lib/game/meta';
 import { DATA_EVERY, loadCity } from './citydata';
 import { fetchWithin } from './deadline';
-import type { DataPrint } from '../../src/lib/feed';
+import { SILENT_MS, type DataPrint } from '../../src/lib/feed';
 
 /** Metro-North's train numbers -> the timetable's route id (scripts/cities/train-numbers.ts). */
 const MNR_TRAINS_URL = 'https://standclear.org/data/cities/nyc/mnr-trains.json';
@@ -103,6 +105,10 @@ export class NewYork implements CityLive {
 	/** The next departures from each station, from the last round of trip updates; kept in memory only. */
 	departures: Record<string, Departure[]> = {};
 	departuresAt = 0;
+	/** When each feed of trains last had news (feedOfLine's names), and the lines whose feed has had none for a while. */
+	private heard: Record<string, number> = {};
+	silent: string[] = [];
+	private silentSince = 0;
 	/** What each railroad feed gave last time, for /health. */
 	railFeeds: Record<string, { entities: number; trains: number; error?: string; vehicles?: number; skips?: Record<string, number>; sample?: string[] }> = {};
 	private netCheckedAt = 0;
@@ -129,6 +135,9 @@ export class NewYork implements CityLive {
 			this.alertsAt = s.alertsAt;
 			this.alerts = s.alerts;
 			this.vehicles = Object.fromEntries(s.vehicles.map((v) => [v.id, v]));
+			this.silent = s.silent ?? [];
+			// Still silent until heard from: a restart is no news.
+			for (const id of this.silent) this.heard[feedOfLine(id) ?? ''] = 0;
 			this.liveJson = snap;
 		}
 	}
@@ -146,11 +155,11 @@ export class NewYork implements CityLive {
 			let changed = false;
 			if (now - this.at >= VEHICLE_EVERY - 1000) {
 				const [feeds, rails, buses] = await Promise.all([
-					Promise.allSettled(NYC_FEEDS.map((f) => bytes(nycFeedUrl(f)).then(decodeFeed))),
+					Promise.allSettled(NYC_FEEDS.map((f) => bytes(nycFeedUrl(f)).then((b) => stillMoving(decodeFeed(b), now, f)))),
 					// The railroads only once the network has their lines.
 					Promise.allSettled(
 						NYC_RAIL_FEEDS.filter((f) => this.net!.routes.some((r) => r.id.startsWith(`nyc:CR-${f.key}`))).map((f) =>
-							bytes(f.url).then((b) => ({ key: f.key, feed: decodeFeed(b) }))
+							bytes(f.url).then((b) => ({ key: f.key, feed: stillMoving(decodeFeed(b), now, f.key) }))
 						)
 					),
 					this.liveBuses(now)
@@ -163,8 +172,20 @@ export class NewYork implements CityLive {
 					this.railFeeds[key] = r.status === 'fulfilled' ? { entities: r.value.feed.entities.length, trains: 0 } : { entities: 0, trains: 0, error: String(r.reason?.message ?? r.reason).slice(0, 120) };
 				});
 				const railOk = rails.filter((f): f is PromiseFulfilledResult<{ key: 'LI' | 'MN'; feed: ReturnType<typeof decodeFeed> }> => f.status === 'fulfilled').map((f) => f.value);
+				NYC_FEEDS.forEach((f, i) => feeds[i].status === 'fulfilled' && (this.heard[f] = now));
+				for (const r of railOk) this.heard[r.key] = now;
 				if (ok.length || railOk.length) {
-					// A feed that failed this time keeps its trains from last time rather than losing them.
+					// A feed that failed this time, or has frozen, keeps its trains from last time rather than losing them. After a
+					// couple of minutes they say nothing any more: its lines have no live data until it is back.
+					const feedFailed = (routeId: string) => (this.heard[feedOfLine(routeId) ?? ''] ?? now) < now;
+					for (const r of this.net.routes) {
+						const f = feedOfLine(r.id);
+						// Not heard from since this object started: from the last snapshot before it.
+						if (f) this.heard[f] ??= this.at || now;
+					}
+					this.silent = this.net.routes.filter((r) => now - (this.heard[feedOfLine(r.id) ?? ''] ?? now) > SILENT_MS).map((r) => r.id);
+					const silent = new Set(this.silent);
+					this.silentSince = silent.size ? this.silentSince || now : 0;
 					const failedRoutes = feeds.length - ok.length + rails.length - railOk.length;
 					const fresh = { ...nycVehicles(ok, this.net, this.vehicles, now) };
 					for (const r of railOk) {
@@ -186,7 +207,8 @@ export class NewYork implements CityLive {
 					Object.assign(fresh, boats.vehicles);
 					Object.assign(fresh, buses);
 					this.estimateCrowding(fresh, now);
-					this.vehicles = failedRoutes ? { ...this.keepOthers(fresh), ...fresh } : fresh;
+					const kept = Object.entries(this.vehicles).filter(([id, v]) => !fresh[id] && feedFailed(v.routeId));
+					this.vehicles = Object.fromEntries([...kept, ...Object.entries(fresh)].filter(([, v]) => !silent.has(v.routeId)));
 					const deps = nycDepartures(ok, this.net, now);
 					for (const [st, list] of Object.entries(boats.deps)) deps[st] = [...(deps[st] ?? []), ...list].sort((a, b) => a.at - b.at).slice(0, 40);
 					for (const r of railOk) {
@@ -195,6 +217,7 @@ export class NewYork implements CityLive {
 					}
 					// A feed that failed keeps its lines' departures out until it answers again; the rest are fresh.
 					this.departures = failedRoutes ? { ...this.departures, ...deps } : deps;
+					if (silent.size) for (const [st, list] of Object.entries(this.departures)) if (list.some((d) => silent.has(d.routeId))) this.departures[st] = list.filter((d) => !silent.has(d.routeId));
 					this.departuresAt = now;
 					this.at = now;
 					changed = true;
@@ -231,7 +254,8 @@ export class NewYork implements CityLive {
 					vehicles: Object.values(this.vehicles),
 					alerts: this.alerts,
 					offers: this.offers.onOffer(),
-					...(this.print ? { data: this.print } : {})
+					...(this.print ? { data: this.print } : {}),
+					...(this.silent.length ? { silent: this.silent } : {})
 				};
 				this.liveJson = JSON.stringify(snap);
 				this.store.put('snapshot:nyc', this.liveJson);
@@ -262,12 +286,6 @@ export class NewYork implements CityLive {
 			console.warn('nyc elevators refresh failed', e);
 			if (now - this.outagesAt > OUTAGES_KEEP) this.outages = [];
 		}
-	}
-
-	/** Trains from feeds that failed this round: kept if they reported in the last few minutes. */
-	private keepOthers(fresh: Record<string, Vehicle>): Record<string, Vehicle> {
-		const now = Date.now();
-		return Object.fromEntries(Object.entries(this.vehicles).filter(([id, v]) => !fresh[id] && now - v.updatedAt < 3 * 60_000));
 	}
 
 	/** Metro-North's train number -> route id, fetched with the network (empty until it arrives). */
@@ -309,7 +327,7 @@ export class NewYork implements CityLive {
 			let source: 'live' | 'timetable' | 'none' = 'none';
 			let error: string | undefined;
 			if (key === 'NF') {
-				const got = await Promise.allSettled(NYC_FERRY_FEEDS.map((u) => bytes(u).then(decodeFeed)));
+				const got = await Promise.allSettled(NYC_FERRY_FEEDS.map((u) => bytes(u).then((b) => stillMoving(decodeFeed(b), now, 'ferry'))));
 				entities = got.flatMap((g) => (g.status === 'fulfilled' ? g.value.entities : []));
 				const bad = got.find((g) => g.status === 'rejected') as PromiseRejectedResult | undefined;
 				if (bad) error = String(bad.reason?.message ?? bad.reason).slice(0, 120);
@@ -350,21 +368,22 @@ export class NewYork implements CityLive {
 	}
 	/** What the bus feed gave last time, for /health. */
 	buses: { asked: boolean; buses: number; error?: string } = { asked: false, buses: 0 };
-	/** The buses on the road now. If the feed fails, those heard from in the last few minutes. */
+	/** The buses on the road now. If the feed fails, none: refresh() keeps the last ones for a couple of minutes. */
 	private async liveBuses(now: number): Promise<Record<string, Vehicle>> {
 		if (!this.hasBuses() || !this.busStops) {
 			this.buses = { asked: false, buses: 0 };
 			return {};
 		}
 		try {
-			const feed = decodeFeed(await bytes(this.busKey ? `${NYC_BUS_FEED}?key=${encodeURIComponent(this.busKey)}` : NYC_BUS_FEED));
+			const feed = stillMoving(decodeFeed(await bytes(this.busKey ? `${NYC_BUS_FEED}?key=${encodeURIComponent(this.busKey)}` : NYC_BUS_FEED)), now, 'bus');
 			const got = nycBuses(feed, this.net!, this.busStops, this.vehicles, now);
 			this.buses = { asked: true, buses: Object.keys(got).length };
+			this.heard.buses = now;
 			return got;
 		} catch (e) {
 			// The address can carry the key: say what went wrong without it.
 			this.buses = { asked: true, buses: 0, error: String((e as Error)?.message ?? e).replace(/\?key=\S*/g, '').slice(0, 120) };
-			return Object.fromEntries(Object.entries(this.vehicles).filter(([, v]) => isBusId(v.routeId) && now - v.updatedAt < 3 * 60_000));
+			return {};
 		}
 	}
 	private idsFor(key: 'LI' | 'MN') {
@@ -448,6 +467,8 @@ export class NewYork implements CityLive {
 			buses: this.buses,
 			railroads: { lirr: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:LI')).length, metroNorth: Object.keys(this.vehicles).filter((k) => k.startsWith('nyc:MN')).length },
 			alerts: this.alerts.length,
+			silent: this.silent,
+			silentSince: this.silentSince,
 			elevators: { known: Object.keys(this.elevators).length, out: this.outages.length, at: this.outagesAt },
 			network: this.net?.fetchedAt ?? 0,
 			data: this.print,

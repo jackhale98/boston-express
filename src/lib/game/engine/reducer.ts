@@ -247,7 +247,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			break;
 		}
 		case 'catchup':
-			catchUp(s, ctx, ev.vehicles ? { vehicles: ev.vehicles, alerts: ev.alerts ?? [] } : undefined);
+			catchUp(s, ctx, ev.vehicles ? { vehicles: ev.vehicles, alerts: ev.alerts ?? [], silent: ev.silent } : undefined);
 			break;
 		case 'reset': {
 			// Start over: a new company from this moment. The log keeps counting so no entry id is reused.
@@ -257,7 +257,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			return fresh;
 		}
 		case 'tick':
-			tick(s, ev.vehicles, ev.alerts, ctx);
+			tick(s, ev.vehicles, ev.alerts, ctx, ev.silent);
 			dropStaleCarries(s, ctx);
 			break;
 	}

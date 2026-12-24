@@ -45,6 +45,7 @@ export interface PackedLive {
 	ferries?: LiveSnapshot['ferries'];
 	offers?: LiveSnapshot['offers'];
 	data?: LiveSnapshot['data'];
+	silent?: LiveSnapshot['silent'];
 }
 
 /** /live?v=3: everything but the alerts. */
@@ -60,6 +61,7 @@ export interface PackedTrains {
 	ferries?: LiveSnapshot['ferries'];
 	offers?: LiveSnapshot['offers'];
 	data?: LiveSnapshot['data'];
+	silent?: LiveSnapshot['silent'];
 }
 
 /** /alerts: a city's alerts, apart from the trains. */
@@ -113,7 +115,8 @@ export function packLive(snap: LiveSnapshot): PackedLive {
 		alerts: snap.alerts,
 		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {}),
 		...(snap.offers ? { offers: snap.offers } : {}),
-		...(snap.data ? { data: snap.data } : {})
+		...(snap.data ? { data: snap.data } : {}),
+		...(snap.silent?.length ? { silent: snap.silent } : {})
 	};
 }
 
@@ -128,7 +131,8 @@ export function packTrains(snap: LiveSnapshot, alertsTag: string, next?: number)
 		vs: packVehicles(snap),
 		...(snap.ferries !== undefined ? { ferries: snap.ferries } : {}),
 		...(snap.offers ? { offers: snap.offers } : {}),
-		...(snap.data ? { data: snap.data } : {})
+		...(snap.data ? { data: snap.data } : {}),
+		...(snap.silent?.length ? { silent: snap.silent } : {})
 	};
 }
 
@@ -141,7 +145,8 @@ export function unpackTrains(w: PackedTrains, alerts: Alert[], alertsAt = w.aler
 		alerts,
 		...(w.ferries !== undefined ? { ferries: w.ferries } : {}),
 		...(w.offers ? { offers: w.offers } : {}),
-		...(w.data ? { data: w.data } : {})
+		...(w.data ? { data: w.data } : {}),
+		...(w.silent?.length ? { silent: w.silent } : {})
 	};
 }
 
@@ -185,7 +190,8 @@ export function unpackLive(w: PackedLive): LiveSnapshot {
 		alerts: w.alerts,
 		...(w.ferries !== undefined ? { ferries: w.ferries } : {}),
 		...(w.offers ? { offers: w.offers } : {}),
-		...(w.data ? { data: w.data } : {})
+		...(w.data ? { data: w.data } : {}),
+		...(w.silent?.length ? { silent: w.silent } : {})
 	};
 }
 
