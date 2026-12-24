@@ -1,5 +1,5 @@
 // Wires the pure engine to live data, persistence and notifications.
-import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { getMany as idbGetMany, setMany as idbSetMany } from 'idb-keyval';
 import { live } from '../live.svelte';
 import { network } from '../network.svelte';
 import { city } from '../city.svelte';
@@ -43,6 +43,10 @@ import { buildGraph, type Graph } from './routing.ts';
 import { predictedArrivals } from './predicted.ts';
 
 const SAVE_KEY = 'bx.game';
+/** Which write the save is, beside it and in localStorage, where other tabs hear of it. */
+const STAMP_KEY = 'bx.saved';
+/** This tab's name in those. */
+const TAB = Math.random().toString(36).slice(2, 10);
 
 class Game {
 	state = $state<GameState | null>(null);
@@ -97,7 +101,8 @@ class Game {
 	async init() {
 		if (this.started) return;
 		this.started = true;
-		const saved = await idbGet(SAVE_KEY).catch(() => null);
+		const [saved, stamp] = await idbGetMany([SAVE_KEY, STAMP_KEY]).catch(() => []);
+		this.stamp = stamp ?? '';
 		// No company yet: it is founded once the player picks a city (found), or arrives from another device.
 		this.state = saved ? migrate(saved, Date.now()) : null;
 		this.loaded = true;
@@ -108,7 +113,18 @@ class Game {
 			/* no storage: played here */
 		}
 		live.onUpdate(() => this.tick());
-		document.addEventListener('visibilitychange', () => document.hidden && this.save(true));
+		document.addEventListener('visibilitychange', () => {
+			if (!document.hidden) void this.follow();
+			else if (!this.behind()) this.save(true);
+		});
+		// Played on this device alone, an action in one tab is every tab's. (On the Dispatcher the server tells them.)
+		addEventListener('storage', (e) => {
+			if (e.key !== STAMP_KEY) return;
+			if (e.newValue) return void this.follow();
+			// Cleared: the company has left this device (sync.svelte.ts, leaveCompany). Nothing of it is written back.
+			this.closed = passport.closed = true;
+			location.reload();
+		});
 		this.refreshBoard();
 		this.catchUp();
 	}
@@ -244,16 +260,61 @@ class Game {
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	/** The company has left this device (sync.svelte.ts, leaveCompany): nothing more of it is written here. */
 	closed = false;
+	/** Which write of the save this copy is: this tab's last, or another's it took. */
+	private stamp = '';
+	private writes = 0;
 	/** Player actions save at once; ticks are batched to one write every 20 s. */
 	save(now = false) {
 		const write = () => {
 			this.saveTimer = null;
-			if (this.state && !this.closed) idbSet(SAVE_KEY, $state.snapshot(this.state)).catch(() => {});
+			if (!this.state || this.closed) return;
+			const stamp = (this.stamp = `${TAB}:${++this.writes}`);
+			idbSetMany([
+				[SAVE_KEY, $state.snapshot(this.state)],
+				[STAMP_KEY, stamp]
+			])
+				.then(() => localStorage.setItem(STAMP_KEY, stamp))
+				.catch(() => {});
 		};
 		if (now) {
 			if (this.saveTimer) clearTimeout(this.saveTimer);
 			write();
-		} else if (!this.saveTimer) this.saveTimer = setTimeout(write, 20_000);
+		} else if (!this.saveTimer) {
+			this.saveTimer = setTimeout(() => {
+				this.saveTimer = null;
+				if (this.behind()) void this.follow();
+				else write();
+			}, 20_000);
+		}
+	}
+
+	/** Has another tab saved the company since this one last did? Then this tab's copy isn't the one to keep. */
+	private behind(): boolean {
+		try {
+			const last = localStorage.getItem(STAMP_KEY);
+			return !!last && last !== this.stamp && !last.startsWith(`${TAB}:`);
+		} catch {
+			return false;
+		}
+	}
+	/**
+	 * Take the copy another tab saved, when the company is played here (on the Dispatcher, the server has the say).
+	 * `sure`: look at the save itself, as word of it can take a moment to get round.
+	 */
+	async follow(sure = false): Promise<void> {
+		if (this.serverDriven || this.closed || !(sure || this.behind())) return;
+		const writes = this.writes;
+		const [saved, stamp] = await idbGetMany([SAVE_KEY, STAMP_KEY]).catch(() => []);
+		// Something was done here meanwhile: that is the newer.
+		if (!saved || writes !== this.writes || this.closed) return;
+		if ((stamp ?? '') === this.stamp) {
+			// The save is this copy after all (a tab closed between its two notes): say so.
+			if (this.behind()) localStorage.setItem(STAMP_KEY, this.stamp);
+			return;
+		}
+		this.stamp = stamp ?? '';
+		this.state = migrate(saved, Date.now());
+		this.refreshBoard();
 	}
 
 	options(contract: Contract): RouteOption[] {

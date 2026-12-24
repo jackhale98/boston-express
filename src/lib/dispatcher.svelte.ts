@@ -1,6 +1,7 @@
 // Client for Stand Clear's Dispatcher (Cloudflare Worker). Everything here is optional:
 // with no VITE_SERVER_URL the app runs entirely on the device, as before.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { alone } from './alone';
 import type { Book } from './book';
 import type { LiveSnapshot } from './feed';
 import { LiveClient } from './livepoll';
@@ -87,8 +88,32 @@ export class Gone extends Error {
 let onGone: ((why: GoneWhy) => void) | null = null;
 export const whenGone = (f: (why: GoneWhy) => void) => void (onGone = f);
 
+/**
+ * Has another tab signed this device up, joined another company or left this one? 'new': this tab had no company yet and
+ * now has that one. 'other': the company here is no longer the device's, and this tab must start again.
+ */
+export function playerElsewhere(): 'new' | 'other' | null {
+	let kept: Player | null;
+	try {
+		kept = JSON.parse(localStorage.getItem(PLAYER_KEY) ?? 'null');
+	} catch {
+		return null; // no storage: nothing to go by
+	}
+	const mine = server.player;
+	if (!mine && !kept) return null;
+	if (mine && kept?.id !== mine.id) return 'other';
+	// The same company, perhaps signed in afresh.
+	if (kept!.secret !== mine?.secret) server.player = kept;
+	return mine ? null : 'new';
+}
+
 /** Forget this device's credentials, so the next call registers it afresh. */
 export function forgetPlayer() {
+	// Another tab has been through this already, and signed up again: go on with that.
+	if (server.player && playerElsewhere() === 'other' && readPlayer()) {
+		server.player = readPlayer();
+		return;
+	}
 	server.player = null;
 	try {
 		localStorage.removeItem(PLAYER_KEY);
@@ -130,10 +155,14 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 /** Register this device as a player (once). The secret never leaves this device except to the server. */
 export async function ensurePlayer(): Promise<Player> {
 	if (server.player) return server.player;
-	const p = await call<Player>('/players', { method: 'POST' });
-	localStorage.setItem(PLAYER_KEY, JSON.stringify(p));
-	server.player = p;
-	return p;
+	// One tab at a time, and only if none has done it meanwhile: two would found two companies.
+	return alone('bx.signup', async () => {
+		if (server.player || playerElsewhere() === 'new') return server.player!;
+		const p = await call<Player>('/players', { method: 'POST' });
+		localStorage.setItem(PLAYER_KEY, JSON.stringify(p));
+		server.player = p;
+		return p;
+	});
 }
 
 export interface SaveResponse<S> {

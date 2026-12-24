@@ -37,6 +37,17 @@ class Passport {
 		} catch {
 			this.stamps = {};
 		}
+		// A stamp collected in another tab.
+		if (typeof addEventListener !== 'undefined')
+			addEventListener('storage', (e) => {
+				if (e.key !== KEY || !e.newValue || this.closed) return;
+				try {
+					const both = mergeBooks(this.stamps, datesOnly(JSON.parse(e.newValue)));
+					if (JSON.stringify(both) !== JSON.stringify(this.stamps)) this.stamps = both;
+				} catch {
+					/* not ours to read */
+				}
+			});
 	}
 
 	/** The company has left this device: nothing more is written here. */
