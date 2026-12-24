@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS saves (
   rev        INTEGER NOT NULL,           -- counts up, never below the clock in seconds; only a newer or equal one replaces it
   engine     INTEGER NOT NULL,
   state      BLOB NOT NULL,
-  active     INTEGER NOT NULL DEFAULT 0,   -- 1 while the player has shipments in flight
+  active     INTEGER NOT NULL DEFAULT 0,   -- 1 while the player has shipments in flight, 2 with none but mail routes to run, else 0
   updated_at INTEGER NOT NULL
 );
 -- The alarm only ever loads players with cargo moving.

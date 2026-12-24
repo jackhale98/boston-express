@@ -279,7 +279,7 @@ describe('the railroads from GTFS-realtime', () => {
 		const tuMn = [...sfield(1, 'u4'), ...sfield(3, [...sfield(1, plain('2026-12-17_1244', '')), ...sfield(3, sfield(2, '1244')), ...sfield(2, stu('102', NOW + 60)), ...sfield(2, stu('27', NOW + 1500))])];
 		const vpMn = [...sfield(1, 'v4'), ...sfield(4, [...sfield(1, plain('1244', '')), ...vfield(5, NOW - 10), ...sfield(8, sfield(2, '1244'))])];
 		expect(nycVehicles([decodeFeed(feed(tuMn, vpMn))], rail, {}, NOW * 1000, ids)['nyc:LI1244']).toMatchObject({ routeId: 'nyc:CR-LI1', stop: 'nyc:LI102' });
-		// Metro-North as it is: a train number and a position, no line, no stop, no matching update. The timetable
+		// A train number and a position, no line, no stop, no matching update (Metro-North before December 2026). The timetable
 		// gives the number's line, and the line's nearest station to the position is where it is.
 		const pos = (lat: number, lon: number) => {
 			const b = new Uint8Array(10);
@@ -298,6 +298,24 @@ describe('the railroads from GTFS-realtime', () => {
 		const tuOnly = [...sfield(1, 'u6'), ...sfield(3, [...sfield(1, plain('3296955', '3')), ...sfield(2, stu('237', NOW - 300)), ...sfield(2, stu('102', NOW + 240)), ...sfield(2, stu('27', NOW + 1500))])];
 		const fromTimes = nycVehicles([decodeFeed(feed(tuOnly))], { ...rail, routes: [{ ...rail.routes[0], id: 'nyc:CR-LI3' }], stations: Object.fromEntries(Object.entries(rail.stations).map(([k, v]) => [k, { ...v, routes: ['nyc:CR-LI3'] }])), patterns: rail.patterns.map((p) => ({ ...p, routeId: 'nyc:CR-LI3' })) }, {}, NOW * 1000, ids);
 		expect(fromTimes['nyc:LI3296955']).toMatchObject({ routeId: 'nyc:CR-LI3', stop: 'nyc:LI102', prevStop: 'nyc:LI237', status: 'IN_TRANSIT_TO', headsign: 'Babylon' });
+		// Metro-North as it is: a train's update and position in one entity, under two different trip ids. One train, by
+		// the update's id, where it was seen; the update alone would have it a stop further on.
+		const line3 = { ...rail, routes: [{ ...rail.routes[0], id: 'nyc:CR-LI3' }], stations: Object.fromEntries(Object.entries(rail.stations).map(([k, v]) => [k, { ...v, routes: ['nyc:CR-LI3'] }])), patterns: rail.patterns.map((p) => ({ ...p, routeId: 'nyc:CR-LI3' })) } as unknown as Network;
+		const both = (vehicle: Uint8Array | number[]) => [
+			...sfield(1, '1578'),
+			...sfield(3, [...sfield(1, plain('3302997', '3')), ...sfield(2, stu('237', NOW - 900)), ...sfield(2, stu('102', NOW - 60)), ...sfield(2, stu('27', NOW + 900))]),
+			...sfield(4, [...sfield(1, plain('1578', '')), ...vfield(5, NOW - 10), ...vehicle])
+		];
+		const one = nycVehicles([decodeFeed(feed(both([...sfield(2, [...pos(40.71, -73.95)]), ...vfield(4, 2), ...sfield(7, '102')])))], line3, {}, NOW * 1000, ids);
+		expect(Object.keys(one)).toEqual(['nyc:LI3302997']);
+		expect(one['nyc:LI3302997']).toMatchObject({ stop: 'nyc:LI102', prevStop: 'nyc:LI237', status: 'IN_TRANSIT_TO', headsign: 'Babylon', tripId: '3302997' });
+		expect(one['nyc:LI3302997'].lat).toBeCloseTo(40.71);
+		// Seen nowhere in particular, or still listed at the stop it started from: by its times.
+		for (const vague of [[], [...vfield(4, 2), ...sfield(7, '237')]]) {
+			const v3 = nycVehicles([decodeFeed(feed(both(vague)))], line3, {}, NOW * 1000, ids);
+			expect(Object.keys(v3)).toEqual(['nyc:LI3302997']);
+			expect(v3['nyc:LI3302997']).toMatchObject({ stop: 'nyc:LI27', prevStop: 'nyc:LI102' });
+		}
 		// Every stop behind it: the run is over.
 		const done = [...sfield(1, 'u7'), ...sfield(3, [...sfield(1, plain('99', '1')), ...sfield(2, stu('102', NOW - 900)), ...sfield(2, stu('27', NOW - 120))])];
 		expect(Object.keys(nycVehicles([decodeFeed(feed(done))], rail, {}, NOW * 1000, ids))).toEqual([]);

@@ -30,7 +30,7 @@ import {
 	type Timetable,
 	type Vehicle
 } from '../../src/lib/feed';
-import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, notifies, PLAYER_EVENTS, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
+import { checkUpload, ENGINE_VERSION, GameError, logHead, logSince, nextMail, notifies, PLAYER_EVENTS, settle, type Ctx, type GameEvent, type GameState, type LogEntry } from '../../src/lib/game/engine';
 import { buildGraph, type Graph } from '../../src/lib/game/routing';
 import { OfferBook } from '../../src/lib/game/offers';
 import { CITIES, cityPack } from '../../src/lib/game/meta';
@@ -83,6 +83,9 @@ const MAX_QUEUED = 5000;
 const IDLE_MS = 10 * 60_000;
 /** The most companies kept in memory: past it, the least recently seen without cargo leave first. Cargo never leaves mid-trip. */
 const MAX_PLAYERS = 1000;
+/** Companies out of memory woken for their mail in one tick, at most: the rest wait for the next. */
+const WAKES_PER_TICK = 25;
+const MIN_MS = 60_000;
 
 interface PlayerDoc {
 	rev: number;
@@ -125,7 +128,13 @@ export class HttpError extends Error {
 /** A hash of the state with the clock left out: what changed, without keeping a second copy of the save as text. */
 const stableKey = (s: GameState) => hashText(JSON.stringify({ ...s, lastTick: 0 }));
 const hasCargo = (s: GameState) => s.shipments.some((x) => x.status === 'active');
-
+const isDevice = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{8,64}$/.test(x);
+/** Something for the tick to do: cargo on its way, or a mail run due (mail runs itself, with nobody by and nothing else moving). */
+const hasWork = (s: GameState, now: number) => hasCargo(s) || (nextMail(s) ?? Infinity) <= now;
+/** saves.active: cargo moving, else mail routes that will wake it, else nothing. */
+const activeOf = (s: GameState) => (hasCargo(s) ? 1 : nextMail(s) !== null ? 2 : 0);
+/** News of a mail run the player isn't sent: it runs itself, several times a day and through the night. Trouble (held) is. */
+const MAIL_QUIET: ReadonlySet<string> = new Set(['delivered', 'delivered-late', 'running-late', 'last-call', 'night']);
 
 /** New companies an hour from one place, and in all. */
 const SIGNUPS_PER_PLACE = 10;
@@ -200,6 +209,8 @@ export class Dispatcher extends DurableObject<Env> {
 	/** D1 writes since this object started, for /health. */
 	private writes = { batches: 0, statements: 0, saves: 0, seen: 0, failed: 0, lastError: '' };
 	private activeLoaded = false;
+	/** Companies out of memory with mail routes, and when each next has a run due (0: not known yet, after a restart). */
+	private wakes = new Map<string, number>();
 	private secrets = new Map<string, Set<string>>(); // player id -> secret hashes known good
 	private accounts!: Accounts;
 	/** New York's network, trains and alerts; Boston's are the fields above. */
@@ -718,7 +729,7 @@ export class Dispatcher extends DurableObject<Env> {
 			alerts: this.alerts.length,
 			openTrips: this.trips.size,
 			activePlayers: [...this.players.values()].filter((p) => hasCargo(p.state)).length,
-			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length, evicted: this.evicted, restored: this.restored },
+			players: { loaded: this.players.size, unsaved: [...this.players.values()].filter((p) => p.rev !== p.savedRev).length, evicted: this.evicted, restored: this.restored, mailWaiting: this.wakes.size },
 			writes: this.writes,
 			network: this.net ? this.net.fetchedAt : 0,
 			data: this.print,
@@ -909,6 +920,7 @@ export class Dispatcher extends DurableObject<Env> {
 			checkedSince,
 			seqs: seqs ?? {}
 		};
+		this.wakes.delete(id);
 		this.players.set(id, doc);
 		return doc;
 	}
@@ -922,7 +934,7 @@ export class Dispatcher extends DurableObject<Env> {
 			`INSERT INTO saves (player_id, rev, engine, state, active, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1)
 			 ON CONFLICT(player_id) DO UPDATE SET rev = excluded.rev, engine = excluded.engine, state = excluded.state,
 			 active = excluded.active, updated_at = excluded.updated_at WHERE excluded.rev >= saves.rev`
-		).bind(id, rev, state.v ?? ENGINE_VERSION, blob, hasCargo(state) ? 1 : 0, now);
+		).bind(id, rev, state.v ?? ENGINE_VERSION, blob, activeOf(state), now);
 		return { stmt, marks: { savedRev: rev, savedWeight: weightKey(state), savedTick: state.lastTick } };
 	}
 
@@ -936,8 +948,9 @@ export class Dispatcher extends DurableObject<Env> {
 	/** A player's action or upload: written at once, on its own. */
 	private async storePlayer(id: string, doc: PlayerDoc) {
 		const now = Date.now();
-		this.players.set(id, doc);
+		// Written out first: a company that can't be never takes its place in memory.
 		const { stmt, marks } = await this.saveStatement(id, doc, now);
+		this.players.set(id, doc);
 		await this.env.DB.batch([stmt]);
 		this.writes.statements++;
 		this.writes.saves++;
@@ -979,11 +992,11 @@ export class Dispatcher extends DurableObject<Env> {
 		return net ? stampableStations(net).has(id) : null;
 	}
 
-	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
+	async putSave(authHeader: string | null, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null; device?: unknown; seq?: unknown }) {
 		const id = await this.auth(authHeader);
 		return this.withPlayer(id, () => this.putSaveLocked(id, body));
 	}
-	private async putSaveLocked(id: string, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null }) {
+	private async putSaveLocked(id: string, body: { state: GameState; stamps?: string[]; book?: Book; baseRev: number | null; device?: unknown; seq?: unknown }) {
 		const doc = await this.loadPlayer(id);
 		if (doc) {
 			// A company already on the Dispatcher changes only through events, which the server checks.
@@ -1013,7 +1026,8 @@ export class Dispatcher extends DurableObject<Env> {
 			// createPlayer wrote last_seen moments ago.
 			seenAt: now,
 			checkedSince: now,
-			seqs: {}
+			// The device's actions already in the copy it sent: sent again (its answer was lost), they are skipped.
+			seqs: isDevice(body.device) && Number.isInteger(body.seq) && (body.seq as number) > 0 ? { [body.device]: body.seq as number } : {}
 		};
 		await this.storePlayer(id, next);
 		return { rev: next.rev, state: next.state, book: next.book };
@@ -1029,6 +1043,7 @@ export class Dispatcher extends DurableObject<Env> {
 			await deleteCompany(this.env.DB, id, Date.now());
 			this.accounts.forget(id);
 			this.players.delete(id);
+			this.wakes.delete(id);
 			this.secrets.delete(id);
 			this.pushTests.delete(id);
 			this.news = this.news.filter(([who]) => who !== id);
@@ -1077,12 +1092,12 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 	private async eventsLocked(id: string, body: { device?: string; events: unknown[]; seqs?: unknown[]; stamps?: string[]; book?: Book }) {
 		const doc = await this.loadPlayer(id);
-		if (!doc) throw new HttpError(404, 'Upload your company first');
+		if (!doc) throw new HttpError(404, 'Upload your company first', { error: 'Upload your company first', code: 'no-company' });
 		this.touch(doc);
 		if (!this.net) await this.refresh(Date.now());
 		const had = JSON.stringify([doc.stamps, doc.book]);
 		Object.assign(doc, this.stampsFrom(doc, body));
-		const device = typeof body.device === 'string' && /^[\w-]{8,64}$/.test(body.device) ? body.device : '';
+		const device = isDevice(body.device) ? body.device : '';
 		const seqs = { ...(doc.seqs ?? {}) };
 		const errors: string[] = [];
 		let state = doc.state;
@@ -1196,10 +1211,11 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	private async notify(playerId: string, entries: LogEntry[]) {
-		const important = entries.filter(notifies).slice(0, 3);
+		const doc = this.players.get(playerId);
+		const isMail = (e: LogEntry) => !!e.shipment && doc?.state.shipments.find((x) => x.id === e.shipment)?.contract.kind === 'mail';
+		const important = entries.filter((e) => notifies(e) && !(MAIL_QUIET.has(e.code) && isMail(e))).slice(0, 3);
 		if (!important.length) return;
 		// The app is open on one of the company's devices (it pulled just now): the news is on screen already.
-		const doc = this.players.get(playerId);
 		if (doc && Date.now() - doc.touchedAt < OPEN_MS) {
 			this.push.suppressed += important.length;
 			return;
@@ -1234,6 +1250,9 @@ export class Dispatcher extends DurableObject<Env> {
 		if (!this.net) return;
 		if (!this.activeLoaded) {
 			const { results } = await this.env.DB.prepare('SELECT player_id FROM saves WHERE active = 1').all<{ player_id: string }>();
+			// Those with only mail to run stay out, a few looked at each tick for when it is due.
+			const mail = await this.env.DB.prepare('SELECT player_id FROM saves WHERE active = 2').all<{ player_id: string }>();
+			for (const r of mail.results ?? []) if (!this.players.has(r.player_id)) this.wakes.set(r.player_id, 0);
 			// One damaged save mustn't keep every other company from loading (and this from ever finishing).
 			for (const r of results ?? []) {
 				try {
@@ -1244,6 +1263,7 @@ export class Dispatcher extends DurableObject<Env> {
 			}
 			this.activeLoaded = true;
 		}
+		await this.wakeForMail(now);
 		let done = 0;
 		for (const id of [...this.players.keys()]) {
 			// Requests wait while companies settle, and a line stopping makes hundreds slow at once: let them in between.
@@ -1255,6 +1275,23 @@ export class Dispatcher extends DurableObject<Env> {
 				if (fresh.length) this.news.push([id, fresh]);
 			} catch (e) {
 				console.error('settle failed for', id, e);
+			}
+		}
+	}
+
+	/** Bring back companies whose next mail run is due. Its cargo then keeps them in memory until it is delivered. */
+	private async wakeForMail(now: number) {
+		let n = 0;
+		for (const [id, at] of this.wakes) {
+			if (at > now) continue;
+			if (++n > WAKES_PER_TICK || this.players.size >= this.maxPlayers) break;
+			try {
+				// Gone since (cleared after long disuse): nothing to wake.
+				if (!(await this.loadPlayer(id))) this.wakes.delete(id);
+			} catch (e) {
+				// A damaged save, or D1 out of reach: looked at again shortly, so it can't hold up the others' mail.
+				this.wakes.set(id, now + 10 * MIN_MS);
+				console.error('could not wake company', id, e);
 			}
 		}
 	}
@@ -1272,10 +1309,17 @@ export class Dispatcher extends DurableObject<Env> {
 		for (const [id, doc] of this.players) {
 			const going = leaving.has(id);
 			// One leaving memory takes everything memory has with it.
-			if (going ? doc.rev !== doc.savedRev : saveDue(doc, now)) {
-				const { stmt, marks } = await this.saveStatement(id, doc, now);
-				stmts.push(stmt);
-				saves.push({ id, marks });
+			// Each on its own: one that can't be written out mustn't keep every other company's from being saved.
+			try {
+				if (going ? doc.rev !== doc.savedRev : saveDue(doc, now)) {
+					const { stmt, marks } = await this.saveStatement(id, doc, now);
+					stmts.push(stmt);
+					saves.push({ id, marks });
+				}
+			} catch (e) {
+				this.writes.failed++;
+				this.writes.lastError = `one company: ${String((e as Error)?.message ?? e)}`.slice(0, 200);
+				console.error('could not write out company', id, e);
 			}
 			if (seenDue(doc.touchedAt, doc.seenAt, going)) {
 				stmts.push(this.env.DB.prepare('UPDATE players SET last_seen = ? WHERE id = ?').bind(doc.touchedAt, id));
@@ -1309,7 +1353,7 @@ export class Dispatcher extends DurableObject<Env> {
 	}
 
 	/**
-	 * Who leaves memory this tick: companies with no cargo moving that no device has asked about for IDLE_MS,
+	 * Who leaves memory this tick: companies with no cargo moving or mail due that no device has asked about for IDLE_MS,
 	 * then, past maxPlayers, the least recently seen of the rest without cargo. Cargo on its way never leaves (the
 	 * tick settles it), nor a company with a request under way. Taken with what each looked like, so evict() can
 	 * tell if anything happened to it while the batch was out.
@@ -1317,7 +1361,7 @@ export class Dispatcher extends DurableObject<Env> {
 	private leaving(now: number): Map<string, { doc: PlayerDoc; touchedAt: number }> {
 		const out = new Map<string, { doc: PlayerDoc; touchedAt: number }>();
 		const free: [string, PlayerDoc][] = [];
-		for (const [id, doc] of this.players) if (!hasCargo(doc.state) && !this.locks.has(id)) free.push([id, doc]);
+		for (const [id, doc] of this.players) if (!hasWork(doc.state, now) && !this.locks.has(id)) free.push([id, doc]);
 		const take = ([id, doc]: [string, PlayerDoc]) => out.set(id, { doc, touchedAt: doc.touchedAt });
 		for (const f of free) if (now - f[1].touchedAt > IDLE_MS) take(f);
 		const over = this.players.size - out.size - this.maxPlayers;
@@ -1335,6 +1379,8 @@ export class Dispatcher extends DurableObject<Env> {
 		for (const [id, was] of leaving) {
 			const doc = this.players.get(id);
 			if (doc !== was.doc || doc.touchedAt !== was.touchedAt || doc.rev !== doc.savedRev || doc.seenAt < doc.touchedAt || hasCargo(doc.state) || this.locks.has(id)) continue;
+			const mail = nextMail(doc.state);
+			if (mail !== null) this.wakes.set(id, mail);
 			this.players.delete(id);
 			this.secrets.delete(id);
 			this.evicted++;
@@ -1352,7 +1398,7 @@ export class Dispatcher extends DurableObject<Env> {
 	private async settleOne(id: string, now: number): Promise<LogEntry[]> {
 		{
 			const doc = this.players.get(id);
-			if (!doc || !hasCargo(doc.state)) return [];
+			if (!doc || !hasWork(doc.state, now)) return [];
 			const before = doc.state;
 			// Each city with cargo moving, plus home for its mail routes, settled on that city's trains.
 			const home = before.city ?? 'boston';

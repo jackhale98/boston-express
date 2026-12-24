@@ -129,6 +129,8 @@ function serviceOf(day: Day, s: number): { day: Day; s: number } {
 
 /** How far ahead to look for holidays. */
 const HOLIDAY_DAYS = 60;
+/** A weekday with fewer than this share of a usual weekday's trips, and nearer a weekend day's, is a holiday. */
+const HOLIDAY_SHARE = 0.86;
 /** Per date, each feed's say on what kind of day it runs, weighted by its trips that day. */
 const votes = new Map<string, Map<Day, number>>();
 const naturalKind = (date: string): Day => {
@@ -163,11 +165,12 @@ function voteHolidays(on: Map<string, Set<string>>, trips: Map<string, number>) 
 		};
 		const own = naturalKind(date);
 		const best = DAYS.reduce((a, b) => (like(b) > like(a) ? b : a), own);
-		// Some agencies (the MBTA) give holidays services of their own: then the trips run tell, a weekday
-		// running well under its usual and close to a weekend day's count.
+		// Some agencies (the MBTA, New York's buses) give holidays services of their own: then the trips run tell, a
+		// weekday nearer a weekend day's count than its own. Christmas keeps up to 82% of a weekday's trips (the
+		// Staten Island Ferry), a holiday the MBTA mostly works through 88%.
 		const count = (day: Day) => weight(usual[day]);
 		const nearest = DAYS.reduce((a, b) => (Math.abs(count(b) - total) < Math.abs(count(a) - total) ? b : a), own);
-		const byCount = own === 'weekday' && nearest !== own && total < count('weekday') * 0.7 && Math.abs(total - count(nearest)) < count(nearest) * 0.2;
+		const byCount = own === 'weekday' && nearest !== own && total < count('weekday') * HOLIDAY_SHARE;
 		const kind = best !== own && like(best) >= 0.6 && like(own) < 0.4 ? best : byCount ? nearest : own;
 		const v = votes.get(date) ?? votes.set(date, new Map()).get(date)!;
 		v.set(kind, (v.get(kind) ?? 0) + total);
@@ -404,13 +407,17 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	}
 }
 
-/** Dates that run another kind of day's timetable (Christmas on Sunday service): the kind most of the feeds' trips say. */
+/**
+ * Dates that run another kind of day's timetable (Christmas on Sunday service): when most of the feeds' trips say
+ * it isn't its own kind of day, the kind most of those say (some may run a Saturday's and some a Sunday's).
+ */
 function holidays(): Record<string, Day> {
 	const out: Record<string, Day> = {};
 	for (const [date, v] of votes) {
 		const total = [...v.values()].reduce((a, b) => a + b, 0);
-		const [kind, n] = [...v].sort((a, b) => b[1] - a[1])[0];
-		if (kind !== naturalKind(date) && n > total / 2) out[dash(date)] = kind;
+		const own = naturalKind(date);
+		const others = [...v].filter(([k]) => k !== own).sort((a, b) => b[1] - a[1]);
+		if (others.length && total - (v.get(own) ?? 0) > total / 2) out[dash(date)] = others[0][0];
 	}
 	return out;
 }

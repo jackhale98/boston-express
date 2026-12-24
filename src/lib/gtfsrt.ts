@@ -438,12 +438,21 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 	const placed = new Set<NonNullable<RtEntity['trip']>>();
 	const updateFor = (vp: NonNullable<RtEntity['vehicle']>, tripId: string) =>
 		updates.get(tripId) ?? byTrain.get(vp.train?.label ?? '') ?? byTrain.get(vp.train?.id ?? '') ?? byTrain.get(tripId);
+	/**
+	 * Where a train was seen, for a train whose update came in the same entity. Metro-North sends both together, and
+	 * names the position's trip by train number where the update gives a trip id: read apart, one train became two.
+	 */
+	const seen = new Map<NonNullable<RtEntity['trip']>, NonNullable<RtEntity['vehicle']>>();
 	const next: Record<string, Vehicle> = {};
 	for (const f of feeds) {
 		for (const e of f.entities) {
 			const vp = e.vehicle;
 			const trip = vp?.trip;
 			if (!vp) continue;
+			if (e.trip && ids !== SUBWAY_IDS) {
+				if (!vp.timestamp || Math.abs(nowMs - vp.timestamp * 1000) <= 15 * 60_000) seen.set(e.trip, vp);
+				continue;
+			}
 			if (!trip?.tripId) {
 				skip('no trip', e);
 				continue;
@@ -509,9 +518,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			if (tu) placed.add(tu);
 		}
 	}
-	// The railroads' updates carry every train's remaining stops and times, positions or not (Metro-North's
-	// positions name no line, stop or place): a train with no usable position is placed from its timetable,
-	// heading for its next stop.
+	// The railroads' updates carry every train's stops and times, positions or not: a train with no position of its
+	// own above is placed from its update, at the stop it was seen at or heading for, else the next by its times.
 	if (ids !== SUBWAY_IDS) {
 		const nowS = nowMs / 1000;
 		for (const tu of updates.values()) {
@@ -521,17 +529,22 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			const routeId = routeFor(net, ids, tu.trip, tu, routeIds);
 			if (!routeId) continue;
 			const at = (x: RtStopTime) => x.departure ?? x.arrival;
-			const k = tu.stops.findIndex((x) => (at(x) ?? 0) >= nowS - 30);
-			if (k < 0) continue; // every stop is behind it: the run is over
+			const byTimes = tu.stops.findIndex((x) => (at(x) ?? 0) >= nowS - 30);
+			if (byTimes < 0) continue; // every stop is behind it: the run is over
 			const first = at(tu.stops[0]);
-			if (k === 0 && first !== undefined && first - nowS > 10 * 60) continue; // not running yet
+			if (byTimes === 0 && first !== undefined && first - nowS > 10 * 60) continue; // not running yet
+			const vp = seen.get(tu);
+			const seenAt = vp?.stopId ? tu.stops.findIndex((x) => x.stopId === vp.stopId) : -1;
+			// Still listed at its first stop after it left: the times know better.
+			const atStop = seenAt > 0 || (seenAt === 0 && byTimes === 0);
+			const k = atStop ? seenAt : byTimes;
 			const stop = stationOf(net, ids, tu.stops[k].stopId);
 			if (!stop) continue;
 			const p = prev[id];
 			const before = k > 0 ? stationOf(net, ids, tu.stops[k - 1].stopId) : null;
 			const prevStop = before ?? (p ? (p.stop !== stop ? p.stop : p.prevStop) : null);
 			const arr = tu.stops[k].arrival ?? at(tu.stops[k]) ?? 0;
-			const dwell = arr <= nowS + 30;
+			const dwell = atStop && vp?.status !== undefined ? vp.status === 1 : arr <= nowS + 30;
 			const status = dwell ? 'STOPPED_AT' : 'IN_TRANSIT_TO';
 			const here = net.stations[stop];
 			const from = prevStop ? net.stations[prevStop] : undefined;
@@ -543,8 +556,8 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 				label: startWords(tu.trip),
 				routeId,
 				direction,
-				lat: between ? (here.lat + from.lat) / 2 : here.lat,
-				lon: between ? (here.lon + from.lon) / 2 : here.lon,
+				lat: vp?.position ? vp.position.lat : between ? (here.lat + from.lat) / 2 : here.lat,
+				lon: vp?.position ? vp.position.lon : between ? (here.lon + from.lon) / 2 : here.lon,
 				bearing: 0,
 				status,
 				stop,
@@ -555,7 +568,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 					: {}),
 				headsign: (last && net.stations[last]?.name) || p?.headsign || net.routes.find((r) => r.id === routeId)?.directionDestinations[direction] || '',
 				tripId: tu.trip.tripId,
-				updatedAt: (tu.timestamp ?? 0) * 1000 || nowMs,
+				updatedAt: Math.max(vp?.timestamp ?? 0, tu.timestamp ?? 0) * 1000 || nowMs,
 				carriages: [],
 				occupancy: null,
 				...arrivalsFrom(net, ids, tu, nowMs)
