@@ -26,7 +26,7 @@ export interface Run {
  * A day's trains from the real timetable (when the network carries one): railroads and boats train by train
  * as published, everything else at the frequency the timetable gives for each part of the day, each run
  * taking the timetable's times. On top, delays as often as each line's real record says it runs late: a
- * late trip is held 4 to 15 minutes somewhere along the way (buses up to 20), an on-time one wanders a
+ * late trip is held 4 to 15 minutes somewhere, its first stop included (buses up to 20), an on-time one wanders a
  * little either side of its times, and now and then a trip doesn't run at all.
  */
 function timetableDay(dayStart: number, r: () => number): Run[] {
@@ -73,11 +73,13 @@ function timetableDay(dayStart: number, r: () => number): Run[] {
 					if (r() < 0.015) continue; // cancelled
 					const pace = rs.pace[bandAt(t0)] || 1;
 					const late = r() > onTime;
-					const holdAt = late ? 1 + Math.floor(r() * (c.s.length - 1)) : -1;
-					const times = [t0];
+					// Held at any stop, the first too: most Commuter Rail freight boards downtown, where the train starts.
+					const holdAt = late ? Math.floor(r() * c.s.length) : -1;
+					const held = () => 4 + r() * (mode === 'bus' ? 16 : 11);
+					const times = [t0 + (holdAt === 0 ? held() * 60_000 : 0)];
 					for (let j = 1; j < c.s.length; j++) {
 						let m = ((c.t[j] - c.t[j - 1]) / 60) * pace * (0.97 + r() * 0.11);
-						if (j === holdAt) m += 4 + r() * (mode === 'bus' ? 16 : 11);
+						if (j === holdAt) m += held();
 						times.push(times[j - 1] + Math.max(0.5, m) * 60_000);
 					}
 					runs.push({ id: `${routeId}-${dir}-${ci}-${dayStart}-${n++}`, label: `${routeId}${n}`, routeId, direction: Number(dir), headsign: name(c.s[c.s.length - 1]), stops: c.s, times });

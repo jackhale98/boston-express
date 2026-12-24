@@ -13,7 +13,7 @@ import { perks } from './career.ts';
 import { bookingSlots, loadTaken, signBooking } from './bookings.ts';
 import { fitOut } from '../hq/showpieces.ts';
 import { fittings, isHeadquarters, moveDowntown, moveOpen, moveTier, stageIn } from './building.ts';
-import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, slots } from './tuning.ts';
+import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, mailTerms, slots } from './tuning.ts';
 import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
@@ -142,9 +142,9 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			log(s, ctx, 'rules', 'Dispatcher rules updated.');
 			break;
 		case 'sign-mail': {
-			const offer = authorizeMail(ctx, ev.offer);
+			const offer = mailTerms(s, authorizeMail(ctx, ev.offer));
 			if (s.mail.length >= mailSlots(s))
-				throw new GameError(!unlocked(homeOf(s), homeTier(s), 'mail') ? needsFeature(homeOf(s), 'mail', 'Mail routes') : 'Expand the depot to run more mail routes.');
+				throw new GameError(!unlocked(homeOf(s), homeTier(s), 'mail') ? needsFeature(homeOf(s), 'mail', 'Mail routes') : needsMore(s));
 			if (s.mail.some((m) => m.id === offer.id)) throw new GameError('You already run that route.');
 			if (s.cash < MAIL_SIGNING_FEE) throw new GameError(`Signing costs $${MAIL_SIGNING_FEE}.`);
 			s.cash -= MAIL_SIGNING_FEE;
@@ -267,7 +267,11 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 	return s;
 }
 
-/** "Mail routes come with the Mail routes charter", or that the city never offers them. */
+/** Why a company with a mail route can't sign another: its charter, or its depot. */
+const needsMore = (s: GameState) =>
+	unlocked(homeOf(s), homeTier(s), 'mailroutes') ? 'Expand the depot to run more mail routes.' : needsFeature(homeOf(s), 'mailroutes', 'More mail routes');
+
+/** "Mail routes come with the Street routes charter", or that the city never offers them. */
 function needsFeature(city: CityPack, f: Feature, what: string): string {
 	const at = featureTier(city, f);
 	return at < 0 ? `${what} aren’t offered in ${city.name}.` : `${what} come with the ${city.ladder[at].name} charter.`;

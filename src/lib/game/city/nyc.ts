@@ -47,13 +47,14 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'street',
 			name: 'Street routes',
-			blurb: 'Select Bus Service and the busiest buses',
-			rule: 'Select Bus Service and the busiest crosstown and borough buses join your network, calling at stations and their own terminals. Cheap, and they cross where no train does, but a bus holds a few crates, and traffic and snow hit it hardest.',
+			blurb: 'Select Bus Service, the busiest buses and a first mail route',
+			rule: 'Select Bus Service and the busiest crosstown and borough buses join your network, calling at stations and their own terminals. Cheap, and they cross where no train does, but a bus holds a few crates, and traffic and snow hit it hardest. And the General Post Office offers one standing mail route, which runs every few hours, day and night, and pays while you are away.',
 			need: { deliveries: 18, onTime: 11 },
 			days: 2,
-			kinds: ['street'],
+			kinds: ['street', 'mail'],
 			upgrades: [],
-			modes: ['bus']
+			modes: ['bus'],
+			features: ['mail']
 		},
 		{
 			id: 'perishables',
@@ -94,21 +95,21 @@ export const NEW_YORK: CityPack = {
 		{
 			id: 'mail',
 			name: 'Mail routes',
-			blurb: 'Standing mail routes that pay while you’re away',
-			rule: 'Sign standing routes for the General Post Office that run every few hours, day and night, and pay while you are away.',
+			blurb: 'Up to four mail routes',
+			rule: 'Run a second standing route for the General Post Office at once, and one more for every two levels of the depot, up to four.',
 			need: { deliveries: 220, lines: 14, onTime: 170 },
 			days: 14,
 			logbook: ['late', 'trouble'],
-			kinds: ['mail'],
+			kinds: [],
 			upgrades: [],
-			features: ['mail']
+			features: ['mailroutes']
 		},
 		{
 			id: 'rules',
 			name: 'Dispatcher rules',
 			blurb: 'Standing orders, and offices in other cities',
 			rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: Boston, say.',
-			need: { deliveries: 330, mailRuns: 25, medals: 1 },
+			need: { deliveries: 330, mailRuns: 60, medals: 1 },
 			days: 18,
 			logbook: ['lines', 'railroads'],
 			kinds: [],

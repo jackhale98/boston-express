@@ -18,6 +18,7 @@ import {
 	type Contract,
 	type Ctx,
 	type GameState,
+	mailSlots,
 	type LedgerEntry,
 	type VehicleView
 } from './engine';
@@ -104,7 +105,7 @@ describe('tiers and locks', () => {
 		const next = settle(s, { type: 'catchup' }, ctx(T0));
 		expect(tierIn(next, BOSTON)).toBe(1);
 		expect(next.log[0].text).toMatch(BOSTON.ladder[1].name);
-		const top = { deliveries: 500, onTime: 400, repTotal: 80, lines: 10, mailRuns: 25, rescues: 3, medals: 3 };
+		const top = { deliveries: 500, onTime: 400, repTotal: 80, lines: 10, mailRuns: 60, rescues: 3, medals: 3 };
 		expect(tierReached(BOSTON, top)).toBe(tierIndex(BOSTON, 'rescue'));
 		// Volume alone isn't enough for the last charters: they want line medals too.
 		expect(tierReached(BOSTON, { ...top, deliveries: 900, medals: 0 })).toBe(tierIndex(BOSTON, 'mail'));
@@ -266,6 +267,21 @@ describe('new mechanics', () => {
 		expect(s.ledger.some((l) => l.kind === 'mail')).toBe(true);
 		// The next run waits for its interval.
 		expect(s.mail[0].runs).toBe(1);
+	});
+
+	it('one small mail route comes with the street routes, and full ones with the mail charter', () => {
+		const offers = mailOffers(net, graph, '2026-12-14');
+		const big = { ...offers[0], crates: 8, everyMin: 240 };
+		expect(() => settle(richGame(tierIndex(BOSTON, 'heavy')), { type: 'sign-mail', offer: big }, ctx(T0))).toThrow(/Street routes/);
+		const young = richGame(tierIndex(BOSTON, 'street'));
+		young.upgrades.depot = 4;
+		const s = settle(young, { type: 'sign-mail', offer: big }, ctx(T0));
+		expect(s.mail[0]).toMatchObject({ crates: 4, everyMin: 360 });
+		expect(() => settle(s, { type: 'sign-mail', offer: { ...big, id: 'another' } }, ctx(T0))).toThrow(/Mail routes charter|Mail routes/);
+		const old = richGame(tierIndex(BOSTON, 'mail'));
+		old.upgrades.depot = 5;
+		expect([mailSlots(young), mailSlots(old)]).toEqual([1, 4]);
+		expect(settle(old, { type: 'sign-mail', offer: big }, ctx(T0)).mail[0]).toMatchObject({ crates: 8, everyMin: 240 });
 	});
 
 	it('charters add room on one line', () => {

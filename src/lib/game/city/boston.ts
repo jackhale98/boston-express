@@ -44,13 +44,14 @@ export const BOSTON: CityPack = {
 	{
 		id: 'street',
 		name: 'Street routes',
-		blurb: 'The Silver Line and the frequent buses',
-		rule: 'The Silver Line and the frequent buses join your network, stopping at stations and the big bus terminals. Cheap, but a bus holds a few crates and traffic and snow hit it hardest. Cargo can ride the shuttle buses past a closed stretch of track.',
+		blurb: 'The Silver Line, the frequent buses and a first mail route',
+		rule: 'The Silver Line and the frequent buses join your network, stopping at stations and the big bus terminals. Cheap, but a bus holds a few crates and traffic and snow hit it hardest. Cargo can ride the shuttle buses past a closed stretch of track. And the Post Office offers one standing mail route, which runs every few hours and pays while you are away.',
 		need: { deliveries: 20, onTime: 12 },
 		days: 2,
-		kinds: ['street'],
+		kinds: ['street', 'mail'],
 		upgrades: [],
-		modes: ['bus']
+		modes: ['bus'],
+		features: ['mail']
 	},
 	{
 		id: 'perishables',
@@ -91,21 +92,21 @@ export const BOSTON: CityPack = {
 	{
 		id: 'mail',
 		name: 'Mail routes',
-		blurb: 'Standing mail routes that pay while you’re away',
-		rule: 'Sign standing mail routes that run every few hours, day after day, and pay while you are away.',
+		blurb: 'Up to four mail routes',
+		rule: 'Run a second standing mail route at once, and one more for every two levels of the depot, up to four.',
 		need: { deliveries: 260, lines: 10, onTime: 200 },
 		days: 14,
 		logbook: ['late', 'trouble'],
-		kinds: ['mail'],
+		kinds: [],
 		upgrades: [],
-		features: ['mail']
+		features: ['mailroutes']
 	},
 	{
 		id: 'rules',
 		name: 'Dispatcher rules',
 		blurb: 'Standing orders, and offices in other cities',
 		rule: 'Write rules your dispatcher applies on its own: reroute around suspensions, avoid broken elevators, skip packed trains. And the company may open an office in another city: New York, say.',
-		need: { deliveries: 380, mailRuns: 25, medals: 1 },
+		need: { deliveries: 380, mailRuns: 60, medals: 1 },
 		days: 18,
 		logbook: ['lines', 'railroads'],
 		kinds: [],

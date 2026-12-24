@@ -669,9 +669,8 @@ export function postedWindow(
 	zone?: string
 ): { windowMin: number; refMin: number } {
 	const tight = !!c.open || WINDOW_Q.tightKinds.includes(c.kind);
-	const generous = !!c.consignment || WINDOW_Q.generousKinds.includes(c.kind);
-	const q = tight ? WINDOW_Q.tight : generous ? WINDOW_Q.generous : WINDOW_Q.normal;
-	const porters = WINDOW_Q.earlyKinds.includes(c.kind) ? WINDOW_Q.earlyPorters : WINDOW_Q.porters;
+	const q = tight ? WINDOW_Q.tight : c.consignment ? WINDOW_Q.big : WINDOW_Q.generousKinds.includes(c.kind) ? WINDOW_Q.generous : WINDOW_Q.normal;
+	const porters = c.consignment || c.kind === 'bulk' ? WINDOW_Q.loadPorters : WINDOW_Q.earlyKinds.includes(c.kind) ? WINDOW_Q.earlyPorters : WINDOW_Q.porters;
 	const ref = { upgrades: { ...NO_UPGRADES, porters }, charterLine: null };
 	const crowd = combine(conditions(at, [], zone)).capacityMul;
 	const xs = tripSamples(
