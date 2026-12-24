@@ -228,8 +228,8 @@ describe('pay and board', () => {
 		expect(timeFactor(35, 40, 0.2)).toBeCloseTo(1.2);
 		expect(timeFactor(30, 40, 0.2)).toBeCloseTo(1.3); // a quarter of the window to spare
 		expect(timeFactor(40, 40, 0.2)).toBeCloseTo(1.2);
-		expect(timeFactor(40.01, 40, 0.2)).toBeCloseTo(0.85, 2); // just late loses the bonus and a share at once
-		expect(timeFactor(80, 40, 0.2)).toBeCloseTo(0.55);
+		expect(timeFactor(40.01, 40, 0.2)).toBeCloseTo(0.75, 2); // just late loses the bonus and a share at once
+		expect(timeFactor(80, 40, 0.2)).toBeCloseTo(0.5);
 		expect(timeFactor(500, 40, 0.2)).toBe(0.25);
 	});
 

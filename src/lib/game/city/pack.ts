@@ -10,7 +10,7 @@ export type PackMode = 'subway' | 'light' | 'commuter' | 'bus' | 'ferry';
  * Things a charter can open besides cargo kinds and services. `branches` also moves the company out of its rented
  * room into a building of its own; `headquarters` offers the move downtown (engine/building.ts).
  */
-export type Feature = 'branches' | 'mail' | 'rules' | 'rescue' | 'offices' | 'headquarters';
+export type Feature = 'branches' | 'mail' | 'mailroutes' | 'rules' | 'rescue' | 'offices' | 'headquarters';
 
 export interface Progress {
 	deliveries: number;
@@ -66,7 +66,7 @@ export interface ObjectiveTemplate {
 export interface CityPack {
 	id: string;
 	name: string;
-	/** IANA time zone: the city's service day, rush hours and night pause run on its clock. */
+	/** IANA time zone: the city's service day, rush hours and night pause run on its clock. Its name keeps the city's holidays too, so each city's is its own. */
 	timezone: string;
 	/** Where the map is centred, and the projection's reference latitude. */
 	center: { lat: number; lon: number };

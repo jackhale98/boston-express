@@ -83,6 +83,8 @@ jobs:
           find .etl-cache/subway -name '*.parquet' -mtime +100 -delete || true
           rm -rf .etl-cache/backfill
 
+      - uses: ./.github/actions/test-data
+
       - name: Commit if anything changed
         id: commit
         run: |

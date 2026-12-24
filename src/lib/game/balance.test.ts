@@ -108,9 +108,9 @@ describe('the second balance (BALANCE.rules 2)', () => {
 			const fixed: Strategy[] = ['fastest standard', 'always economy', 'always priority', 'cheapest', 'heuristic'];
 			const careful = mean('careful', (w) => w.ev);
 			const best = Math.max(...fixed.map((st) => mean(st, (w) => w.ev)));
-			// Audit 07 aimed for 6% over the best fixed play; the owner's rules (deadlines posted for a porters-2
-			// company, value without the company's bonuses) leave 3.5-4.5% here: pinned so it can't slip further.
-			expect(careful / best).toBeGreaterThanOrEqual(1.03);
+			// Audit 07 aimed for 6% over the best fixed play. It was 3.5-4.5% here until late work cost a quarter of the
+			// pay and loads of several trains had deadlines worth the name (24 Dec); 5% and 7% since.
+			expect(careful / best).toBeGreaterThanOrEqual(1.04);
 			expect(mean('fastest standard', (w) => w.on)).toBeGreaterThanOrEqual(0.7);
 			// The first two charters' cargo is timed for a company with no porters (WINDOW_Q.earlyPorters), so a late
 			// company makes those easily: about 96% on these two moments, 87% across the whole harness.
@@ -118,6 +118,15 @@ describe('the second balance (BALANCE.rules 2)', () => {
 			expect(mean('always priority', (w) => w.ev)).toBeLessThanOrEqual(careful * 0.98);
 		});
 	}
+
+	it('loads of several trains leave something to choose: the plain way usually makes them, the cheapest often not', { timeout: 60_000 }, () => {
+		const loads = harness('mid').filter((j) => j.c.kind === 'bulk' || j.c.consignment);
+		expect(loads.length).toBeGreaterThanOrEqual(5);
+		const on = (st: Strategy) => loads.reduce((a, j) => a + pick(j.ways, st, j.rush).on, 0) / loads.length;
+		// 77% and 55% on this day's board, within two points on each of a week's nightly timetables (it was 99% and 90%).
+		expect(on('fastest standard')).toBeGreaterThanOrEqual(0.7);
+		expect(on('cheapest')).toBeLessThanOrEqual(0.7);
+	});
 
 	it('never asks more than 45% of the value for a VIP or street job by standard', { timeout: 60_000 }, () => {
 		for (const { c, ways } of harness('late'))

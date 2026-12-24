@@ -217,6 +217,22 @@ Sync is on by default wherever a Dispatcher is set; a player can turn it off for
 5. The ticket book travels with the company: every save and event carries the device's stamps, the server keeps the union, and devices merge what comes back, so a stamp collected on one phone appears on the others.
 6. **Notifications**: the Dispatcher sends a Web Push for news worth one (`NOTIFY_CODES`) only when none of the company's devices has pulled or sent an action in the last 30 s; when one has, the app is open and its log shows the news already. Settings' test notification is always sent. One VAPID token is kept per push service and reused until an hour before its 12-hour expiry.
 
+## Checks and releases
+
+| When | Workflow | What it does |
+|---|---|---|
+| Any push | `tests.yml` | Types, the app's tests, the server's tests, and every line's map in both cities |
+| Push to main, or new nightly data | `deploy.yml`, `worker.yml` | Run `tests.yml` first; nothing is deployed unless it passes |
+| After a deploy | `live.yml` | Opens the live site in a browser: Board, alerts, Almanac, Office, a change of city |
+| Nightly | `cities.yml`, `data.yml` | Rebuild the networks, timetables and Almanac. Before committing: `scripts/audit/data.ts` compares each city with the night before, then the maps check and every test run on the new files |
+| Every little while, and after each of the above | `watch.yml` | `scripts/audit/watch.ts`: is the site up, the server moving, both cities' trains arriving, companies being saved, the timetables in date, the last runs passing? |
+
+**When a night's build is refused** (an operator gone, a quarter of its lines, a third of a large system's trips, more than 3% of the stations, no real trains for today), last night's files stay up and the run fails. If the change is real, run `cities.yml` by hand with *accept* ticked.
+
+**When something is wrong with the live game**, the watch opens one issue labelled `live-watch`, comments when what is wrong changes, and closes it when all is well. A problem must show twice, a minute apart. GitHub starts scheduled runs late, sometimes by hours, so the watch also follows every deploy and nightly job.
+
+**Holidays** are kept city by city, under the name of the city's time zone (`schedule.ts`): New York runs a Saturday timetable on Martin Luther King Day when Boston's subway doesn't.
+
 ## Almanac data
 
 The Almanac's history is rebuilt nightly by `.github/workflows/data.yml` (09:17 UTC, or on demand from the Actions tab). It runs `scripts/etl/build_history.py`, commits the results under `static/data/`, then starts the Pages deploy with `gh workflow run deploy.yml` (a push made with the workflow's own token does not trigger other workflows, but a dispatch does).

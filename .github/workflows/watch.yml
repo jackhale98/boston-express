@@ -1,0 +1,41 @@
+name: Watch the live game
+
+# Between deploys: is the site up, the server moving, both cities' trains arriving, companies being saved, the
+# timetables in date and the nightly jobs passing (scripts/audit/watch.ts)? It only reads the game. While something
+# is wrong it keeps one issue open in this repo, labelled live-watch, and closes it when all is well.
+on:
+  schedule:
+    # GitHub starts scheduled runs late, by hours at busy times, so it is asked often and after every other job too.
+    - cron: '4,19,34,49 * * * *'
+  workflow_run:
+    workflows: [Deploy, Deploy the Dispatcher (Cloudflare Worker), Check the live site, City networks, Refresh Almanac data]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/audit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Look at the live game
+        env:
+          SERVER: ${{ vars.SERVER_URL }}
+          GH_TOKEN: ${{ github.token }}
+          REPORT: '1'
+        run: node scripts/audit/watch.ts

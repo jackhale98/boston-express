@@ -36,8 +36,12 @@ jobs:
         uses: actions/deploy-pages@v4
 
   # The same app at standclear.org: served by the stand-clear Worker (wrangler.jsonc at the top of the
-  # repo), built at the site root rather than under /boston-express/.
+  # repo), built at the site root rather than under /boston-express/. Only once every test has passed.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   cloudflare:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

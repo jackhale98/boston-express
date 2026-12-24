@@ -221,12 +221,13 @@ export const ROOMS: Room[] = [
 		id: 'mail',
 		name: 'Mail room',
 		scope: 'company',
-		stage: 3,
+		stage: 1,
 		opens: { feature: 'mail' },
 		summary: (s, city) => {
 			if (s.city !== city.id) return [`Runs in ${cityPack(s.city).name}`];
 			const next = s.mail.length ? Math.min(...s.mail.map((m) => m.nextAt)) : null;
-			return [`${s.mail.length} of ${mailSlots(s)} routes`, ...(next ? [`Next run ${clockWords(next, city.timezone)}`] : [])];
+			const places = mailSlots(s);
+			return [`${s.mail.length} of ${places} route${places === 1 ? '' : 's'}`, ...(next ? [`Next run ${clockWords(next, city.timezone)}`] : [])];
 		},
 		attention: (s, city, live) =>
 			s.city === city.id && live.mailOffers && s.mail.length < mailSlots(s) && s.cash >= MAIL_SIGNING_FEE ? { text: 'Sign', tone: 'good' } : null

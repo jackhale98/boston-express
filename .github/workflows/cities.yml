@@ -5,6 +5,8 @@ name: City networks
 # MBTA's V3 API and its timetable from the MBTA's GTFS. The app and the Dispatcher both load these same
 # files, so they plan on the same map. Runs daily, when a builder changes, or by hand. Like data.yml, it
 # starts the site deploy itself, because a push made with GITHUB_TOKEN does not trigger other workflows.
+# Nothing is committed until it has been checked against the night before (scripts/audit/data.ts) and the game's
+# tests have passed on it: when a download fails, last night's files stay and this run fails.
 
 on:
   schedule:
@@ -19,6 +21,11 @@ on:
       - 'src/lib/schedule.ts'
       - '.github/workflows/cities.yml'
   workflow_dispatch:
+    inputs:
+      accept:
+        description: Publish even if the check refuses (lines or stations that really are gone)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -120,6 +127,11 @@ jobs:
         # Added to the timetable where enough trips were seen; if the Dispatcher can't be reached, the timetable stands.
         continue-on-error: true
         run: node scripts/cities/measured-pace.ts nyc static/data/cities/nyc/schedule.json
+      - name: Fit to publish?
+        env:
+          ACCEPT: ${{ inputs.accept && '1' || '' }}
+        run: node scripts/audit/data.ts nyc
+      - uses: ./.github/actions/test-data
       - name: Commit if anything changed
         id: commit
         run: |
@@ -185,12 +197,16 @@ jobs:
           node scripts/cities/boston-network.ts > static/data/cities/boston/network.json.new
           mv static/data/cities/boston/network.json.new static/data/cities/boston/network.json
           ls -la static/data/cities/boston
+      - name: Fit to publish?
+        env:
+          ACCEPT: ${{ inputs.accept && '1' || '' }}
+        run: rm -f static/data/cities/boston/network.json.new && node scripts/audit/data.ts boston
+      - uses: ./.github/actions/test-data
       - name: Commit if anything changed
         id: commit
         run: |
           git config user.name "boston-express-data"
           git config user.email "actions@users.noreply.github.com"
-          rm -f static/data/cities/boston/network.json.new
           git add static/data/cities/boston/schedule.json
           [ -f static/data/cities/boston/network.json ] && git add static/data/cities/boston/network.json || true
           if git diff --cached --quiet; then

@@ -79,6 +79,13 @@ export const WINDOW_Q = {
 	generous: 0.85,
 	tightKinds: ['vip', 'perishables', 'newspapers', 'programmes'],
 	generousKinds: ['bulk', 'mainline', 'harbor', 'mail'],
+	/**
+	 * Loads that need several trains: big consignments (their own quantile) and bulk are timed for a company with one
+	 * level of porters. Timed for one with none, they were never late and nearly always early (audit 07 follow-up,
+	 * 24 Dec): the cheapest way always did, so there was nothing to choose.
+	 */
+	big: 0.8,
+	loadPorters: 1,
 	coldSpare: 0.25,
 	trustSpare: 1.2,
 	/** The reference company's porters. */
@@ -87,7 +94,7 @@ export const WINDOW_Q = {
 	 * The first two charters' cargo is timed for a company with no porters yet, so a new company can make them: in
 	 * the balance harness the fastest standard way then makes 51% of early deadlines (44% at porters 2).
 	 */
-	earlyKinds: ['parcels', 'newspapers', 'programmes', 'heavy', 'fragile', 'bulk'] as CargoKind[],
+	earlyKinds: ['parcels', 'newspapers', 'programmes', 'heavy', 'fragile'] as CargoKind[],
 	earlyPorters: 0,
 	/**
 	 * The spare over the middle time is stretched this much: the published records the deadline is drawn from run
@@ -110,11 +117,11 @@ export const CARGO: Record<
 	heavy: { rate: 2.0, window: 1.1, crates: [6, 10], goods: ['cast-iron stoves', 'typewriters', 'printing type', 'machine parts'], label: 'Heavy freight', decay: 2 },
 	bulk: { rate: 0.9, window: 1.25, crates: [16, 28], goods: ['barrels of molasses', 'bolts of cloth', 'coal sacks', 'tea chests'], label: 'Bulk', decay: 2 },
 	perishables: { rate: 2.4, window: 0.95, crates: [4, 8], goods: ['crates of cod', 'oysters on ice', 'cut flowers', 'fresh bread'], label: 'Perishables', decay: 1 },
-	vip: { rate: 5.1, window: 0.85, crates: [1, 3], goods: ['a diamond brooch', 'signed contracts', 'a surgeon’s instruments'], label: 'VIP express', decay: 0.5 },
+	vip: { rate: 9, window: 0.85, crates: [1, 3], goods: ['a diamond brooch', 'signed contracts', 'a surgeon’s instruments'], label: 'VIP express', decay: 0.5 },
 	multidrop: { rate: 2.0, window: 1.15, crates: [4, 8], goods: ['millinery orders', 'prescriptions', 'wedding invitations'], label: 'Two-stop parcels', decay: 2 },
 	mainline: { rate: 1.3, window: 1.1, crates: [8, 14], goods: ['cranberries', 'shoe leather', 'granite blocks', 'woolens'], label: 'Mainline freight', decay: 2 },
 	// Buses: a few small things in a hurry, and they keep a little value even when late.
-	street: { rate: 2.2, window: 1.1, crates: [2, 4], goods: ['small parcels', 'bundles of newspapers', 'spools of thread', 'boxed spectacles'], label: 'Street parcels', decay: 1.5 },
+	street: { rate: 3, window: 1.1, crates: [2, 4], goods: ['small parcels', 'bundles of newspapers', 'spools of thread', 'boxed spectacles'], label: 'Street parcels', decay: 1.5 },
 	// Boats: big, slow loads on generous windows.
 	harbor: {
 		rate: 0.5,
@@ -240,8 +247,20 @@ export const UPGRADE_PRICES: Record<UpgradeKey, number[]> = {
 	cold: [2300, 2850, 3450, 4250],
 	charters: [3700, 4550, 4950, 6050, 5800]
 };
-/** Mail routes run in the home city, so its depot (`s.upgrades`, the home city's levels) sets how many. */
-export const mailSlots = (s: GameState) => (unlocked(homeOf(s), homeTier(s), 'mail') ? 1 + Math.floor(s.upgrades.depot / 2) : 0);
+/**
+ * Mail routes run in the home city: one from the charter that opens the mail room, so there is something earning while
+ * the player is away in the first week, then with the Mail routes charter another and one more for every two levels of
+ * the depot (`s.upgrades`, the home city's levels).
+ */
+export const mailSlots = (s: GameState) => {
+	const opens = (f: 'mail' | 'mailroutes') => unlocked(homeOf(s), homeTier(s), f);
+	return opens('mail') ? 1 + (opens('mailroutes') ? 1 + Math.floor(s.upgrades.depot / 2) : 0) : 0;
+};
+/** The most a route signed before the Mail routes charter carries, and how often at most: about a tenth of what a busy company earns then. */
+export const FIRST_MAIL = { crates: 4, everyMin: 360 };
+/** This week's offer as this company would sign it: the first charter with mail runs a small route. A route keeps the terms it was signed on. */
+export const mailTerms = <T extends { crates: number; everyMin: number }>(s: GameState, o: T): T =>
+	unlocked(homeOf(s), homeTier(s), 'mailroutes') ? o : { ...o, crates: Math.min(o.crates, FIRST_MAIL.crates), everyMin: Math.max(o.everyMin, FIRST_MAIL.everyMin) };
 export const MAIL_SIGNING_FEE = 120;
 
 /**
@@ -272,7 +291,7 @@ export const PORTER_SHARE = { share: 0.5 };
 /** Delivered with at least this share of the window unused: a bonus on top of on-time pay. */
 export const EARLY = { within: 0.75, bonus: 0.1 };
 /** Missing the window costs this share of the pay at once, before the slide toward the floor. */
-export const LATE = { drop: 0.15 };
+export const LATE = { drop: 0.25 };
 /** The 3-minute change the windows are built on. */
 export const BASE_HANDLING = 3;
 /** Economy cargo waits its turn at the freight door this long before it first boards and at every change, however quick the porters. */

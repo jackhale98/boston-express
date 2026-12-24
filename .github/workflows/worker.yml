@@ -22,8 +22,16 @@ concurrency:
   group: worker
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  # The game's rules run here as well as on the phone, so the app's tests hold the server back too.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   deploy:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,13 +46,6 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: worker
-      - run: npx tsc --noEmit
-        working-directory: worker
-      - run: npm test
-        working-directory: worker
-      # The second balance's pin (audit 07): careful play beats the fixed ones, the plain way usually makes its
-      # deadline, and priority isn't a default. A few seconds, on real Boston boards.
-      - run: npx vitest run src/lib/game/balance.test.ts
       - name: Write secrets file
         working-directory: worker
         env:

@@ -3,7 +3,7 @@
 // Run: node scripts/sim/run.ts [days]
 import { bookingJobs, bookingOffers, bookingUsed, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJobs, starterContract } from '../../src/lib/game/contracts.ts';
 import { AGENCY, branchCost, type BranchRoom, MILESTONES } from '../../src/lib/game/company.ts';
-import { totalRent } from '../../src/lib/game/engine/pay.ts';
+import { quotedPay, totalRent } from '../../src/lib/game/engine/pay.ts';
 import { pieceState, piecesIn, SHOWPIECES } from '../../src/lib/game/hq/showpieces.ts';
 import { ROOMS } from '../../src/lib/game/hq/rooms.ts';
 import { progressOf } from '../../src/lib/game/engine/progress.ts';
@@ -23,6 +23,8 @@ import {
 	newGame,
 	perks,
 	optionsForContract,
+	gaugedOptions,
+	onTimeBonus,
 	settle,
 	slots,
 	depotUsed,
@@ -128,6 +130,18 @@ function carefulPick(opts: RouteOption[], c: Contract, state?: GameState) {
 	const o = comfy[0] ?? [...opts].sort((a, b) => spare(b) - spare(a))[0];
 	return { o, value: spare(o) };
 }
+/**
+ * thinking: a player who weighs each way's odds, as the card shows them: what it pays on time, less what its chance of
+ * missing the deadline costs, less its tariff.
+ */
+function thinkingPick(s: GameState, ctx: Ctx, c: Contract, live: AlertView[]): RouteOption | null {
+	const g = gaugedOptions(s, ctx, c, live);
+	if (!g.options.length) return null;
+	const pay = quotedPay(s, ctx, c, { alerts: live });
+	const lost = 1 - (1 - LATE_PAY.drop - 0.05) / (1 + onTimeBonus(s.upgrades.telegraph));
+	const worth = g.options.map((o, i) => pay * (1 - lost * g.gauges[i].miss) - o.tariff);
+	return g.options[worth.indexOf(Math.max(...worth))];
+}
 /** DIAG=1: each job's promised minutes and window as taken, to set against how it really went. */
 const predicted = new Map<string, { service: string; minutes: number; legs: number; window: number; risk: number }>();
 function diag(s: GameState) {
@@ -167,8 +181,9 @@ function diag(s: GameState) {
 		console.log(`  diag ${k}: ${g.n} jobs, ${Math.round((100 * g.late) / g.n)}% late; actual minus promised: median ${Math.round(o[o.length >> 1])}, 90th ${Math.round(o[Math.floor(o.length * 0.9)])}`);
 	}
 }
-type Strategy = 'fastest' | 'cheapest' | 'safest' | 'value' | 'standard' | 'careful' | 'economy' | 'priority';
+type Strategy = 'thinking' | 'fastest' | 'cheapest' | 'safest' | 'value' | 'standard' | 'careful' | 'economy' | 'priority';
 const PRIORITY: Record<Strategy, UpgradeKey[]> = {
+	thinking: ['depot', 'porters', 'telegraph', 'wagons', 'cold', 'insurance', 'hoist', 'charters'],
 	fastest: ['porters', 'depot', 'telegraph', 'wagons', 'charters', 'cold', 'hoist', 'insurance'],
 	cheapest: ['depot', 'porters', 'charters', 'insurance', 'wagons', 'telegraph', 'cold', 'hoist'],
 	safest: ['insurance', 'porters', 'depot', 'wagons', 'hoist', 'telegraph', 'cold', 'charters'],
@@ -207,6 +222,7 @@ interface Result {
 	profit: number;
 	upgrades: Record<string, number>;
 	mailRuns?: number;
+	mailProfit?: number;
 	byKind?: Record<string, string>;
 	news: { day: number; what: string }[];
 	branches: number[];
@@ -460,7 +476,7 @@ function play(st: Strategy, seed: number): Result {
 			for (const c of avail) {
 				const opts = optionsForContract(s, ctx(now), c, live);
 				if (!opts.length) continue;
-				const o = pickOption(st, opts, c, s);
+				const o = (st === 'thinking' && thinkingPick(s, ctx(now), c, live)) || pickOption(st, opts, c, s);
 				if (o.tariff > s.cash) continue;
 				if (apply({ type: 'accept', contract: c, option: o, alerts: live }, now)) {
 					if (process.env.DIAG) predicted.set(c.id, { service: o.service, minutes: o.minutes, legs: o.legs.length, window: s.shipments.find((x) => x.contract.id === c.id)?.window ?? c.windowMin, risk: o.risk });
@@ -500,6 +516,7 @@ function play(st: Strategy, seed: number): Result {
 	res.deliveries = board.length;
 	res.onTime = board.filter((l) => l.onTime).length;
 	res.mailRuns = s.ledger.length - board.length;
+	res.mailProfit = s.ledger.filter((l) => l.kind === 'mail').reduce((a, l) => a + l.payout - l.tariff, 0);
 	res.byKind = Object.fromEntries(
 		[...new Set(board.map((l) => l.kind))].map((k) => {
 			const ks = board.filter((l) => l.kind === k);
@@ -604,7 +621,7 @@ for (const st of strategies) {
 	console.log(`  first payout after first session start: ${firstPay}`);
 	console.log(`  first upgrade after first session start: ${firstUp}`);
 	console.log(`  day each tier was reached (seed 1): ${rs[0].tierDays.map((d, i) => `T${i}:${d ?? '-'}`).join(' ')}`);
-	console.log(`  board deliveries ${avg((r) => r.deliveries)}, on time ${avg((r) => (100 * r.onTime) / Math.max(1, r.deliveries))}%, mail runs ${avg((r) => r.mailRuns ?? 0)}, profit $${avg((r) => r.profit)}, cash $${avg((r) => r.cash[r.cash.length - 1])}`);
+	console.log(`  board deliveries ${avg((r) => r.deliveries)}, on time ${avg((r) => (100 * r.onTime) / Math.max(1, r.deliveries))}%, mail runs ${avg((r) => r.mailRuns ?? 0)} for $${avg((r) => r.mailProfit ?? 0)}, profit $${avg((r) => r.profit)}, cash $${avg((r) => r.cash[r.cash.length - 1])}`);
 	console.log(`  on time by kind (seed 1): ${JSON.stringify(rs[0].byKind)}`);
 	console.log(`  cash by day (seed 1): ${rs[0].cash.join(' ')}`);
 	console.log(`  upgrades (seed 1): ${JSON.stringify(rs[0].upgrades)}`);
