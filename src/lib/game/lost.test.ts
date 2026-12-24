@@ -7,7 +7,7 @@ import { chartersTo } from './meta';
 import { newGame, settle, type AlertView, type Contract, type Ctx, type GameState, type VehicleView } from './engine';
 import { fixtureNet } from './fixtures';
 import { buildGraph, options, rideFor } from './routing';
-import { skippingAhead } from './engine/movement';
+import { boardable, MISSED_TO_HOLD, skippingAhead } from './engine/movement';
 import { packLive, unpackLive } from '../livewire';
 import type { LiveSnapshot } from '../feed';
 
@@ -377,5 +377,61 @@ describe('trains predicted to run past a platform', () => {
 		const vs = [coming('T1', ['a2'], 'a2'), coming('T2', ['a2'])];
 		expect(skippingAhead(vs, leg, 'a2')).toEqual(['T1', 'T2']);
 		expect(skippingAhead(vs, { ...leg, mode: 'commuter' }, 'a2')).toEqual([]);
+	});
+});
+
+describe('trains whose own stops leave out an end of the leg', () => {
+	/** A job from a2 to a5, waiting on the platform at a2. */
+	function waiting(): { s: GameState; t: number } {
+		let s = newGame(T0, 'boston');
+		s.cash = 1000;
+		const o = options(net, graph, 'a2', 'a5', { handlingMinutes: 5 }).find((x) => x.service === 'standard' && x.legs.length === 1)!;
+		s = settle(s, { type: 'accept', contract: job('2026-12-15#4', 'a2', 'a5'), option: o }, ctx(T0));
+		const t = T0 + 10 * MIN;
+		s = settle(s, { type: 'tick', vehicles: [], alerts: [] }, ctx(t));
+		expect(s.shipments[0].lots[0].state).toBe('waiting');
+		return { s, t };
+	}
+	const at = (id: string, misses?: string[]) => veh(id, 'a2', 'STOPPED_AT', 'a1', misses ? { misses } : {});
+	const step = (s: GameState, t: number, vehicles: VehicleView[]) => settle(s, { type: 'tick', vehicles, alerts: [] }, ctx(t));
+
+	it('leaves the express and takes the next train that calls', () => {
+		let { s, t } = waiting();
+		s = step(s, (t += 30_000), [at('X1', ['a4', 'a5'])]);
+		expect(s.shipments[0].lots[0].state).toBe('waiting');
+		s = step(s, (t += 30_000), [at('L1', [])]);
+		expect(s.shipments[0].lots[0]).toMatchObject({ state: 'riding', vehicleId: 'L1' });
+	});
+
+	it('takes an express that misses only stations in between, and a train that says nothing of its stops', () => {
+		for (const v of [at('X1', ['a3', 'a4']), at('T1')]) {
+			const { s, t } = waiting();
+			expect(step(s, t + 30_000, [v]).shipments[0].lots[0].vehicleId).toBe(v.id);
+		}
+	});
+
+	it('does not board a train whose trip is marked to skip the station it is bound for', () => {
+		const { s, t } = waiting();
+		expect(boardable({ ...at('T1'), skips: ['a5'] }, s.shipments[0].lots[0].legs[0], 'a2')).toBe(false);
+		expect(step(s, t + 30_000, [{ ...at('T1'), skips: ['a5'] }]).shipments[0].lots[0].state).toBe('waiting');
+	});
+
+	it('is held, with the station named, once enough go by and none that calls is on its way', () => {
+		let { s, t } = waiting();
+		for (let i = 1; i < MISSED_TO_HOLD; i++) s = step(s, (t += MIN), [at(`X${i}`, ['a5'])]);
+		expect(s.shipments[0].stranded).toBeUndefined();
+		s = step(s, (t += MIN), [at('X9', ['a5'])]);
+		expect(s.shipments[0].stranded).toMatch(/running past A5 without stopping/i);
+		// One that calls comes into view: the hold ends before it gets there.
+		s = step(s, (t += MIN), [veh('L1', 'a1', 'IN_TRANSIT_TO', null, { misses: [] })]);
+		expect(s.shipments[0].stranded).toBeUndefined();
+		expect(s.shipments[0].lots[0].missed).toBeUndefined();
+	});
+
+	it('never counts expresses against a station while a local is on its way', () => {
+		let { s, t } = waiting();
+		const local = veh('L1', 'a1', 'IN_TRANSIT_TO', null, { misses: [] });
+		for (let i = 1; i <= 6; i++) s = step(s, (t += MIN), [veh(`X${i}`, 'a3', 'IN_TRANSIT_TO', 'a1', { misses: ['a2'] }), at(`Y${i}`, ['a5']), local]);
+		expect(s.shipments[0].stranded).toBeUndefined();
 	});
 });

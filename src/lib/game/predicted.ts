@@ -2,7 +2,7 @@
 // (`arrivals`, a train's next few stations): for a lot aboard a train, when that train reaches the end of the
 // lot's leg; for a lot on the platform, when the next train it can board gets there. The projection reads these
 // (track.ts `predicted`) for the card's estimate and words only: cargo still moves by where trains are.
-import { vehicleServes, type GameState, type VehicleView } from './engine.ts';
+import { carries, type GameState, type VehicleView } from './engine.ts';
 import { turnedBack } from './engine/movement.ts';
 import { rideFor, WALK } from './routing.ts';
 
@@ -32,7 +32,7 @@ export function predictedArrivals(s: GameState, vehicles: Record<string, Predict
 				const ready = lot.state === 'handling' ? Math.max(now, lot.readyAt) : now;
 				let best: number | null = null;
 				for (const v of trains) {
-					if (v.skips?.includes(lot.at) || !vehicleServes(v, leg)) continue;
+					if (v.skips?.includes(lot.at) || !carries(v, leg)) continue;
 					// Standing at the platform now, for cargo already there: it goes on this one.
 					const due = lot.state === 'waiting' && v.stop === lot.at && v.status === 'STOPPED_AT' ? now : v.arrivals?.find(([st]) => st === lot.at)?.[1];
 					if (due === undefined || due < ready - STILL_THERE_MS) continue;

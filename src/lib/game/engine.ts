@@ -10,10 +10,10 @@ export { timeFactor, basePay, jobValue, priorityBack, repBonus, payAt, payMulFor
 export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
 export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';
-export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, nextMail, vehicleServes, crowdPct, trainSpace, porterShare, windowFor, forCompany, postedWindow, passesUp, alertsOnWay } from './engine/movement.ts';
+export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, nextMail, vehicleServes, carries, crowdPct, trainSpace, porterShare, windowFor, forCompany, postedWindow, passesUp, alertsOnWay } from './engine/movement.ts';
 export { progressOf, foldLedger, totalsOf, LEDGER_KEEP_DAYS, linesFor, milestoneStats, objectivesFor, objectiveMet, weekProfit } from './engine/progress.ts';
 export { GameError, settle } from './engine/reducer.ts';
-export { optionKey, cleanRules, checkUpload } from './engine/verify.ts';
+export { optionKey, cleanRules, checkUpload, wasTaken } from './engine/verify.ts';
 export type { Authority } from './engine/verify.ts';
 export { routeOptionsFor, optionsForContract, gaugedOptions, missChanceOf, gaugeOptions, tripsOf, disruptionAllowance, allowanceWhy, type Allowance, quickTrip, noRoute, whyNoRoute, type NoRoute, etaMinutes, kmBetween } from './engine/planning.ts';
 export { projection, trackWords, recordMargin, whereIs } from './engine/track.ts';

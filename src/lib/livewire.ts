@@ -34,6 +34,7 @@ interface PackedVehicle {
 	 */
 	n?: (string | number)[];
 	k?: string[]; // stations its trip skips
+	m?: string[]; // stations ahead its own stops leave out: empty when it calls at every one, absent when not known
 }
 export interface PackedLive {
 	v: 2;
@@ -171,6 +172,7 @@ function packVehicles(snap: LiveSnapshot): PackedVehicle[] {
 			if (v.leftAt !== undefined) p.g = Math.round((snap.at - v.leftAt) / 1000);
 			if (v.arrivals?.length) p.n = packArrivals(v.arrivals, v.stop, snap.at);
 			if (v.skips?.length) p.k = v.skips;
+			if (v.misses) p.m = v.misses;
 			return p;
 		});
 }
@@ -208,7 +210,8 @@ function unpackVehicles(w: { at: number; vs: PackedVehicle[] }): Vehicle[] {
 				...(p.x ? { source: p.x } : {}),
 				...(p.g !== undefined ? { leftAt: w.at - p.g * 1000 } : {}),
 				...(p.n?.length ? { arrivals: unpackArrivals(p.n, p.t ?? null, w.at) } : {}),
-				...(p.k?.length ? { skips: p.k } : {})
+				...(p.k?.length ? { skips: p.k } : {}),
+				...(p.m ? { misses: p.m } : {})
 			})
 		);
 }

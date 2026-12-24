@@ -38,6 +38,13 @@ export function serviceDay(now: number, zone: string = DEFAULT_ZONE): string {
 	);
 }
 
+/**
+ * The day as a job's number carries it ("2026-12-24#3"): plain for Boston, with its name for any other city
+ * ("nyc:2026-12-24#3"). A company with offices in two cities keeps one list of the jobs it has taken, and until 24 Dec
+ * both boards numbered theirs alike: taking one city's third job took the other's off its board too.
+ */
+export const jobDay = (net: { city?: string }, day: string): string => (net.city && net.city !== 'boston' ? `${net.city}:${day}` : day);
+
 export function hash(str: string): number {
 	let h = 2166136261;
 	for (let i = 0; i < str.length; i++) {
@@ -193,7 +200,7 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 				if (!mids.length) continue;
 				via = pick(r, mids).id;
 			}
-			const c = make(net, g, r, `${day}#${++n}`, day, slot.kind, a, b, { ...(slot.hours ? { hours: slot.hours } : {}), ...(via ? { via } : {}) });
+			const c = make(net, g, r, `${jobDay(net, day)}#${++n}`, day, slot.kind, a, b, { ...(slot.hours ? { hours: slot.hours } : {}), ...(via ? { via } : {}) });
 			if (c && !out.some((x) => x.from === c.from && x.to === c.to)) {
 				out.push(c);
 				break;
@@ -212,7 +219,7 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 			b = pick(r, crOnly);
 		const km = kmBetween(net, a, b.id);
 		if (km < 12 || km > 45) continue;
-		const c = make(net, g, r, `${day}#${++n}`, day, 'mainline', a, b.id);
+		const c = make(net, g, r, `${jobDay(net, day)}#${++n}`, day, 'mainline', a, b.id);
 		if (c) {
 			out.push(c);
 			break;
@@ -248,7 +255,7 @@ function consignments(net: Network, g: Graph, day: string, city: Network['statio
 			const km = a === b ? 0 : kmBetween(net, a, b);
 			if (km < 3 || km > 10) continue;
 			const kind = pick(r, [...CONSIGNMENT.kinds]);
-			const c = make(net, g, r, `${day}#big${k}`, day, kind, a, b, { consignment: true });
+			const c = make(net, g, r, `${jobDay(net, day)}#big${k}`, day, kind, a, b, { consignment: true });
 			if (!c || out.some((x) => x.from === a && x.to === b)) continue;
 			const spec = CARGO[kind];
 			c.crates = Math.min(CONSIGNMENT.cap, Math.round(spec.crates[1] * (CONSIGNMENT.size[0] + r() * (CONSIGNMENT.size[1] - CONSIGNMENT.size[0]))));
@@ -280,7 +287,7 @@ function seasonJobs(net: Network, g: Graph, day: string, season: Season, city: N
 			if (a === b) continue;
 			const km = kmBetween(net, a, b);
 			if (km < spec.km[0] || km > spec.km[1]) continue;
-			const c = make(net, g, r, `${day}#s-${season.id}-${k + 1}`, day, spec.kind, a, b, {
+			const c = make(net, g, r, `${jobDay(net, day)}#s-${season.id}-${k + 1}`, day, spec.kind, a, b, {
 				bonus: spec.bonus,
 				event: { type: 'season', reason: season.name }
 			});
@@ -307,7 +314,7 @@ function streetJob(net: Network, day: string, city: Network['stations'][string][
 		const km = kmBetween(net, a, b);
 		if (km < 2 || km > 7) continue;
 		const out = r() < 0.5;
-		const c = make(net, g, r, `${day}#street`, day, 'street', out ? a : b, out ? b : a);
+		const c = make(net, g, r, `${jobDay(net, day)}#street`, day, 'street', out ? a : b, out ? b : a);
 		if (c && c.legs?.some((l) => l === 'bus')) return stripLegs(c);
 	}
 	return null;
@@ -329,7 +336,7 @@ function harborJob(net: Network, day: string, city: Network['stations'][string][
 		const km = kmBetween(net, a, b);
 		if (km < 3 || km > 25) continue;
 		const out = r() < 0.6;
-		const c = make(net, g, r, `${day}#harbor`, day, 'harbor', out ? a : b, out ? b : a, { hours: [6, 18] });
+		const c = make(net, g, r, `${jobDay(net, day)}#harbor`, day, 'harbor', out ? a : b, out ? b : a, { hours: [6, 18] });
 		if (c && c.legs?.some((l) => l === 'ferry')) return stripLegs(c);
 	}
 	return null;
@@ -360,7 +367,7 @@ export function rushJob(net: Network, g: Graph, day: string, k: number): Contrac
 		if (a === b) continue;
 		const km = kmBetween(net, a, b);
 		if (km < RUSH.km[0] || km > RUSH.km[1]) continue;
-		const c = make(net, g, r, `${day}#rush${k}`, day, 'parcels', a, b, { bonus: RUSH.pay, open: [at, at + RUSH.openMin * 60_000] });
+		const c = make(net, g, r, `${jobDay(net, day)}#rush${k}`, day, 'parcels', a, b, { bonus: RUSH.pay, open: [at, at + RUSH.openMin * 60_000] });
 		if (!c) continue;
 		const { legs: _, ...job } = c;
 		// Full pay only for a quick run: little slack beyond the best time. (Second balance: posted, on the tight quantile.)
@@ -398,7 +405,7 @@ export function starterContract(net: Network, g: Graph, day: string): Contract |
 		const i = p.stops.indexOf(a.id);
 		const j = i + 3 + Math.floor(r() * 2);
 		if (i < 0 || j >= p.stops.length) continue;
-		const c = make(net, g, r, `${day}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'trial parcels', crates: 4, rate: 6 });
+		const c = make(net, g, r, `${jobDay(net, day)}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'trial parcels', crates: 4, rate: 6 });
 		if (c) {
 			// The first job keeps its generous window under either balance.
 			const { refMin: _, ...first } = c;
@@ -542,7 +549,7 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 	const out: Contract[] = [];
 	const nm = (id: string) => net.stations[id]?.name ?? id;
 	const city = Object.values(net.stations).filter((s) => onCityRail(net, s));
-	const current = alerts.filter((a) => a.lifecycle !== 'UPCOMING');
+	const current = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && !a.trains);
 	const within = (r: () => number, from: string, lo: number, hi: number, pool = city) => {
 		for (let tries = 0; tries < 40; tries++) {
 			const to = pick(r, pool);
@@ -616,7 +623,7 @@ export function liveContracts(net: Network, g: Graph, day: string, alerts: Alert
 		for (let n = 1; n <= 2 && hubs.length; n++) {
 			const from = pick(r, hubs).id;
 			const to = within(r, from, 2, 8);
-			const c = to && make(net, g, r, `event:snow:${day}:${n}`, day, 'bulk', from, to, {
+			const c = to && make(net, g, r, `event:snow:${jobDay(net, day)}:${n}`, day, 'bulk', from, to, {
 				bonus: 1.5,
 				goods: n === 1 ? 'barrels of road salt' : 'sacks of coal',
 				event: { type: 'snow', reason: 'Snow on the lines: the city wants salt and coal moved today' }

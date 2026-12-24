@@ -84,7 +84,7 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
 	const add = (m: Map<string, Set<string>>, r: string, x: string) => (m.get(r) ?? m.set(r, new Set()).get(r)!).add(x);
 	const here = levelsIn(s, ctx.city);
 	for (const a of alerts) {
-		if (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2) continue;
+		if (a.trains || (a.lifecycle === 'UPCOMING' && s.upgrades.telegraph < 2)) continue;
 		if (!['SUSPENSION', 'SHUTTLE', 'DETOUR'].includes(a.effect)) continue;
 		// Wagons or shuttle buses bridge the gap. Where the MBTA's shuttle timetable is known, the trains are
 		// planned around and the buses' own runs (graphFor) take their place; otherwise a shuttled stretch is
@@ -110,7 +110,7 @@ function constraints(s: GameState, ctx: Ctx, alerts: AlertView[], kind?: CargoKi
 	}
 	const noHandling = new Set<string>();
 	for (const a of alerts) {
-		if (a.lifecycle === 'UPCOMING') continue;
+		if (a.lifecycle === 'UPCOMING' || a.trains) continue;
 		if (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 		if (kind === 'heavy' && !here.hoist && a.effect === 'ELEVATOR_CLOSURE') a.stops.forEach((x) => noHandling.add(x));
 	}
@@ -246,7 +246,7 @@ export function gaugeOptions(
 		economy: o.service === 'economy',
 		service: o.service,
 		snow: conds.some((x) => x.id === 'snow'),
-		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
+		delayed: new Set(alerts.filter((a) => a.effect === 'DELAY' && !a.trains && a.lifecycle !== 'UPCOMING').flatMap((a) => a.routes)),
 		...(crates ? { crates, space: (l: Leg) => trainSpace(co, l, o.service, capacityMul) } : {})
 	};
 }
@@ -306,7 +306,7 @@ export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts:
 	const hour = now && midday ? Math.max(0, Math.round(now.minutes - midday.minutes)) : 0;
 	let trouble = 0;
 	let lines: string[] = [];
-	const blocking = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && BLOCKING.has(a.effect));
+	const blocking = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && !a.trains && BLOCKING.has(a.effect));
 	if (blocking.length) {
 		const today = waysFor(s, ctx, c, blocking);
 		const usual = waysFor(s, ctx, c, []);
@@ -457,7 +457,7 @@ export function noRoute(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[]
 	const here = levelsIn(s, ctx.city);
 	const withWagons = (x: GameState): GameState => withLevel(x, ctx.city, 'wagons', Math.max(1, levelsIn(x, ctx.city).wagons));
 	const carts = (o: RouteOption) => o.legs.flatMap((l, i) => (l.mode === 'walk' && !passageBetween(l.from, l.to, net) ? [i] : []));
-	const live = alerts.filter((a) => a.lifecycle !== 'UPCOMING');
+	const live = alerts.filter((a) => a.lifecycle !== 'UPCOMING' && !a.trains);
 
 	// Trouble today: a closed station at either end, or heavy freight at a broken elevator.
 	for (const a of live) {

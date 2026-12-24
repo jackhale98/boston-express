@@ -37,7 +37,8 @@
 		probationOf,
 		PROBATION_DAYS,
 		totalsOf,
-		handlingMinutes
+		handlingMinutes,
+		wasTaken
 	} from '#lib/game/engine.ts';
 	import { chanceWords, quantile } from '#lib/game/delays.ts';
 	import { clockWords as clockIn } from '#lib/game/engine/clock.ts';
@@ -201,7 +202,7 @@
 		if (!s) return false;
 		if (shut(c)) return false;
 		if (c.needs && here[c.needs.upgrade] < c.needs.level) return false;
-		if (s.taken.includes(c.id) || (c.branch && !s.branches.some((b) => b.station === c.branch))) return false;
+		if (wasTaken(s, c.id, city.id) || (c.branch && !s.branches.some((b) => b.station === c.branch))) return false;
 		if (probationBusy(c.kind)) return false;
 		if (depotUsed(s, city.id, c) > desk.depotCap) return false;
 		const trip = tripOf(c);

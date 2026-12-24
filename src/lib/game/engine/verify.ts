@@ -59,6 +59,17 @@ export interface Authority {
 export const optionKey = (o: Pick<RouteOption, 'legs' | 'service'>) =>
 	`${o.service ?? 'standard'}|${o.legs.map((l) => `${Array.isArray(l.accept) ? legRouteIds(l).sort().join('+') : l.routeId}:${l.from}>${l.to}`).join('|')}`;
 
+/**
+ * Has the company taken this job already? By its number; and for a city whose numbers didn't carry its name before
+ * 24 Dec (contracts.ts jobDay), by the old one where the company's own books say it was that city's job.
+ */
+export function wasTaken(s: GameState, id: string, cityId: string): boolean {
+	if (s.taken.includes(id)) return true;
+	if (!id.startsWith(`${cityId}:`)) return false;
+	const old = id.slice(cityId.length + 1);
+	return s.taken.includes(old) && (s.shipments.some((x) => x.contract.id === old && (x.city ?? s.city) === cityId) || s.ledger.some((l) => l.contractId === old && (l.city ?? s.city) === cityId));
+}
+
 export function authorizeAccept(
 	s: GameState,
 	ctx: Ctx,

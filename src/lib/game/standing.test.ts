@@ -4,7 +4,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { BOSTON } from './city/boston';
 import { NEW_YORK } from './city/nyc';
 import type { CityPack } from './city/pack';
-import { checkUpload, dayOf, ENGINE_VERSION, migrate, newGame, settle, type AlertView, type Contract, type Ctx, type GameState, type LedgerEntry, type Shipment, type VehicleView } from './engine';
+import { checkUpload, dayOf, ENGINE_VERSION, migrate, newGame, routeOptionsFor, settle, type AlertView, type Contract, type Ctx, type GameState, type LedgerEntry, type Shipment, type VehicleView } from './engine';
+import { legBlocked } from './engine/movement';
 import { backfill, charterReached, credit, dayNumber, deliveryOf, entriesAhead, logbookFor, recordDelivery, weekdayOf, type Delivery } from './engine/standing';
 import { LOGBOOK, PROBATION_DAYS } from './engine/tuning';
 import { fixtureNet } from './fixtures';
@@ -225,6 +226,47 @@ describe('through trouble', () => {
 		expect(s.shipments[0].status).toBe('delivered');
 		expect(s.shipments[0].onTime).toBe(true);
 		expect(s.standing?.boston?.log?.trouble?.t).toEqual([1, dayNumber('2026-12-15'), 1, dayNumber('2026-12-15'), 1]);
+	});
+
+	describe('an alert about one train', () => {
+		const late: AlertView = { ...delay, id: 'one', trains: true, trips: ['trip-9'] };
+		const on = (id: string, stop: string, tripId: string, extra: Partial<VehicleView> = {}) => veh(id, 'A', stop, { tripId, ...extra });
+
+		it('is no trouble for the rest of its line: not to take, nor to ride', () => {
+			let s = settle(company(1), { type: 'accept', contract: contract(), option: byA(), alerts: [late] }, ctx());
+			expect(s.shipments[0].trouble).toBeUndefined();
+			s = settle(s, { type: 'tick', vehicles: [on('t1', 'a1', 'trip-1')], alerts: [late] }, ctx(min(1)));
+			s = settle(s, { type: 'tick', vehicles: [on('t1', 'a3', 'trip-1')], alerts: [late] }, ctx(min(4)));
+			expect(s.shipments[0].lots[0].state).toBe('riding');
+			expect(s.shipments[0].trouble).toBeUndefined();
+		});
+
+		it('is trouble for cargo aboard that train', () => {
+			let s = settle(company(1), { type: 'accept', contract: contract(), option: byA() }, ctx());
+			s = settle(s, { type: 'tick', vehicles: [on('t9', 'a1', 'trip-9')], alerts: [] }, ctx(min(1)));
+			expect(s.shipments[0].trouble).toBeUndefined();
+			s = settle(s, { type: 'tick', vehicles: [on('t9', 'a2', 'trip-9')], alerts: [late] }, ctx(min(3)));
+			expect(s.shipments[0].trouble).toBe(true);
+		});
+
+		it('and for cargo waiting where that train is the next one, but not with another ahead of it', () => {
+			// Ready a stop along, with the named train still on its way.
+			const taken = settle(company(1), { type: 'accept', contract: contract({ from: 'a2' }), option: byA() }, ctx());
+			const lot = taken.shipments[0].lots[0];
+			lot.at = lot.legs[0].from = 'a2';
+			const coming = on('t9', 'a1', 'trip-9');
+			const wait = (vehicles: VehicleView[]) => settle(structuredClone(taken), { type: 'tick', vehicles, alerts: [late] }, ctx(min(1))).shipments[0].trouble;
+			expect(wait([coming])).toBe(true);
+			expect(wait([coming, on('t1', 'a2', 'trip-1', { status: 'IN_TRANSIT_TO' })])).toBeUndefined();
+		});
+
+		it('blocks no line and closes no station', () => {
+			for (const effect of ['STOP_CLOSURE', 'CANCELLATION', 'DETOUR', 'DELAY']) {
+				const a: AlertView = { ...late, effect, stops: ['a1', 'a5'] };
+				expect(legBlocked(byA().legs[0], [a])).toBeNull();
+				expect(routeOptionsFor(company(1), ctx(), 'a1', 'a5', [a]).length).toBeGreaterThan(0);
+			}
+		});
 	});
 
 	it('marks a hand delivery by the leg the player is on', () => {

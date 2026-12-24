@@ -63,7 +63,8 @@ const lotOk = (l: unknown) =>
 	maybe(l.boardedAt, isNum) &&
 	maybe(l.rideMinutes, (m) => within(m, 0, 10_000)) &&
 	maybe(l.seen, (x) => ids(x, MOST.stops)) &&
-	maybe(l.passed, (x) => ids(x, MOST.stops));
+	maybe(l.passed, (x) => ids(x, MOST.stops)) &&
+	maybe(l.missed, (x) => isObj(x) && isId(x.at) && ids(x.trains, MOST.stops));
 
 const contractOk = (c: unknown) =>
 	isObj(c) &&

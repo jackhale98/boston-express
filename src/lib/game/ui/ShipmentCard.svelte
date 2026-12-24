@@ -7,7 +7,7 @@
 	import { haversineKm } from '../../geo';
 	import { placeWords } from '../../trainplace.ts';
 	import { game } from '../store.svelte';
-	import { activeMinutes, beatClock, projection, storyLines, trackWords, vehicleServes, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, beatClock, projection, storyLines, trackWords, carries, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 	import { TONE_INK } from './storyInk';
@@ -99,7 +99,7 @@
 		lot.legs.forEach((leg, j) => {
 			if (j < lot.leg || leg.routeId === WALK) return;
 			for (const v of vehicles) {
-				if (!v.stop || seen.has(v.id) || !vehicleServes(v, leg)) continue;
+				if (!v.stop || seen.has(v.id) || !carries(v, leg)) continue;
 				const i = leg.stops.indexOf(v.stop);
 				if (i < 0 || (i === leg.stops.length - 1 && v.status === 'STOPPED_AT')) continue;
 				seen.add(v.id);

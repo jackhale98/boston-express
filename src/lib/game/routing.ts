@@ -955,6 +955,8 @@ export interface RiskAlert {
 	severity: number;
 	routes: string[];
 	lifecycle: string;
+	/** Only particular trains, not the line (feed.Alert.trains). */
+	trains?: boolean;
 }
 
 /** Chance the trip runs well over its estimate: each line's unreliability, live trouble, weather, and every change. */
@@ -965,6 +967,8 @@ export function riskFor(legs: Leg[], alerts: RiskAlert[] = [], weather: Weather 
 		let r = legReliability(l);
 		if (weather.snow) r -= SNOW_HIT[l.mode];
 		for (const a of alerts) {
+			// A late train is one of many; a cancelled one leaves a gap for whatever would have taken it.
+			if (a.trains && a.effect !== 'CANCELLATION') continue;
 			// Trouble on one of several routes sharing the track hurts only its share of the trains.
 			const hit = ids.filter((id) => a.routes.includes(id)).length / ids.length;
 			// Planned closures about to start count here only when the caller passed them (the Telegraph's second level).

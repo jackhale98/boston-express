@@ -65,6 +65,12 @@ describe('predicted arrivals and skipped stops', () => {
 		expect(v.skips).toEqual(['place-chncl']);
 	});
 
+	it('keep a train that calls everywhere apart from one whose stops aren’t known', () => {
+		expect(round(snap({ misses: ['place-chncl'] })).misses).toEqual(['place-chncl']);
+		expect(round(snap({ misses: [] })).misses).toEqual([]);
+		expect('misses' in round(snap({}))).toBe(false);
+	});
+
 	it('leave out the first station when it is the train’s next stop, and count each time from the one before', () => {
 		const p = packLive(snap({ stop: 'place-pktrm', arrivals: [['place-pktrm', at + 40_000], ['place-dwnxg', at + 130_000]] })).vs[0];
 		expect(p.n).toEqual([40, 'place-dwnxg', 90]);
