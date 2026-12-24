@@ -5,7 +5,7 @@
 import { zoneOfCity } from '../schedule.ts';
 import type { FerryService } from '../feed.ts';
 import type { Network } from '../network.svelte';
-import { bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, rushJob, serviceDay, starterContract } from './contracts.ts';
+import { bookingOffers, branchContracts, dailyBoard, liveContracts, mailOffers, rescueContracts, jobDay, rushJob, serviceDay, starterContract } from './contracts.ts';
 import type { AlertView, Authority, BookingOffer, Contract, GameState, MailRoute, VehicleView } from './engine.ts';
 import { weekOf } from './meta.ts';
 import type { Graph } from './routing.ts';
@@ -84,12 +84,14 @@ export class OfferBook {
 		let branch: Map<string, Contract> | null = null;
 		return {
 			alerts,
-			contract: (id) => {
+			contract: (sent) => {
+				// An app from before job numbers carried their city (24 Dec) sends New York's without it.
+				const id = /^\d{4}-\d{2}-\d{2}#/.test(sent) ? jobDay(net, sent) : sent;
 				const hit = this.board.jobs.get(id) ?? this.recent.get(id)?.c;
 				if (hit) return structuredClone(hit);
 				// Rush jobs come from their slot's seed; the engine checks they are still open.
-				const rush = /^(\d{4}-\d{2}-\d{2})#rush(\d+)$/.exec(id);
-				if (rush && rush[1] === day) return rushJob(net, g, day, Number(rush[2])) ?? undefined;
+				const rush = /^(.+)#rush(\d+)$/.exec(id);
+				if (rush && rush[1] === jobDay(net, day)) return rushJob(net, g, day, Number(rush[2])) ?? undefined;
 				branch ??= new Map(branchContracts(net, g, day, state).map((c) => [c.id, c]));
 				const b = branch.get(id);
 				return b && structuredClone(b);

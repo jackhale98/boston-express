@@ -7,7 +7,7 @@ import { game } from '#lib/game/store.svelte.ts';
 import { city as view } from '#lib/city.svelte.ts';
 import { bookingJobs } from '#lib/game/contracts.ts';
 import { CITIES, homeOf, kindTier, tierIn, unlocked } from '#lib/game/meta.ts';
-import { depotUsed, levelsIn, NO_UPGRADES, objectiveMet, objectivesFor, perks, slots, type Contract, type Shipment } from '#lib/game/engine.ts';
+import { depotUsed, levelsIn, NO_UPGRADES, objectiveMet, objectivesFor, perks, slots, wasTaken, type Contract, type Shipment } from '#lib/game/engine.ts';
 import { officeCost } from '#lib/game/company.ts';
 import type { RoomLive } from '#lib/game/hq/rooms.ts';
 
@@ -37,7 +37,7 @@ class Desk {
 	loads = $derived(this.s && game.day ? bookingJobs(this.s, view.id, game.day) : []);
 	available = $derived(
 		[...(game.starter && !this.s?.ledger.length ? [game.starter] : []), ...this.loads, ...game.rescues, ...game.rush, ...game.live, ...game.branchJobs, ...game.board].filter(
-			(c) => !this.s?.taken.includes(c.id) && !this.closed.has(c.from) && !this.closed.has(c.to)
+			(c) => !(this.s && wasTaken(this.s, c.id, view.id)) && !this.closed.has(c.from) && !this.closed.has(c.to)
 		)
 	);
 	/** Whether the company has an office here (its home city always counts), and the charter it holds here. */

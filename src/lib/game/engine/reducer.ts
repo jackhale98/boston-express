@@ -17,7 +17,7 @@ import { CARGO, MAIL_SIGNING_FEE, RUSH_GRACE_MS, UPGRADES, mailSlots, mailTerms,
 import { companyWide, isHome, levelsIn, setLevel, setLine, shopFor } from './levels.ts';
 import type { Ctx, GameEvent, GameState } from './types.ts';
 import { GameError } from './errors.ts';
-import { authorizeAccept, authorizeBooking, authorizeMail, cleanRules, isUpgrade } from './verify.ts';
+import { authorizeAccept, authorizeBooking, authorizeMail, cleanRules, isUpgrade, wasTaken } from './verify.ts';
 import { newGame } from './save.ts';
 import { START_WITHIN_MIN, boardTrain, carrying, checkIn, dropStaleCarries, giveUp } from './messenger.ts';
 
@@ -65,7 +65,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 				throw new GameError(at > 0 ? `${what} come with the ${city.ladder[at].name} charter.` : `${what} don’t run for companies here.`);
 			}
 			if (depotUsed(s, city.id, c) > slots(here.depot) + perks(s).depot) throw new GameError(`Your depot${away ? ` in ${city.name}` : ''} is full. Deliver something or expand the depot.`);
-			if (s.taken.includes(c.id)) throw new GameError('That contract is already taken.');
+			if (wasTaken(s, c.id, city.id)) throw new GameError('That contract is already taken.');
 			if (c.hours) {
 				const { hour } = bostonClock(ctx.now, ctx.city.timezone);
 				if (hour < c.hours[0] || hour >= c.hours[1]) throw new GameError(`This job can only start between ${fmtHour(c.hours[0])} and ${fmtHour(c.hours[1])}.`);

@@ -368,7 +368,7 @@ class Game {
 		return {
 			day,
 			engine: ENGINE_VERSION,
-			board: rows.filter((r) => r.contractId.startsWith(day + '#')).length,
+			board: rows.filter((r) => r.contractId.replace(/^\w+:/, '').startsWith(day + '#') && !r.contractId.includes('#book')).length,
 			delivered: rows.length,
 			onTime: rows.filter((r) => r.onTime).length,
 			profit: rows.reduce((s, r) => s + r.payout - r.tariff, 0),
