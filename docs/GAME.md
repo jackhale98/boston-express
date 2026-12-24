@@ -262,7 +262,7 @@ The numbers follow a few rules, checked with the simulator rather than by feel:
 - **Late is a soft loss.** Pay falls gradually past the window (an OpenTTD-style time factor) with an insurance floor, because players feel a loss about twice as strongly as an equal gain.
 - **Absence is never punished.** Mail runs and pays while you're away (the Dispatcher wakes a company for each run; its comings and goings aren't sent as notifications, only a run that is held) and rent pauses, so coming back after a week is a reward, not a repair job. Charters wait on good days, never days in a row.
 - **Sources and sinks.** Late-game income goes into the move downtown, showpieces, and branches and their rent (about a fifth of profit), so cash doesn't pile up with nothing to buy.
-- **Challenge stays.** Windows assume quick changes, so a fully upgraded company still runs about 88% on time on rail; buses pay well but run late a quarter of the time.
+- **Challenge stays.** In the simulator (24 Dec, three weeks from the start) a player who weighs each way's odds delivers 85 to 89% on time: about nine in ten by rail, and by bus two in three to three in four in Boston. One who takes the fastest standard way delivers 90%.
 
 In a 30-day simulation of an engaged player (two 40-minute sessions a day), before the slow gates, the seventh charter arrived around day 15, upgrades are spread over the first two weeks, and after day 10 something new arrives every two to five days.
 
