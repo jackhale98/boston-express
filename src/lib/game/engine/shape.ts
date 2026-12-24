@@ -61,6 +61,7 @@ const lotOk = (l: unknown) =>
 	within(l.leg, 0, l.legs.length) &&
 	maybe(l.readyAt, isNum) &&
 	maybe(l.boardedAt, isNum) &&
+	maybe(l.silent, isNum) &&
 	maybe(l.rideMinutes, (m) => within(m, 0, 10_000)) &&
 	maybe(l.seen, (x) => ids(x, MOST.stops)) &&
 	maybe(l.passed, (x) => ids(x, MOST.stops)) &&

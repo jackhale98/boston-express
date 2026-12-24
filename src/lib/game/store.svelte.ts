@@ -135,7 +135,7 @@ class Game {
 	 */
 	private catchUp() {
 		if (this.serverDriven || !live.updatedAt) return;
-		this.dispatch({ type: 'catchup', vehicles: Object.values(live.vehicles), alerts: live.alerts });
+		this.dispatch({ type: 'catchup', vehicles: Object.values(live.vehicles), alerts: live.alerts, silent: live.silent });
 	}
 
 	/** The city on screen changed: every job list is that city's now. */
@@ -194,7 +194,7 @@ class Game {
 
 	tick() {
 		this.refreshBoard();
-		if (!this.serverDriven) this.dispatch({ type: 'tick', vehicles: Object.values(live.vehicles), alerts: live.alerts });
+		if (!this.serverDriven) this.dispatch({ type: 'tick', vehicles: Object.values(live.vehicles), alerts: live.alerts, silent: live.silent });
 		this.predict();
 	}
 

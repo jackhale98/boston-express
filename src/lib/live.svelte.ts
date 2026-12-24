@@ -67,6 +67,8 @@ class Live {
 	offers = $state<LiveSnapshot['offers'] | null>(null);
 	/** Which network and timetable files the Dispatcher plans with. */
 	data = $state<DataPrint | null>(null);
+	/** Lines with no live data just now, though the rest have it: their feed is down or frozen. */
+	silent = $state<string[]>([]);
 	error = $state('');
 	/** The Dispatcher has answered (or failed to) at least once since the app opened or the city changed. */
 	checked = $state(false);
@@ -151,6 +153,7 @@ class Live {
 		this.ferries = null;
 		this.offers = null;
 		this.data = null;
+		this.silent = [];
 		this.error = '';
 		this.checked = false;
 		if (this.running && !document.hidden) this.poll();
@@ -193,6 +196,7 @@ class Live {
 		this.ferries = snap.ferries ?? null;
 		this.offers = snap.offers ?? null;
 		this.data = snap.data ?? null;
+		this.silent = snap.silent ?? [];
 		this.updatedAt = snap.at;
 		this.clock = serverNow();
 		// The Dispatcher moved to newer network or timetable files: load the same ones.

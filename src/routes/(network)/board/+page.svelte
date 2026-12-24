@@ -85,9 +85,9 @@
 	const since = $derived(live.updatedAt ? clockWords(live.updatedAt) : '');
 </script>
 
-{#snippet state(h: keyof typeof healthWord, n: number | undefined, count: (n: number | undefined) => string)}
+{#snippet state(id: string, h: keyof typeof healthWord, n: number | undefined, count: (n: number | undefined) => string)}
 	<span class="state">
-		{#if fresh}
+		{#if fresh && !live.silent.includes(id)}
 			<b class="health-{h}" class:night={h === 'normal' && !n && overnight}>{word(h, n)}</b>
 			<span class="muted small num">{count(n)}</span>
 		{:else if !waiting}
@@ -140,7 +140,7 @@
 				<li>
 					<Chip id={r.id} />
 					<a href="#/line/{r.id}">{r.name}</a>
-					{@render state(h, counts[r.id], trains)}
+					{@render state(r.id, h, counts[r.id], trains)}
 				</li>
 			{/each}
 		</ul>
@@ -152,7 +152,7 @@
 				<li>
 					<Chip id={r.id} />
 					<a href="#/line/{r.id}">{r.name}</a>
-					{@render state(h, counts[r.id], trains)}
+					{@render state(r.id, h, counts[r.id], trains)}
 				</li>
 			{/each}
 		</ul>
@@ -189,7 +189,7 @@
 					<li>
 						<Chip id={r.id} />
 						<a href="#/line/{r.id}">{r.desc ?? r.name}</a>
-						{@render state(h, counts[r.id], (n) => unit(n, 'bus', 'buses'))}
+						{@render state(r.id, h, counts[r.id], (n) => unit(n, 'bus', 'buses'))}
 					</li>
 				{/each}
 			</ul>

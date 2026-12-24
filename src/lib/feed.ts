@@ -440,6 +440,36 @@ export interface LiveSnapshot {
 	offers?: { live: Contract[]; rescues: Contract[] };
 	/** Fingerprints of the network and timetable files the server plans with (the site's data.json). */
 	data?: DataPrint;
+	/** Lines with no live data just now, their feed being down or frozen: having no trains here says nothing about them. */
+	silent?: string[];
+}
+
+/** A line whose feed has said nothing new for this long has no live data. */
+export const SILENT_MS = 2 * 60_000;
+/** The MBTA's own vehicles are given a little longer, some kinds reporting less often than others. */
+const QUIET_MS = 3 * 60_000;
+/** Fewer reporting than this say too little: a kind of service may just have next to nothing out. */
+const ENOUGH_TO_JUDGE = 5;
+/**
+ * The lines the MBTA's trains have gone quiet on. Its answer doesn't say when it was made, but its vehicles say when
+ * they last reported, and each kind (subway, light rail, Commuter Rail, buses, boats) reports through a system of its
+ * own, several times a minute between them. A kind with a few out and not one report in QUIET_MS has frozen, and has until one
+ * of them reports: its old trains drop out of the feed after a while (normalizeVehicles). `was` is the last answer.
+ */
+export function silentLines(vehicles: Vehicle[], routes: { id: string; mode: string }[], nowMs: number, was: string[] = []): string[] {
+	const mode = new Map(routes.map((r) => [r.id, r.mode]));
+	const kinds = new Map<string, { n: number; newest: number }>();
+	for (const v of vehicles) {
+		const m = mode.get(v.routeId);
+		if (!m || v.source) continue;
+		const k = kinds.get(m) ?? { n: 0, newest: 0 };
+		kinds.set(m, { n: k.n + 1, newest: Math.max(k.newest, v.updatedAt) });
+	}
+	return routes.filter((r) => {
+		const k = kinds.get(r.mode);
+		if (k && nowMs - k.newest <= QUIET_MS) return false;
+		return was.includes(r.id) || (!!k && k.n >= ENOUGH_TO_JUDGE);
+	}).map((r) => r.id);
 }
 
 /** Which version of a city's network and timetable files: short content hashes, as in the site's data.json. */

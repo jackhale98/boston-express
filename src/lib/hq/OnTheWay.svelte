@@ -108,12 +108,13 @@
 		if (!p) return '';
 		if (p.status === 'night') return 'Moves in the morning';
 		if (p.status === 'stranded') return 'Held up';
+		if (p.status === 'silent') return 'No live data';
 		if (p.highMin <= 1) return 'Arriving';
 		return p.lowMin === p.highMin || p.highMin - p.lowMin <= 2 ? `${Math.max(1, p.etaMin)} min to go` : `${p.lowMin} to ${p.highMin} min to go`;
 	}
 	function spareWords(sh: (typeof active)[number]) {
 		const p = projections.get(sh.id);
-		if (!p) return '';
+		if (!p || p.status === 'silent') return '';
 		if (p.status === 'stranded') return 'Held';
 		if (p.status === 'night') return 'Overnight';
 		return p.spareMin >= 0 ? `${p.spareMin} min to spare` : `${-p.spareMin} min over`;
@@ -624,7 +625,8 @@
 	.transit-row.stranded .flag {
 		background: var(--oxblood);
 	}
-	.transit-row.night .flag {
+	.transit-row.night .flag,
+	.transit-row.silent .flag {
 		background: var(--slate);
 	}
 	.transit-row .what {

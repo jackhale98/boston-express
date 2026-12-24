@@ -112,7 +112,7 @@
 				<li>
 					<svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d={d === 0 ? 'M6 1v12M1.5 8.5 6 13l4.5-4.5' : 'M6 15V3M1.5 7.5 6 3l4.5 4.5'} /></svg>
 					<span class="dest">To {route.directionDestinations[d]}</span>
-					<span class="n">{counts[d as 0 | 1]} {noun(counts[d as 0 | 1])}, {d === 0 ? 'left of the line' : 'right of the line'}</span>
+					{#if live.fresh && !live.silent.includes(routeId)}<span class="n">{counts[d as 0 | 1]} {noun(counts[d as 0 | 1])}, {d === 0 ? 'left of the line' : 'right of the line'}</span>{/if}
 				</li>
 			{/each}
 		</ul>

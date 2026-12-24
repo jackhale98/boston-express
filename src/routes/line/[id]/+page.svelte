@@ -23,6 +23,8 @@
 	const cap = $derived(what[0].toUpperCase() + what.slice(1));
 	const stations = $derived(Object.values(net.stations).filter((s) => s.routes.includes(id)).map((s) => s.id));
 	const health = $derived(routeHealth(live.alerts, id));
+	/** Without its trains or their alerts, nothing here says how the line is running. */
+	const heard = $derived(live.fresh && live.alertsFresh && !live.silent.includes(id));
 	const words = { normal: 'Running normally', delays: 'Delays reported', disrupted: 'Service disrupted' };
 </script>
 
@@ -35,7 +37,11 @@
 	<section class="pad">
 		<p><Chip id={route.id} link={false} /></p>
 		<h1>{route.name}</h1>
-		<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> {what} reporting</p>
+		{#if heard}
+			<p class="health-{health}"><b>{words[health]}</b>, with <span class="num">{trains.length}</span> {what} reporting</p>
+		{:else if live.checked}
+			<p><b>No live data</b></p>
+		{/if}
 
 		{#if alerts.length}
 			<ul class="alerts">{#each alerts as a (a.id)}<li>{a.header}</li>{/each}</ul>
@@ -46,7 +52,7 @@
 
 		<h2>{cap}</h2>
 		{#if trains.length === 0}
-			<p class="muted">No {what} reporting on this line right now.</p>
+			<p class="muted">{heard ? `No ${what} reporting on this line right now.` : 'No live data.'}</p>
 		{:else}
 			<ul class="trains">
 				{#each trains as v (v.id)}

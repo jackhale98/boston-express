@@ -57,8 +57,13 @@ export function problems(s: Seen): Problem[] {
 		if (h.writes?.failed && s.now - (h.writes.failedAt ?? s.now) < 60 * MIN) say('saves', 'Companies aren’t being saved.');
 		if (h.dataError) say('data', 'The game server can’t load a city’s network or timetable.');
 		if (h.stats?.error) say('stats', 'The server’s record of delays isn’t updating.');
+		// A frozen feed usually comes back by itself in minutes.
+		const quiet = (x: any) => (x?.silent?.length && s.now - x.silentSince > 20 * MIN ? x.silent.length : 0);
+		if (quiet(h)) say('boston-silent', `Boston has no live data for ${quiet(h)} of its lines.`);
+		if (h.upkeep?.failing?.backups?.tries >= 3) say('backups', 'The daily copies of the companies keep failing.');
 		const n = h.nyc;
 		if (n) {
+			if (quiet(n)) say('nyc-silent', `New York has no live data for ${quiet(n)} of its lines.`);
 			if (s.now - n.at > 10 * MIN) say('nyc-feed', `New York’s trains haven’t been read for ${mins(n.at)} minutes.`);
 			else if (!n.vehicles) say('nyc-feed', 'New York shows no trains.');
 			else if (daytime) {

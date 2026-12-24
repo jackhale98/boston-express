@@ -129,6 +129,11 @@ export interface Lot {
 	 */
 	seenAt?: number;
 	goneAt?: number;
+	/**
+	 * Its line has no live data (its feed is down or frozen): when that began. The lot stays as it was, and once the
+	 * line is heard from again it is caught up from here, as after time away.
+	 */
+	silent?: number;
 	deliveredAt?: number;
 	estimated?: boolean;
 }
@@ -341,7 +346,13 @@ export interface GameState {
 	log: LogEntry[];
 	/** The id of the last log entry written. */
 	logSeq: number;
+	/** When the company was last ticked, in whichever city. */
 	lastTick: number;
+	/**
+	 * Cities with work moving that were last ticked before `lastTick`, and when: one whose trains can't be read just now,
+	 * or (played on the device alone) one not on screen. Each is caught up from its own time (tickedAt).
+	 */
+	ticks?: Record<string, number>;
 	seq: number;
 	/** Branch offices, oldest first. */
 	branches: Branch[];
@@ -430,12 +441,13 @@ export interface Ctx {
  * server use `city` to build that context.
  */
 export type GameEvent = (
-	| { type: 'tick'; vehicles: VehicleView[]; alerts: AlertView[] }
+	/** `silent`: lines with no live data just now, so no train of theirs in `vehicles` means nothing. */
+	| { type: 'tick'; vehicles: VehicleView[]; alerts: AlertView[]; silent?: string[] }
 	| { type: 'accept'; contract: Contract; option: RouteOption; alerts?: AlertView[] }
 	| { type: 'reroute'; shipmentId: string; avoidRoutes: string[] }
 	| { type: 'buy'; upgrade: UpgradeKey }
 	/** After time away: with the trains and alerts the app has now, if any, so a train still running is followed and today's trouble holds cargo. */
-	| { type: 'catchup'; vehicles?: VehicleView[]; alerts?: AlertView[] }
+	| { type: 'catchup'; vehicles?: VehicleView[]; alerts?: AlertView[]; silent?: string[] }
 	| { type: 'charter'; routeId: string }
 	| { type: 'rules'; rules: Rules }
 	| { type: 'sign-mail'; offer: MailRoute }

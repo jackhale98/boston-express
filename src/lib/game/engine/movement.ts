@@ -473,6 +473,36 @@ function passedEnd(v: VehicleView, leg: Leg): boolean {
 	return iTo >= 0 && pat.stops.indexOf(v.stop) > iTo;
 }
 
+/** Longer than this without a tick is time away: what nobody watched is caught up (catchUp). */
+const AWAY_MS = 4 * 60_000;
+
+/** When a city's cargo was last ticked: the company's last tick, unless that city sat it out. */
+export const tickedAt = (s: GameState, cityId: string): number => s.ticks?.[cityId] ?? s.lastTick;
+
+/** This city is ticked up to now. Others with work moving keep the time they had got to. */
+function ticked(s: GameState, ctx: Ctx) {
+	const busy = new Set(s.shipments.filter((sh) => sh.status === 'active' && !sh.carry).map((sh) => sh.city ?? s.city));
+	// Mail routes run in the home city, with or without a run on its way.
+	if (s.mail.length) busy.add(s.city);
+	busy.delete(ctx.city.id);
+	const behind = [...busy].map((id): [string, number] => [id, tickedAt(s, id)]).filter(([, t]) => t < ctx.now);
+	if (behind.length) s.ticks = Object.fromEntries(behind);
+	else delete s.ticks;
+	s.lastTick = ctx.now;
+}
+
+/**
+ * Does this lot depend on a line with no live data just now? Waiting: every line that could take it is silent.
+ * Riding: its train isn't in the feed and a line it may be on is. On a cart, or with the porters, it needs no feed.
+ */
+function unheard(lot: Lot, silent: Set<string>, has: (id: string) => boolean): boolean {
+	if (!silent.size || lot.state === 'delivered' || lot.state === 'handling' || lot.vehicleId === 'cart') return false;
+	const leg = lot.legs[lot.leg];
+	if (leg.routeId === WALK) return false;
+	const ids = legAccepts(leg).map((a) => a.routeId);
+	return lot.state === 'riding' ? !has(lot.vehicleId ?? '') && ids.some((r) => silent.has(r)) : ids.length > 0 && ids.every((r) => silent.has(r));
+}
+
 export type LostTrain = { kind: 'wait' } | { kind: 'arrived'; at: number } | { kind: 'strand'; at: string; why: string };
 
 /**
@@ -485,13 +515,13 @@ export type LostTrain = { kind: 'wait' } | { kind: 'arrived'; at: number } | { k
  * - Gone while no one watched (the app closed, a gap in the feed, a save from before this rule): by the
  *   planner's own ride time it arrived, unless the line is suspended now, when the cargo is put off at its last
  *   known stop rather than handed a delivery nobody saw.
- * Never earlier than it was seen.
+ * Never earlier than it was seen. `last` is when the lot was last moved on live data.
  */
-export function lostTrain(s: GameState, ctx: Ctx, lot: Lot, vehicles: VehicleView[], alerts: AlertView[], watching = true): LostTrain {
+export function lostTrain(s: GameState, ctx: Ctx, lot: Lot, vehicles: VehicleView[], alerts: AlertView[], watching = true, last = tickedAt(s, ctx.city.id)): LostTrain {
 	const leg = lot.legs[lot.leg];
-	const boarded = lot.boardedAt ?? s.lastTick;
+	const boarded = lot.boardedAt ?? last;
 	// Not yet missed at any tick (catching up): it was there at the last one.
-	const seenAt = lot.goneAt === undefined ? Math.max(lot.seenAt ?? boarded, s.lastTick) : (lot.seenAt ?? boarded);
+	const seenAt = lot.goneAt === undefined ? Math.max(lot.seenAt ?? boarded, last) : (lot.seenAt ?? boarded);
 	const goneAt = lot.goneAt ?? ctx.now;
 	const ride = rideFor(leg, boarded);
 	const due = boarded + ride * 60_000;
@@ -902,6 +932,8 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 		lot.legs = legs;
 		lot.leg = 0;
 		lot.passed = lot.missed = undefined;
+		// With no live data to have watched it by, its new way is caught up from now, not from before it was given it.
+		if (lot.silent !== undefined || ctx.now - tickedAt(s, ctx.city.id) > AWAY_MS) lot.silent = ctx.now;
 		from ??= lot.at;
 		changed++;
 	}
@@ -914,13 +946,15 @@ export function reroute(s: GameState, ctx: Ctx, sh: Shipment, avoidRoutes: Set<s
 	return true;
 }
 
-export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx) {
+export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[], ctx: Ctx, silent: string[] = []) {
 	// Before catching up, so changes made while away use this city's elevators, not the last city ticked.
 	elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
 	markTrouble(s, ctx, alerts, vehicles);
-	if (ctx.now - s.lastTick > 4 * 60_000) catchUp(s, ctx, { vehicles, alerts });
+	if (ctx.now - tickedAt(s, ctx.city.id) > AWAY_MS) catchUp(s, ctx, { vehicles, alerts, silent });
 	spawnMail(s, ctx, alerts);
+	const quiet = new Set(silent);
 	const byId = new Map(vehicles.map((v) => [v.id, v]));
+	const has = (id: string) => byId.has(id);
 	const byIdRecord = Object.fromEntries(byId);
 	// Crates already aboard each train, from earlier ticks too: the porters' space is per train, not per stop.
 	const loaded = new Map<string, number>();
@@ -944,6 +978,12 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 		let held: ['h' | 'p' | 'e', string, ...(string | number)[]] | undefined;
 		const heavy = sh.contract.kind === 'heavy';
 		for (const lot of [...sh.lots]) {
+			// Its line is heard from again: what happened to it meanwhile, as after time away.
+			if (lot.silent !== undefined && !unheard(lot, quiet, has)) {
+				const from = lot.silent;
+				delete lot.silent;
+				if (!sh.stranded && ctx.now - from > AWAY_MS) advance(s, ctx, sh, lot, from, { byId, vehicles, alerts, silent: quiet });
+			}
 			if (lot.state === 'handling' && ctx.now >= lot.readyAt) lot.state = 'waiting';
 			if (lot.state === 'waiting') {
 				const leg = lot.legs[lot.leg];
@@ -992,6 +1032,11 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					if (rulesOn && s.rules.reroute && reroute(s, ctx, sh, new Set(block.routes), new Set(), true)) continue;
 					strandedBy = `${routeName(ctx.net, leg.routeId)}: ${block.short}`;
 					held = ['h', lot.at, leg.routeId, clip(block.short)];
+					continue;
+				}
+				// No live data for its line: it waits, and is caught up when there is.
+				if (unheard(lot, quiet, has)) {
+					lot.silent ??= ctx.now;
 					continue;
 				}
 				// Trains running past without calling (a platform closed with no alert to say so): note each one; a train
@@ -1081,6 +1126,10 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 					if (ctx.now >= (lot.boardedAt ?? 0) + (lot.rideMinutes ?? leg.minutes) * 60_000) finishLeg(s, ctx, sh, lot, ctx.now);
 					continue;
 				}
+				if (unheard(lot, quiet, has)) {
+					lot.silent ??= ctx.now;
+					continue;
+				}
 				const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
 				const was = lot.vehicleId!;
 				// The train turned back short of the stop (it now runs the other way, or another trip): off it goes.
@@ -1131,7 +1180,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 	}
 	// Hand deliveries move with the player, not the feed: only their spare time is noted (track.ts).
 	for (const sh of s.shipments) if (sh.status === 'active' && sh.carry && inCity(s, sh, ctx)) checkTrack(s, ctx, sh, byIdRecord, alerts);
-	s.lastTick = ctx.now;
+	ticked(s, ctx);
 }
 
 /** Runs due longer ago than this are skipped, not made up: no inventing a day's worth of them. */
@@ -1207,55 +1256,72 @@ function heldHere(s: GameState, sh: Shipment, lot: Lot, alerts: AlertView[]): bo
  * Without the feed (an older app's catch-up) it is all estimated, as before. Every move made here is logged as
  * the dispatcher's estimate.
  */
-export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]; alerts: AlertView[] }) {
+export function catchUp(s: GameState, ctx: Ctx, feed?: { vehicles: VehicleView[]; alerts: AlertView[]; silent?: string[] }) {
 	const alerts = feed?.alerts ?? [];
 	if (feed) elevatorOutCache = new Set(alerts.filter((a) => a.effect === 'ELEVATOR_CLOSURE').flatMap((a) => a.stops));
 	markTrouble(s, ctx, alerts, feed?.vehicles);
 	spawnMail(s, ctx, alerts);
 	const byId = new Map((feed?.vehicles ?? []).map((v) => [v.id, v]));
+	const seen: Seen | undefined = feed && { byId, vehicles: feed.vehicles, alerts, silent: new Set(feed.silent) };
+	const last = tickedAt(s, ctx.city.id);
 	for (const sh of s.shipments) {
 		if (sh.status !== 'active' || sh.carry || sh.stranded || !inCity(s, sh, ctx)) continue;
 		for (const lot of sh.lots) {
-			let t = Math.max(s.lastTick, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
-			let guard = 0;
-			while (lot.state !== 'delivered' && guard++ < 20) {
-				const leg = lot.legs[lot.leg];
-				let done: number;
-				if (lot.state === 'riding' && lot.vehicleId === 'cart') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
-				else if (lot.state === 'riding') {
-					const boarded = lot.boardedAt ?? t;
-					const due = boarded + rideFor(leg, boarded) * 60_000;
-					const v = lot.vehicleId ? byId.get(lot.vehicleId) : undefined;
-					if (v) {
-						const turned = turnedBack(lot, v);
-						// On another trip's number after a time away it may have been round and back: by its due time it arrived.
-						if (!((turned || renumbered(lot, v)) && ctx.now >= due) && (turned || !passedEnd(v, leg))) break;
-						done = Math.min(ctx.now, Math.max(s.lastTick, due));
-					} else if (feed) {
-						const lost = lostTrain(s, ctx, lot, feed.vehicles, alerts, false);
-						if (lost.kind === 'strand') offShort(s, ctx, sh, lot, lost.at, `${lost.why} (dispatcher’s estimate)`, 'g');
-						if (lost.kind !== 'arrived') break;
-						done = lost.at;
-					} else done = due;
-				} else {
-					if (feed && heldHere(s, sh, lot, alerts)) break;
-					// The next train comes after a typical wait, unless the last one has already gone.
-					// By the timetable where it's in (overnight waits included); otherwise the usual night off.
-					const timed = !!routeSchedule(leg.routeId);
-					const ready = timed ? t : afterNight(t, ctx.city);
-					const lt = legTiming(leg, ready);
-					const board = timed ? ready + lt.wait * 60_000 : afterNight(ready + lt.wait * 60_000, ctx.city);
-					done = board + lt.ride * 60_000;
-				}
-				if (done > ctx.now) break;
-				finishLeg(s, ctx, sh, lot, done, true);
-				if (lot.state !== 'handling') break;
-				// Its change takes the porters' own time there (a branch, the hoist); still with them, the tick moves it on.
-				t = lot.readyAt;
-				if (t <= ctx.now) lot.state = 'waiting';
-			}
+			const from = lot.silent ?? last;
+			delete lot.silent;
+			advance(s, ctx, sh, lot, from, seen);
 		}
 		maybeComplete(s, ctx, sh);
 	}
-	s.lastTick = ctx.now;
+	ticked(s, ctx);
+}
+
+/** The feed as it is now, for catching a lot up. */
+type Seen = { byId: Map<string, VehicleView>; vehicles: VehicleView[]; alerts: AlertView[]; silent: Set<string> };
+
+/** One lot's way since `from`, when nobody could watch it. Where it comes to a line with no live data it stops, to be gone on with later. */
+function advance(s: GameState, ctx: Ctx, sh: Shipment, lot: Lot, from: number, feed?: Seen) {
+	let t = Math.max(from, sh.acceptedAt, lot.state === 'handling' ? lot.readyAt : 0);
+	let guard = 0;
+	while (lot.state !== 'delivered' && guard++ < 20) {
+		const leg = lot.legs[lot.leg];
+		if (lot.state === 'handling' && t <= ctx.now) lot.state = 'waiting';
+		if (feed && unheard(lot, feed.silent, (id) => feed.byId.has(id))) {
+			lot.silent = t;
+			return;
+		}
+		let done: number;
+		if (lot.state === 'riding' && lot.vehicleId === 'cart') done = (lot.boardedAt ?? t) + (lot.rideMinutes ?? leg.minutes) * 60_000;
+		else if (lot.state === 'riding') {
+			const boarded = lot.boardedAt ?? t;
+			const due = boarded + rideFor(leg, boarded) * 60_000;
+			const v = lot.vehicleId ? feed?.byId.get(lot.vehicleId) : undefined;
+			if (v) {
+				const turned = turnedBack(lot, v);
+				// On another trip's number after a time away it may have been round and back: by its due time it arrived.
+				if (!((turned || renumbered(lot, v)) && ctx.now >= due) && (turned || !passedEnd(v, leg))) return;
+				done = Math.min(ctx.now, Math.max(from, due));
+			} else if (feed) {
+				const lost = lostTrain(s, ctx, lot, feed.vehicles, feed.alerts, false, from);
+				if (lost.kind === 'strand') offShort(s, ctx, sh, lot, lost.at, `${lost.why} (dispatcher’s estimate)`, 'g');
+				if (lost.kind !== 'arrived') return;
+				done = lost.at;
+			} else done = due;
+		} else {
+			if (feed && heldHere(s, sh, lot, feed.alerts)) return;
+			// The next train comes after a typical wait, unless the last one has already gone.
+			// By the timetable where it's in (overnight waits included); otherwise the usual night off.
+			const timed = !!routeSchedule(leg.routeId);
+			const ready = timed ? t : afterNight(t, ctx.city);
+			const lt = legTiming(leg, ready);
+			const board = timed ? ready + lt.wait * 60_000 : afterNight(ready + lt.wait * 60_000, ctx.city);
+			done = board + lt.ride * 60_000;
+		}
+		if (done > ctx.now) return;
+		finishLeg(s, ctx, sh, lot, done, true);
+		if (lot.state !== 'handling') return;
+		// Its change takes the porters' own time there (a branch, the hoist); still with them, the tick moves it on.
+		t = lot.readyAt;
+		if (t <= ctx.now) lot.state = 'waiting';
+	}
 }

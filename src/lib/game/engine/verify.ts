@@ -199,5 +199,8 @@ export function checkUpload(raw: unknown, now: number): GameState {
 	if (standing) s.standing = standing;
 	else delete s.standing;
 	s.lastTick = isNum(s.lastTick) && s.lastTick > 0 && s.lastTick <= now ? s.lastTick : now;
+	const behind = Object.entries(s.ticks ?? {}).filter(([id, t]) => Object.hasOwn(CITIES, id) && isNum(t) && t > 0 && t < s.lastTick);
+	if (behind.length) s.ticks = Object.fromEntries(behind);
+	else delete s.ticks;
 	return s;
 }
