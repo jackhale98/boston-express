@@ -215,6 +215,8 @@
 			<b>{trackWords(p)}.</b>
 			{#if p.status === 'night'}
 				<span class="small">Once the first trains run, it needs {p.lowMin === p.highMin ? `about ${p.etaMin}` : `${p.lowMin} to ${p.highMin}`} min. {elapsed} of {sh.window} min used.</span>
+			{:else if p.status === 'silent'}
+				<span class="small">{elapsed} of {sh.window} min used.</span>
 			{:else if p.status !== 'stranded'}
 				<span class="small">
 					Arrives in {p.lowMin === p.highMin ? `about ${p.etaMin}` : `${p.lowMin} to ${p.highMin}`} min{p.live ? ', from live predictions' : ''}.
@@ -324,7 +326,8 @@
 	.waybill.lastcall {
 		border-left-color: var(--caution);
 	}
-	.waybill.night {
+	.waybill.night,
+	.waybill.silent {
 		border-left-color: var(--slate);
 	}
 	.waybill.late,
@@ -374,6 +377,9 @@
 	.track.lastcall .flag {
 		background: var(--caution);
 		border-radius: 50% 50% 0 0;
+	}
+	.track.silent .flag {
+		background: var(--slate);
 	}
 	.track.night .flag {
 		background: var(--slate);

@@ -259,8 +259,8 @@
 	 * the lines that come every few minutes as how often.
 	 */
 	const fallback = $derived.by(() => (depError && station ? byTimetable(station.routes) : null));
-	/** New York's buses send positions but no arrivals here: how often they come is the timetable's, beside the trains' live times. */
-	const buses = $derived.by(() => (city.mbta || fallback || !station ? null : byTimetable(station.routes.filter((r) => routeById(net, r)?.mode === 'bus'))));
+	/** New York's buses send positions but no arrivals here, and a line can have no live data for a while: how often they come is the timetable's, beside the other lines' live times. */
+	const buses = $derived.by(() => (city.mbta || fallback || !station ? null : byTimetable(station.routes.filter((r) => routeById(net, r)?.mode === 'bus' || live.silent.includes(r)))));
 	function byTimetable(routes: string[]) {
 		if (!routes.length) return { timed: [], every: [] };
 		keepSchedule();

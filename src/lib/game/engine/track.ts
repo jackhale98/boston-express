@@ -14,7 +14,7 @@ import type { AlertView, Ctx, GameState, Lot, Shipment, VehicleView } from './ty
 
 // ---------- on track or not ----------
 
-export type Track = 'ontrack' | 'close' | 'late' | 'stranded' | 'night' | 'lastcall';
+export type Track = 'ontrack' | 'close' | 'late' | 'stranded' | 'night' | 'silent' | 'lastcall';
 
 export interface Projection {
 	status: Track;
@@ -176,14 +176,16 @@ export function projection(
 		? 'stranded'
 		: night
 			? 'night'
-			: endSpareMin !== undefined
-				? 'lastcall'
-				: // Late once it's a whole minute over (rounding a few seconds over to "0 min over" says nothing).
-					spare <= -1
-					? 'late'
-					: spare < 0.1 * sh.window
-						? 'close'
-						: 'ontrack';
+			: sh.lots.some((l) => l.silent !== undefined)
+				? 'silent'
+				: endSpareMin !== undefined
+					? 'lastcall'
+					: // Late once it's a whole minute over (rounding a few seconds over to "0 min over" says nothing).
+						spare <= -1
+						? 'late'
+						: spare < 0.1 * sh.window
+							? 'close'
+							: 'ontrack';
 	return {
 		status,
 		etaMin: Math.round(eta),
@@ -208,6 +210,8 @@ export function trackWords(p: Projection, zone?: string): string {
 			const then = p.spareMin >= 0 ? `should still make full pay` : `will be about ${Math.abs(p.spareMin)} min late, paying about $${p.pay}`;
 			return `The trains have stopped for the night. It moves again when service starts around ${p.resumesAt ? clockWords(p.resumesAt, zone) : '5:30 am'} and ${then}`;
 		}
+		case 'silent':
+			return 'No live data for its line';
 		case 'lastcall':
 			return (p.endSpareMin ?? 0) >= 0
 				? `Racing the last trains: about ${p.endSpareMin} min to spare before service ends around ${p.endWords}`
@@ -223,7 +227,8 @@ export function trackWords(p: Projection, zone?: string): string {
 
 /** Note the minutes to spare once a minute, so the waybill can chart whether the trip ran ahead or behind. */
 export function recordMargin(sh: Shipment, now: number, p: Pick<Projection, 'status' | 'spareMin'>) {
-	if (p.status === 'night') return; // the trains are stopped; nothing is gained or lost but the clock
+	// The trains are stopped, and nothing is gained or lost but the clock; or can't be read, and nothing is known.
+	if (p.status === 'night' || p.status === 'silent') return;
 	const at = Math.max(0, Math.floor((now - sh.acceptedAt) / 60_000));
 	const m = (sh.margin ??= []);
 	const last = m.at(-1);
@@ -292,16 +297,6 @@ export function whereIs(net: Network, sh: Shipment, lot: Lot, vehicles: Record<s
 	if (lot.state === 'delivered') {
 		return { text: `Delivered to ${nm(sh.contract.to)}${lot.estimated ? ' (estimated)' : ''}`, next: null, stopsLeft: 0, stations, index: stations.length - 1, follow: { station: sh.contract.to } };
 	}
-	// Its line has no live data: where it was then.
-	if (lot.silent !== undefined && lot.state !== 'handling')
-		return {
-			text: `${lot.state === 'riding' ? `Aboard ${`${routeName(net, leg.routeId)} ${lot.vehicleLabel ?? ''}`.trim()}` : `At ${nm(lot.at)} for the ${routeName(net, leg.routeId)}`}. No live data for the line`,
-			next: null,
-			stopsLeft: leg.stops.length - 1,
-			stations,
-			index: base + (lot.state === 'riding' ? 0.5 : 0),
-			follow: { station: lot.at }
-		};
 	if (lot.state === 'waiting' || lot.state === 'handling') {
 		const what = lot.state === 'handling' ? `Changing trains at ${nm(lot.at)}, ready in ${Math.max(0, Math.ceil((lot.readyAt - now) / 60_000))} min` : `${leg.mode === 'ferry' ? 'On the wharf' : leg.mode === 'bus' ? 'At the bus stop' : 'On the platform'} at ${nm(lot.at)}, waiting for the next ${routeName(net, leg.routeId)} toward ${nm(leg.to)}`;
 		return { text: what, next: null, stopsLeft: leg.stops.length - 1, stations, index: base, follow: { station: lot.at } };

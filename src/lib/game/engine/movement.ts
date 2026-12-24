@@ -1176,8 +1176,7 @@ export function tick(s: GameState, vehicles: VehicleView[], alerts: AlertView[],
 		}
 		sh.stranded = strandedBy;
 		maybeComplete(s, ctx, sh);
-		// With no live data to go by it is neither early nor late: that is said when there is.
-		if (!sh.lots.some((l) => l.silent !== undefined)) checkTrack(s, ctx, sh, byIdRecord, alerts);
+		checkTrack(s, ctx, sh, byIdRecord, alerts);
 	}
 	// Hand deliveries move with the player, not the feed: only their spare time is noted (track.ts).
 	for (const sh of s.shipments) if (sh.status === 'active' && sh.carry && inCity(s, sh, ctx)) checkTrack(s, ctx, sh, byIdRecord, alerts);

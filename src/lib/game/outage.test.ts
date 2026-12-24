@@ -86,7 +86,7 @@ describe('a line with no live data, while others have it', () => {
 			expect(sh.stranded).toBeUndefined();
 			expect(s.log.some((e) => ['late', 'held', 'behind'].includes(e.code ?? ''))).toBe(false);
 			// The card doesn't call it late for want of news.
-			expect(projection(s, sh, T0 + 20 * MIN).status).not.toBe('late');
+			expect(projection(s, sh, T0 + 40 * MIN).status).toBe('silent');
 			s = tick(s, boston(T0 + 40 * MIN), other);
 			deliveredOnTime(s);
 			expect(s.shipments[0].lots[0].silent).toBeUndefined();
