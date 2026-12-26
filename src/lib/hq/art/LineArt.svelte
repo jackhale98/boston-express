@@ -73,8 +73,11 @@
 		{@const x = -6.6 + i * 2.7}
 		{@const lean = i % 2 ? 0.9 : 0}
 		{@const y = i % 2 ? 21 : 19.2}
-		<path d="M{x} 27.6L{x + lean} {y + 1.4}" stroke={INK} stroke-width="1.1" stroke-linecap="round" />
-		<rect x={x + lean - 0.75} {y} width="1.5" height="2.8" fill={LEVERS[i]} stroke={INK} stroke-width=".25" />
+		<!-- The first is in the signalman's hand while there is work on the line, and goes as he heaves. -->
+		<g transform="translate({x} 27.6)"><g class={i === 0 && wide && sc.wire ? 'mv-lever' : undefined} style:--by={1.4}>
+			<path d="M0 0L{lean} {y - 26.2}" stroke={INK} stroke-width="1.1" stroke-linecap="round" />
+			<rect x={lean - 0.75} y={y - 27.6} width="1.5" height="2.8" fill={LEVERS[i]} stroke={INK} stroke-width=".25" />
+		</g></g>
 	{/each}
 	<g stroke={INK} stroke-width=".35">
 		<rect x="-8.4" y="27.4" width="16.8" height="1.6" fill="#8A5A3C" /><rect x="-8" y="29" width="16" height="3" fill="#5E3C28" />
@@ -93,7 +96,7 @@
 			<path d={sc.wire ? 'M16.5 14.8 12.8 17.8 13.9 19.3 16.9 16.6Z' : 'M16.9 14.6H12.2V16.6H16.9Z'} fill="#B0453A" /><circle cx="16.5" cy="13" r="1" fill="#D9B66A" />
 		</g>
 	{/if}
-	{#if wide}<Folk who="signalman" x={-12.4} pose={sc.wire ? 'reach' : 'hip'} act={sc.wire ? 'mv-heave' : 'mv-breathe'} />{/if}
+	{#if wide}<Folk who="signalman" x={-12} pose={sc.wire ? 'reach' : 'hip'} act={sc.wire ? 'mv-heave' : 'mv-breathe'} />{/if}
 	{#if S}
 		<Folk who="boy" x={-26.6} size={0.8} pose="write" act="mv-shift" holding={notes} />
 		{@render stove(28.6)}

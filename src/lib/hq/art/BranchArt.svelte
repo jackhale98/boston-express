@@ -6,6 +6,7 @@
 	import type { Finish, Theme } from '#lib/game/hq/frames.ts';
 	import { crate, frame, pendant } from './Bits.svelte';
 	import Folk from './Folk.svelte';
+	import Inked from './Inked.svelte';
 	import RoomArt from './RoomArt.svelte';
 	import Wall from './Wall.svelte';
 	import type { Scene } from './scene.ts';
@@ -44,7 +45,7 @@
 </script>
 
 {#snippet inside(id: BranchRoom | 'counter')}
-	<svg viewBox="-18 0 36 32" preserveAspectRatio="xMidYMax meet">
+	<div class="in"><Inked><svg viewBox="-18 0 36 32" preserveAspectRatio="xMidYMax meet">
 		<Wall finish={id === 'baggage' ? 'brick' : finish} />
 		{#if id === 'counter'}
 			<RoomArt id="counter" span={2} {sc} {theme} />
@@ -72,7 +73,7 @@
 			{@render crate(8.2, 22, 5.6, 8)}
 			{@render crate(4.6, 14.8, 6.4, 7.2)}
 		{/if}
-	</svg>
+	</svg></Inked></div>
 {/snippet}
 
 {#if only}
@@ -130,8 +131,11 @@
 	.plan {
 		opacity: 0.6;
 	}
-	.floor svg,
-	.alone svg {
+	.in {
+		position: relative;
+		height: 100%;
+	}
+	.in svg {
 		display: block;
 		width: 100%;
 		height: 100%;

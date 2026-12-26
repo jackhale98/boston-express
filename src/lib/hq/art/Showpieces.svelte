@@ -109,6 +109,9 @@
 	</g>
 {/snippet}
 
+{#snippet rest()}
+	<path d="M4.9 9V-4.6" stroke={INK} stroke-width="1" stroke-linecap="round" /><path d="M4.9 9V-4.6" stroke="#E3CB98" stroke-width=".55" stroke-linecap="round" />
+{/snippet}
 {#snippet billiards(cx: number, k: number)}
 	<!-- A billiard table with its row of green shades, and two of the porters at a game. -->
 	<g transform="translate({cx} 0)" stroke={INK} stroke-width=".3">
@@ -120,18 +123,17 @@
 		{/each}
 	</g>
 	<g transform="translate({cx} {32 - 32 * k}) scale({k})">
-		<Folk who="strain" x={-9.4} pose="reach" act="mv-shift" />
-		<Folk who="strong" x={9.6} pose="hip" flip act="mv-breathe" />
+		<Folk who="strain" x={-9.4} pose="cue" act="mv-breathe" />
+		<Folk who="strong" x={9.6} pose="hoist" flip act="mv-breathe" holding={rest} />
 		<g stroke={INK} stroke-width=".3">
 			<path d="M-10.9 20.2H10.9L12.4 23H-12.4Z" fill="#2E6A4A" />
 		</g>
 		<circle cx="-3.4" cy="21.6" r=".85" fill="#B0453A" />
 		<circle cx="2.4" cy="21.2" r=".85" fill="#F7F3E6" />
 		<circle cx="5.2" cy="22" r=".85" fill="#D49A2A" />
-		<path d="M-9.4 14.6 -.2 21.4" stroke={INK} stroke-width="1" stroke-linecap="round" />
-		<path d="M-9.4 14.6 -.2 21.4" stroke="#E3CB98" stroke-width=".55" stroke-linecap="round" />
-		<path d="M10.6 22V11.6" stroke={INK} stroke-width="1" stroke-linecap="round" />
-		<path d="M10.6 22V11.6" stroke="#E3CB98" stroke-width=".55" stroke-linecap="round" />
+		<!-- The cue over the bridge of one hand, its butt in the other, at the white. -->
+		<path d="M-13.8 16.4 1.2 20.9" stroke={INK} stroke-width="1" stroke-linecap="round" />
+		<path d="M-13.8 16.4 1.2 20.9" stroke="#E3CB98" stroke-width=".55" stroke-linecap="round" />
 		<g stroke={INK} stroke-width=".35">
 			{#each [-10.6, 0, 10.6] as x (x)}
 				<path d="M{x - 1.5} 26.4h3l-.4 1.1c1.1.9.9 2.1-.2 2.9l.5 1.6h-2.8l.5-1.6c-1.1-.8-1.3-2-.2-2.9Z" fill="#8A5A3C" />

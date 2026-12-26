@@ -20,7 +20,7 @@
 {#snippet pointer()}
 	<path d="M4.6 3.8 9.6-6.4" stroke={INK} stroke-width=".9" stroke-linecap="round" /><path d="M4.6 3.8 9.6-6.4" stroke="#C9A46E" stroke-width=".5" stroke-linecap="round" />
 {/snippet}
-{#snippet pencil()}<path d="M4 4.4 6.2 6.6" stroke="#D49A2A" stroke-width=".6" />{/snippet}
+{#snippet pencil()}<path d="M4 3.4 5.9 7.2" stroke="#D49A2A" stroke-width=".6" />{/snippet}
 
 <g transform="translate({mx} 0)" stroke={INK} stroke-width=".3">
 	<rect x={-w / 2} y="2.5" width={w} height="17" fill="#F7F3E6" />
@@ -47,7 +47,7 @@
 	{@render sash(-34.4, 3, ny)}
 	<!-- A telescope at the window, in good hands. -->
 	<g stroke={INK} stroke-width=".3"><path d="M-27.6 21 -30 32M-27.6 21 -25.2 32M-27.6 21V32" stroke="#5E3C28" stroke-width=".8" fill="none" /><path d="M-31.8 16.6 -31 15 -23.8 19.4 -24.6 21Z" fill="#D9B66A" /><path d="M-31.9 16.8-30.9 14.8" stroke-width=".9" /></g>
-	<Folk who="boy" x={-20.4} size={0.82} pose="hoist" flip act="mv-shift" />
+	<Folk who="boy" x={-20.4} size={0.82} pose="hoist" flip act="mv-breathe" />
 	<!-- The rest of the world, rolled up. -->
 	<g stroke={INK} stroke-width=".3">
 		{#each [[23.4, 14, -5], [26, 12.4, 3], [28.8, 15, 9]] as [x, y, a] (x)}<g transform="rotate({a} {x + 1} 27)"><rect {x} {y} width="1.9" height="12" fill="#E6DCC3" /><rect {x} y={y + 3} width="1.9" height=".9" fill="#8E2F2A" /></g>{/each}
@@ -57,7 +57,7 @@
 {#if !piece || span >= 3}
 	{#if !piece || S}
 		{@render stool(tx + 11.8)}
-		<Folk who="cartographer" x={tx + 11.6} foot={31.4} pose="tap" flip act="mv-breathe" holding={pencil} />
+		<Folk who="cartographer" x={tx + 11.6} foot={31.4} pose="draw" flip act="mv-breathe" holding={pencil} />
 	{/if}
 	<g transform="translate({tx} 0)" stroke={INK} stroke-width=".35">
 		<rect x="-8" y="24" width="16" height="1.6" fill="#8A5A3C" /><path d="M-6.5 24l.8-1.2h11.4l.8 1.2Z" fill="#E6DCC3" />

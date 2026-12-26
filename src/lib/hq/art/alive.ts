@@ -36,7 +36,8 @@ export function alive(node: Element, { running = () => true, few = Infinity }: {
 	const times = new WeakMap<Element, number>();
 	let ticks = 0;
 	return held(node, () => {
-		const lively = [...node.querySelectorAll('svg')].filter((svg) => svg.querySelector('[class^="mv-"]'));
+		// Not the clean drawing an inked one was made from (Inked.svelte): it's out of sight, and would take a turn.
+		const lively = [...node.querySelectorAll('svg')].filter((svg) => svg.querySelector('[class^="mv-"]') && !svg.closest('[data-clean]'));
 		for (const svg of awake(lively, Math.floor((ticks++ * HELD) / TURN), few)) {
 			const at = (times.get(svg) ?? 0) + HELD;
 			times.set(svg, at);

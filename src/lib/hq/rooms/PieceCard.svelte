@@ -6,6 +6,7 @@
 	import { ROOM, type RoomId, type RoomLive } from '#lib/game/hq/rooms.ts';
 	import { pieceState, SHOWPIECES } from '#lib/game/hq/showpieces.ts';
 	import { finishOf, frameFor } from '#lib/game/hq/frames.ts';
+	import Inked from '../art/Inked.svelte';
 	import Room from '../art/Room.svelte';
 	import { sceneOf, type Scene } from '../art/scene.ts';
 	import { isDusk } from '../art/sun.ts';
@@ -31,7 +32,7 @@
 <div class="piece" class:bought={st.is === 'bought'} class:wait={st.is === 'level' || st.is === 'unfinished'}>
 	{#if floor && frame.art}
 		<div class="pic hqa" aria-hidden="true">
-			<Room {id} span={2} finish={finishOf(floor, id)} done {sc} dusk={isDusk(live.now, city.center)} theme={frame.theme} />
+			<Inked><Room {id} span={2} finish={finishOf(floor, id)} done {sc} dusk={isDusk(live.now, city.center)} theme={frame.theme} /></Inked>
 		</div>
 	{/if}
 	<div class="words">

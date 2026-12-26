@@ -10,7 +10,7 @@
 	const go = $derived(walk ? 'mv-bob' : 'mv-breathe');
 </script>
 
-{#snippet lead()}<path d="M5.2 5.2Q9 8 11.4 11.6" fill="none" stroke="#5E3C28" stroke-width=".35" />{/snippet}
+{#snippet lead()}<path d="M5.4 5.2Q11 11 17.4 12.6" fill="none" stroke="#5E3C28" stroke-width=".35" />{/snippet}
 {#snippet stick()}<path d="M5.4 4.6Q7.6 7.6 9.4 10.4" stroke="#8A6A44" stroke-width=".5" />{/snippet}
 {#snippet pole()}
 	<!-- The lamplighter's pole, its flame at the top, and the short ladder on the arm. -->
@@ -36,7 +36,7 @@
 		<g class="mv-bob">{@render terrier(10)}</g>
 	{:else if act === 'pram'}
 		<Folk who="maid" x={-8} pose="reach" {walk} act={go} />
-		<g stroke={INK} stroke-width=".35">
+		<g class={walk ? 'mv-bob' : undefined} stroke={INK} stroke-width=".35">
 			<path d="M-2.4 19.2 1.4 21.4" stroke-width=".7" /><path d="M1 21H13.6Q13 26.4 9 26.4H5Q1.6 26.4 1 21Z" fill="#3C5670" /><path d="M7.4 21Q7.4 14.6 13.6 15.4L13.8 21Z" fill="#2C4054" /><path d="M9.6 21 11 15.6M7.6 19.2 13.6 17.8" stroke-width=".25" />
 			<circle cx="5.6" cy="19.9" r="1.7" fill="#F0C9A0" /><path d="M4 19.6Q4.2 17.8 5.8 18T7.2 19.4Z" fill="#F7F3E6" /><circle cx="6.1" cy="20" r=".22" fill={INK} stroke="none" />
 		</g>
@@ -46,15 +46,15 @@
 		<g class="mv-roll"><circle cx="7" cy="27.4" r="4.4" fill="none" stroke={INK} stroke-width="1.1" /><circle cx="7" cy="27.4" r="4.4" fill="none" stroke="#C9A46E" stroke-width=".6" /><path d="M7 23v1.4" stroke="#B0453A" stroke-width=".8" /></g>
 	{:else if act === 'wheel'}
 		<!-- A penny-farthing, twenty years out of date and going well. -->
-		<g stroke={INK} stroke-width=".7" fill="none"><path d="M2.6 24.6 1.4 16.4Q-6 17-9.4 29" /><path d="M1 16.2 4.4 14.8" stroke-width=".9" /></g>
+		<g class="mv-bob" stroke={INK} stroke-width=".7" fill="none"><path d="M2.6 24.6 1.6 16.4Q-6 17-9.4 29M1.6 16.4 2 13.7" /><path d="M1 13.9 4 13.1" stroke-width=".9" /></g>
 		<g class="mv-roll">{@render wheel(-9.4, 29.4, 2.4)}</g>
 		<g class="mv-roll">{@render wheel(2.6, 24.6, 7.2)}</g>
 		<Folk who="chauffeur" x={-1.8} foot={22.6} size={0.86} pose="tap" act="mv-bob" />
 	{:else if act === 'ladder'}
 		<!-- One ladder, two opinions. -->
+		<g class="mv-bob" stroke={INK} stroke-width=".3" fill="#C9B184"><path d="M-22 21.6H22V22.7H-22ZM-22 25.2H22V26.3H-22Z" />{#each [-19, -14, -9, -4, 1, 6, 11, 16, 20] as x (x)}<rect {x} y="22.7" width="1" height="2.5" />{/each}</g>
 		<Folk who="decorator" x={-13} pose="carry" {walk} act={go} />
 		<Folk who="docker" x={11} pose="carry" {walk} act={go} />
-		<g class="mv-bob" stroke={INK} stroke-width=".3" fill="#C9B184"><path d="M-22 20.6H22V21.7H-22ZM-22 24.2H22V25.3H-22Z" />{#each [-19, -14, -9, -4, 1, 6, 11, 16, 20] as x (x)}<rect {x} y="21.7" width="1" height="2.5" />{/each}</g>
 	{:else if act === 'lamps'}
 		<Folk who="hoistman" x={0} pose="hoist" {walk} act={go} holding={pole} />
 		<g transform="rotate(-8 -3 22)" stroke="#8A6A44" stroke-width=".7"><path d="M-7.4 13V30M-4.4 13V30M-7.4 16h3M-7.4 20h3M-7.4 24h3M-7.4 28h3" /></g>

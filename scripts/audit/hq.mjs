@@ -179,6 +179,10 @@ for (const city of Object.keys(DRAWN).filter((c) => !process.env.CITY || c === p
 					[...document.querySelectorAll('[data-room], button.move')].map((r) => r.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).length
 				);
 				if (small) fail(`${at}: ${small} targets under 44 px`);
+				// Every room on paper (Inked.svelte), its clean drawing out of sight.
+				await p
+					.waitForFunction(() => [...document.querySelectorAll('[data-room]')].every((r) => r.querySelector('.paper svg') && r.querySelector('[data-clean]')), null, { timeout: 4000 })
+					.catch(() => fail(`${at}: a room is not inked`));
 				const dusk = await p.evaluate(() => document.querySelector('.building')?.classList.contains('dusk'));
 				if (dusk !== (time === 'dusk')) fail(`${at}: dusk is ${dusk}`);
 				const w = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);

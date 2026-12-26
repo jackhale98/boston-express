@@ -68,6 +68,27 @@
 		pianist: { skin: '#A86F47', hair: '#2A1E1A', cut: 'curls', hat: 'none', face: 'smile', coat: '#263238', legs: '#33403F', tie: '#F7F3E6' }
 	} satisfies Record<string, Look>;
 	export type Who = keyof typeof LOOKS;
+	/** The near arm and the far one, shoulder to hand, by pose. */
+	export const ARMS = {
+		stand: ['M.2 4.6 .7 7 1.3 9', 'M-1.4 4.6-1.9 7-1.5 9'],
+		carry: ['M.2 4.8 1.2 7.6 4.2 7.8', 'M-.6 4.8 1 6.6 4.6 7'],
+		reach: ['M.2 4.6 2.8 6 5.4 5', 'M-1.4 4.6-1.8 7-1 8.8'],
+		write: ['M.2 4.6 1 7.2 4 7.4', 'M-.8 4.6.4 6.6 3 7'],
+		sit: ['M.2 4.6.8 7 3.2 8', 'M-.8 4.6.2 6.8 3.4 7.6'],
+		tap: ['M.2 4.6 1.8 6 5.4 4', 'M-.8 4.6.6 6.4 4 6.2'],
+		key: ['M.2 4.6 2.4 6.2 5.2 2.6', 'M-.8 4.6.6 6.4 3.8 5.6'],
+		draw: ['M.2 4.6 2 6.8 4.8 5.4', 'M-.8 4.6.6 6.4 3.6 6.2'],
+		mug: ['M.2 4.6 1.6 6.8 3.8 4.4', 'M-.8 4.6.2 7 2.6 8'],
+		read: ['M.2 4.6 1.6 7.2 4 6.4', 'M-.8 4.6 1.2 6.4 4.4 5.4'],
+		doze: ['M.2 4.6 1.6 6.9 3.6 7.6', 'M-.8 4.6.8 7.4 3.2 7.7'],
+		hoist: ['M.2 4.6 2.6 5.8 4.9 3.4', 'M-1.6 4.4-1.8 7-.6 8.4'],
+		hip: ['M-.4 4.6-3 6.6-1 8.7', 'M.6 4.6 3.4 6.4 1.8 8.4'],
+		pull: ['M.2 4.6 3 6.4 4.8 3.4', 'M-.8 4.6 2.6 4.6 4.8 .4'],
+		sweep: ['M.2 4.6 1.6 7.8 4 8.6', 'M-.8 4.6 1.4 6.2 4 4.6'],
+		cue: ['M.2 4.6 3 6 6.2 5.2', 'M-.8 4.6-3.6 5.4-3 2.6'],
+		lean: ['M.2 4.8 2.4 6.6 4.8 8.6', 'M-.8 4.8 1.6 7 4.8 7.6']
+	} as const;
+	export type Pose = keyof typeof ARMS;
 </script>
 
 <script lang="ts">
@@ -84,15 +105,19 @@
 		seated = false,
 		bust = false,
 		walk = false,
+		swing = '',
 		holding
 	}: {
 		who: Who;
 		x: number;
 		foot?: number;
-		pose?: 'stand' | 'carry' | 'reach' | 'write' | 'sit' | 'tap' | 'mug' | 'doze' | 'hoist' | 'lean' | 'hip' | 'read' | 'pull';
+		pose?: Pose;
 		flip?: boolean;
 		size?: number;
-		/** The whole figure's movement, a class in motion.css. */
+		/**
+		 * The whole figure's movement, a class in motion.css. Somebody holding on to what stands still (a ladder, a
+		 * handle) only breathes: any more, and their hands would leave it.
+		 */
 		act?: string;
 		/** Walking: the legs swing. */
 		walk?: boolean;
@@ -100,30 +125,19 @@
 		seated?: boolean;
 		/** Seen over a panel: no legs. */
 		bust?: boolean;
+		/**
+		 * The near arm at work: a class in motion.css that turns it about the shoulder, with what it holds. Whatever
+		 * is held never moves by itself, or it would slide through the hand.
+		 */
+		swing?: string;
 		/** What's in the hands, drawn in the figure's own units, over the body and under the near arm. */
 		holding?: Snippet;
 	} = $props();
 	const INK = '#263238';
 	const p = $derived(LOOKS[who] as Look);
-	const sits = $derived(seated || ['sit', 'tap', 'mug', 'doze', 'read'].includes(pose));
+	const sits = $derived(seated || ['sit', 'tap', 'key', 'draw', 'mug', 'doze', 'read'].includes(pose));
 	const b = $derived(p.belly ?? 0);
 	const sleeve = $derived(p.sleeve ?? p.coat);
-	/** The near arm and the far one, shoulder to hand, by pose. */
-	const ARMS = {
-		stand: ['M.2 4.6 .7 7 1.3 9', 'M-1.4 4.6-1.9 7-1.5 9'],
-		carry: ['M.2 4.8 1.2 7.6 4.2 7.8', 'M-.6 4.8 1 6.6 4.6 7'],
-		reach: ['M.2 4.6 2.8 6 5.4 5', 'M-1.4 4.6-1.8 7-1 8.8'],
-		write: ['M.2 4.6 1 7.2 4 7.4', 'M-.8 4.6.4 6.6 3 7'],
-		sit: ['M.2 4.6.8 7 3.2 8', 'M-.8 4.6.2 6.8 3.4 7.6'],
-		tap: ['M.2 4.6 1.8 6 5.4 4', 'M-.8 4.6.6 6.4 4 6.2'],
-		mug: ['M.2 4.6 1.6 6.8 3.8 4.4', 'M-.8 4.6.2 7 2.6 8'],
-		read: ['M.2 4.6 1.6 7.2 4 6.4', 'M-.8 4.6 1.2 6.4 4.4 5.4'],
-		doze: ['M.2 4.6 1.6 6.9 3.6 7.6', 'M-.8 4.6.8 7.4 3.2 7.7'],
-		hoist: ['M.2 4.6 2.6 5.8 4.9 3.4', 'M-1.6 4.4-1.8 7-.6 8.4'],
-		hip: ['M-.4 4.6-3 6.6-1 8.7', 'M.6 4.6 3.4 6.4 1.8 8.4'],
-		pull: ['M.2 4.6 3 6 4 2.8', 'M-.8 4.6 2.4 4.8 3.6 .6'],
-		lean: ['M.2 4.8 2.4 6.6 4.8 8.6', 'M-.8 4.8 1.6 7 4.8 7.6']
-	} as const;
 	const arms = $derived(ARMS[pose]);
 	/** The garter: a band square across the upper arm. */
 	function band(d: string): string {
@@ -266,7 +280,9 @@
 				<path d="M1.6{pose === 'doze' ? '-.5Q3.6-.6 4.2.4 2.8 0 1.6.2Z' : '-1.4Q3.6-1.6 4-.6 2.8-1 1.6-.8Z'}" fill={p.hatColor} />
 			{/if}
 		</g>
-		{@render holding?.()}
-		{@render arm(arms[0], 'mv-near')}
+		<g class={swing || undefined}>
+			{@render holding?.()}
+			{@render arm(arms[0], 'mv-near')}
+		</g>
 	</g>
 </g>

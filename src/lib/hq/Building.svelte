@@ -12,6 +12,7 @@
 	import { desk } from './desk.svelte.ts';
 	import { nextMove } from './move.ts';
 	import type { SheetId } from './nav.ts';
+	import Inked from './art/Inked.svelte';
 	import Room from './art/Room.svelte';
 	import Roof from './art/Roof.svelte';
 	import Skyline from './art/Skyline.svelte';
@@ -98,7 +99,7 @@
 			{@const art = { id, span: spans[i], finish: finishOf(f, id), done: v.finished, sc: sc!, dusk, flip: i % 2 === 1, theme: frame.theme }}
 			{#if v.finished && v.room.screen}
 				<a class="a-room" data-room={id} href={v.room.screen} style:grid-column="span {spans[i]}" tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
-					<Room {...art} />
+					<Inked><Room {...art} /></Inked>
 					{@render plate(id)}
 				</a>
 			{:else}
@@ -115,7 +116,7 @@
 					onfocus={() => (focusId = id)}
 					onblur={() => (quiet = null)}
 				>
-					<Room {...art} />
+					<Inked><Room {...art} /></Inked>
 					{@render plate(id)}
 				</button>
 			{/if}
@@ -140,17 +141,17 @@
 		<div class="top">
 			{#if move}
 				<button class="move" class:open={current === 'move'} aria-haspopup="dialog" onclick={() => onopen('move')}>
-					<Roof art={frame.art} near={move.near} />
+					<Inked flow grain={false}><Roof art={frame.art} near={move.near} /></Inked>
 					<span class="sr-only">{moveLabel}</span>
 					{#if move.open}<span class="a-flag" class:paper={s.cash < move.price}>{s.cash < move.price ? `Move for $${move.price.toLocaleString('en-US')}` : 'Move'}</span>{/if}
 				</button>
 			{:else if stage === 3}
 				<button class="move" class:open={current === 'pieces'} aria-haspopup="dialog" onclick={() => onopen('pieces')}>
-					<Roof art={frame.art} near={0} />
+					<Inked flow grain={false}><Roof art={frame.art} near={0} /></Inked>
 					<span class="a-flag" class:paper={!canFit}>Showpieces {pieces} of {ROOMS.length}</span>
 				</button>
 			{:else}
-				<Roof art={frame.art} near={0} />
+				<Inked flow grain={false}><Roof art={frame.art} near={0} /></Inked>
 			{/if}
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the rooms inside take the keys; this only moves between them) -->

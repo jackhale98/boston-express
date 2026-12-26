@@ -81,8 +81,8 @@
 {#if out}
 	<!-- Something is going out: the trolley, loaded, and the porter behind it. -->
 	{@const tx = plan.trolley}
-	{#if up >= 0 && l > up}<Folk who={piece && span < 4 ? 'strain' : piece ? 'reader' : 'strain'} x={tx - 4.6} pose="reach" act="mv-shift" />{/if}
-	<path d="M{tx + 0.6} 28 {tx} 19.4h-1.6" fill="none" stroke={INK} stroke-width=".9" stroke-linecap="round" />
+	{#if up >= 0 && l > up}<Folk who={piece && span < 4 ? 'strain' : piece ? 'reader' : 'strain'} x={tx - 5.5} pose="reach" act="mv-breathe" />{/if}
+	<path d="M{tx + 0.6} 28 {tx + 0.7} 19.4h-1.6" fill="none" stroke={INK} stroke-width=".9" stroke-linecap="round" />
 	{@render crate(tx + 1.2, 22.2, 5.4, 5.6)}{@render trunk(tx + 6.8, 24, 4.4, 3.8, '#3C5670')}{@render parcel(tx + 1.8, 19.8, 3.4, 2.4, '#F7F3E6')}
 	{@render trolley(tx)}
 {/if}

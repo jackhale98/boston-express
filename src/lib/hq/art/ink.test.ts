@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flatten, hatch, matrix } from './ink.ts';
+import { flatten, hatch, matrix, nib } from './ink.ts';
 
 const ends = (d: string) => flatten(d).map(({ pts, closed }) => [pts[0], pts.at(-1), closed]);
 const near = ([x, y]: [number, number], [u, v]: [number, number]) => Math.hypot(x - u, y - v) < 1e-6;
@@ -37,6 +37,17 @@ describe('reading path data', () => {
 		expect([a, b, c, d, e, f]).toEqual([-2, 0, 0, 2, 3, 4]);
 		const r = matrix('rotate(90 1 1)');
 		expect([r[0] * 2 + r[2] * 1 + r[4], r[1] * 2 + r[3] * 1 + r[5]].map((n) => +n.toFixed(6))).toEqual([1, 2]);
+	});
+});
+
+describe('the nib', () => {
+	it('is fine in an opened room and broader the smaller a drawing is shown, up to three times', () => {
+		expect([12, 5.4, 2.9, 1.7, 0.4].map(nib)).toEqual([1, 1, 1.75, 3, 3]);
+		expect(nib(0)).toBe(1); // Not laid out yet.
+	});
+	it('leaves fewer lines in the same shape', () => {
+		const box: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+		expect(hatch([box], -0.55, 0.5 * 3, 0.58, false).length).toBeLessThan(hatch([box], -0.55, 0.5, 0.58, false).length / 2);
 	});
 });
 

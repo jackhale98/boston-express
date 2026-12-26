@@ -25,7 +25,7 @@
 </script>
 
 {#snippet brush()}
-	<g class="mv-sweep" stroke="#263238" stroke-width=".28"><path d="M5.2 5.4 6.4 2.4" stroke-width=".7" /><path d="M4.4 1.6 8.6 3.2 8.2 4 4 2.4Z" fill="#8A6A44" /><path d="M4.4 1.6 5.2-.6 9.2 1 8.6 3.2Z" fill="#D9B66A" /></g>
+	<g stroke="#263238" stroke-width=".28"><path d="M5.2 5.4 6.4 2.4" stroke-width=".7" /><path d="M4.4 1.6 8.6 3.2 8.2 4 4 2.4Z" fill="#8A6A44" /><path d="M4.4 1.6 5.2-.6 9.2 1 8.6 3.2Z" fill="#D9B66A" /></g>
 {/snippet}
 
 <g transform={flip ? 'scale(-1 1)' : undefined}>
@@ -90,7 +90,7 @@
 		<g fill="#F7F3E6">
 			{#each [0, 1, 2, 3, 4] as i (i)}<g transform="translate({-1 + i * 3} {i % 2 ? 31 : 29.6}) scale(1.5)"><ellipse rx=".6" ry=".4" /><circle cx=".9" cy="-.3" r=".22" /><circle cx="1" cy=".2" r=".22" /></g>{/each}
 		</g>
-		<Folk who="decorator" x={-half + 14} pose="reach" act="mv-breathe" holding={brush} />
+		<Folk who="decorator" x={-half + 14} pose="reach" act="mv-breathe" swing="mv-dab" holding={brush} />
 	{/if}
 	<!-- A pot of paint. -->
 	<g transform="translate({span >= 2 ? half - 19 : half - 5} 0)">
