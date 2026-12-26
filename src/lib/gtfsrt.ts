@@ -422,12 +422,25 @@ function directionOf(t: RtTrip): number {
 	return 0;
 }
 
-/** "11:54 am" from a trip's "11:54:00" start, as a New York train is known on the board. */
-function startWords(t: RtTrip): string {
-	const m = /^(\d+):(\d\d)/.exec(t.startTime ?? '');
-	if (!m) return t.trainId?.trim() || t.tripId.slice(0, 6);
-	const h = Number(m[1]) % 24;
-	return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`;
+/** "5:26 pm", from minutes past midnight: any day's. */
+function clockOf(minutes: number): string {
+	const m = ((Math.floor(minutes) % 1440) + 1440) % 1440;
+	const h = Math.floor(m / 60);
+	return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+/**
+ * What riders call a New York train: when it set out ("11:54 am"), or on the Long Island Rail Road its train number.
+ * The numbered lines and the L give no start time, but every subway trip's id begins with it, in hundredths of a
+ * minute past midnight ("104600_6..S01R" left at 5:26 pm). An LIRR trip's id has the number, after the working
+ * timetable's name or before the date ("GO203_26_6170", "6262X_2026-12-26"). Never the MTA's own mark for a train
+ * ("04 1548+ WDL/UTI").
+ */
+export function trainName(t: Pick<RtTrip, 'tripId' | 'startTime'>): string {
+	const start = /^(\d+):(\d\d)/.exec(t.startTime ?? '');
+	if (start) return clockOf(Number(start[1]) * 60 + Number(start[2]));
+	const origin = /^(-?\d{5,6})_/.exec(t.tripId);
+	if (origin) return clockOf(Number(origin[1]) / 100);
+	return /^(?:GO\w*?_\d+_)?(\d{1,4})(?!\d)/.exec(t.tripId)?.[1] ?? t.tripId.slice(0, 6);
 }
 
 /**
@@ -540,7 +553,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 					: (railDirection(net, routeId, trip, tu, ids) ?? (prevStop ? directionFromStops(net, routeId, prevStop, stop) : null) ?? p?.direction ?? 0);
 			next[id] = {
 				id,
-				label: startWords(trip),
+				label: trainName(trip),
 				routeId,
 				direction,
 				lat: vp.position && !vp.stopId ? vp.position.lat : between ? (here.lat + from.lat) / 2 : here.lat,
@@ -596,7 +609,7 @@ export function nycVehicles(feeds: { entities: RtEntity[] }[], net: Network, pre
 			const direction = railDirection(net, routeId, tu.trip, tu, ids) ?? (prevStop ? directionFromStops(net, routeId, prevStop, stop) : null) ?? p?.direction ?? 0;
 			next[id] = {
 				id,
-				label: startWords(tu.trip),
+				label: trainName(tu.trip),
 				routeId,
 				direction,
 				lat: vp?.position ? vp.position.lat : between ? (here.lat + from.lat) / 2 : here.lat,

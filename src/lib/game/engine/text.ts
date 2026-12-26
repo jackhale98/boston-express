@@ -100,11 +100,11 @@ export const routeName = (net: Network, id: string) => {
 	if (!r) return id;
 	return r.mode === 'commuter' ? `${r.name} train` : r.mode === 'bus' && !/ bus$/i.test(r.name) ? `${r.name} bus` : r.name;
 };
-/** "Red Line 1854", "Route 28 bus 1702", "the 7:40 am Hingham/Hull Ferry". */
-export function vehicleWords(net: Network, v: VehicleView): string {
-	if (v.source === 'timetable') return `the ${v.label} ${routeName(net, v.routeId)}`;
-	return `${routeName(net, v.routeId)} ${v.label}`;
-}
+/** A train known by when it set out, as New York's are, and a boat placed from the timetable; not by a number. */
+export const byClock = (label: string) => /^\d+:\d\d [ap]m$/.test(label);
+/** A line's train by name: "Red Line 1854", "Route 28 bus 1702", "the 7:40 am Hingham/Hull Ferry", "the 5:26 pm 4 train". */
+export const trainOn = (line: string, label = '') => (byClock(label) ? `the ${label} ${line}` : `${line} ${label}`.trim());
+export const vehicleWords = (net: Network, v: VehicleView): string => trainOn(routeName(net, v.routeId), v.label);
 
 
 export const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

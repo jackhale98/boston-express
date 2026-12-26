@@ -1,7 +1,7 @@
 // The GTFS-realtime reader on hand-built feeds, and New York's trains and alerts from them.
 import { describe, expect, it } from 'vitest';
 import nycNet from '../../static/data/cities/nyc/network.json';
-import { decodeFeed, elevatorStations, ferryIds, fields, nycAlerts, nycDepartures, nycElevators, nycRailAlerts, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
+import { trainName, decodeFeed, elevatorStations, ferryIds, fields, nycAlerts, nycDepartures, nycElevators, nycRailAlerts, nycVehicles, nyMidnight, railIds, serviceRuns, timetableEntities, type Timetable } from './gtfsrt';
 import type { Network } from './netbuild';
 
 const net = nycNet as unknown as Network;
@@ -34,6 +34,19 @@ describe('protobuf', () => {
 	it('reads varints, including times past 2^31 and 64-bit ones', () => {
 		const f = fields(new Uint8Array([...vfield(1, 150), ...vfield(2, 2_500_000_000), ...vfield(3, 2n ** 60n)]));
 		expect(f.map((x) => x.v)).toEqual([150, 2_500_000_000, 2n ** 60n]);
+	});
+});
+
+describe('what a New York train is called', () => {
+	it('is when it set out: its start time, else the one its trip begins with', () => {
+		expect(trainName({ tripId: '098950_A..S58R', startTime: '16:29:30' })).toBe('4:29 pm');
+		// The numbered lines and the L send no start time (live feed, 26 December 2026).
+		expect(['104600_6..S01R', '102950_1..S03R', '105400_L..S', '000050_7..N', '071450_1..N03R'].map((tripId) => trainName({ tripId }))).toEqual(['5:26 pm', '5:09 pm', '5:34 pm', '12:00 am', '11:54 am']);
+		// Out before midnight on the day before's timetable, or after it on this one's.
+		expect(['-00200_2..N', '145050_4..S06R'].map((tripId) => trainName({ tripId }))).toEqual(['11:58 pm', '12:10 am']);
+	});
+	it('is its train number on the Long Island Rail Road', () => {
+		expect(['GO203_26_6170', '6262X_2026-12-26', '6461NYK_2026-12-26', 'GO203_26_6361_2972_METS', '107_2026-12-26'].map((tripId) => trainName({ tripId }))).toEqual(['6170', '6262', '6461', '6361', '107']);
 	});
 });
 

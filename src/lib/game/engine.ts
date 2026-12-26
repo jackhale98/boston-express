@@ -7,7 +7,7 @@ export { CARGO, UPGRADES, capacity, handlingMinutes, slots, onTimeBonus, payFloo
 export { ENGINE_VERSION, newGame, migrate } from './engine/save.ts';
 export { atCity, companyWide, CITY_UPGRADES, isHome, levelsAllowed, levelsIn, lineIn, shopFor, withLevel } from './engine/levels.ts';
 export { timeFactor, basePay, jobValue, priorityBack, repBonus, payAt, payMulFor, quotedPay, medalBonus, hasBranch, branchesIn, branchCity, branchRents, totalRent, depotUsed } from './engine/pay.ts';
-export { routeName, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
+export { routeName, byClock, trainOn, cap, LOG_CODES, NOTIFY_CODES, notifies, logSince, logHead } from './engine/text.ts';
 export type { LogCode } from './engine/text.ts';
 export { NIGHT_START, NIGHT_END, LAST_TRAINS, endOfServiceMinute, serviceOver, isNight, serviceEnd, afterNight, nightMinutes, activeMinutes, lastCall, endOfServiceWords, dayOf } from './engine/clock.ts';
 export { changeMinutes, graphFor, modeAllowed, weatherOf, routeFamily, legAccepts, nextMail, vehicleServes, carries, crowdPct, trainSpace, porterShare, windowFor, forCompany, postedWindow, passesUp, alertsOnWay } from './engine/movement.ts';

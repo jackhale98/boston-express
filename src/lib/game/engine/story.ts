@@ -4,7 +4,7 @@
 // the shipment. Compact by design: short codes, station ids and minutes since the job was taken.
 import type { Network } from '../../network.svelte';
 import { clockWords } from './clock.ts';
-import { routeName } from './text.ts';
+import { byClock, routeName, trainOn } from './text.ts';
 import { WALK, type Leg } from '../routing.ts';
 import { EARLY } from './tuning.ts';
 import type { Shipment } from './types.ts';
@@ -196,7 +196,7 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 		switch (code) {
 			case 'b': {
 				const [route, label, n, pct] = d as [string, string, number, number | undefined];
-				const who = `${line(route)} ${label}`.trim();
+				const who = trainOn(line(route), label);
 				text = `${n && n < all ? `${crates(n)} boarded` : 'Boarded'} ${who}${typeof pct === 'number' ? ` (${crowdWords(pct)})` : ''}`;
 				short = `${n && n < all ? `${crates(n)} boarded` : 'Boarded'}${typeof pct === 'number' ? `, ${pct}% full` : ''}`;
 				break;
@@ -227,13 +227,13 @@ export function storyLines(net: Network, sh: Shipment): StoryLine[] {
 				break;
 			case 'l': {
 				const [why, label, n] = d as [string, string, number];
-				const trains = n > 1 ? `${n} trains` : `a train (${label})`;
+				const trains = n > 1 ? `${n} trains` : byClock(label) ? `the ${label}` : `a train (${label})`;
 				text = why === 'e' ? `Left behind: economy passed up ${trains} as too packed` : why === 'r' ? `Left behind: your crowd rule skipped ${trains}` : `Left behind: no room on ${trains}`;
 				short = `Left behind: ${why === 'e' ? (n > 1 ? `${n} trains too packed` : 'train too packed') : why === 'r' ? `crowd rule${n > 1 ? `, ${n} trains` : ''}` : n > 1 ? `${n} trains full` : 'train full'}`;
 				break;
 			}
 			case 'm':
-				text = `Just missed ${d[0] ? `train ${d[0]}` : 'a train'}: the porters needed ${mins(Number(d[1]))} more`;
+				text = `Just missed ${byClock(String(d[0])) ? `the ${d[0]}` : d[0] ? `train ${d[0]}` : 'a train'}: the porters needed ${mins(Number(d[1]))} more`;
 				short = `Missed a train by ${mins(Number(d[1]))}`;
 				break;
 			case 'h':
