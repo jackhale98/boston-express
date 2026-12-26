@@ -41,7 +41,7 @@
 	{#if S}<Folk who="groom" x={32} size={0.88} pose="reach" flip act="mv-shift" holding={apple} />{/if}
 {:else if l === 0}
 	{@render handcart(-9)}
-	<Folk who="carter" x={12.8} pose={sc.wire ? 'lean' : 'hip'} flip act={sc.wire ? 'mv-heave' : 'mv-breathe'} />
+	<Folk who="carter" x={12.8} pose={sc.wire ? 'lean' : 'hip'} flip act="mv-breathe" />
 	{@render oncat(S ? -29.8 : -12, S ? 25.6 : 32)}
 {:else if l === 1}
 	{@render wagon(-10)}

@@ -21,6 +21,7 @@
 	const n = (k: number) => Array.from({ length: k }, (_, i) => i);
 </script>
 
+{#snippet coin()}<circle cx="6.1" cy="3.4" r=".85" fill="#D9B66A" stroke={INK} stroke-width=".25" />{/snippet}
 {#snippet pen()}<path d="M4 7.2 5.4 3.6 6.4 2.6 6 4.4Z" fill="#F7F3E6" stroke={INK} stroke-width=".22" />{/snippet}
 
 {#each n(held) as i (i)}{@render frame(wall.x + (i % wall.per) * wall.dx, 1.6 + Math.floor(i / wall.per) * wall.dy, wall.w, wall.h)}{/each}
@@ -64,7 +65,7 @@
 		{#each [{ x: 21.4, n: 4 }, { x: 23.6, n: 2 }, { x: 25.8, n: 3 }] as p (p.x)}{#each n(p.n) as i (i)}<rect x={p.x} y={22.8 - i * 0.8} width="1.8" height=".8" fill="#D9B66A" stroke-width=".22" />{/each}{/each}
 	</g>
 	{@render stool(32.2)}
-	<Folk who="cashier" x={32} foot={31.4} pose="tap" flip act="mv-breathe" />
+	<Folk who="cashier" x={32} foot={31.4} pose="tap" flip act="mv-breathe" holding={coin} />
 	<!-- A mouse, with what fell off the table. -->
 	<g transform="translate(-22 32)"><g class="mv-look" stroke={INK} stroke-width=".25"><path d="M-2.2-.3Q-4-.2-4.4-1.6" fill="none" stroke="#8C7A6A" stroke-width=".4" /><path d="M-2.4 0Q-2.6-2 0-2L1.8-.7Q1.8 0 1.2 0Z" fill="#9A8C80" /><circle cx="0" cy="-2" r=".55" fill="#9A8C80" /><circle cx=".9" cy="-1.1" r=".18" fill={INK} stroke="none" /><circle cx="3" cy="-.8" r=".8" fill="#D9B66A" /></g></g>
 {/if}

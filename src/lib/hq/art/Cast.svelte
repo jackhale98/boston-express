@@ -119,7 +119,7 @@
 		{/if}
 	{:else if i === 5}
 		{#if here}
-			<Folk who="sweeper" {x} pose="write" act="mv-shift" holding={broom} />
+			<Folk who="sweeper" {x} pose="sweep" act="mv-breathe" swing="mv-sweep" holding={broom} />
 		{:else}
 			<!-- The broom, waiting for its porter. -->
 			<g transform="translate({x + 1} 15.6) rotate(-7)">{@render besom()}</g>
@@ -135,7 +135,7 @@
 	<g stroke={INK} stroke-width=".25"><rect x="2.8" y="5" width="3.4" height="2.2" fill="#F7F3E6" /><path d="M3.4 5.8h2.2M3.4 6.5h1.6" /></g>
 {/snippet}
 {#snippet heavy()}
-	<g transform="translate(3.4 6)"><g class="mv-rock">{@render label()}</g></g>
+	<g transform="translate(3.4 6)">{@render label()}</g>
 {/snippet}
 {#snippet paper()}
 	<g stroke={INK} stroke-width=".28" stroke-linejoin="round">
@@ -148,11 +148,11 @@
 	<g class="mv-stack">{@render crate(-3.4, -8.2, 7.4, 4.8)}{@render trunk(-2.6, -11.4, 5.8, 3.2, '#8E4A3A')}{@render parcel(-1.4, -13.6, 3.4, 2.2, '#F7F3E6')}</g>
 {/snippet}
 {#snippet broom()}
-	<g transform="translate(4 .2)"><g class="mv-sweep">{@render besom()}</g></g>
+	<g transform="translate(4 .2)">{@render besom(2.8)}</g>
 {/snippet}
-{#snippet besom()}
+{#snippet besom(top = 0)}
 	<g stroke={INK} stroke-width=".28" stroke-linejoin="round">
-		<path d="M0 0V12" stroke-width=".95" fill="none" stroke-linecap="round" /><path d="M0 0V12" stroke="#A8774F" stroke-width=".5" fill="none" stroke-linecap="round" />
+		<path d="M0 {top}V12" stroke-width=".95" fill="none" stroke-linecap="round" /><path d="M0 {top}V12" stroke="#A8774F" stroke-width=".5" fill="none" stroke-linecap="round" />
 		<path d="M-.9 11.4H.9L2.4 16.2H-2.4Z" fill="#D49A2A" /><path d="M-1 12.6H1M-.9 13.4-1.4 16M0 13.4V16M.9 13.4 1.4 16" stroke="#8A5A28" stroke-width=".3" fill="none" />
 	</g>
 {/snippet}

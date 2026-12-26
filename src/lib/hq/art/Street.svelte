@@ -11,6 +11,7 @@
 	import { alive, held } from './alive.ts';
 	import { horse, van, wagon } from './Bits.svelte';
 	import Folk from './Folk.svelte';
+	import Inked from './Inked.svelte';
 	import Passer from './Passer.svelte';
 	import Streetcar from './Streetcar.svelte';
 	import { carAt, crowd, dueAt, STAND, stopFor, Street, type Due, type Passer as Someone } from './street.ts';
@@ -110,16 +111,16 @@
 		{/each}
 		<svg class="post" style:left="{(stop - 6) * unit}px" viewBox="0 0 12 56" focusable="false"><path d="M5.4 5H6.6V56H5.4Z" fill="#33403F" stroke="#263238" stroke-width=".3" /></svg>
 		{#each people as p (p.key)}
-			<div class="who" {@attach keep(`p${p.key}`)}><Passer act={p.act} walk={!p.still} /></div>
+			<div class="who" {@attach keep(`p${p.key}`)}><Inked grain={false}><Passer act={p.act} walk={!p.still} /></Inked></div>
 		{/each}
 		{#if car}
-			{#key car.id}<div class="car" {@attach keep('car')}><Streetcar {car} {wired} still={standing} /></div>{/key}
+			{#key car.id}<div class="car" {@attach keep('car')}><Inked grain={false}><Streetcar {car} {wired} still={standing} /></Inked></div>{/key}
 		{/if}
 		{#if cart !== null}
 			<div class="who wagon" {@attach keep('wagon')}>
-				<svg viewBox="-26 -16 52 48" focusable="false">
+				<Inked grain={false}><svg viewBox="-26 -16 52 48" focusable="false">
 					{#if motor}{@render van(-12, true, true)}{:else}<g class="mv-bob">{@render horse(1.4)}</g>{@render wagon(-15, true, true, false, true)}{/if}
-				</svg>
+				</svg></Inked>
 			</div>
 		{/if}
 	</div>

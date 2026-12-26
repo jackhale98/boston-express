@@ -15,7 +15,7 @@
 </script>
 
 {#snippet duster()}
-	<g class="mv-sweep"><path d="M5.4 5 7 1.4" stroke={INK} stroke-width=".7" /><path d="M6.4 2.2Q4.6-1.6 7.2-2.8 10.2-2.6 9 .4 8.6 2.4 7.4 2.6Z" fill="#6A3F58" stroke={INK} stroke-width=".28" /><path d="M7 1.6Q6.8-.6 7.8-1.8M7.6 1.8Q8 .2 8.8-.6" stroke="#C9A4B8" stroke-width=".3" fill="none" /></g>
+	<path d="M5.4 5 7 1.4" stroke={INK} stroke-width=".7" /><path d="M6.4 2.2Q4.6-1.6 7.2-2.8 10.2-2.6 9 .4 8.6 2.4 7.4 2.6Z" fill="#6A3F58" stroke={INK} stroke-width=".28" /><path d="M7 1.6Q6.8-.6 7.8-1.8M7.6 1.8Q8 .2 8.8-.6" stroke="#C9A4B8" stroke-width=".3" fill="none" />
 {/snippet}
 {#snippet portrait(x: number)}
 	<g transform="translate({x} 2.6)" stroke={INK} stroke-width=".32">
@@ -47,6 +47,6 @@
 </g>
 {#if piece}{@render statue(span >= 4 ? 16 : span >= 3 ? 18 : 8.6)}{/if}
 {#if span >= 4}{@render portrait(-34.4)}{#if !piece}{@render portrait(25.4)}{/if}{/if}
-{#if span >= 2 && (!piece || span >= 3)}<Folk who="polisher" x={mx - w / 2 - 5.8} pose="reach" act="mv-breathe" holding={duster} />{/if}
+{#if span >= 2 && (!piece || span >= 3)}<Folk who="polisher" x={mx - w / 2 - 5.8} pose="reach" act="mv-breathe" swing="mv-dab" holding={duster} />{/if}
 {#if (span >= 2 && !piece) || span >= 4}<Folk who="boy" x={piece ? 29 : w / 2 + 5.6} size={0.82} pose="hip" flip act="mv-hop" />{/if}
 {#if sc.cat === 'trophy'}{@render cat(mx - (span >= 3 ? 7 : 0), 4)}{/if}

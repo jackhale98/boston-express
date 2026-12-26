@@ -84,7 +84,7 @@
 	<Folk who="iceman" x={span >= 4 ? 19.4 : 12.6} pose="carry" flip act={l ? 'mv-heave' : 'mv-breathe'} holding={l ? block : tongs} />
 {/if}
 {#if span >= 4}
-	{#if l >= 1}<Folk who="fish" x={-22} pose="lean" flip act="mv-shift" />{/if}
+	{#if l >= 1}<Folk who="fish" x={-22} pose="lean" flip act="mv-breathe" />{/if}
 	{#if piece}<Folk who="iceman" x={28.6} pose="reach" flip act="mv-breathe" holding={oil} />{/if}
 {/if}
 {#if sc.cat === 'cold'}{@render cat(span >= 4 ? -30 : wide ? -11.4 : 0, 32)}{/if}

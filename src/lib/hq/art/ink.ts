@@ -1,6 +1,6 @@
 // Inks a clean drawing: every outline drawn twice in an unsteady hand, the colour a hair out of register, and
 // engraved hatching on the side away from the light. It reads the drawing's own shapes and works out plain paths, so
-// a room is drawn once (RoomArt.svelte) and inked wherever it is shown large (Inked.svelte). The hand is a fixed
+// a room is drawn once (RoomArt.svelte) and inked wherever it is shown (Inked.svelte). The hand is a fixed
 // noise over the room, not a random one: a room inked twice comes out the same.
 
 type Pt = [number, number];
@@ -23,8 +23,8 @@ const FLAT = new Set(
 
 const NUMS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
 
-/** Reads path data into points: straight lines by their ends, curves in short steps. */
-export function flatten(d: string): Trace[] {
+/** Reads path data into points: straight lines by their ends, curves in short steps (longer in a small drawing). */
+export function flatten(d: string, step = 0.45): Trace[] {
 	const out: Trace[] = [];
 	let pts: Pt[] = [];
 	let [x, y, sx, sy, cx, cy] = [0, 0, 0, 0, 0, 0];
@@ -39,7 +39,7 @@ export function flatten(d: string): Trace[] {
 	const steps = (...p: Pt[]) => {
 		let l = 0;
 		for (let i = 1; i < p.length; i++) l += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
-		return Math.min(24, Math.max(4, Math.ceil(l / 0.45)));
+		return Math.min(24, Math.max(3, Math.ceil(l / step)));
 	};
 	for (const [, letter, body] of d.matchAll(/([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/gi)) {
 		const up = letter.toUpperCase();
@@ -140,11 +140,11 @@ function arc(from: Pt, to: Pt, a: number[], curve: (n: number, at: (t: number) =
 	});
 }
 
-function shape(el: Element): Trace[] {
+function shape(el: Element, step: number): Trace[] {
 	const n = (k: string) => parseFloat(el.getAttribute(k) ?? '0') || 0;
 	switch (el.localName) {
 		case 'path':
-			return flatten(el.getAttribute('d') ?? '');
+			return flatten(el.getAttribute('d') ?? '', step);
 		case 'rect': {
 			const [x, y, w, h] = [n('x'), n('y'), n('width'), n('height')];
 			if (!w || !h) return [];
@@ -156,7 +156,7 @@ function shape(el: Element): Trace[] {
 		case 'ellipse': {
 			const [cx, cy] = [n('cx'), n('cy')];
 			const [rx, ry] = el.localName === 'circle' ? [n('r'), n('r')] : [n('rx'), n('ry')];
-			const k = Math.min(40, Math.max(8, Math.ceil((2 * Math.PI * Math.max(rx, ry)) / 0.45)));
+			const k = Math.min(40, Math.max(8, Math.ceil((2 * Math.PI * Math.max(rx, ry)) / step)));
 			return [{ closed: true, pts: Array.from({ length: k }, (_, i): Pt => [cx + rx * Math.cos((i / k) * 2 * Math.PI), cy + ry * Math.sin((i / k) * 2 * Math.PI)]) }];
 		}
 	}
@@ -275,14 +275,24 @@ interface Pen {
 /** The classes that colour a fill by the hour (Defs.svelte). Any other class is a movement (motion.css). */
 const TINT = /^(g|gl|lg|op|opd)$/;
 
-/** An inked copy of a drawing. The drawing itself isn't touched. */
-export function inked(svg: SVGSVGElement): SVGSVGElement {
+/**
+ * How broad a nib a drawing wants, by how many pixels one of its units is shown at. An opened room takes a fine one
+ * (1). A room on the building is a quarter the size, where fine hatching would close up into gray: there the
+ * strokes are fewer, wider apart and heavier, as an engraver cuts a small block. In steps, so a window dragged
+ * wider isn't inked anew at every pixel.
+ */
+export function nib(px: number): number {
+	return px > 0 ? Math.min(3, Math.max(1, Math.round((5 / px) * 4) / 4)) : 1;
+}
+
+/** An inked copy of a drawing, in a nib so many times as broad as an opened room's. The drawing itself isn't touched. */
+export function inked(svg: SVGSVGElement, broad = 1): SVGSVGElement {
 	const copy = svg.cloneNode(true) as SVGSVGElement;
-	walk(copy, [1, 0, 0, 1, 0, 0], { fill: '#000000', stroke: 'none', width: 1, cap: 'butt' });
+	walk(copy, [1, 0, 0, 1, 0, 0], { fill: '#000000', stroke: 'none', width: 1, cap: 'butt' }, broad);
 	return copy;
 }
 
-function walk(node: Element, m: Mat, pen: Pen) {
+function walk(node: Element, m: Mat, pen: Pen, nib: number) {
 	for (const el of [...node.children]) {
 		if (el.localName === 'defs' || el.classList.contains('glow') || el.hasAttribute('stroke-dasharray')) continue;
 		const at = el.hasAttribute('transform') ? mul(m, matrix(el.getAttribute('transform'))) : m;
@@ -292,18 +302,19 @@ function walk(node: Element, m: Mat, pen: Pen) {
 			width: parseFloat(el.getAttribute('stroke-width') ?? '') || pen.width,
 			cap: el.getAttribute('stroke-linecap') ?? pen.cap
 		};
-		if (el.localName === 'g' || el.localName === 'svg') walk(el, at, p);
-		else if (parseFloat(el.getAttribute('width') ?? '0') < WALL) draw(el, at, p);
+		if (el.localName === 'g' || el.localName === 'svg') walk(el, at, p, nib);
+		else if (parseFloat(el.getAttribute('width') ?? '0') < WALL) draw(el, at, p, nib);
 	}
 }
 
-function draw(el: Element, m: Mat, pen: Pen) {
+function draw(el: Element, m: Mat, pen: Pen, nib: number) {
 	const det = m[0] * m[3] - m[1] * m[2];
-	const traces = shape(el);
+	// A small drawing's hand shakes wider and slower, or it wouldn't show, and needs fewer points to do it.
+	const shake = Math.sqrt(nib);
+	const traces = shape(el, 0.45 * shake);
 	if (!traces.length || !det) return;
 	const scale = Math.sqrt(Math.abs(det));
 	const room = ([x, y]: Pt): Pt => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-	const own = (x: number, y: number): Pt => [(m[3] * x - m[2] * y) / det, (m[0] * y - m[1] * x) / det];
 	const tint = [...el.classList].filter((c) => TINT.test(c)).join(' ');
 	const moves = [...el.classList].filter((c) => !TINT.test(c)).join(' ');
 	const line = pen.stroke !== 'none' && pen.width > 0;
@@ -311,37 +322,40 @@ function draw(el: Element, m: Mat, pen: Pen) {
 	// An arm, a wheel's felloe: one broad stroke, shaded like a filled shape.
 	const broad = line && !filled && pen.width * scale >= 0.8;
 
+	// Each point in the drawing's own units (p), in the room's (g), and how far the shape as a whole is out there (o).
 	// Long straight edges take a few points along them, or the hand couldn't shake.
+	const point = (p: Pt, g: Pt) => ({ p, g, o: [noise(g[0] * 0.42, g[1] * 0.42, 1) * 0.16, noise(g[0] * 0.42, g[1] * 0.42, 9) * 0.16] as Pt });
 	const long = traces.map(({ pts, closed }) => {
-		const out: { p: Pt; g: Pt }[] = [];
+		const out: ReturnType<typeof point>[] = [];
 		pts.forEach((p, i) => {
 			const g = room(p);
-			out.push({ p, g });
+			out.push(point(p, g));
 			const next = pts[i + 1] ?? (closed ? pts[0] : null);
 			if (!next) return;
 			const h = room(next);
-			const n = Math.floor(Math.hypot(h[0] - g[0], h[1] - g[1]) / 1.1);
+			const n = Math.floor(Math.hypot(h[0] - g[0], h[1] - g[1]) / (1.1 * shake));
 			for (let j = 1; j <= n; j++) {
 				const t = j / (n + 1);
-				out.push({ p: [p[0] + (next[0] - p[0]) * t, p[1] + (next[1] - p[1]) * t], g: [g[0] + (h[0] - g[0]) * t, g[1] + (h[1] - g[1]) * t] });
+				out.push(point([p[0] + (next[0] - p[0]) * t, p[1] + (next[1] - p[1]) * t], [g[0] + (h[0] - g[0]) * t, g[1] + (h[1] - g[1]) * t]));
 			}
 		});
 		return { closed, out };
 	});
-	const by = (amp: number, seed: number) =>
-		long
-			.map(
-				({ closed, out }) =>
-					'M' +
-					out
-						.map(({ p, g: [x, y] }) => {
-							const d = own(noise(x * 0.42, y * 0.42, 1) * 0.16 + noise(x * 1.1, y * 1.1, seed) * amp, noise(x * 0.42, y * 0.42, 9) * 0.16 + noise(x * 1.1, y * 1.1, seed + 3) * amp);
-							return `${r2(p[0] + d[0])} ${r2(p[1] + d[1])}`;
-						})
-						.join('L') +
-					(closed ? 'Z' : '')
-			)
-			.join('');
+	const [fine, wide] = [1.1 / shake, shake];
+	const by = (amp: number, seed: number) => {
+		let d = '';
+		for (const { closed, out } of long) {
+			let to = 'M';
+			for (const { p, g, o } of out) {
+				const dx = o[0] + noise(g[0] * fine, g[1] * fine, seed) * amp * wide;
+				const dy = o[1] + noise(g[0] * fine, g[1] * fine, seed + 3) * amp * wide;
+				d += to + r2(p[0] + (m[3] * dx - m[2] * dy) / det) + ' ' + r2(p[1] + (m[0] * dy - m[1] * dx) / det);
+				to = 'L';
+			}
+			if (closed) d += 'Z';
+		}
+		return d;
+	};
 
 	const g = document.createElementNS(NS, 'g');
 	if (moves) g.setAttribute('class', moves);
@@ -362,20 +376,19 @@ function draw(el: Element, m: Mat, pen: Pen) {
 		const polys = broad ? long.flatMap(({ out }) => ribbon(out.map((o) => o.g), half)) : traces.map((t) => t.pts.map(room));
 		const box = bounds(polys);
 		const [w, h] = [box[2] - box[0], box[3] - box[1]];
-		if (w > 1.1 && (!broad || half > 0.55) && h > 0.9 && h < 27 && w < 90) {
+		if (w > 1.1 * shake && (!broad || half > 0.55) && h > 0.9 * shake && h < 27 && w < 90) {
 			const big = w > 15;
-			const lines = hatch(polys, -0.55, big ? 0.62 : 0.5, 0.58, big, box);
-			if (!big) lines.push(...hatch(polys, 0.55, 0.6, 0.86, big, box));
-			const back = ([x, y]: Pt) => own(x - m[4], y - m[5]).map(r2).join(' ');
-			if (lines.length) add(lines.map(([a, b]) => `M${back(a)}L${back(b)}`).join(''), { fill: 'none', stroke: INK, 'stroke-width': r2(0.13 / scale), 'stroke-linecap': 'round', opacity: 0.6 });
+			const lines = hatch(polys, -0.55, (big ? 0.62 : 0.5) * nib, 0.58, big, box);
+			if (!big) lines.push(...hatch(polys, 0.55, 0.6 * nib, 0.86, big, box));
+			const back = ([x, y]: Pt) => {
+				const [u, v] = [x - m[4], y - m[5]];
+				return r2((m[3] * u - m[2] * v) / det) + ' ' + r2((m[0] * v - m[1] * u) / det);
+			};
+			if (lines.length) add(lines.map(([a, b]) => `M${back(a)}L${back(b)}`).join(''), { fill: 'none', stroke: INK, 'stroke-width': r2((0.13 * nib) / scale), 'stroke-linecap': 'round', opacity: 0.6 });
 		}
 	}
-	if (line && !broad)
-		for (const [seed, k] of [
-			[13, 0.8],
-			[17, 0.67]
-		])
-			add(by(0.12, seed), { fill: 'none', stroke: pen.stroke, 'stroke-width': r2(pen.width * k), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+	// Twice round, in one path.
+	if (line && !broad) add(by(0.12, 13) + by(0.12, 17), { fill: 'none', stroke: pen.stroke, 'stroke-width': r2(pen.width * 0.74), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
 	el.replaceWith(g);
 }
 

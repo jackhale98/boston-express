@@ -110,7 +110,7 @@
 {@render lamp(piece ? dx + 9.8 : wide ? dx + plan.desk[1] - 2.8 : dx + 2.4, sc.wire)}
 {#if wide}
 	{@render stool(plan.op - 0.2)}
-	<Folk who="operator" x={plan.op} foot={31.4} pose={l === 0 ? 'write' : sc.wire ? 'tap' : 'sit'} seated act={sc.wire && l ? 'mv-code' : 'mv-breathe'} />
+	<Folk who="operator" x={plan.op} foot={31.4} pose={l === 0 ? 'write' : sc.wire ? (piece ? 'tap' : 'key') : 'sit'} seated act={sc.wire && l ? 'mv-code' : 'mv-breathe'} />
 	{#if l >= 5}
 		{@render stool(plan.ex + 0.2)}
 		<Folk who="exchange" x={plan.ex} foot={31.4} pose="tap" flip act="mv-breathe" />

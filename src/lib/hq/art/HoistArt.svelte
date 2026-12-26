@@ -89,14 +89,17 @@
 {#if wide}
 	{#if !piece && l >= 2}
 		<!-- The lever that works it. -->
-		<g stroke={INK} stroke-width=".3"><path d="M-9.6 32V26.4" stroke-width="1.5" /><path d="M-9.4 27-8.4 22" stroke-width=".9" /><circle cx="-8.4" cy="21.8" r=".9" fill="#B0453A" /><rect x="-11" y="30.8" width="3" height="1.2" fill="#3B4246" /></g>
+		<g stroke={INK} stroke-width=".3"><path d="M-9.6 32V26.4" stroke-width="1.5" /><g transform="translate(-9.4 27)"><g class={sc.loading && l === 2 ? 'mv-lever' : undefined} style:--by={2}><path d="M0 0 1-5" stroke-width=".9" /><circle cx="1" cy="-5.2" r=".9" fill="#B0453A" /></g></g><rect x="-11" y="30.8" width="3" height="1.2" fill="#3B4246" /></g>
 	{/if}
 	{#if piece}
-		<Folk who="liftboy" x={-14} pose="reach" act="mv-shift" />
+		<Folk who="liftboy" x={-14} pose="reach" act="mv-breathe" />
 	{:else if l >= 3}
 		<Folk who="liftboy" x={-13.6} pose="lean" act="mv-breathe" />
+	{:else if l === 2}
+		<Folk who="hoistman" x={-13.4} pose="lean" act={sc.loading ? 'mv-heave' : 'mv-breathe'} />
 	{:else}
-		<Folk who="hoistman" x={-13.4} pose={l >= 2 ? 'lean' : 'pull'} act={sc.loading ? 'mv-heave' : 'mv-breathe'} />
+		<!-- Both hands on the rope, the near one hauling. -->
+		<Folk who="hoistman" x={-13.5} pose="pull" act="mv-breathe" swing={sc.loading ? 'mv-haul' : ''} />
 	{/if}
 	{#if l >= 1}{@render crate(10.4, 25.6, 6.8, 6.4)}{/if}
 	{#if l >= 2}{@render trunk(10.8, 21.2, 6, 4.4)}{/if}

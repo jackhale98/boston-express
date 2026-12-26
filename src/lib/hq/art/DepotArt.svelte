@@ -75,7 +75,7 @@
 		{#each [12, 16, 20, 24, 28] as y (y)}<path d="M{end - 8.6 + (y - 8) * 0.183} {y}h3" stroke="#E3CB98" stroke-width=".7" />{/each}
 		<circle cx={end - 8.6} cy={top} r=".9" fill="#D9B66A" /><circle cx={end - 5.6} cy={top} r=".9" fill="#D9B66A" />
 	</g>
-	<Folk who="stock" x={end - 3.4} foot={24.4} size={0.74} pose="reach" flip act="mv-shift" />
+	<Folk who="stock" x={end - 3.4} foot={24.4} size={0.74} pose="reach" flip act="mv-breathe" />
 {/if}
 {#if room >= 7}
 	<Folk who="keeper" x={-end - room / 2 - 1.6} pose="write" act="mv-breathe" holding={book} />
