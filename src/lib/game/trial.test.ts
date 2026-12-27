@@ -7,9 +7,9 @@ import { clearSchedules } from '../schedule';
 import { BOSTON } from './city/boston';
 import { NEW_YORK } from './city/nyc';
 import { serviceDay, starterContract } from './contracts';
-import { atCity, disruptionAllowance, forCompany, missChanceOf, newGame, optionsForContract, quotedPay, settle, shopFor, windowFor, type Contract, type Ctx } from './engine';
+import { atCity, disruptionAllowance, forCompany, missChanceOf, newGame, optionsForContract, quickTrip, quotedPay, settle, shopFor, windowFor, type Contract, type Ctx } from './engine';
 import type { CityPack } from './meta';
-import { buildGraph, serviceNow } from './routing';
+import { buildGraph, plan, WALK } from './routing';
 
 const read = (city: string, f: string) => JSON.parse(readFileSync(new URL(`../../../static/data/cities/${city}/${f}`, import.meta.url), 'utf8'));
 
@@ -32,18 +32,30 @@ for (const [id, pack] of [['boston', BOSTON], ['nyc', NEW_YORK]] as [string, Cit
 		};
 		const DAYS = ['2026-12-28', '2026-12-29', '2026-12-30', '2027-01-02', '2027-01-03'];
 
-		it('can be on time at any hour', { timeout: 60_000 }, () => {
+		// These run on every night's new timetable before it is published (cities.yml), so they hold whatever works or
+		// holidays it brings: a rule for every start, or one for nearly all where the day's own job decides.
+		const HOURS = ['00:20', '01:30', '03:00', '04:45', '08:10', '12:00', '18:00', '22:30'];
+
+		it('can be on time at any hour, and nearly always pays for the first porters', { timeout: 60_000 }, () => {
+			let pays = 0;
 			for (const day of DAYS)
-				for (const hour of ['00:20', '01:30', '03:00', '04:45', '08:10', '12:00', '18:00', '22:30']) {
+				for (const hour of HOURS) {
 					const { s, ctx, c, extra } = at(`${day}T${hour}:00-05:00`);
 					const o = optionsForContract(s, ctx, c, [])[0];
 					const window = windowFor(s, forCompany(s, ctx, c), o, [], id) + (extra?.minutes ?? 0);
 					expect(window - o.minutes, `${day} ${hour}: ${Math.round(o.minutes)} min on the way, ${window} allowed`).toBeGreaterThan(0);
 					// The gauge says so too: the job's own card, with the night in its deadline.
 					expect(missChanceOf(atCity(s, pack), ctx.now, o, window - o.minutes, [], c.crates, pack.timezone), `${day} ${hour}`).toBeLessThan(0.5);
-					// On time, it pays for the first porters.
-					const left = s.cash - o.tariff + quotedPay(s, ctx, c, { alerts: [] });
-					expect(left, `${day} ${hour}`).toBeGreaterThanOrEqual(shopFor(s, pack, 'porters').cost);
+					if (s.cash - o.tariff + quotedPay(s, ctx, c, { alerts: [] }) >= shopFor(s, pack, 'porters').cost) pays++;
+				}
+			expect(pays).toBeGreaterThanOrEqual(0.9 * DAYS.length * HOURS.length);
+		});
+
+		it('gets the wait for a train as extra time, and no more', () => {
+			for (const day of DAYS)
+				for (const hour of HOURS) {
+					const { s, ctx, c, extra } = at(`${day}T${hour}:00-05:00`);
+					if (extra) expect(extra.minutes, `${day} ${hour}`).toBe(Math.round(quickTrip(s, ctx, c, [])!.minutes - c.bestMin));
 				}
 		});
 
@@ -56,19 +68,34 @@ for (const [id, pack] of [['boston', BOSTON], ['nyc', NEW_YORK]] as [string, Cit
 			expect(gauge(0)).toBeLessThan(0.5);
 		});
 
-		it('goes where trains stop, every day for two months', () => {
+		it('goes where trains run that day, nearly every day for two months', () => {
+			let quick = 0;
 			for (let i = 0; i < 60; i++) {
 				const day = new Date(Date.parse('2026-12-20T17:00:00Z') + i * 86_400_000).toISOString().slice(0, 10);
 				const { s, ctx, c } = at(`${day}T12:00:00-05:00`);
-				const leg = optionsForContract(s, ctx, c, [])[0].legs[0];
-				expect(serviceNow(leg, ctx.now), `${day}: ${net.stations[c.from].name} to ${net.stations[c.to].name}`).not.toBe(null);
+				if (quickTrip(s, ctx, c, [])!.minutes <= c.windowMin) quick++;
+			}
+			expect(quick).toBeGreaterThanOrEqual(54);
+		});
+
+		it('never rides a line shut for the day', () => {
+			const day = '2026-12-30';
+			const lines = (n: Network, g: typeof graph) => {
+				const c = starterContract(n, g, day)!;
+				return plan(n, g, c.from, c.to)!.map((l) => l.routeId);
+			};
+			const usual = lines(net, graph).find((r) => r !== WALK)!;
+			// Its trains gone from the timetable, the line still on the map.
+			const shut = { ...net, schedule: { ...net.schedule!, r: { ...net.schedule!.r, [usual]: { ...net.schedule!.r[usual], d: {} } } } } as Network;
+			try {
+				expect(lines(shut, buildGraph(shut))).not.toContain(usual);
+			} finally {
+				buildGraph(net);
 			}
 		});
 
-		it('gets the night, and only the night, as extra time', () => {
-			for (const day of DAYS) expect(at(`${day}T12:00:00-05:00`).extra).toBe(null);
+		it.skipIf(pack.allNight)('gets the night as extra time where the trains stop', () => {
 			const { s, ctx, c, extra } = at('2026-12-29T03:00:00-05:00');
-			if (pack.allNight) return expect(extra).toBe(null);
 			expect(extra!.night).toBeGreaterThan(60);
 			expect(extra!.minutes).toBe(extra!.night);
 			// Nobody else's: a company that has delivered, or any other job on the board.
