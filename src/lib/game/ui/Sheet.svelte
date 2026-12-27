@@ -8,6 +8,7 @@
 	import { page } from '$app/state';
 	import { WIDE } from '#lib/wide.ts';
 	import Refusal from './Refusal.svelte';
+	import Guide from '#lib/components/Guide.svelte';
 	import { modal } from './modal.svelte.ts';
 	import { back } from '#lib/back.svelte.ts';
 
@@ -164,7 +165,7 @@
 			<button class="btn small" onclick={() => dlg?.close()}>Close</button>
 		</div>
 		{@render children()}
-		{#if !docked}<Refusal inSheet />{/if}
+		{#if !docked}<Refusal inSheet /><Guide inSheet />{/if}
 	{/if}
 </dialog>
 

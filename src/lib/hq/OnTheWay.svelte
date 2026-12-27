@@ -24,6 +24,8 @@
 	import { scrollPageTo } from '#lib/scroller.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from './desk.svelte.ts';
+	import { toGo } from './togo.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 	import { jobOf, JOBS, ON_THE_WAY, TELEGRAPH } from './nav.ts';
 	import ScreenHead from './ScreenHead.svelte';
 
@@ -104,13 +106,7 @@
 			const left = Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
 			return left >= 0 ? `${left} min left` : `${-left} min over`;
 		}
-		const p = projections.get(sh.id);
-		if (!p) return '';
-		if (p.status === 'night') return 'Moves in the morning';
-		if (p.status === 'stranded') return 'Held up';
-		if (p.status === 'silent') return 'No live data';
-		if (p.highMin <= 1) return 'Arriving';
-		return p.lowMin === p.highMin || p.highMin - p.lowMin <= 2 ? `${Math.max(1, p.etaMin)} min to go` : `${p.lowMin} to ${p.highMin} min to go`;
+		return toGo(projections.get(sh.id));
 	}
 	function spareWords(sh: (typeof active)[number]) {
 		const p = projections.get(sh.id);
@@ -146,6 +142,11 @@
 		return m;
 	});
 	const openedFocus = $derived(cardSh ? [...new Set([cardSh.contract.from, cardSh.contract.to, ...openedRoute.flatMap((l) => l.stops)])] : []);
+	$effect(() => {
+		guide.waybill = !!opened;
+		if (opened) guide.saw();
+		return () => (guide.waybill = false);
+	});
 	/** On a wide screen the shipment opens over the list and the map beside it turns to it alone. */
 	const alone = $derived(wide.current && !!opened);
 	let listEl = $state<HTMLElement>();
@@ -252,10 +253,10 @@
 			{/if}
 			{#if active.length}
 				<ul class="transit">
-					{#each active as sh (sh.id)}
+					{#each active as sh, i (sh.id)}
 						{@const p = projections.get(sh.id)}
 						<li>
-							<button class="transit-row {p?.status ?? 'ontrack'}" onclick={() => (openId = sh.id)} aria-haspopup="dialog">
+							<button class="transit-row {p?.status ?? 'ontrack'}" data-point={i ? undefined : guide.at('waybill')} onclick={() => (openId = sh.id)} aria-haspopup="dialog">
 								<span class="flag" aria-hidden="true"></span>
 								<CargoIcon kind={sh.contract.kind} size={26} />
 								<span class="what">

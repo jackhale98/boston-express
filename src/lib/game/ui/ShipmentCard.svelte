@@ -213,9 +213,7 @@
 		<p class="track {p.status}" role="status">
 			<span class="flag" aria-hidden="true"></span>
 			<b>{trackWords(p)}.</b>
-			{#if p.status === 'night'}
-				<span class="small">Once the first trains run, it needs {p.lowMin === p.highMin ? `about ${p.etaMin}` : `${p.lowMin} to ${p.highMin}`} min. {elapsed} of {sh.window} min used.</span>
-			{:else if p.status === 'silent'}
+			{#if p.status === 'night' || p.status === 'silent'}
 				<span class="small">{elapsed} of {sh.window} min used.</span>
 			{:else if p.status !== 'stranded'}
 				<span class="small">

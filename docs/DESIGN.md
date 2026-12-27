@@ -35,6 +35,7 @@ In the app, the line strip: each line drawn as a printed timetable column with t
 - **Stamps** measure themselves: lettering shrinks to fit its frame (condensing very long names), long names on octagons take two lines, and each picture is scaled to its frame from its own measured extent.
 - **A route is drawn along the real track** (`src/lib/tracks.ts`), never station to station. The train or cart carrying your goods is a brass crate in a lamp on that line: faint behind it, bold ahead, all three placed by one sum, so they always meet. It glides to each new report. A quiet map shows only what it was given: with one job or shipment open, that one alone, over only the lines it rides.
 - **On a wide screen a job or shipment opens over its list**, and the map beside the list glides to it and back (one map, not a second in the panel). On a phone the sheet has its own map.
+- **A new company's first steps** (`Guide.svelte`) are a slip over the tabs: the messenger boy, three stamps and one line naming the next thing to tap, which wears a lamplit ring edged in ink (`[data-point]`, `--ring`). It never covers anything (the page is shorter by its height, `--guide-h`), never blocks a tap, stands at the foot of an open sheet too, and never explains: if a step needs a sentence, the screen it points at needs the work. One ring at a time.
 - **The survey map** sits under the lines in a sepia multiply, its edges fade into the paper, and the 1903 button turns it off.
 
 ## The building (headquarters steps 2 to 4)

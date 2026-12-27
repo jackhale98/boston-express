@@ -9,11 +9,12 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import { progressOf } from '#lib/game/engine.ts';
 	import { clockWords } from '#lib/game/engine/clock.ts';
-		import PasskeyNudge from '#lib/components/PasskeyNudge.svelte';
+	import PasskeyNudge from '#lib/components/PasskeyNudge.svelte';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from '#lib/hq/desk.svelte.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 	import { roomOf, TELEGRAPH, type SheetId } from '#lib/hq/nav.ts';
 	import Building from '#lib/hq/Building.svelte';
 	import RoomList from '#lib/hq/RoomList.svelte';
@@ -59,6 +60,10 @@
 	const live = $derived(desk.roomLive(now));
 
 	let room = $state<SheetId | null>(null);
+	$effect(() => {
+		guide.room = room;
+		return () => (guide.room = null);
+	});
 	// An address with a room in it (a link, a reload): the room opens over the building. The address goes back to
 	// the building's own first, so the sheet's entry sits above it and Close or back leaves the building.
 	function fromAddress() {
@@ -133,7 +138,7 @@
 					<span class="w-text">{latest.text}</span>
 				</a>
 			{/if}
-			<PasskeyNudge deliveries={progressOf(s).deliveries} />
+			{#if !guide.on}<PasskeyNudge deliveries={progressOf(s).deliveries} />{/if}
 		</div>
 		{#if wide.current}
 			<!-- The street runs on past the neighbours' fronts. -->

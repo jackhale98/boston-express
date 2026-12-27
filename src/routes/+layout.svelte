@@ -2,6 +2,8 @@
 	import FoundCompany from '#lib/components/FoundCompany.svelte';
 	import Refusal from '#lib/game/ui/Refusal.svelte';
 	import Fanfare from '#lib/components/Fanfare.svelte';
+	import Guide from '#lib/components/Guide.svelte';
+	import { guide } from '#lib/guide.svelte.ts';
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { afterNavigate, beforeNavigate, onNavigate } from '$app/navigation';
@@ -204,13 +206,14 @@
 </main>
 </div>
 
+{#if game.state && !game.founding}<Guide />{/if}
 {#if !wide.current}{@render main_tabs()}{/if}
 </div>
 
 {#snippet main_tabs()}
 	<nav class="tabs" aria-label="Main">
 		{#each tabs as t (t.id)}
-			<a href={t.href} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</a>
+			<a href={t.href} aria-current={tab === t.id ? 'page' : undefined} data-point={guide.at(t.id)}>{t.label}</a>
 		{/each}
 	</nav>
 {/snippet}
@@ -375,7 +378,7 @@
 		z-index: 20;
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
-		height: calc(var(--nav-h) + env(safe-area-inset-bottom));
+		height: calc(var(--tabs-h) + env(safe-area-inset-bottom));
 		padding-bottom: env(safe-area-inset-bottom);
 		background: var(--slate);
 	}

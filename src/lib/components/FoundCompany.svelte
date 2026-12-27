@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The first screen of a new company: where its home office opens. Every city stays open to look
 	// around in, and offices elsewhere come later, so this only sets where the company starts.
+	import { goto } from '$app/navigation';
 	import { CITIES } from '#lib/game/meta.ts';
 	import { game } from '#lib/game/store.svelte.ts';
 	import { city } from '#lib/city.svelte.ts';
@@ -29,6 +30,10 @@
 		try {
 			// Open the office in the city on screen, so the first board is that city's.
 			if (city.id !== id) await goToCity(id);
+			// To the building first, and never after: signing up takes a few seconds, and the player may be at the
+			// counter by then. Nor by setting the address, which loads the whole page again before a company kept
+			// only here is saved.
+			await goto('#/');
 			game.found(id);
 			try {
 				sessionStorage.removeItem(LEFT_KEY);
@@ -36,7 +41,6 @@
 				/* storage blocked */
 			}
 			await startSync();
-			location.hash = '#/';
 		} finally {
 			busy = false;
 		}

@@ -389,9 +389,15 @@ export function rushJobs(net: Network, g: Graph, day: string, now: number): Cont
 	return out;
 }
 
+/** Does the line's timetable have a train that calls at both? True where the city has no timetable for it. */
+function callsAt(net: Network, routeId: string, a: string, b: string): boolean {
+	const dirs = net.schedule?.r[routeId]?.d;
+	return !dirs || Object.values(dirs).some((d) => d.c.some((x) => x.s.includes(a) && x.s.includes(b)));
+}
+
 /**
  * A short first job for a new company: a few stops on one line from a busy station, generously paid,
- * so the first delivery and the first upgrade both land in the first sitting.
+ * so the first delivery and the first upgrade both land in the first sitting. The engine knows it by its id (isTrial).
  */
 export function starterContract(net: Network, g: Graph, day: string): Contract | null {
 	const r = rng(hash(`starter|${day}`));
@@ -405,6 +411,8 @@ export function starterContract(net: Network, g: Graph, day: string): Contract |
 		const i = p.stops.indexOf(a.id);
 		const j = i + 3 + Math.floor(r() * 2);
 		if (i < 0 || j >= p.stops.length) continue;
+		// A station shut for works keeps its place on the line, but no train stops there.
+		if (!callsAt(net, p.routeId, a.id, p.stops[j])) continue;
 		const c = make(net, g, r, `${jobDay(net, day)}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'trial parcels', crates: 4, rate: 6 });
 		if (c) {
 			// The first job keeps its generous window under either balance.

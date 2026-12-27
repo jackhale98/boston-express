@@ -21,6 +21,7 @@
 		type AccountSummary,
 		type Player
 	} from '#lib/dispatcher.svelte.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 	import { deleteEverything, disableSync, enableSync, joinCompany, sync, syncWanted } from '#lib/sync.svelte.ts';
 	import { onMount } from 'svelte';
 	import { city } from '#lib/city.svelte.ts';
@@ -262,6 +263,12 @@
 			<div class="what"><b>Music</b><span>Plays softly while the app is open</span></div>
 			{@render toggle('Music', tune, setTune)}
 		</div>
+		{#if guide.fresh}
+			<div class="row">
+				<div class="what"><b>First steps</b><span>What to do next, over the tabs</span></div>
+				{@render toggle('First steps', guide.on, (on) => (on ? guide.open() : guide.close()))}
+			</div>
+		{/if}
 	</section>
 
 	{#if SERVER_URL}

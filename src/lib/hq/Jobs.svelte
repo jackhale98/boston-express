@@ -34,6 +34,7 @@
 		ECONOMY_CROWD,
 		type Allowance,
 		allowanceWhy,
+		isTrial,
 		probationOf,
 		PROBATION_DAYS,
 		totalsOf,
@@ -52,6 +53,7 @@
 	import { haversineKm } from '#lib/geo.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from './desk.svelte.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 	import { counts, FILTERS, SHORT } from './objectives.ts';
 	import { ON_THE_WAY, roomHref } from './nav.ts';
 	import { firstTrain, lastCallFor, shutWords } from './departure.ts';
@@ -218,13 +220,22 @@
 		const km = (id: string) => (st && network.net?.stations[id] ? haversineKm(st.lat, st.lon, network.net.stations[id].lat, network.net.stations[id].lon) : 0);
 		const key = (c: Contract): number =>
 			sortBy === 'rate' ? -(rateOf(c) ?? -1e9) : sortBy === 'soon' ? closesAt(c) : sortBy === 'near' && st ? km(c.from) : -payOf(c);
-		return [...list].sort((a, b) => key(a) - key(b));
+		// A new company's trial job stands first, whatever the order.
+		return [...list].sort((a, b) => Number(isTrial(b)) - Number(isTrial(a)) || key(a) - key(b));
+	});
+	// The first steps ring the first job on the list that can go now, and the button that takes it.
+	const pointed = $derived(guide.on ? (listed.find(canTakeNow) ?? listed[0] ?? null) : null);
+	$effect(() => {
+		guide.trial = !!pointed && isTrial(pointed);
+		guide.job = openContract ? (opts[choice] && !shut(openContract) ? 'open' : 'stuck') : null;
+		return () => (guide.job = null);
 	});
 	const jobStations = $derived([...new Set(openable.flatMap((c) => [c.from, c.to]))].sort((a, b) => name(a).localeCompare(name(b))));
 	const pickerLines = $derived(
 		(network.net?.routes ?? []).filter((r) => r.mode !== 'bus').map((r) => ({ id: r.id, name: r.name, color: r.color, short: r.short }))
 	);
 	function tagOf(c: Contract): string | null {
+		if (isTrial(c)) return 'First job';
 		if (c.rescue) return 'Rescue';
 		if (c.open) return `Rush, until ${clockWords(c.open[1])}`;
 		if (c.booking) {
@@ -535,7 +546,7 @@
 					<div class="jobs">
 						{#each listed as c (c.id)}
 							<article class="job {frameOf(c)}" data-job={c.id}>
-								<button class="row" onclick={() => planFor(c)} aria-haspopup="dialog">{@render jobRow(c)}</button>
+								<button class="row" data-point={c === pointed ? guide.at('job') : undefined} onclick={() => planFor(c)} aria-haspopup="dialog">{@render jobRow(c)}</button>
 							</article>
 						{/each}
 					</div>
@@ -711,7 +722,9 @@
 										{#if classRates() && o.service === 'economy'}<span>skips trains over {ECONOMY_CROWD.pct}% full</span>{:else if classRates() && o.service === 'priority'}<span>boards packed trains, quick changes</span>{/if}
 										{#if o.surcharge}<span class="num">${o.surcharge} back if {classRates() ? 'new trouble makes it late' : 'late'}</span>{/if}
 										{#if flag === 'Too slow for full pay'}<span class="bad">too slow</span>{:else if flag}<span class="good">early bonus</span>{/if}
-										{#if o.lastCall}
+										{#if o.lastCall && allowed?.night}
+											<span class="good">first train</span>
+										{:else if o.lastCall}
 											<span class={o.lastCall.status === 'miss' ? 'bad' : 'warnish'}
 												>{o.lastCall.status === 'miss' ? 'misses last train' : lastTrainWords(o)}</span
 											>
@@ -723,7 +736,7 @@
 						{#if opts[choice]}
 							<RouteLadder legs={opts[choice].legs} drop={c.via} />
 						{/if}
-						<button class="btn primary" onclick={() => take(c)} disabled={!!shut(c) || !opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
+						<button class="btn primary" data-point={guide.at('take')} onclick={() => take(c)} disabled={!!shut(c) || !opts[choice] || s.cash < opts[choice].tariff || probationBusy(c.kind)}>
 							{shut(c) ?? `Take it for $${opts[choice]?.tariff ?? 0} ${classRates() ? 'class rate' : 'tariff'}`}
 						</button>
 					{/if}
@@ -733,7 +746,7 @@
 		{#if tookNote}
 			<div class="took" role="status">
 				<span>{tookNote.text}</span>
-				<button class="btn small" onclick={() => ((tookNote = null), goto(ON_THE_WAY))}>Follow it</button>
+				<button class="btn small" data-point={guide.at('follow')} onclick={() => ((tookNote = null), goto(ON_THE_WAY))}>Follow it</button>
 			</div>
 		{/if}
 	</section>

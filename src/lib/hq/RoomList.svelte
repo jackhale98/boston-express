@@ -7,6 +7,7 @@
 	import { piecesIn } from '#lib/game/hq/showpieces.ts';
 	import { stageIn } from '#lib/game/engine.ts';
 	import { desk } from './desk.svelte.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 	import { nextMove } from './move.ts';
 	import type { SheetId } from './nav.ts';
 
@@ -28,13 +29,13 @@
 				{@const v = roomView(ROOM[id], desk.s!, desk.city, live)}
 				<li>
 					{#if v.finished && v.room.screen}
-						<a class="item" href={v.room.screen}>
+						<a class="item" data-point={guide.at(id)} href={v.room.screen}>
 							<b>{v.room.name}</b>
 							<span class="small">{v.lines.join(' · ')}</span>
 							{#if v.flag}<span class="flag {v.flag.tone}">{v.flag.text}</span>{/if}
 						</a>
 					{:else}
-						<button class="item" class:unf={!v.finished} aria-haspopup="dialog" onclick={() => onopen(id)}>
+						<button class="item" class:unf={!v.finished} data-point={guide.at(id)} aria-haspopup="dialog" onclick={() => onopen(id)}>
 							<b>{v.room.name}</b>
 							<span class="small">{v.finished ? v.lines.join(' · ') : 'Unfinished'}</span>
 							{#if v.flag}<span class="flag {v.flag.tone}">{v.flag.text}</span>{/if}

@@ -22,13 +22,15 @@
 	--harbor: #34506e;
 	--display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
 	--body: 'Source Serif 4', Georgia, serif;
-	--nav-h: 64px;
+	/* What stands along the bottom: the tabs, with a new company's first steps over them (Guide.svelte). */
+	--tabs-h: 64px;
+	--nav-h: calc(var(--tabs-h) + var(--guide-h, 0px));
 	color-scheme: light;
 }
 /* Wide screens (src/lib/wide.ts): the tabs are in the masthead, so nothing stands along the bottom. */
 @media (min-width: 1000px) and (orientation: landscape) {
 	:root {
-		--nav-h: 0px;
+		--tabs-h: 0px;
 	}
 }
 @media (prefers-color-scheme: dark) {
@@ -259,4 +261,29 @@ textarea {
 figure details {
 	max-width: 100%;
 	overflow-x: auto;
+}
+
+/* What a new company's first steps mean (guide.svelte.ts): a lamplit ring round it, edged in ink so it stands out
+   on paper and on a drawing alike. A room wears it on its walls (Building.svelte). */
+:root {
+	--ring: #f5b82e;
+}
+[data-point]:not(:disabled, .a-room) {
+	outline: 4px solid var(--ring);
+	outline-offset: 2px;
+	box-shadow: 0 0 0 2px #1d2a23, 0 0 0 7.5px #1d2a23;
+	animation: point 1.4s ease-in-out infinite;
+}
+@keyframes point {
+	50% {
+		outline-color: color-mix(in srgb, var(--ring) 70%, #1d2a23);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-point]:not(:disabled, .a-room) {
+		animation: none;
+	}
+}
+:root[data-still] [data-point]:not(:disabled, .a-room) {
+	animation: none;
 }
