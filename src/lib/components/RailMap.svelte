@@ -12,6 +12,7 @@
 	// The railway as a surveyor's plan, drawn by the app: no map tiles, no WebGL, works offline.
 	// Pan with a finger or mouse, pinch or scroll to zoom, tap a station to act on it.
 	import { onMount, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { fade } from 'svelte/transition';
 	import { live } from '../live.svelte';
 	import { isCityRail, network } from '../network.svelte';
@@ -576,8 +577,8 @@
 			const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
 			const tid = under.closest('[data-train]')?.getAttribute('data-train');
 			const sid = tid ? null : nearestStation(e.clientX, e.clientY);
-			if (sid) onstation ? onstation(sid) : (location.hash = `#/station/${sid}`);
-			else if (tid) location.hash = `#/train/${tid}`;
+			if (sid) onstation ? onstation(sid) : goto(`#/station/${sid}`);
+			else if (tid) goto(`#/train/${tid}`);
 		}
 	}
 	function wheel(e: WheelEvent) {

@@ -6,6 +6,7 @@
 	import { game } from '#lib/game/store.svelte.ts';
 	import { city as view } from '#lib/city.svelte.ts';
 	import { desk } from '../desk.svelte.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 
 	let { key, open = false }: { key: UpgradeKey; open?: boolean } = $props();
 
@@ -43,7 +44,7 @@
 	{:else if lvl < u.max && nextAt > shop.tier}
 		<span class="muted small">Next with {shop.city.ladder[nextAt].name}{ladder}</span>
 	{:else if lvl < u.max}
-		<button class="btn small" disabled={s.cash < shop.cost} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
+		<button class="btn small" data-point={key === 'porters' ? guide.at('hire') : undefined} disabled={s.cash < shop.cost} onclick={() => game.dispatch({ type: 'buy', upgrade: key })}>
 			${shop.cost.toLocaleString('en-US')}
 		</button>
 	{:else}

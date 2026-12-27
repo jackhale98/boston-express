@@ -212,7 +212,8 @@ const waysFor = (s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], 
  * The job card's gauge: the chance a way misses full pay with `spare` minutes in hand, from how the lines
  * really run (delays.ts), for this company's porters and the way's service, today's snow and delays, and a load
  * that may need more than one train (crowds shrink what goes aboard unless it's priority). Past tonight's
- * last connection it waits for the morning, which alone decides it.
+ * last connection it waits for the morning, which alone decides it, unless the deadline allows for the night (the
+ * trial job's) and the way's own minutes reach past the first train of the morning.
  */
 export function missChanceOf(
 	s: Pick<GameState, 'upgrades' | 'charterLine'> | null,
@@ -224,7 +225,9 @@ export function missChanceOf(
 	zone?: string
 ): number {
 	const p = missChance(o, spare, gaugeOptions(s, now, o, alerts, crates, zone));
-	return o.lastCall?.status === 'miss' ? Math.max(p, 0.95) : p;
+	const resumes = o.lastCall?.resumes;
+	const allowedFor = spare > 0 && resumes !== undefined && o.minutes >= (resumes - now) / 60_000;
+	return o.lastCall?.status === 'miss' && !allowedFor ? Math.max(p, 0.95) : p;
 }
 
 /** What the gauge plays a way out with: this company's porters and space, the way's service, today's snow and delays. */
@@ -279,6 +282,9 @@ export const jobPay = (s: GameState, ctx: Ctx, c: Contract) => basePay(forCompan
 /** Trouble that closes track or a station outright, lengthening a trip in a way the timetable never planned for. */
 const BLOCKING = new Set(['SUSPENSION', 'SHUTTLE', 'STATION_CLOSURE', 'STOP_CLOSURE']);
 
+/** A new company's trial job (contracts.ts, starterContract). */
+export const isTrial = (c: Pick<Contract, 'id'>) => c.id.endsWith('#starter');
+
 /** Extra minutes a job is given when taken, and why. */
 export interface Allowance {
 	minutes: number;
@@ -288,6 +294,8 @@ export interface Allowance {
 	trouble: number;
 	/** Minutes for the hour's timetable: evenings, nights and weekends run less often than a weekday midday. */
 	hour: number;
+	/** A new company's trial job taken while the trains are stopped: the minutes until they run again. */
+	night?: number;
 }
 
 /**
@@ -295,7 +303,8 @@ export interface Allowance {
  * much longer the quickest way is today than without it), and the timetable of the hour (how much longer
  * it is now than at a weekday midday, which posted windows assume). Never more than the window itself.
  * Trouble that starts after the job is taken earns nothing: that is the risk the company runs. Rescue
- * and ride-along jobs are priced around their conditions already.
+ * and ride-along jobs are priced around their conditions already. A new company's trial job, taken at night, also
+ * gets the hours until the first train: nobody's first delivery is late before it could start.
  */
 export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): Allowance | null {
 	if (c.rescue || c.carry) return null;
@@ -320,8 +329,10 @@ export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts:
 	}
 	if (trouble < 3) (trouble = 0), (lines = []);
 	const h = hour < 3 ? 0 : hour;
-	const minutes = Math.min(c.windowMin, trouble + h);
-	return minutes ? { minutes, lines, trouble, hour: h } : null;
+	const first = isTrial(c) && !s.ledger.length ? quickTrip(s, ctx, c, []) : null;
+	const night = first?.late ? Math.max(0, Math.round(first.minutes - c.bestMin)) : 0;
+	const minutes = Math.min(c.windowMin, trouble + h) + night;
+	return minutes ? { minutes, lines, trouble, hour: h, ...(night ? { night } : {}) } : null;
 }
 
 const HOUR_WORDS: Record<string, string> = {
@@ -338,13 +349,14 @@ const HOUR_WORDS: Record<string, string> = {
 };
 
 /** What the extra minutes are for: the lines in trouble (or the closures), and the hour's timetable. */
-export function allowanceWhy(ctx: Pick<Ctx, 'net'>, a: Pick<Allowance, 'lines' | 'trouble' | 'hour'>, now: number): string {
+export function allowanceWhy(ctx: Pick<Ctx, 'net'>, a: Pick<Allowance, 'lines' | 'trouble' | 'hour' | 'night'>, now: number): string {
 	const why: string[] = [];
 	if (a.trouble) {
 		const names = a.lines.slice(0, 2).map((r) => ctx.net.routes.find((x) => x.id === r)?.name ?? r);
 		why.push(names.length ? `trouble on the ${names.join(' and ')}` : 'today’s closures');
 	}
 	if (a.hour) why.push(`the ${HOUR_WORDS[BANDS[bandAt(now, zoneOfCity(ctx.net.city))].id] ?? 'hour’s'} timetable`);
+	if (a.night) why.push('the night');
 	return why.join(' and ');
 }
 

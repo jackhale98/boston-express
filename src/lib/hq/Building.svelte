@@ -10,6 +10,7 @@
 	import { pieceState, piecesIn, SHOWPIECES } from '#lib/game/hq/showpieces.ts';
 	import { buildingIn, stageIn } from '#lib/game/engine.ts';
 	import { desk } from './desk.svelte.ts';
+	import { guide } from '#lib/guide.svelte.ts';
 	import { nextMove } from './move.ts';
 	import type { SheetId } from './nav.ts';
 	import Inked from './art/Inked.svelte';
@@ -98,7 +99,7 @@
 			{@const v = views[id]}
 			{@const art = { id, span: spans[i], finish: finishOf(f, id), done: v.finished, sc: sc!, dusk, flip: i % 2 === 1, theme: frame.theme }}
 			{#if v.finished && v.room.screen}
-				<a class="a-room" data-room={id} href={v.room.screen} style:grid-column="span {spans[i]}" tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
+				<a class="a-room" data-room={id} data-point={guide.at(id)} href={v.room.screen} style:grid-column="span {spans[i]}" tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
 					<Inked><Room {...art} /></Inked>
 					{@render plate(id)}
 				</a>
@@ -109,6 +110,7 @@
 					class:open={current === id}
 					class:quiet={quiet === id}
 					data-room={id}
+					data-point={guide.at(id)}
 					style:grid-column="span {spans[i]}"
 					tabindex={focusId === id ? 0 : -1}
 					aria-haspopup="dialog"
@@ -190,6 +192,7 @@
 							class="room unf"
 							class:open={current === id}
 							data-room={id}
+							data-point={guide.at(id)}
 							tabindex={focusId === id ? 0 : -1}
 							aria-haspopup="dialog"
 							onclick={() => open(id)}
@@ -199,7 +202,7 @@
 							<span class="boards" aria-hidden="true"><span class="ladder"></span><span class="dust"></span></span>
 						</button>
 					{:else if v.room.screen}
-						<a class="room screen" data-room={id} href={v.room.screen} tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
+						<a class="room screen" data-room={id} data-point={guide.at(id)} href={v.room.screen} tabindex={focusId === id ? 0 : -1} onfocus={() => (focusId = id)}>
 							<span class="r-name">{v.room.short ?? v.room.name}</span>
 							{#each v.lines as l, i (i)}<span class="r-line" class:lead={i === 0}>{l}</span>{/each}
 							{#if id === 'dock' && crates.length}
@@ -212,6 +215,7 @@
 							class="room"
 							class:open={current === id}
 							data-room={id}
+							data-point={guide.at(id)}
 							tabindex={focusId === id ? 0 : -1}
 							aria-haspopup="dialog"
 							onclick={() => open(id)}
@@ -711,6 +715,34 @@
 		outline-offset: -3px;
 		box-shadow: inset 0 0 0 6px #263238;
 		z-index: 1;
+	}
+	/* The room a new company's first steps mean (app.css, --ring). */
+	.a-room[data-point] {
+		overflow: visible;
+		z-index: 4;
+	}
+	.a-room[data-point]::after {
+		content: '';
+		position: absolute;
+		/* Clear of the name on the beam. */
+		inset: -5px;
+		border: 5px solid var(--ring);
+		box-shadow: 0 0 0 1.5px #1d2a23, inset 0 0 0 1.5px #1d2a23;
+		pointer-events: none;
+		animation: point-room 1.4s ease-in-out infinite;
+	}
+	@keyframes point-room {
+		50% {
+			border-color: color-mix(in srgb, var(--ring) 70%, #1d2a23);
+		}
+	}
+	:global(:root[data-still]) .a-room[data-point]::after {
+		animation: none;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.a-room[data-point]::after {
+			animation: none;
+		}
 	}
 	/* The drawing starts under the beam. */
 	.a-room:not(.unf) :global(.art) {

@@ -137,7 +137,7 @@ export interface RouteOption {
 	label: string;
 	/** Late at night: the route finishes close to, or after, the last trains. */
 	/** Near the last trains: 'miss' waits for the morning; 'close' has only minutesLeft in hand at the tightest connection. */
-	lastCall?: { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number };
+	lastCall?: { status: 'close' | 'miss'; minutesLeft: number; lastAt?: number; resumes?: number };
 	/** Priority loading: what it adds to the standard tariff, paid back if the delivery misses full pay. */
 	surcharge?: number;
 	/** Trains the whole load needs on its busiest leg, where more than one (the minutes count them all). */

@@ -9,6 +9,7 @@
 	import type { Leg } from '#lib/game/routing.ts';
 	import { WALK, cartWords } from '#lib/game/routing.ts';
 	import { live } from '#lib/live.svelte.ts';
+	import { readable } from '#lib/lettering.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { beatClock, type StoryLine } from '#lib/game/engine.ts';
 	import { TONE_INK } from '#lib/game/ui/storyInk.ts';
@@ -188,7 +189,11 @@
 	}
 
 	const colorOf = (routeId: string) => (net ? routeById(net, routeId)?.color : undefined) ?? 'var(--ink)';
-	const textColorOf = (routeId: string) => (net ? routeById(net, routeId)?.textColor : undefined) ?? 'var(--paper)';
+	/** A line's badge, its lettering readable on the line's colour. */
+	const badgeOf = (routeId: string) => {
+		const r = net ? routeById(net, routeId) : undefined;
+		return r ? readable(r.color, r.textColor) : { bg: colorOf(routeId), ink: 'var(--paper)' };
+	};
 
 	/** Where to draw the crate: on a station's row, or between it and the stop above when the train is moving. */
 	const crate = $derived.by(() => {
@@ -345,7 +350,7 @@
 							{@const b = st.board}
 							{@const route = routeById(net, b.routeId)}
 							<a class="board" href="#/line/{b.routeId}" title="See the whole line">
-								<span class="bullet" style:background={colorOf(b.routeId)} style:color={textColorOf(b.routeId)}>{route?.short}</span>
+								<span class="bullet" style:background={badgeOf(b.routeId).bg} style:color={badgeOf(b.routeId).ink}>{route?.short}</span>
 								<span class="head-text"><b>{route?.name ?? b.routeId}</b>{#if b.toward}<span class="toward">toward {b.toward}</span>{/if}</span>
 							</a>
 						{/if}
@@ -365,7 +370,7 @@
 		{#each layout.heads as h (h.leg)}
 			{@const r = routeById(net, h.routeId)}
 			<a class="head" class:blocked={legBlocked(h.leg)} href="#/line/{h.routeId}" style:grid-row={h.row + 1} style:grid-column="{gc(h.col)} / span 2" title="See the whole line">
-				<span class="bullet" style:background={colorOf(h.routeId)} style:color={textColorOf(h.routeId)}>{r?.short}</span>
+				<span class="bullet" style:background={badgeOf(h.routeId).bg} style:color={badgeOf(h.routeId).ink}>{r?.short}</span>
 				<span class="head-text"
 					><b>{r?.name}</b>{#if legBlocked(h.leg)}<span class="tag">{blocked?.tag}</span>{:else if h.toward}<span class="toward">toward {h.toward}</span>{/if}</span
 				>

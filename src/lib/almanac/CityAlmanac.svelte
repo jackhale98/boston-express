@@ -8,6 +8,7 @@
 	import RangeChart, { type RangeRow } from '#lib/components/RangeChart.svelte';
 	import TimeSeries, { type SeriesPoint } from '#lib/components/TimeSeries.svelte';
 	import { live } from '#lib/live.svelte.ts';
+	import { readable } from '#lib/lettering.ts';
 	import { nearestStation, network, routeById } from '#lib/network.svelte.ts';
 	import { monthName, monthShort } from '#lib/history.ts';
 	import { revealSection } from '#lib/tabs.ts';
@@ -421,7 +422,8 @@
 			<button role="radio" aria-checked={value === k} onclick={() => set(k)} aria-label={lineWords(rs, k)}>
 				{#each rs as r (r)}
 					{@const route = net ? routeById(net, r) : undefined}
-					<span class="bullet" style:background={route?.color ?? 'var(--ink)'} style:color={route?.textColor ?? 'var(--paper)'}>{shortOf(r)}</span>
+					{@const badge = route ? readable(route.color, route.textColor) : { bg: 'var(--ink)', ink: 'var(--paper)' }}
+					<span class="bullet" style:background={badge.bg} style:color={badge.ink}>{shortOf(r)}</span>
 				{/each}
 			</button>
 		{/each}
