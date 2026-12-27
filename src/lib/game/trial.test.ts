@@ -47,6 +47,15 @@ for (const [id, pack] of [['boston', BOSTON], ['nyc', NEW_YORK]] as [string, Cit
 				}
 		});
 
+		it('is the only kind of night the gauge forgives: minutes that leave it out are still all but sure to be late', () => {
+			const { s, ctx, c } = at('2026-12-28T12:00:00-05:00');
+			const o = optionsForContract(s, ctx, c, [])[0];
+			const gauge = (hours: number) =>
+				missChanceOf(atCity(s, pack), ctx.now, { ...o, lastCall: { status: 'miss', minutesLeft: 0, resumes: ctx.now + hours * 3_600_000 } }, 60, [], c.crates, pack.timezone);
+			expect(gauge(5)).toBeGreaterThanOrEqual(0.95);
+			expect(gauge(0)).toBeLessThan(0.5);
+		});
+
 		it('goes where trains stop, every day for two months', () => {
 			for (let i = 0; i < 60; i++) {
 				const day = new Date(Date.parse('2026-12-20T17:00:00Z') + i * 86_400_000).toISOString().slice(0, 10);

@@ -213,7 +213,7 @@ const waysFor = (s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = [], 
  * really run (delays.ts), for this company's porters and the way's service, today's snow and delays, and a load
  * that may need more than one train (crowds shrink what goes aboard unless it's priority). Past tonight's
  * last connection it waits for the morning, which alone decides it, unless the deadline allows for the night (the
- * trial job's) and the wait is in the way's own minutes, by the timetable.
+ * trial job's) and the way's own minutes reach past the first train of the morning.
  */
 export function missChanceOf(
 	s: Pick<GameState, 'upgrades' | 'charterLine'> | null,
@@ -225,7 +225,8 @@ export function missChanceOf(
 	zone?: string
 ): number {
 	const p = missChance(o, spare, gaugeOptions(s, now, o, alerts, crates, zone));
-	const allowedFor = spare > 0 && o.legs.some((l) => routeSchedule(l.routeId));
+	const resumes = o.lastCall?.resumes;
+	const allowedFor = spare > 0 && resumes !== undefined && o.minutes >= (resumes - now) / 60_000;
 	return o.lastCall?.status === 'miss' && !allowedFor ? Math.max(p, 0.95) : p;
 }
 
