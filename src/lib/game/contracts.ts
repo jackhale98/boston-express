@@ -5,8 +5,8 @@ import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
 import { CARGO, RUSH, WINDOW, kmBetween, postedWindow, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
 import { classRates, CONSIGNMENT } from './engine/tuning.ts';
 import { bostonClock, cityPack, kindTier, tierIn, type CargoKind, type HoldsCharters } from './meta.ts';
-import { DEFAULT_ZONE, zoneOfCity } from '../schedule.ts';
-import { buildGraph, estimateMinutes, paidMinutes, plan, type Graph, type Leg } from './routing.ts';
+import { DEFAULT_ZONE, localHour, zoneOfCity } from '../schedule.ts';
+import { buildGraph, estimateMinutes, paidMinutes, plan, serviceNow, type Graph, type Leg } from './routing.ts';
 import { isCommuterId } from '../netbuild.ts';
 import { type Season, seasonsOn } from './seasons.ts';
 import { type BranchRoom, DESK_LOADS } from './company.ts';
@@ -389,10 +389,30 @@ export function rushJobs(net: Network, g: Graph, day: string, now: number): Cont
 	return out;
 }
 
-/** Does the line's timetable have a train that calls at both? True where the city has no timetable for it. */
-function callsAt(net: Network, routeId: string, a: string, b: string): boolean {
-	const dirs = net.schedule?.r[routeId]?.d;
-	return !dirs || Object.values(dirs).some((d) => d.c.some((x) => x.s.includes(a) && x.s.includes(b)));
+/** The hours a trial job must be quick at. At any other it may wait beyond its window: until morning, or, where trains run all night, a while. */
+const TRIAL_DAY = { from: 8, to: 20 };
+const TRIAL_WAIT = { morning: 360, allNight: 30 };
+
+/**
+ * How many minutes too long a trial job takes at the worst moment of its day, by the day's own timetable (none: 0 or
+ * less). A line shut for works sends the trip the long way round, or leaves it waiting for days. What a job that
+ * passes still waits at night, disruptionAllowance gives it.
+ */
+function trialOverrun(net: Network, g: Graph, c: Contract, day: string): number {
+	const legs = plan(net, g, c.from, c.to);
+	if (!legs) return Infinity;
+	const t = Date.parse(`${day}T17:00:00Z`);
+	const midnight = t - localHour(t, zoneOfCity(net.city)) * 3600_000;
+	const wait = cityPack(net.city).allNight ? TRIAL_WAIT.allNight : TRIAL_WAIT.morning;
+	// A station shut for works keeps its place on the line, but the timetable has no train there.
+	if (legs.some((l) => net.schedule?.r[l.routeId] && !serviceNow(l, t))) return Infinity;
+	let worst = -Infinity;
+	// Every half hour of the service day, 4 am to 4 am.
+	for (let hour = 4; hour < 28; hour += 0.5) {
+		const spare = c.windowMin + (hour >= TRIAL_DAY.from && hour <= TRIAL_DAY.to ? 0 : wait);
+		worst = Math.max(worst, estimateMinutes(legs, 3, midnight + hour * 3600_000) - spare);
+	}
+	return worst;
 }
 
 /**
@@ -404,6 +424,7 @@ export function starterContract(net: Network, g: Graph, day: string): Contract |
 	const m = modesOf(net);
 	const cityRoute = (x: string) => isCityRail(m.get(x) ?? 'subway');
 	const hubs = Object.values(net.stations).filter((s) => s.routes.filter(cityRoute).length > 1);
+	let best: { job: Contract; over: number } | null = null;
 	for (let tries = 0; tries < 40 && hubs.length; tries++) {
 		const a = pick(r, hubs);
 		const pats = net.patterns.filter((p) => a.routes.includes(p.routeId) && cityRoute(p.routeId));
@@ -411,16 +432,18 @@ export function starterContract(net: Network, g: Graph, day: string): Contract |
 		const i = p.stops.indexOf(a.id);
 		const j = i + 3 + Math.floor(r() * 2);
 		if (i < 0 || j >= p.stops.length) continue;
-		// A station shut for works keeps its place on the line, but no train stops there.
-		if (!callsAt(net, p.routeId, a.id, p.stops[j])) continue;
 		const c = make(net, g, r, `${jobDay(net, day)}#starter`, day, 'parcels', a.id, p.stops[j], { goods: 'trial parcels', crates: 4, rate: 6 });
 		if (c) {
 			// The first job keeps its generous window under either balance.
 			const { refMin: _, ...first } = c;
-			return { ...first, windowMin: Math.round(c.bestMin * 1.5 + 6), client: 'beacon' };
+			const job: Contract = { ...first, windowMin: Math.round(c.bestMin * 1.5 + 6), client: 'beacon' };
+			const over = trialOverrun(net, g, job, day);
+			if (over <= 0) return job;
+			if (!best || over < best.over) best = { job, over };
 		}
 	}
-	return null;
+	// Works all over the city that day: the job they delay least.
+	return best?.job ?? null;
 }
 
 /** A disruption creates rescue jobs: high pay to move goods stuck near the trouble. */

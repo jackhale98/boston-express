@@ -304,7 +304,8 @@ export interface Allowance {
  * it is now than at a weekday midday, which posted windows assume). Never more than the window itself.
  * Trouble that starts after the job is taken earns nothing: that is the risk the company runs. Rescue
  * and ride-along jobs are priced around their conditions already. A new company's trial job, taken at night, also
- * gets the hours until the first train: nobody's first delivery is late before it could start.
+ * gets the hours until the first train, or, where trains run all night but seldom, the longer wait for one: nobody's
+ * first delivery is late before it could start.
  */
 export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts: AlertView[] = []): Allowance | null {
 	if (c.rescue || c.carry) return null;
@@ -328,10 +329,13 @@ export function disruptionAllowance(s: GameState, ctx: Ctx, c: Contract, alerts:
 		}
 	}
 	if (trouble < 3) (trouble = 0), (lines = []);
-	const h = hour < 3 ? 0 : hour;
 	const first = isTrial(c) && !s.ledger.length ? quickTrip(s, ctx, c, []) : null;
-	const night = first?.late ? Math.max(0, Math.round(first.minutes - c.bestMin)) : 0;
-	const minutes = Math.min(c.windowMin, trouble + h) + night;
+	const over = first ? Math.max(0, Math.round(first.minutes - c.bestMin)) : 0;
+	const night = first?.late ? over : 0;
+	// Trains running, but so seldom that the wait would use up more than half the time in hand.
+	const thin = !night && over * 2 > c.windowMin - c.bestMin ? over : 0;
+	const h = Math.max(hour < 3 ? 0 : hour, thin);
+	const minutes = Math.min(c.windowMin + thin, trouble + h) + night;
 	return minutes ? { minutes, lines, trouble, hour: h, ...(night ? { night } : {}) } : null;
 }
 
