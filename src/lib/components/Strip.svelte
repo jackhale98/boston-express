@@ -4,6 +4,7 @@
 	import { elevatorOutages, live, type Vehicle } from '../live.svelte';
 	import { network, routeById, stripFor } from '../network.svelte';
 	import { game } from '../game/store.svelte';
+	import { cap, trainOn } from '../game/engine';
 	import { isBusId } from '../netbuild';
 
 	/** `only`: show just these stations (a stretch being ridden) and one either side. */
@@ -138,7 +139,7 @@
 					class:timetable={p.v.source === 'timetable'}
 					href="#/train/{p.v.id}"
 					style:top="{p.pos * ROW + ROW / 2}px"
-					title="{p.v.source === 'timetable' ? `The ${p.v.label} ${route.name}, placed by the timetable,` : `${route.name} ${p.v.label}`} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
+					title="{cap(trainOn(route.name, p.v.label))}{p.v.source === 'timetable' ? ', placed by the timetable,' : ''} to {p.v.headsign || route.directionDestinations[p.v.direction]}{crowd(p.v) ? ', ' + crowd(p.v) : ''}"
 				>
 					<span class="lamp"></span>
 					<svg class="dir" viewBox="0 0 8 10" aria-hidden="true"><path d={p.v.direction === 0 ? 'M0 2h8L4 9z' : 'M0 8h8L4 1z'} /></svg>

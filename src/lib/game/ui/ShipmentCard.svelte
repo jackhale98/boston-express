@@ -7,7 +7,7 @@
 	import { haversineKm } from '../../geo';
 	import { placeWords } from '../../trainplace.ts';
 	import { game } from '../store.svelte';
-	import { activeMinutes, beatClock, projection, storyLines, trackWords, carries, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, beatClock, projection, storyLines, trackWords, trainOn, carries, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
 	import MarginChart from './MarginChart.svelte';
 	import { TONE_INK } from './storyInk';
@@ -182,7 +182,7 @@
 			{#if sh.carry.stage === 'riding'}
 				{#if riding && !changing}
 					<p class="small">
-						On {net.routes.find((r) => r.id === riding.legs[riding.leg]?.routeId)?.name ?? 'the train'} {riding.vehicleLabel}.
+						On {trainOn(net.routes.find((r) => r.id === riding.legs[riding.leg]?.routeId)?.name ?? 'the train', riding.vehicleLabel)}.
 						<button class="linkish small" onclick={() => (changing = true)}>Changed trains?</button>
 					</p>
 				{:else}

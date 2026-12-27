@@ -7,7 +7,7 @@ import { changeMinutes } from './movement.ts';
 import { payAt } from './pay.ts';
 import { routeOptionsFor } from './planning.ts';
 import { beat } from './story.ts';
-import { cap, log, name, routeName } from './text.ts';
+import { cap, log, name, routeName, trainOn } from './text.ts';
 import { etaSpread, handlingMinutes } from './tuning.ts';
 import { levelsIn } from './levels.ts';
 import type { AlertView, Ctx, GameState, Lot, Shipment, VehicleView } from './types.ts';
@@ -314,10 +314,7 @@ export function whereIs(net: Network, sh: Shipment, lot: Lot, vehicles: Record<s
 		};
 	}
 	const v = lot.vehicleId ? vehicles[lot.vehicleId] : undefined;
-	// A boat placed from the timetable is "the 7:40 am Hingham/Hull Ferry".
-	const train = lot.vehicleId?.startsWith('tt:')
-		? `the ${lot.vehicleLabel ?? ''} ${routeName(net, leg.routeId)}`
-		: `${routeName(net, leg.routeId)} ${lot.vehicleLabel ?? ''}`.trim();
+	const train = trainOn(routeName(net, leg.routeId), lot.vehicleLabel);
 	if (!v || !v.stop) {
 		return { text: `Aboard ${train}, which has stopped reporting its position`, next: nm(leg.to), stopsLeft: 0, stations, index: base + 0.5, follow: { vehicle: lot.vehicleId } };
 	}

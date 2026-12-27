@@ -5,6 +5,7 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { network, routeById } from '#lib/network.svelte.ts';
 	import { game } from '#lib/game/store.svelte.ts';
+	import { byClock } from '#lib/game/engine.ts';
 	import { jump } from '#lib/jump.svelte.ts';
 	import BackLink from '#lib/hq/BackLink.svelte';
 
@@ -41,8 +42,8 @@
 		<p>This train, boat or bus has finished its trip or stopped sending its position. <a href="#/board">Back to the board</a></p>
 	{:else}
 		<p class="line"><Chip id={route.id} /> <a href="#/line/{route.id}">{route.name}</a></p>
-		{#if v.source === 'timetable'}
-			<h1>The <span class="num">{v.label}</span> boat</h1>
+		{#if byClock(v.label)}
+			<h1>The <span class="num">{v.label}</span> {route.mode === 'ferry' ? 'boat' : route.mode === 'bus' ? 'bus' : 'train'}</h1>
 		{:else}
 			<h1>{route.mode === 'commuter' ? 'Train' : route.mode === 'ferry' ? 'Boat' : route.mode === 'bus' ? 'Bus' : 'Car'} <span class="num">{v.label}</span></h1>
 		{/if}

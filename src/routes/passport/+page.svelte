@@ -4,6 +4,7 @@
 	import { live } from '#lib/live.svelte.ts';
 	import { isCityRail, isRail, network, stripFor } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
+	import { cap, trainOn } from '#lib/game/engine.ts';
 	import { isSilverLine, stampRoutes, stampStations } from '#lib/netbuild.ts';
 	import { loadNycArt, nycArtLoaded, stationInfo } from '#lib/stationArt.ts';
 
@@ -218,7 +219,7 @@
 				<label class="small" for="train">Boarding a train? Log it in your book:</label>
 				<select id="train" bind:value={train}>
 					<option value="">No train</option>
-					{#each here as v (v.id)}<option value={v.id}>{net.routes.find((r) => r.id === v.routeId)?.name} {v.label} to {v.headsign}</option>{/each}
+					{#each here as v (v.id)}<option value={v.id}>{cap(trainOn(net.routes.find((r) => r.id === v.routeId)?.name ?? '', v.label))} to {v.headsign}</option>{/each}
 				</select>
 			{/if}
 			<p class="near">

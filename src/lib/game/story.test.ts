@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Network } from '../network.svelte';
 import { BOSTON } from './city/boston';
-import { capacity, ENGINE_VERSION, handlingMinutes, migrate, newGame, settle, STORY_CAP, storyLegs, storyLines, type AlertView, type Contract, type Ctx, type GameEvent, type GameState, type VehicleView } from './engine';
+import { capacity, ENGINE_VERSION, handlingMinutes, migrate, newGame, settle, STORY_CAP, storyLegs, storyLines, trainOn, type AlertView, type Contract, type Ctx, type GameEvent, type GameState, type VehicleView } from './engine';
 import { buildGraph, options } from './routing';
 
 // Line A runs s1-s2-s3-s4, line B s3-s5-s6, and line C s1-s7-s5: another way round when A is down.
@@ -252,5 +252,18 @@ describe('the trip’s story', () => {
 		expect(s.v).toBe(ENGINE_VERSION);
 		expect(s.shipments[0].story).toBeUndefined();
 		expect(storyLines(net, s.shipments[0])).toEqual([]);
+	});
+
+	it('names a train by its number, or by when it set out', () => {
+		expect(trainOn('Red Line', '1854')).toBe('Red Line 1854');
+		expect(trainOn('4 train', '3:48 pm')).toBe('the 3:48 pm 4 train');
+		expect(trainOn('4 train')).toBe('4 train');
+		let s = taken();
+		s = settle(s, tick([veh('a1', 'A', 's1', { label: '3:48 pm' })]), ctx(T0 + MIN));
+		const sh = s.shipments[0];
+		expect(s.log.find((l) => l.code === 'loaded')!.text).toMatch(/crates loaded on the 3:48 pm A Line at S1\.$/);
+		expect(storyLines(net, sh)[1].text).toMatch(/^Boarded the 3:48 pm A Line/);
+		sh.story!.push([2, 'l', 's3', 'f', '4:02 pm', 1], [3, 'm', 's3', '4:10 pm', 2]);
+		expect(storyLines(net, sh).slice(2).map((l) => l.text)).toEqual([expect.stringMatching(/no room on the 4:02 pm$/), expect.stringMatching(/^Just missed the 4:10 pm: /)]);
 	});
 });
