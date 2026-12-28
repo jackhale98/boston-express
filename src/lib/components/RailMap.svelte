@@ -410,6 +410,8 @@
 			c.fillRect(a, b, d, e);
 		}
 	}
+	/** Safari holds a canvas's memory until it is collected, unless it is emptied. */
+	const emptied = (c: HTMLCanvasElement) => ({ destroy: () => void (c.width = c.height = 0) });
 	const WHOLE_PX = 1536;
 	$effect(() => {
 		void sheetsIn;
@@ -911,8 +913,8 @@
 <div class="wrap" bind:this={wrapEl} class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
 	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
 	{#if showOld}
-		<canvas class="old whole" bind:this={wholeCanvas} aria-hidden="true"></canvas>
-		<canvas class="old" bind:this={oldCanvas} style:inset="{-OVER * 100}%" style:transform-origin="{OVER * width}px {OVER * pxHeight}px" aria-hidden="true"></canvas>
+		<canvas class="old whole" use:emptied bind:this={wholeCanvas} aria-hidden="true"></canvas>
+		<canvas class="old" use:emptied bind:this={oldCanvas} style:inset="{-OVER * 100}%" style:transform-origin="{OVER * width}px {OVER * pxHeight}px" aria-hidden="true"></canvas>
 	{/if}
 	<div class="layer" class:moving bind:this={layer} style:inset="{-oy}px {-ox}px" style:transform-origin="{ox}px {oy}px">
 	<svg

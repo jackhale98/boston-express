@@ -1,6 +1,5 @@
-// The old survey's sheets, toned to the ledger paper once and then only copied to the screen. Left to the browser as
-// CSS filters and a blend over the photographs, the toning is done again for every frame of a zoom, on the processor
-// in Safari, and the map crawls.
+// The old survey's sheets, toned to the ledger paper once and then only copied to the screen. As CSS filters and a
+// blend over the photographs, the toning would be done again with every drawing of the map.
 
 /** What `grayscale(1) sepia(0.45) contrast(0.85) brightness(1.04)`, multiplied onto a paper, makes of each grey. */
 export function toneTable(paper: [number, number, number]): Uint8ClampedArray[] {

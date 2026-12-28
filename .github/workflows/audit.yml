@@ -40,6 +40,27 @@ jobs:
           MBTA_API_KEY: ${{ secrets.MBTA_API_KEY }}
         run: node scripts/audit/maps.ts
 
+  # On a Mac, whose Safari engine paints much as an iPad's does; the other machines paint many times slower.
+  zoom:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright && npx playwright install chromium webkit
+      - run: npm run build
+        env:
+          VITE_SERVER_URL: https://boston-express-staging.fonur.workers.dev
+      - name: Zooming the maps at an iPad's size, in Chrome and WebKit
+        run: |
+          npx vite preview --port 4173 &
+          sleep 4
+          node scripts/audit/zoom.mjs
+
   # Every line page in every city, in a real browser: the line drawn, in view, its stations on the map.
   pages:
     runs-on: ubuntu-latest
@@ -63,13 +84,6 @@ jobs:
           status=0
           for c in boston nyc; do CITY=$c node scripts/audit/pages.mjs || status=1; done
           exit $status
-      - name: Zooming the maps at an iPad's size, in Chrome and WebKit
-        if: always()
-        run: |
-          pkill -f "vite preview" || true
-          npx vite preview --port 4173 &
-          sleep 4
-          node scripts/audit/zoom.mjs
       - name: Stamp the ticket book in Chrome and WebKit, both cities
         if: always()
         run: |
