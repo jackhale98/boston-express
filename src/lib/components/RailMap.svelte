@@ -20,6 +20,7 @@
 	import { game } from '../game/store.svelte';
 	import { cityPack } from '../game/meta';
 	import type { Leg } from '../game/routing';
+	import { sheet, wantSheets } from '../oldmap';
 	import { alongOf, cut, onLine, pointAt, rideAlong, trackOf, type Pt, type Track } from '../tracks';
 
 	/** What is riding a leg now. The map places it on the leg's path and splits the leg there: faint behind, bold ahead. */
@@ -108,14 +109,17 @@
 	let svg: SVGSVGElement;
 	let width = $state(400);
 	let pxHeight = $state(400);
+	/** What the lines are drawn for. While the map moves it can lag behind where the map has got to (camera). */
 	let view = $state({ x: -50, y: -45, w: 100 });
+	/** What the survey is drawn for: it only grows and shrinks with the map, so it is drawn when that comes to rest. */
+	let ground = $state.raw({ x: -50, y: -45, w: 100 });
 	/** The map is being moved: trains and goods hold still, since each step of theirs paints it anew. */
 	let moving = $state(false);
 	const vh = $derived((view.w * pxHeight) / Math.max(1, width));
 	const upp = $derived(view.w / Math.max(1, width)); // map units per screen pixel
 	// Drawn this much past each edge, in pixels, for a moving map to have something to show there.
-	const ox = $derived(Math.round(width * 0.2));
-	const oy = $derived(Math.round(pxHeight * 0.2));
+	const ox = $derived(Math.round(width * 0.1));
+	const oy = $derived(Math.round(pxHeight * 0.1));
 
 	const net = $derived(network.net);
 	let crOn = $state(untrack(() => withCommuter));
@@ -349,89 +353,179 @@
 			h = py(e.south) - y;
 		return { x, y, w, h, f: Math.min(w, h) * 0.06 };
 	});
-	// Always the overview sheet; on top, only the tiles in view at the first level sharp enough for this zoom.
-	const oldTiles = $derived.by(() => {
-		if (!old || !oldOn) return [];
-		const want = ((COS * K) / upp) * (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
+	// The survey is two pictures under the lines, toned once (oldmap.ts) and from then on only moved and stretched, which
+	// costs nothing: all of it, small, so that no gesture runs off its edge, and over that the part in view, sharp.
+	let wholeCanvas = $state<HTMLCanvasElement>();
+	let oldCanvas = $state<HTMLCanvasElement>();
+	/** Counts up as a sheet comes in. */
+	let sheetsIn = $state(0);
+	/** The paper they are toned to, by day or by night. */
+	let paper = $state('');
+	onMount(() => {
+		const dark = matchMedia('(prefers-color-scheme: dark)');
+		const look = () => (paper = getComputedStyle(wrapEl).backgroundColor);
+		look();
+		dark.addEventListener('change', look);
+		return () => dark.removeEventListener('change', look);
+	});
+	let resting: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => () => clearTimeout(resting));
+	const sheetOf = (i: OldImg) => new URL(`${oldDir}/${i.href}`, document.baseURI).href;
+	/** Draw these sheets, faint on the paper, at `s` canvas pixels a map unit from this corner. */
+	function survey(c: CanvasRenderingContext2D, images: OldImg[], left: number, top: number, s: number) {
+		const { width: w, height: h } = c.canvas;
+		c.globalAlpha = 1;
+		c.fillStyle = paper;
+		c.fillRect(0, 0, w, h);
+		c.globalAlpha = quiet ? 0.4 : 0.62;
+		for (const i of images) {
+			const el = sheet(sheetOf(i), paper);
+			if (!el) continue;
+			// Edges on whole pixels, so that no seam shows between two sheets; and only the part in view is copied.
+			const [x0, x1] = [px(i.west), px(i.east)].map((x) => Math.round((x - left) * s));
+			const [y0, y1] = [py(i.north), py(i.south)].map((y) => Math.round((y - top) * s));
+			const [cx0, cx1] = [Math.max(0, x0), Math.min(w, x1)];
+			const [cy0, cy1] = [Math.max(0, y0), Math.min(h, y1)];
+			if (cx1 <= cx0 || cy1 <= cy0) continue;
+			const [kx, ky] = [el.width / (x1 - x0), el.height / (y1 - y0)];
+			// Shrunk a good deal, a sheet shimmers unless it is averaged first.
+			c.imageSmoothingQuality = kx > 1.5 ? 'medium' : 'low';
+			c.drawImage(el, (cx0 - x0) * kx, (cy0 - y0) * ky, (cx1 - cx0) * kx, (cy1 - cy0) * ky, cx0, cy0, cx1 - cx0, cy1 - cy0);
+		}
+		c.globalAlpha = 1;
+		if (!oldFrame) return;
+		const [x, y, fw, fh, f] = [(oldFrame.x - left) * s, (oldFrame.y - top) * s, oldFrame.w * s, oldFrame.h * s, oldFrame.f * s];
+		// Clear paper, fading from here to there.
+		const clear = paper.replace(/^rgb\((.*)\)$/, 'rgba($1, 0)');
+		for (const [x0, y0, x1, y1, a, b, d, e] of [
+			[x, 0, x + f, 0, x - 2, y - 2, f + 2, fh + 4],
+			[x + fw, 0, x + fw - f, 0, x + fw - f, y - 2, f + 2, fh + 4],
+			[0, y, 0, y + f, x - 2, y - 2, fw + 4, f + 2],
+			[0, y + fh, 0, y + fh - f, x - 2, y + fh - f, fw + 4, f + 2]
+		]) {
+			const g = c.createLinearGradient(x0, y0, x1, y1);
+			g.addColorStop(0, paper);
+			g.addColorStop(1, clear);
+			c.fillStyle = g;
+			c.fillRect(a, b, d, e);
+		}
+	}
+	const WHOLE_PX = 1536;
+	$effect(() => {
+		void sheetsIn;
+		if (!old || !oldOn || !wholeCanvas || !paper || !oldFrame) return;
+		const s = WHOLE_PX / oldFrame.w;
+		const h = Math.round(oldFrame.h * s);
+		const all = old.images.filter((i) => i.level === 0);
+		// Drawn once: the rest of the sheets coming in don't change it.
+		const now = `${oldDir} ${paper} ${quiet} ${all.filter((i) => sheet(sheetOf(i), paper)).length}`;
+		if (wholeCanvas.dataset.drawn === now) return;
+		wholeCanvas.dataset.drawn = now;
+		wholeCanvas.width = WHOLE_PX;
+		wholeCanvas.height = h;
+		const c = wholeCanvas.getContext('2d', { alpha: false });
+		if (c) survey(c, all, oldFrame.x, oldFrame.y, s);
+		untrack(place);
+	});
+	/** How far past the edges the sharp part goes, as a share of the map. */
+	const OVER = 0.2;
+	$effect(() => {
+		void sheetsIn;
+		if (!old || !oldOn || !oldCanvas || !paper || width <= 0 || pxHeight <= 0) return;
+		const dpr = Math.min(2, devicePixelRatio || 1);
+		const [w, h] = [Math.round(width * (1 + 2 * OVER) * dpr), Math.round(pxHeight * (1 + 2 * OVER) * dpr)];
+		if (oldCanvas.width !== w || oldCanvas.height !== h) [oldCanvas.width, oldCanvas.height] = [w, h];
+		const c = oldCanvas.getContext('2d', { alpha: false });
+		if (!c) return;
+		const s = (width * dpr) / ground.w; // canvas pixels per map unit
+		const [left, top] = [ground.x - (OVER * width * dpr) / s, ground.y - (OVER * pxHeight * dpr) / s];
+		// The first level sharp enough for this zoom. The overview, or what's to hand of other levels, shows until it comes.
 		const levels = [...old.levels].sort((a, b) => a.level - b.level);
-		const pick = levels.find((l) => l.pxPerDeg >= want) ?? levels[levels.length - 1];
-		const west = LON0 + (view.x - ox * upp) / (COS * K),
-			east = LON0 + (view.x + view.w + ox * upp) / (COS * K),
-			north = LAT0 - (view.y - oy * upp) / K,
-			south = LAT0 - (view.y + vh + oy * upp) / K;
-		return old.images
-			.filter(
-				(i) =>
-					i.level === 0 ||
-					(pick.level > 0 && i.level === pick.level && i.east > west && i.west < east && i.north > south && i.south < north)
-			)
-			.map((i) => ({
-				href: new URL(`${oldDir}/${i.href}`, document.baseURI).href,
-				x: px(i.west),
-				y: py(i.north),
-				w: px(i.east) - px(i.west),
-				h: py(i.south) - py(i.north)
-			}));
+		const pick = (levels.find((l) => l.pxPerDeg >= COS * K * s) ?? levels[levels.length - 1]).level;
+		const inView = old.images.filter((i) => px(i.east) > left && px(i.west) < left + w / s && py(i.south) > top && py(i.north) < top + h / s);
+		const under = inView.filter((i) => i.level === 0);
+		const over = pick > 0 ? inView.filter((i) => i.level === pick) : [];
+		const have = (i: OldImg) => !!sheet(sheetOf(i), paper);
+		// Fetched once the map comes to rest: toning a sheet takes a moment, which a moving map hasn't got.
+		clearTimeout(resting);
+		const missing = [...under, ...over].filter((i) => !have(i)).map(sheetOf);
+		if (missing.length) resting = setTimeout(() => wantSheets(missing, () => sheetsIn++), sheetsIn ? 120 : 0);
+		survey(c, over.length && over.every(have) ? over : [...under, ...over], left, top, s);
+		untrack(place);
 	});
 
 	// ---- moving the view ----
-	// Painting the map takes a browser several frames (Safari most of all: the lines and the survey are painted anew
-	// for every change of view), but moving or stretching what is painted takes none. So a map on the move is the
-	// last picture of it, shifted and scaled, and drawn again when it rests, grows blurred or would show its edge.
+	// The lines keep their width at every zoom, so each step of one is a new drawing of them; the survey under them is
+	// only moved (above). A device that can't draw the lines every frame shows its last drawing of them, shifted and
+	// stretched, for the frames between.
 	let layer: HTMLDivElement;
-	/** Where the view has got to, while that isn't yet what is drawn. */
+	/** Where the map has got to, while that isn't yet what is drawn. */
 	let cam: { x: number; y: number; w: number } | null = null;
 	const REST_MS = 140;
 	let rest: ReturnType<typeof setTimeout> | undefined;
-	/** When a map on the move may be drawn again: a slow device spends most of the gesture moving it, not painting,
-	 *  and shows bare paper past the edge until then. */
+	/** When the lines may be drawn again: a slow device spends less than half of a gesture on it. */
 	let ready = 0;
 	/** Counts the moves, to tell a map at rest from one whose last picture took long to paint. */
 	let moves = 0;
 	const camera = () => cam ?? view;
 	/** Map units per screen pixel, as it is seen now. */
 	const per = () => camera().w / Math.max(1, width);
-	/** Turn the view to this. By `hand` (or in a glide), whatever moves on the map itself waits until it is done. */
+	/** Put each picture where the map has got to. */
+	function place() {
+		const c = camera(),
+			u = per();
+		const from = (v: { x: number; y: number; w: number }) => {
+			const [x, y, k] = [(v.x - c.x) / u, (v.y - c.y) / u, v.w / c.w];
+			return x || y || k !== 1 ? `translate(${x}px, ${y}px) scale(${k})` : '';
+		};
+		if (layer) layer.style.transform = from(view);
+		if (oldCanvas) oldCanvas.style.transform = from(ground);
+		if (wholeCanvas && oldFrame) wholeCanvas.style.transform = `translate(${(oldFrame.x - c.x) / u}px, ${(oldFrame.y - c.y) / u}px) scale(${oldFrame.w / u / WHOLE_PX})`;
+	}
+	/** Turn the map to this. By `hand` (or in a glide), whatever moves on the map itself waits until it is done. */
 	function look(to: { x: number; y: number; w: number }, hand = true) {
 		cam = to;
 		moves++;
 		if (hand) moving = true;
 		clearTimeout(rest);
 		rest = setTimeout(rested, REST_MS);
-		const k = view.w / to.w;
-		const tx = (view.x - to.x) / per(),
-			ty = (view.y - to.y) / per();
-		const covered = tx - k * ox <= 0 && tx + k * (width + ox) >= width && ty - k * oy <= 0 && ty + k * (pxHeight + oy) >= pxHeight;
-		if (!layer || ((!covered || k > 3) && performance.now() >= ready)) return draw();
-		layer.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+		if (performance.now() >= ready) draw();
+		else place();
 	}
 	/** The time is up; but it runs on while a picture is painted, so only two frames with no move in them are rest. */
 	function rested() {
 		const n = moves;
 		requestAnimationFrame(() => requestAnimationFrame(() => n === moves && stop()));
 	}
+	/** Draw the lines for where the map has got to, and see how long that holds the next frames up. */
 	function draw() {
 		if (cam) view = cam;
 		cam = null;
+		// A long zoom without a rest: the survey is drawn on the way too, where that is no trouble.
+		if (ready === 0 && Math.abs(Math.log2(ground.w / view.w)) > 1) ground = view;
 		const from = performance.now();
 		ready = Infinity;
-		requestAnimationFrame(() =>
-			requestAnimationFrame((t) => {
-				const took = performance.now() - from;
-				ready = took < 50 ? 0 : t + 4 * took;
-			})
-		);
+		requestAnimationFrame(() => {
+			if (performance.now() - from < 30) ready = 0;
+			requestAnimationFrame(() => {
+				const now = performance.now(),
+					took = now - from;
+				if (took > 70) ready = now + 1.5 * took;
+				else if (ready === Infinity) ready = 0;
+			});
+		});
 	}
 	function stop() {
 		clearTimeout(rest);
 		moves++;
 		draw();
+		ground = view;
 		moving = false;
 	}
-	// The new drawing and the end of the old one's shift come in the same frame.
+	// A new drawing and the end of the old one's shift come in the same frame.
 	$effect(() => {
-		void view;
-		if (layer) layer.style.transform = '';
+		void [view, width, pxHeight, oldFrame, wholeCanvas, oldCanvas];
+		untrack(place);
 	});
 	$effect(() => () => clearTimeout(rest));
 	const FLY_MS = 700;
@@ -667,6 +761,17 @@
 		}
 		return best;
 	}
+	/** The train drawn under a point on screen: a dot no wider than its line has no shape for the browser to find. */
+	function nearestTrain(cx: number, cy: number): string | null {
+		let best: string | null = null;
+		let d2 = 7 ** 2;
+		for (const el of svg.querySelectorAll('.train[data-train]')) {
+			const r = el.getBoundingClientRect();
+			const d = (r.x + r.width / 2 - cx) ** 2 + (r.y + r.height / 2 - cy) ** 2;
+			if (d < d2) [best, d2] = [el.getAttribute('data-train'), d];
+		}
+		return best;
+	}
 	function up(e: PointerEvent) {
 		settle();
 		pointers.delete(e.pointerId);
@@ -677,7 +782,7 @@
 			// (setPointerCapture), and a held pointer's events all land on the map itself. A train under it first;
 			// otherwise the nearest station within reach, since stations' tap areas overlap when zoomed out.
 			const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
-			const tid = under.closest('[data-train]')?.getAttribute('data-train');
+			const tid = under.closest('[data-train]')?.getAttribute('data-train') ?? nearestTrain(e.clientX, e.clientY);
 			const sid = tid ? null : nearestStation(e.clientX, e.clientY);
 			if (sid) onstation ? onstation(sid) : goto(`#/station/${sid}`);
 			else if (tid) goto(`#/train/${tid}`);
@@ -699,11 +804,42 @@
 		const [x0, x1, y0, y1] = [view.x - mx, view.x + view.w + mx, view.y - my, view.y + vh + my];
 		return (p: { x: number; y: number }) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
 	});
+	/** How a station is drawn at this zoom, or null for not at all. */
+	function dotOf(s: (typeof stations)[number]) {
+		const m = markOf.get(s.id);
+		const branch = branchAt.has(s.id);
+		const key = s.hub || terminals.has(s.id);
+		const chosen = !!m || branch || selected === s.id;
+		// On a line page, the other lines' stations step back and wait until the map is zoomed in.
+		const dim = !!line && !s.own && !chosen;
+		// Stations shown only to be picked are pinpricks until the map is zoomed in.
+		const pin = stops && !near && !chosen;
+		const special = chosen || routeStops.has(s.id) || s.own;
+		if (!special && !(stops && (!s.busOnly || near)) && !(!quiet && (dim || s.busOnly ? near : key || near))) return null;
+		return { m, branch, dim, special, r: m ? 4.5 : pin ? (key ? 2 : 1.4) : key ? 3.6 : 2.4, ring: pin ? 0.7 : key ? 1.5 : 1.1 };
+	}
+	/** The stations with nothing to mark, by how they look: one path of round dots for all that look alike, so that a
+	 *  zoom changes a few widths rather than every station in the city. */
+	const plainDots = $derived.by(() => {
+		const out = new Map<string, { key: string; r: number; ring: number; dim: boolean; d: string }>();
+		for (const s of stations) {
+			const dot = dotOf(s);
+			if (!dot || dot.special) continue;
+			const key = `${dot.r}|${dot.dim}`;
+			const set = out.get(key) ?? { key, r: dot.r, ring: dot.ring, dim: dot.dim, d: '' };
+			out.set(key, set);
+			set.d += `M${s.x.toFixed(2)} ${s.y.toFixed(2)}h0`;
+		}
+		return [...out.values()];
+	});
 	const seen = $derived(stations.filter(inView));
+	/** Those drawn one by one: marked, on the way, on this page's line, or named. */
+	const single = $derived(seen.map((s) => ({ s, dot: dotOf(s) })).filter((x) => x.dot?.special || (x.dot && labelled.has(x.s.id))));
 	/** The marks that are the company's own offices, drawn behind the station. */
 	const OFFICES: ReadonlySet<Mark['kind']> = new Set(['branch', 'agency', 'hq']);
 	const near = $derived(view.w < 36); // close enough to show every station
 	const close = $derived(view.w < 16); // close enough to name every station
+	const far = $derived(view.w > 80);
 	const markOf = $derived(new Map(marks.filter((m) => !OFFICES.has(m.kind)).map((m) => [m.station, m.kind])));
 	// Your branch offices: a small square office drawn behind the station, alongside any other mark; an agency has a
 	// second floor, and headquarters is a bigger one in brass.
@@ -774,6 +910,10 @@
 
 <div class="wrap" bind:this={wrapEl} class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
 	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
+	{#if showOld}
+		<canvas class="old whole" bind:this={wholeCanvas} aria-hidden="true"></canvas>
+		<canvas class="old" bind:this={oldCanvas} style:inset="{-OVER * 100}%" style:transform-origin="{OVER * width}px {OVER * pxHeight}px" aria-hidden="true"></canvas>
+	{/if}
 	<div class="layer" class:moving bind:this={layer} style:inset="{-oy}px {-ox}px" style:transform-origin="{ox}px {oy}px">
 	<svg
 		bind:this={svg}
@@ -786,28 +926,7 @@
 		onpointercancel={up}
 		onwheel={wheel}
 	>
-		{#if showOld}
-			<g class="old" class:faint={quiet}>
-				{#each oldTiles as t (t.href)}
-					<image href={t.href} x={t.x} y={t.y} width={t.w} height={t.h} preserveAspectRatio="none" />
-				{/each}
-			</g>
-			{#if oldFrame}
-				{@const o = oldFrame}
-				<defs>
-					<linearGradient id="fade-l" x1="0" x2="1"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
-					<linearGradient id="fade-r" x1="1" x2="0"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
-					<linearGradient id="fade-t" y1="0" y2="1" x1="0" x2="0"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
-					<linearGradient id="fade-b" y1="1" y2="0" x1="0" x2="0"><stop offset="0" stop-color="var(--paper-2)" /><stop offset="1" stop-color="var(--paper-2)" stop-opacity="0" /></linearGradient>
-				</defs>
-				<g class="fade" pointer-events="none">
-					<rect x={o.x - 0.5} y={o.y} width={o.f} height={o.h} fill="url(#fade-l)" />
-					<rect x={o.x + o.w - o.f + 0.5} y={o.y} width={o.f} height={o.h} fill="url(#fade-r)" />
-					<rect x={o.x} y={o.y - 0.5} width={o.w} height={o.f} fill="url(#fade-t)" />
-					<rect x={o.x} y={o.y + o.h - o.f + 0.5} width={o.w} height={o.f} fill="url(#fade-b)" />
-				</g>
-			{/if}
-		{:else}
+		{#if !showOld}
 			{#each water as d, i (i)}<path class="water" {d} />{/each}
 		{/if}
 
@@ -857,25 +976,26 @@
 			/>
 		{/each}
 
-		{#each seen as s (s.id)}
-			{@const m = markOf.get(s.id)}
-			{@const branch = branchAt.has(s.id)}
-			{@const key = s.hub || terminals.has(s.id)}
-			<!-- On a line page, the other lines' stations step back and wait until the map is zoomed in. -->
-			{@const dim = !!line && !s.own && !m && !branch && selected !== s.id}
-			<!-- Stations shown only to be picked are pinpricks until the map is zoomed in. -->
-			{@const pin = stops && !near && !m && !branch && selected !== s.id}
-			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || s.own || (stops && (!s.busOnly || near)) || (!quiet && (dim || s.busOnly ? near : key || near))}
-			<!-- One not drawn can still be tapped (nearestStation), so a station can be picked without zooming in. -->
-			{#if shown}
-				<g data-station={s.id} class="stn" class:sel={selected === s.id} opacity={dim ? 0.4 : undefined}>
-					{#if branch}
+		{#each plainDots as g (g.key)}
+			<g opacity={g.dim ? 0.4 : undefined} class="dots">
+				<path d={g.d} stroke="var(--ink)" stroke-width={2 * g.r * upp + g.ring * upp} />
+				<path d={g.d} stroke="var(--paper)" stroke-width={2 * g.r * upp - g.ring * upp} />
+			</g>
+		{/each}
+		<!-- Any station can be tapped, drawn or not, whatever is drawn for it (nearestStation). -->
+		{#each single as { s, dot } (s.id)}
+			{#if dot}
+				{@const m = dot.m}
+				<g data-station={s.id} class="stn" class:sel={selected === s.id} opacity={dot.dim ? 0.4 : undefined}>
+					{#if dot.branch}
 						{@const half = (hqAt.has(s.id) ? 10 : 7.5) * upp}
 						<rect x={s.x - half} y={s.y - half} width={2 * half} height={2 * half} class="mark branch" class:hq={hqAt.has(s.id)} stroke-width={2 * upp} />
 						{#if agencyAt.has(s.id)}<rect x={s.x - half} y={s.y - half - 5 * upp} width={2 * half} height={5 * upp} class="mark branch upper" stroke-width={2 * upp} />{/if}
 					{/if}
-					<circle cx={s.x} cy={s.y} r={(m ? 4.5 : pin ? (key ? 2 : 1.4) : key ? 3.6 : 2.4) * upp} class="dot" stroke-width={(pin ? 0.7 : key ? 1.5 : 1.1) * upp} />
-					<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
+					{#if dot.special}
+						<circle cx={s.x} cy={s.y} r={dot.r * upp} class="dot" stroke-width={dot.ring * upp} />
+						<circle cx={s.x} cy={s.y} r={14 * upp} fill="transparent" />
+					{/if}
 					<!-- Each mark has its own shape, not just its own colour: a plain ring where goods are picked up,
 					     a double ring where they are going, a broken ring where they wait. -->
 					{#if m}<circle cx={s.x} cy={s.y} r={9 * upp} class="mark {m}" stroke-width={2.4 * upp} stroke-dasharray={m === 'cargo' || m === 'stranded' ? `${4 * upp} ${2.6 * upp}` : undefined} />{/if}
@@ -890,14 +1010,12 @@
 
 		{#each trains.filter(inView) as t (t.v.id)}
 			{#if t.cargo || !t.bus || near || t.v.routeId === line}
+				{@const r = t.cargo ? 7 : t.bus ? 2.4 : far ? 2.6 : 3.6}
+				{@const ring = t.cargo ? 2.4 : 1.6}
 				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)" opacity={line && !t.cargo && t.v.routeId !== line ? 0.3 : undefined}>
-					<circle
-						r={(t.cargo ? 7 : t.bus ? 2.4 : view.w > 80 ? 2.6 : 3.6) * upp}
-						class="lamp"
-						class:timetable={t.timetable}
-						stroke={modeOf.get(t.v.routeId) === 'ferry' ? 'var(--harbor)' : color.get(t.v.routeId)}
-						stroke-width={(t.cargo ? 2.4 : 1.6) * upp}
-					/>
+					<!-- Dots whose width is in screen pixels, so that a zoom needn't touch each train. -->
+					<path d="M0 0h0" class="spot" stroke={modeOf.get(t.v.routeId) === 'ferry' ? 'var(--harbor)' : color.get(t.v.routeId)} stroke-width={2 * r + ring} />
+					<path d="M0 0h0" class="spot" stroke={t.timetable ? 'var(--paper)' : 'var(--lamp)'} stroke-width={2 * r - ring} />
 					{#if t.cargo}<rect x={-3.2 * upp} y={-3.2 * upp} width={6.4 * upp} height={6.4 * upp} class="crate" stroke-width={1.2 * upp} />{/if}
 				</g>
 			{/if}
@@ -982,6 +1100,7 @@
 		}
 	}
 	svg {
+		position: relative;
 		width: 100%;
 		height: 100%;
 		display: block;
@@ -997,15 +1116,20 @@
 		position: absolute;
 		will-change: transform;
 	}
-	/* The survey sheets, toned to the ledger paper so the lines stay the loudest thing. */
+	/* The survey, toned to the ledger paper (oldmap.ts) and faint, so the lines stay the loudest thing. */
 	.old {
-		filter: grayscale(1) sepia(0.45) contrast(0.85) brightness(1.04);
-		mix-blend-mode: multiply;
-		opacity: 0.62;
+		position: absolute;
+		width: 140%;
+		height: 140%;
 		pointer-events: none;
+		will-change: transform;
 	}
-	.old.faint {
-		opacity: 0.4;
+	.old.whole {
+		left: 0;
+		top: 0;
+		width: auto;
+		height: auto;
+		transform-origin: 0 0;
 	}
 	.credit {
 		position: absolute;
@@ -1024,6 +1148,11 @@
 	}
 	.stn {
 		cursor: pointer;
+	}
+	.dots {
+		fill: none;
+		stroke-linecap: round;
+		pointer-events: none;
 	}
 	.dot {
 		fill: var(--paper);
@@ -1077,6 +1206,11 @@
 	}
 	.moving .train {
 		transition: none;
+	}
+	.spot {
+		fill: none;
+		stroke-linecap: round;
+		vector-effect: non-scaling-stroke;
 	}
 	.tap {
 		cursor: pointer;
