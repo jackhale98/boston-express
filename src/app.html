@@ -77,17 +77,24 @@
 				if (!seen && !installed && (location.hash === '' || location.hash === '#/') && !/welcome\/?$/.test(location.pathname)) location.replace('welcome/');
 			} catch (e) {}
 			// An installed iPhone app with a see-through status bar reports a screen shorter than it is, by the
-			// status bar's height, which leaves a blank strip under the tabs. Such an app always fills the whole
-			// screen, so the app frame takes the screen's own height instead (see .shell in the layout).
+			// status bar's height, which leaves a blank strip under the tabs. Such an app fills the whole screen, so
+			// the app frame takes the screen's own height instead (see .shell in the layout). In a window of its own
+			// on an iPad, or beside another app, the window's edges are the ones to keep to.
 			try {
 				if (navigator.standalone) {
 					var fit = function () {
 						var land = matchMedia('(orientation: landscape)').matches;
-						var h = land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
-						document.documentElement.style.setProperty('--app-h', h + 'px');
+						var short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
+						var h = land ? short : long, root = document.documentElement;
+						if (innerWidth < (land ? long : short) - 1 || h - root.clientHeight > 80) {
+							root.style.removeProperty('--app-h');
+							root.style.height = '';
+							return;
+						}
+						root.style.setProperty('--app-h', h + 'px');
 						// The page itself, not only the app frame, must reach the bottom: iPhone draws nothing past the
 						// page's own height, which is the short one.
-						document.documentElement.style.height = h + 'px';
+						root.style.height = h + 'px';
 					};
 					fit();
 					addEventListener('resize', fit);

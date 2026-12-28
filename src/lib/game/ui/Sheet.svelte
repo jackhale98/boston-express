@@ -191,25 +191,28 @@
 	.sheet::backdrop {
 		background: color-mix(in srgb, var(--ink) 55%, transparent);
 	}
-	/* Wide screens (src/lib/wide.ts): a panel on the right between the masthead and the tab bar, the page live
-	   beside it. Every sheet in the app takes this layout. */
+	/* Wide screens (src/lib/wide.ts): a panel on the right from the masthead down to the foot of the screen (or a new
+	   company's first steps), the page live beside it. Every sheet in the app takes this layout. Its height is
+	   reckoned from the app frame's, not from the window's lower edge, which an installed iPad app reports too high
+	   (app.html); its own padding keeps the last line clear of the home bar. */
 	@media (min-width: 1000px) and (orientation: landscape) {
 		.sheet {
 			position: fixed;
-			inset: var(--mast-h, 60px) 0 calc(var(--nav-h) + env(safe-area-inset-bottom)) auto;
+			--from: var(--mast-h, 60px);
+			inset: var(--from) 0 auto auto;
 			z-index: 19;
 			width: min(640px, 62vw);
-			height: auto;
+			height: calc(var(--app-h, 100dvh) - var(--from) - var(--nav-h));
 			max-height: none;
 			margin: 0;
-			padding-bottom: 24px;
 			border-top: 0;
 			border-left: 3px solid var(--ink);
 			border-radius: 0;
 			box-shadow: -10px 0 24px rgb(0 0 0 / 0.16);
 		}
 		.sheet.over {
-			inset: var(--top, var(--mast-h, 60px)) auto calc(var(--nav-h) + env(safe-area-inset-bottom)) var(--left, 0);
+			--from: var(--top, var(--mast-h, 60px));
+			inset: var(--from) auto auto var(--left, 0);
 			width: var(--width, 50vw);
 			border-left: 0;
 			border-right: 3px solid var(--ink);

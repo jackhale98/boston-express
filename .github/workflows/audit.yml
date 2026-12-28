@@ -63,6 +63,13 @@ jobs:
           status=0
           for c in boston nyc; do CITY=$c node scripts/audit/pages.mjs || status=1; done
           exit $status
+      - name: Zooming the maps at an iPad's size, in Chrome and WebKit
+        if: always()
+        run: |
+          pkill -f "vite preview" || true
+          npx vite preview --port 4173 &
+          sleep 4
+          node scripts/audit/zoom.mjs
       - name: Stamp the ticket book in Chrome and WebKit, both cities
         if: always()
         run: |

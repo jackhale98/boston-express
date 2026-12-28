@@ -1,3 +1,6 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bandAt, BANDS, clearSchedules, headway, hoursOf, MIDDAY, nextTrain, runMinutes, running, type Schedule, serviceByHour, serviceSpan, timetableAt, useSchedule } from './schedule';
@@ -23,6 +26,30 @@ describe('the real timetable', () => {
 		expect(built.r.Red.pace[1]).toBe(1.1); // the morning rush runs slower
 		expect(red.e['place-a'].slice(0, 2)).toEqual([300, 1464]); // 5:00 am to 12:24 am
 		expect(red.h['place-c']).toBeUndefined(); // nothing leaves from the end of the line
+	});
+
+	it('goes on as in its last weeks when a feed ends before the next one is out', () => {
+		// The same feed cut off after Friday 25 December, a holiday on Saturday service, and read as of Thursday the 31st.
+		const dir = mkdtempSync(join(tmpdir(), 'gtfs-ended-'));
+		try {
+			cpSync('scripts/cities/fixtures/gtfs-mini', dir, { recursive: true });
+			writeFileSync(join(dir, 'calendar.txt'), readFileSync(join(dir, 'calendar.txt'), 'utf8').replaceAll('20991231', '20261225'));
+			const ended = JSON.parse(
+				execFileSync('node', ['scripts/cities/schedule.ts', 'boston', `${dir}:mbta`], { encoding: 'utf8', env: { ...process.env, SCHEDULE_TODAY: '2026-12-31' } })
+			) as Schedule;
+			// Weekdays and Saturdays are all still there, and the file says which real days they were read from.
+			expect(ended.r.Red.d['0'].h).toEqual(built.r.Red.d['0'].h);
+			expect(ended.dates.mbta).toEqual({ weekday: '2026-12-24', saturday: '2026-12-12' });
+			// So are the next days' own trains: Friday 1 January by the last ordinary Friday, not by Christmas.
+			const trains = (day: string) => Object.values(ended.r.Red.d).flatMap((d) => d.c).reduce((n, c) => n + (c.y?.[day]?.length ?? 0), 0);
+			expect(trains('2027-01-01')).toBeGreaterThanOrEqual(trains('2026-12-31'));
+			expect(trains('2026-12-31')).toBeGreaterThan(0);
+			expect(trains('2027-01-02')).toBeGreaterThan(0);
+			// It says nothing about holidays after its end.
+			expect(Object.keys(ended.days ?? {}).filter((d) => d > '2026-12-25')).toEqual([]);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
 	});
 
 	it('times the next few real dates by their own trains', () => {

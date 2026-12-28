@@ -109,8 +109,13 @@
 	let width = $state(400);
 	let pxHeight = $state(400);
 	let view = $state({ x: -50, y: -45, w: 100 });
+	/** The map is being moved: trains and goods hold still, since each step of theirs paints it anew. */
+	let moving = $state(false);
 	const vh = $derived((view.w * pxHeight) / Math.max(1, width));
 	const upp = $derived(view.w / Math.max(1, width)); // map units per screen pixel
+	// Drawn this much past each edge, in pixels, for a moving map to have something to show there.
+	const ox = $derived(Math.round(width * 0.2));
+	const oy = $derived(Math.round(pxHeight * 0.2));
 
 	const net = $derived(network.net);
 	let crOn = $state(untrack(() => withCommuter));
@@ -236,11 +241,11 @@
 		let raf = requestAnimationFrame(function step(t) {
 			const f = Math.min(1, Math.max(0, (t - t0) / GLIDE_MS));
 			// A slow glide: fifteen steps a second look smooth and spare the battery.
-			if (f === 1 || t - last > 60) {
+			if (!moving && (f === 1 || t - last > 60)) {
 				last = t;
 				shown = new Map([...to].map(([k, a]) => [k, from.get(k)! + (a - from.get(k)!) * f]));
 			}
-			if (f < 1) raf = requestAnimationFrame(step);
+			if (f < 1 || moving) raf = requestAnimationFrame(step);
 		});
 		return () => cancelAnimationFrame(raf);
 	});
@@ -350,10 +355,10 @@
 		const want = ((COS * K) / upp) * (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
 		const levels = [...old.levels].sort((a, b) => a.level - b.level);
 		const pick = levels.find((l) => l.pxPerDeg >= want) ?? levels[levels.length - 1];
-		const west = LON0 + view.x / (COS * K),
-			east = LON0 + (view.x + view.w) / (COS * K),
-			north = LAT0 - view.y / K,
-			south = LAT0 - (view.y + vh) / K;
+		const west = LON0 + (view.x - ox * upp) / (COS * K),
+			east = LON0 + (view.x + view.w + ox * upp) / (COS * K),
+			north = LAT0 - (view.y - oy * upp) / K,
+			south = LAT0 - (view.y + vh + oy * upp) / K;
 		return old.images
 			.filter(
 				(i) =>
@@ -370,6 +375,65 @@
 	});
 
 	// ---- moving the view ----
+	// Painting the map takes a browser several frames (Safari most of all: the lines and the survey are painted anew
+	// for every change of view), but moving or stretching what is painted takes none. So a map on the move is the
+	// last picture of it, shifted and scaled, and drawn again when it rests, grows blurred or would show its edge.
+	let layer: HTMLDivElement;
+	/** Where the view has got to, while that isn't yet what is drawn. */
+	let cam: { x: number; y: number; w: number } | null = null;
+	const REST_MS = 140;
+	let rest: ReturnType<typeof setTimeout> | undefined;
+	/** When a map on the move may be drawn again: a slow device spends most of the gesture moving it, not painting,
+	 *  and shows bare paper past the edge until then. */
+	let ready = 0;
+	/** Counts the moves, to tell a map at rest from one whose last picture took long to paint. */
+	let moves = 0;
+	const camera = () => cam ?? view;
+	/** Map units per screen pixel, as it is seen now. */
+	const per = () => camera().w / Math.max(1, width);
+	/** Turn the view to this. By `hand` (or in a glide), whatever moves on the map itself waits until it is done. */
+	function look(to: { x: number; y: number; w: number }, hand = true) {
+		cam = to;
+		moves++;
+		if (hand) moving = true;
+		clearTimeout(rest);
+		rest = setTimeout(rested, REST_MS);
+		const k = view.w / to.w;
+		const tx = (view.x - to.x) / per(),
+			ty = (view.y - to.y) / per();
+		const covered = tx - k * ox <= 0 && tx + k * (width + ox) >= width && ty - k * oy <= 0 && ty + k * (pxHeight + oy) >= pxHeight;
+		if (!layer || ((!covered || k > 3) && performance.now() >= ready)) return draw();
+		layer.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+	}
+	/** The time is up; but it runs on while a picture is painted, so only two frames with no move in them are rest. */
+	function rested() {
+		const n = moves;
+		requestAnimationFrame(() => requestAnimationFrame(() => n === moves && stop()));
+	}
+	function draw() {
+		if (cam) view = cam;
+		cam = null;
+		const from = performance.now();
+		ready = Infinity;
+		requestAnimationFrame(() =>
+			requestAnimationFrame((t) => {
+				const took = performance.now() - from;
+				ready = took < 50 ? 0 : t + 4 * took;
+			})
+		);
+	}
+	function stop() {
+		clearTimeout(rest);
+		moves++;
+		draw();
+		moving = false;
+	}
+	// The new drawing and the end of the old one's shift come in the same frame.
+	$effect(() => {
+		void view;
+		if (layer) layer.style.transform = '';
+	});
+	$effect(() => () => clearTimeout(rest));
 	const FLY_MS = 700;
 	let flying = 0;
 	function stopFlying() {
@@ -380,10 +444,10 @@
 	function fly(to: { x: number; y: number; w: number }) {
 		stopFlying();
 		if (still()) {
-			view = to;
-			return;
+			cam = to;
+			return stop();
 		}
-		const a = { ...view };
+		const a = { ...camera() };
 		const ratio = pxHeight / Math.max(1, width);
 		const zoom = Math.log(to.w / a.w);
 		const c0 = { x: a.x + a.w / 2, y: a.y + (a.w * ratio) / 2 },
@@ -393,13 +457,13 @@
 			const f = Math.min(1, Math.max(0, (t - t0) / FLY_MS));
 			if (f === 1) {
 				flying = 0;
-				view = to;
-				return;
+				cam = to;
+				return stop();
 			}
 			const k = f < 0.5 ? 4 * f ** 3 : 1 - (2 - 2 * f) ** 3 / 2;
 			const w = a.w * Math.exp(zoom * k);
 			const m = Math.abs(zoom) > 0.05 ? (w - a.w) / (to.w - a.w) : k;
-			view = { x: c0.x + (c1.x - c0.x) * m - w / 2, y: c0.y + (c1.y - c0.y) * m - (w * ratio) / 2, w };
+			look({ x: c0.x + (c1.x - c0.x) * m - w / 2, y: c0.y + (c1.y - c0.y) * m - (w * ratio) / 2, w });
 			flying = requestAnimationFrame(step);
 		});
 	}
@@ -430,8 +494,9 @@
 			dy = maxY - minY;
 		const scale = Math.max(dx / uw, dy / uh, 12 / Math.max(1, width)); // map units per pixel
 		const to = { x: minX - padL * scale - (uw * scale - dx) / 2, y: minY - padT * scale - (uh * scale - dy) / 2, w: scale * width };
-		if (glide) fly(to);
-		else view = to;
+		if (glide) return fly(to);
+		cam = to;
+		stop();
 	}
 	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it. Moving the map
 	// by hand lets go of it.
@@ -449,10 +514,10 @@
 		followed = follow;
 		untrack(() => {
 			if (flying && !fresh) return;
-			const w = fresh ? Math.min(view.w, 26) : view.w;
+			const w = fresh ? Math.min(camera().w, 26) : camera().w;
 			const to = { x: x - w / 2, y: y - (w * pxHeight) / Math.max(1, width) / 2, w };
 			if (fresh) fly(to);
-			else view = to;
+			else look(to, false);
 		});
 	});
 	/** The player has the map: no glide or train moves it from under them. */
@@ -482,16 +547,58 @@
 	/** Two fingers were down during this gesture: the last finger lifting late is the end of it, not a one-finger drag. */
 	let twoFinger = false;
 	function toMap(cx: number, cy: number) {
-		const r = svg.getBoundingClientRect();
-		return { x: view.x + ((cx - r.left) / r.width) * view.w, y: view.y + ((cy - r.top) / r.height) * vh };
+		const r = wrapEl.getBoundingClientRect();
+		return { x: camera().x + (cx - r.left - wrapEl.clientLeft) * per(), y: camera().y + (cy - r.top - wrapEl.clientTop) * per() };
 	}
 	function zoomAt(cx: number, cy: number, factor: number) {
 		takeHold();
 		const p = toMap(cx, cy);
-		const w = Math.min(MAX_W, Math.max(4, view.w * factor));
-		const k = w / view.w;
-		view = { x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k, w };
+		const c = camera();
+		const w = Math.min(MAX_W, Math.max(4, c.w * factor));
+		const k = w / c.w;
+		look({ x: p.x - (p.x - c.x) * k, y: p.y - (p.y - c.y) * k, w });
 	}
+	/** The + and − buttons: about the middle, and drawn at once. */
+	function zoomBy(factor: number) {
+		const r = wrapEl.getBoundingClientRect();
+		zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+		stop();
+	}
+	// A finger or a wheel reports more often than the screen draws, two fingers twice as often again: the view moves
+	// once a frame, by all of it.
+	let due = 0;
+	let dragged = { x: 0, y: 0 };
+	let wheeled: { x: number; y: number; by: number } | null = null;
+	function soon() {
+		due ||= requestAnimationFrame(settle);
+	}
+	function settle() {
+		cancelAnimationFrame(due);
+		due = 0;
+		if (dragged.x || dragged.y) {
+			const c = camera();
+			look({ ...c, x: c.x - dragged.x * per(), y: c.y - dragged.y * per() });
+			dragged = { x: 0, y: 0 };
+		}
+		if (pointers.size === 2 && pinch) {
+			const [a, b] = [...pointers.values()];
+			const d = Math.hypot(a.x - b.x, a.y - b.y);
+			const mx = (a.x + b.x) / 2,
+				my = (a.y + b.y) / 2;
+			// Two fingers move the map with their midpoint and zoom with their spread.
+			const c = camera();
+			cam = { ...c, x: c.x - (mx - pinch.mx) * per(), y: c.y - (my - pinch.my) * per() };
+			pinch.mx = mx;
+			pinch.my = my;
+			const target = Math.min(MAX_W, Math.max(4, (pinch.w * pinch.d) / d));
+			zoomAt(mx, my, target / c.w);
+		}
+		if (wheeled) {
+			zoomAt(wheeled.x, wheeled.y, Math.exp(wheeled.by * 0.0015));
+			wheeled = null;
+		}
+	}
+	$effect(() => () => cancelAnimationFrame(due));
 	let wrapEl: HTMLDivElement;
 	$effect(() => {
 		if (!cooperative || !wrapEl) return;
@@ -515,6 +622,7 @@
 	function down(e: PointerEvent) {
 		// One finger on a cooperative map belongs to the page's scroll; keep it only for taps.
 		if (!(cooperative && e.pointerType === 'touch')) svg.setPointerCapture(e.pointerId);
+		settle();
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (pointers.size === 1) start = { x: e.clientX, y: e.clientY };
 		moved = 0;
@@ -522,7 +630,7 @@
 			twoFinger = true;
 			hint = false;
 			const [a, b] = [...pointers.values()];
-			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: camera().w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 		}
 	}
 	function move(e: PointerEvent) {
@@ -540,26 +648,19 @@
 				return;
 			}
 			takeHold();
-			view = { ...view, x: view.x - dx * upp, y: view.y - dy * upp };
+			dragged = { x: dragged.x + dx, y: dragged.y + dy };
+			soon();
 		} else if (pointers.size === 2 && pinch) {
-			const [a, b] = [...pointers.values()];
-			const d = Math.hypot(a.x - b.x, a.y - b.y);
-			const mx = (a.x + b.x) / 2,
-				my = (a.y + b.y) / 2;
 			moved += 10;
-			// Two fingers move the map with their midpoint and zoom with their spread.
-			view = { ...view, x: view.x - (mx - pinch.mx) * upp, y: view.y - (my - pinch.my) * upp };
-			pinch.mx = mx;
-			pinch.my = my;
-			const target = Math.min(MAX_W, Math.max(4, (pinch.w * pinch.d) / d));
-			zoomAt(mx, my, target / view.w);
+			takeHold();
+			soon();
 		}
 	}
 	/** The station nearest a point on screen, within a fingertip (14 px). */
 	function nearestStation(cx: number, cy: number): string | null {
 		const p = toMap(cx, cy);
 		let best: string | null = null;
-		let d2 = (14 * upp) ** 2;
+		let d2 = (14 * per()) ** 2;
 		for (const st of stations) {
 			const d = (st.x - p.x) ** 2 + (st.y - p.y) ** 2;
 			if (d < d2) [best, d2] = [st.id, d];
@@ -567,6 +668,7 @@
 		return best;
 	}
 	function up(e: PointerEvent) {
+		settle();
 		pointers.delete(e.pointerId);
 		if (pointers.size < 2) pinch = null;
 		if (pointers.size === 0) twoFinger = false;
@@ -585,9 +687,19 @@
 		// A cooperative map lets the page scroll; a pinch on a trackpad (ctrlKey) still zooms.
 		if (cooperative && !e.ctrlKey) return;
 		e.preventDefault();
-		zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015));
+		takeHold();
+		wheeled = { x: e.clientX, y: e.clientY, by: (wheeled?.by ?? 0) + e.deltaY };
+		soon();
 	}
 
+	/** What lies in view, or near enough for its name to reach in: the rest of the city isn't drawn, or named. */
+	const inView = $derived.by(() => {
+		const mx = (180 + ox) * upp,
+			my = (40 + oy) * upp;
+		const [x0, x1, y0, y1] = [view.x - mx, view.x + view.w + mx, view.y - my, view.y + vh + my];
+		return (p: { x: number; y: number }) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
+	});
+	const seen = $derived(stations.filter(inView));
 	/** The marks that are the company's own offices, drawn behind the station. */
 	const OFFICES: ReadonlySet<Mark['kind']> = new Set(['branch', 'agency', 'hq']);
 	const near = $derived(view.w < 36); // close enough to show every station
@@ -602,7 +714,7 @@
 	// Your goods' own labels come first, each where its train is heading rather than redone at every step of its glide.
 	const spotted = $derived([...riders.values()].map((r) => (([lon, lat]) => ({ ...r, x: px(lon), y: py(lat) }))(pointAt(r.track, r.along))));
 	const labelled = $derived.by(() => {
-		const want = stations
+		const want = seen
 			.map((s) => {
 				const m = markOf.get(s.id) ?? (branchAt.has(s.id) ? 'branch' : undefined);
 				const key = s.hub || terminals.has(s.id);
@@ -634,7 +746,7 @@
 			return { x0: left ? x - long : x + 7 * upp, y0: y - 8 * upp, x1: left ? x - 7 * upp : x + long, y1: y + 6 * upp };
 		};
 		// What a name should keep off: your goods, and the marked stations.
-		const spots = [...spotted.map((r) => ({ id: r.key, b: around(r.x, r.y, 8) })), ...stations.filter((s) => markOf.has(s.id)).map((s) => ({ id: s.id, b: around(s.x, s.y, 8) }))];
+		const spots = [...spotted.map((r) => ({ id: r.key, b: around(r.x, r.y, 8) })), ...seen.filter((s) => markOf.has(s.id)).map((s) => ({ id: s.id, b: around(s.x, s.y, 8) }))];
 		const placed: Box[] = [];
 		const out = new Map<string, 'left' | 'right'>();
 		const named: { name: string; x: number; y: number }[] = [];
@@ -662,9 +774,10 @@
 
 <div class="wrap" bind:this={wrapEl} class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
 	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
+	<div class="layer" class:moving bind:this={layer} style:inset="{-oy}px {-ox}px" style:transform-origin="{ox}px {oy}px">
 	<svg
 		bind:this={svg}
-		viewBox="{view.x} {view.y} {view.w} {vh}"
+		viewBox="{view.x - ox * upp} {view.y - oy * upp} {view.w + 2 * ox * upp} {vh + 2 * oy * upp}"
 		role="application"
 		aria-label="Map of rail lines, stations and live trains. Drag to move, pinch or scroll to zoom, tap a station."
 		onpointerdown={down}
@@ -702,15 +815,15 @@
 			<!-- Behind a planned route, or behind the line a line page is about, the rest of the network fades back. -->
 			{@const back = route.length > 0 || (!!line && !l.own)}
 			<g transition:fade={{ duration: still() ? 0 : 350 }}>
-			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} opacity="0.85" />{/if}
+			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} stroke-opacity="0.85" />{/if}
 			{#if l.silver}
-				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
+				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
 			{:else if l.mode === 'bus'}
 				<!-- Other buses only when zoomed in, unless the player asked for them, and never in the quiet game view unless on the planned route. -->
 				{#if l.own}
 					<path d={l.d} class="line" stroke={l.color} stroke-width={2.2 * upp} />
 				{:else if (near || (busesOn && !withBuses)) && !quiet}
-					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={back ? 0.22 : 0.7} />
+					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} stroke-opacity={back ? 0.22 : 0.7} />
 				{/if}
 			{:else if l.mode === 'ferry'}
 				<path
@@ -719,7 +832,7 @@
 					stroke={l.color}
 					stroke-width={(l.own ? 2.4 : quiet ? 1.4 : 1.8) * upp}
 					stroke-dasharray={`${7 * upp} ${5 * upp}`}
-					opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.3 : 0.85}
+					stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.3 : 0.85}
 				/>
 			{:else}
 				<path
@@ -728,7 +841,7 @@
 					stroke={l.color}
 					stroke-width={(l.commuter ? (l.own ? 2.4 : 1.4) : quiet ? 2.2 : 3) * upp}
 					stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
-					opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
+					stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
 				/>
 			{/if}
 			</g>
@@ -739,12 +852,12 @@
 				class="line"
 				stroke={r.color}
 				stroke-width={(r.walk ? 2.4 : r.mode === 'bus' ? 3.6 : 5) * (r.faded ? 0.5 : 1) * upp}
-				opacity={r.faded ? 0.45 : 1}
+				stroke-opacity={r.faded ? 0.45 : 1}
 				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : r.mode === 'ferry' ? `${8 * upp} ${4 * upp}` : undefined}
 			/>
 		{/each}
 
-		{#each stations as s (s.id)}
+		{#each seen as s (s.id)}
 			{@const m = markOf.get(s.id)}
 			{@const branch = branchAt.has(s.id)}
 			{@const key = s.hub || terminals.has(s.id)}
@@ -753,6 +866,7 @@
 			<!-- Stations shown only to be picked are pinpricks until the map is zoomed in. -->
 			{@const pin = stops && !near && !m && !branch && selected !== s.id}
 			{@const shown = m || branch || selected === s.id || routeStops.has(s.id) || s.own || (stops && (!s.busOnly || near)) || (!quiet && (dim || s.busOnly ? near : key || near))}
+			<!-- One not drawn can still be tapped (nearestStation), so a station can be picked without zooming in. -->
 			{#if shown}
 				<g data-station={s.id} class="stn" class:sel={selected === s.id} opacity={dim ? 0.4 : undefined}>
 					{#if branch}
@@ -771,13 +885,10 @@
 						<text x={s.x + (left ? -9 : 9) * upp} y={s.y + 4 * upp} text-anchor={left ? 'end' : undefined} font-size={(m ? 12.5 : 11.5) * upp} stroke-width={3 * upp} class="name" class:strong={m}>{s.name}</text>
 					{/if}
 				</g>
-			{:else}
-				<!-- Still tappable when hidden, so a station can be picked without zooming in. -->
-				<circle data-station={s.id} cx={s.x} cy={s.y} r={8 * upp} fill="transparent" class="stn" />
 			{/if}
 		{/each}
 
-		{#each trains as t (t.v.id)}
+		{#each trains.filter(inView) as t (t.v.id)}
 			{#if t.cargo || !t.bus || near || t.v.routeId === line}
 				<g data-train={t.v.id} class="train" style:transform="translate({t.x}px, {t.y}px)" opacity={line && !t.cargo && t.v.routeId !== line ? 0.3 : undefined}>
 					<circle
@@ -809,9 +920,10 @@
 			</g>
 		{/each}
 	</svg>
+	</div>
 	<div class="ctl">
-		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 0.6)} aria-label="Zoom in">+</button>
-		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
+		<button onclick={() => zoomBy(0.6)} aria-label="Zoom in">+</button>
+		<button onclick={() => zoomBy(1.6)} aria-label="Zoom out">−</button>
 		<button onclick={() => (takeHold(), fit(focus))} aria-label="Fit the whole area" class="word">Fit</button>
 		<button onclick={() => (layersOpen = !layersOpen)} aria-expanded={layersOpen} aria-controls="map-layers" aria-label="What the map shows">
 			<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 2 7l8 4 8-4z M2 10.5l8 4 8-4 M2 14l8 4 8-4" /></svg>
@@ -879,6 +991,11 @@
 		fill: color-mix(in srgb, var(--rule) 55%, var(--paper-2));
 		stroke: var(--ink-2);
 		stroke-width: 0.12;
+	}
+	/* Everything drawn, painted as one picture that a gesture moves about (look). */
+	.layer {
+		position: absolute;
+		will-change: transform;
 	}
 	/* The survey sheets, toned to the ledger paper so the lines stay the loudest thing. */
 	.old {
@@ -957,6 +1074,9 @@
 	.train {
 		transition: transform 8s linear;
 		cursor: pointer;
+	}
+	.moving .train {
+		transition: none;
 	}
 	.tap {
 		cursor: pointer;

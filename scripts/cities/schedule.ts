@@ -49,6 +49,27 @@ function servicesOn(cal: Record<string, string>[], dates: Record<string, string>
 	return on;
 }
 
+/** The last date a feed lists anything for (YYYYMMDD). */
+function lastDate(cal: Record<string, string>[], dates: Record<string, string>[]): string {
+	const ends = [...cal.map((c) => c.end_date), ...dates.filter((d) => d.exception_type === '1').map((d) => d.date)].filter(Boolean);
+	return ends.reduce((a, b) => (b > a ? b : a), '');
+}
+
+/** How many weeks back from its end a feed is read for the days after it. */
+const STAND_IN_WEEKS = 5;
+/**
+ * The date whose services stand in for one after the feed's end. New York's buses list one season at a time, and the
+ * next can come out after the last has ended: until it does they go on as in their last weeks, not off the road. The
+ * latest same day of the week, passing over holidays. How long that may go on is the check's to say (data-check.ts).
+ */
+function standIn(date: string, last: string, trips: (date: string) => number): string {
+	if (!last || date <= last) return date;
+	const weeks: string[] = [];
+	for (let t = Date.parse(`${dash(date)}T12:00:00Z`); weeks.length < STAND_IN_WEEKS; t -= 7 * 86_400_000) if (ymd(new Date(t)) <= last) weeks.push(ymd(new Date(t)));
+	const most = Math.max(...weeks.map(trips));
+	return weeks.find((d) => trips(d) >= most * HOLIDAY_SHARE) ?? date;
+}
+
 /** The dates to look at: three weeks from today, each with its kind of day by the calendar. */
 function windowDates(days = 21): { date: string; kind: Day | null; fri?: boolean }[] {
 	const out: { date: string; kind: Day | null; fri?: boolean }[] = [];
@@ -141,15 +162,18 @@ const naturalKind = (date: string): Day => {
 /**
  * What kind of day each date of the window runs, by the services on it: a holiday runs the very services of
  * a usual Sunday (or Saturday), while a diversion only swaps a few, so dates are compared by the trips they
- * share with each kind's usual day, not by how many there are.
+ * share with each kind's usual day, not by how many there are. A feed says nothing of the days after its end (`last`):
+ * they only show its usual day of a kind that it has none of left.
  */
-function voteHolidays(on: Map<string, Set<string>>, trips: Map<string, number>) {
+function voteHolidays(on: Map<string, Set<string>>, trips: Map<string, number>, last: string) {
 	const weight = (xs: Iterable<string>) => [...xs].reduce((t, x) => t + (trips.get(x) ?? 0), 0);
 	const keyOf = (set: Set<string>) => [...set].sort().join('|');
 	const usual = {} as Record<Day, Set<string>>;
 	for (const day of DAYS) {
 		const count = new Map<string, { n: number; set: Set<string> }>();
-		for (const [date, set] of on) if (naturalKind(date) === day) {
+		const all = [...on].filter(([date]) => naturalKind(date) === day);
+		const own = all.filter(([date]) => date <= last);
+		for (const [, set] of own.length ? own : all) {
 			const k = keyOf(set);
 			count.set(k, { n: (count.get(k)?.n ?? 0) + 1, set });
 		}
@@ -157,7 +181,7 @@ function voteHolidays(on: Map<string, Set<string>>, trips: Map<string, number>) 
 	}
 	for (const [date, set] of on) {
 		const total = weight(set);
-		if (!total) continue;
+		if (!total || date > last) continue;
 		const like = (day: Day) => {
 			const both = [...set].filter((x) => usual[day].has(x));
 			const all = new Set([...set, ...usual[day]]);
@@ -198,14 +222,17 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 	const trips = csv(dir, 'trips.txt').filter((t) => keptRoutes.has(t.route_id));
 	// Every date of the window, with the services that run on it; and how many trips run each date (for holidays).
 	const cands = windowDates(HOLIDAY_DAYS);
-	const on = new Map(cands.map((c) => [c.date, servicesOn(cal, calDates, c.date)]));
 	const tripsBySvc = new Map<string, number>();
 	for (const t of trips) tripsBySvc.set(t.service_id, (tripsBySvc.get(t.service_id) ?? 0) + 1);
-	voteHolidays(on, tripsBySvc);
+	const last = lastDate(cal, calDates);
+	const listed = (date: string) => [...servicesOn(cal, calDates, date)].reduce((t, svc) => t + (tripsBySvc.get(svc) ?? 0), 0);
+	const readFrom = (date: string) => standIn(date, last, listed);
+	const on = new Map(cands.map((c) => [c.date, servicesOn(cal, calDates, readFrom(c.date))]));
+	voteHolidays(on, tripsBySvc, last);
 	const pickFrom = cands.slice(0, 21);
 	const wanted = new Set(pickFrom.flatMap((c) => (c.kind || c.fri ? [...on.get(c.date)!] : [])));
 	// The real dates, and the calendar day after the last (some agencies list the small hours under it).
-	const realOn = new Map([...REAL, ymd(new Date(new Date(`${dash(REAL.at(-1)!)}T12:00:00Z`).getTime() + 86_400_000))].map((d) => [d, servicesOn(cal, calDates, d)]));
+	const realOn = new Map([...REAL, ymd(new Date(new Date(`${dash(REAL.at(-1)!)}T12:00:00Z`).getTime() + 86_400_000))].map((d) => [d, servicesOn(cal, calDates, readFrom(d))]));
 	for (const set of realOn.values()) for (const svc of set) wanted.add(svc);
 
 	// Stations: a platform counts as its parent station, as in the game's network.
@@ -231,7 +258,7 @@ async function read(dir: string, sysName: string, out: Record<string, RouteOut>,
 		const count = new Map<string, number>();
 		for (const p of picks.values()) if (p[day]) count.set(p[day]!, (count.get(p[day]!) ?? 0) + 1);
 		const top = [...count].sort((a, b) => b[1] - a[1])[0];
-		if (top) common[day] = dash(top[0]);
+		if (top) common[day] = dash(readFrom(top[0]));
 	}
 	used[sysName] = common;
 	// The days each trip counts for: those of its own line's chosen dates that it runs on.
