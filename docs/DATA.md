@@ -236,6 +236,8 @@ Sync is on by default wherever a Dispatcher is set; a player can turn it off for
 
 **When something is wrong with the live game**, the watch opens one issue labelled `live-watch`, comments when what is wrong changes, and closes it when all is well. A problem must show twice, a minute apart. GitHub starts scheduled runs late, sometimes by hours, so the watch also follows every deploy and nightly job.
 
+**A feed that ends** before the agency's next one is out goes on as in its last weeks: each day after its end is read from the latest same day of the week that wasn't a holiday (`standIn` in `scripts/cities/schedule.ts`). New York's six bus feeds list one season at a time, and the autumn's ended on 2 January with nothing after it. The check before publishing lets that go on for two weeks, then refuses ("its timetable has run out").
+
 **Holidays** are kept city by city, under the name of the city's time zone (`schedule.ts`): New York runs a Saturday timetable on Martin Luther King Day when Boston's subway doesn't.
 
 ## Almanac data
