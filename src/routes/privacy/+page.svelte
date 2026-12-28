@@ -62,7 +62,7 @@
 
 	<p class="links">
 		<a class="btn small" href="#/settings">Delete or sign out in Settings</a>
-		<a class="btn small" href="https://github.com/jackhale98/boston-express/issues" target="_blank" rel="noopener">Ask a question on GitHub</a>
+		<a class="btn small" href="https://github.com/jackhale98/standclear/issues" target="_blank" rel="noopener">Ask a question on GitHub</a>
 	</p>
 	<p class="small muted">Questions on GitHub are public. December 2026.</p>
 </section>

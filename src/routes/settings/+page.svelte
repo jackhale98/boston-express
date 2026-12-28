@@ -425,7 +425,7 @@
 			</div>
 			<div class="actions side"><button class="btn small" onclick={() => network.load(true)} disabled={network.loading}>{network.loading ? 'Fetching…' : 'Fetch again'}</button></div>
 		</div>
-		<p class="links"><a href="#/privacy">Privacy</a><a href="welcome/">Front page</a><a href="https://github.com/jackhale98/boston-express" target="_blank" rel="noopener">Source code</a></p>
+		<p class="links"><a href="#/privacy">Privacy</a><a href="welcome/">Front page</a><a href="https://github.com/jackhale98/standclear" target="_blank" rel="noopener">Source code</a></p>
 		<p class="small">Unofficial: not affiliated with or endorsed by the MBTA or the MTA. Train data can lag or be wrong, so check official sources before you travel.</p>
 		<details class="small">
 			<summary>Credits</summary>

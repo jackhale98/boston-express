@@ -6,7 +6,7 @@ import { type Problem, problems, type Run, type Seen } from './watch-check.ts';
 
 const SITE = (process.env.BASE || 'https://standclear.org').replace(/\/$/, '');
 const SERVER = (process.env.SERVER || 'https://boston-express.fonur.workers.dev').replace(/\/$/, '');
-const REPO = process.env.GITHUB_REPOSITORY || 'jackhale98/boston-express';
+const REPO = process.env.GITHUB_REPOSITORY || 'jackhale98/standclear';
 const API = process.env.GITHUB_API_URL || 'https://api.github.com';
 const REPORT = process.env.REPORT === '1';
 const LABEL = 'live-watch';

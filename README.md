@@ -2,7 +2,7 @@
 
 A slow freight game played on the real trains of Boston and New York, with a live board, a station ticket book and an almanac of the MBTA. An installable web app served by Cloudflare, with a Cloudflare server that keeps your company running while the app is closed. Unofficial and not affiliated with the MBTA.
 
-**Play:** https://standclear.org/ (first-time visitors see the front page at `/welcome/`). The old address, https://jackhale98.github.io/boston-express/, is retired: it sends visitors to standclear.org and uninstalls the old app.
+**Play:** https://standclear.org/ (first-time visitors see the front page at `/welcome/`). The first address, jackhale98.github.io/boston-express, ended when the repository was renamed from `boston-express` to `standclear` (28 Dec). The Dispatcher and its databases on Cloudflare keep the name `boston-express`: a new name would make a new, empty server.
 
 ## What's in it
 
@@ -30,7 +30,7 @@ Without `VITE_SERVER_URL` the app talks to the MBTA directly without a key (20 r
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `deploy.yml` | Push to `main` | Builds and publishes the site to the `stand-clear` Worker at standclear.org (GitHub Pages only serves the old address's redirect) |
+| `deploy.yml` | Push to `main` | Builds and publishes the site to the `stand-clear` Worker at standclear.org (GitHub Pages serves only a page that sends visitors there) |
 | `worker.yml` | Changes under `worker/` on `main` | Applies the D1 schema and deploys the Dispatcher |
 | `worker-staging.yml` | The same changes on any other branch | Deploys the staging Dispatcher (`boston-express-staging`, its own Durable Object and D1), which local builds and the CI audit use |
 | `data.yml` | Nightly at 09:17 UTC, and when the ETL changes | Rebuilds the Almanac (last 90 days plus the monthly record) and redeploys |
