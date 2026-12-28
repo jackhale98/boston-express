@@ -225,6 +225,19 @@
 	});
 	// The first steps ring the first job on the list that can go now, and the button that takes it.
 	const pointed = $derived(guide.on ? (listed.find(canTakeNow) ?? listed[0] ?? null) : null);
+	// The slip covers the foot of the screen: when the counter opens, the job it means is brought clear of it.
+	let brought = false;
+	$effect(() => {
+		if (brought || !pointed || guide.spot !== 'job') return;
+		const raf = requestAnimationFrame(() => {
+			const row = document.querySelector('[data-point]');
+			if (!row) return;
+			brought = true;
+			const foot = document.querySelector('.shell > .guide')?.getBoundingClientRect().top ?? innerHeight;
+			if (row.getBoundingClientRect().bottom > foot) row.scrollIntoView({ block: 'center' });
+		});
+		return () => cancelAnimationFrame(raf);
+	});
 	$effect(() => {
 		guide.trial = !!pointed && isTrial(pointed);
 		guide.job = openContract ? (opts[choice] && !shut(openContract) ? 'open' : 'stuck') : null;

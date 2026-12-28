@@ -383,6 +383,9 @@
 	let cam: { x: number; y: number; w: number } | null = null;
 	const REST_MS = 140;
 	let rest: ReturnType<typeof setTimeout> | undefined;
+	/** When a map on the move may be drawn again: a slow device spends most of the gesture moving it, not painting,
+	 *  and shows bare paper past the edge until then. */
+	let ready = 0;
 	/** Counts the moves, to tell a map at rest from one whose last picture took long to paint. */
 	let moves = 0;
 	const camera = () => cam ?? view;
@@ -399,7 +402,7 @@
 		const tx = (view.x - to.x) / per(),
 			ty = (view.y - to.y) / per();
 		const covered = tx - k * ox <= 0 && tx + k * (width + ox) >= width && ty - k * oy <= 0 && ty + k * (pxHeight + oy) >= pxHeight;
-		if (!covered || k > 3 || !layer) return draw();
+		if (!layer || ((!covered || k > 3) && performance.now() >= ready)) return draw();
 		layer.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
 	}
 	/** The time is up; but it runs on while a picture is painted, so only two frames with no move in them are rest. */
@@ -410,6 +413,14 @@
 	function draw() {
 		if (cam) view = cam;
 		cam = null;
+		const from = performance.now();
+		ready = Infinity;
+		requestAnimationFrame(() =>
+			requestAnimationFrame((t) => {
+				const took = performance.now() - from;
+				ready = took < 50 ? 0 : t + 4 * took;
+			})
+		);
 	}
 	function stop() {
 		clearTimeout(rest);
