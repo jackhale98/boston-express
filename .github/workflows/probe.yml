@@ -1,0 +1,26 @@
+name: Probe
+on:
+  push:
+    branches: [claude/busy-dijkstra-6hr45z]
+    paths: ['scripts/audit/probe.mjs']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright && npx playwright install --with-deps webkit
+      - run: npm run build
+        env:
+          VITE_SERVER_URL: https://boston-express-staging.fonur.workers.dev
+      - run: |
+          npx vite preview --port 4173 &
+          sleep 4
+          node scripts/audit/probe.mjs
