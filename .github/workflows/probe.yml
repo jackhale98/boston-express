@@ -26,12 +26,18 @@ jobs:
       - run: npm ci
       - run: npm i --no-save playwright && npx playwright install --with-deps webkit
       - run: |
-          npm run build > /dev/null && mv build /tmp/new
+          cp scripts/audit/*.mjs /tmp/ && npm run build > /dev/null && mv .svelte-kit/output /tmp/new
           git checkout -q origin/main -- src && rm -f src/lib/oldmap.ts src/lib/oldmap.test.ts
-          npm run build > /dev/null && mv build /tmp/live
+          npm run build > /dev/null && mv .svelte-kit/output /tmp/live
           for v in live new live new; do
-            rm -rf build; cp -r /tmp/$v build
-            node node_modules/vite/bin/vite.js preview --port 4173 > /dev/null & pid=$!; sleep 4
+            rm -rf .svelte-kit/output; cp -r /tmp/$v .svelte-kit/output
+            node node_modules/vite/bin/vite.js preview --port 4173 --strictPort > /dev/null & pid=$!; sleep 4
+            [ -e /tmp/mid/$v-nyc-out-2.png ] || V=$v node scripts/audit/probe.mjs || true
             ONLY=webkit node scripts/audit/zoom.mjs | sed "s/^/PROBE $v /" || true
             kill $pid || true; sleep 1
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mid-${{ matrix.os }}
+          path: /tmp/mid
