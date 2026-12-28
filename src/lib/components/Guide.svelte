@@ -123,6 +123,12 @@
 		color: var(--ink);
 		border-top: 3px solid var(--brass);
 	}
+	/* On a wide screen the tabs are at the top, so it stands on the screen's edge itself: clear of the home bar. */
+	@media (min-width: 1000px) and (orientation: landscape) {
+		.guide:not(.in-sheet) {
+			padding-bottom: env(safe-area-inset-bottom);
+		}
+	}
 	/* In a sheet it stays at the foot of what's in view, across the sheet's side padding. */
 	.guide.in-sheet {
 		position: sticky;
