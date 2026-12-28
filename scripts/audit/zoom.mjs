@@ -1,7 +1,7 @@
 // How smoothly the maps zoom at an iPad's size, in Chrome and in WebKit (Safari's engine, which paints on the main
 // thread, so a slow picture shows in the frame times): one step of zoom a frame, in and back out, on the map beside
-// the job board with a job open, and on the Network page. A machine without a graphics card is far slower than an
-// iPad, so the limits are loose: they catch a map that has gone from quick to crawling.
+// the job board with a job open, and on the Network page. Painting either map anew takes WebKit 50 to 300 ms on GitHub's
+// machines, so a typical frame within the limit means the map is moved, not painted (look() in RailMap.svelte).
 //
 //   BASE=http://localhost:4173 [ONLY=chromium] node scripts/audit/zoom.mjs
 import { chromium, webkit } from 'playwright';
@@ -11,8 +11,8 @@ import { playLocally, stageStates } from './stages.mjs';
 const BASE = (process.env.BASE ?? 'http://localhost:4173').replace(/\/$/, '');
 const SHOTS = 'audit-shots/zoom';
 mkdirSync(SHOTS, { recursive: true });
-/** The typical frame may take this long, in milliseconds (0: only measured). */
-const LIMIT = Number(process.env.LIMIT ?? 0);
+/** The typical frame may take this long, in milliseconds. */
+const LIMIT = Number(process.env.LIMIT ?? 40);
 const STEPS = 45;
 let failed = false;
 
@@ -60,7 +60,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
 			await p.waitForTimeout(900);
 			await p.screenshot({ path: `${SHOTS}/${name}-${city}-${at}.png` });
 			const out = await zoom(32);
-			const ok = !LIMIT || Math.max(into.typical, out.typical) <= LIMIT;
+			const ok = Math.max(into.typical, out.typical) <= LIMIT;
 			if (!ok) failed = true;
 			const say = (x) => `${x.typical} ms a frame (slow ${x.slow}, worst ${x.worst})`;
 			console.log(`${ok ? 'ok' : 'FAILED'} ${name} ${city} ${at}: in ${say(into)}, out ${say(out)}`);

@@ -112,6 +112,9 @@
 	let view = $state({ x: -50, y: -45, w: 100 });
 	const vh = $derived((view.w * pxHeight) / Math.max(1, width));
 	const upp = $derived(view.w / Math.max(1, width)); // map units per screen pixel
+	// Drawn this much past each edge, in pixels, for a moving map to have something to show there.
+	const ox = $derived(Math.round(width * 0.2));
+	const oy = $derived(Math.round(pxHeight * 0.2));
 
 	const net = $derived(network.net);
 	let crOn = $state(untrack(() => withCommuter));
@@ -362,21 +365,22 @@
 	$effect(() => () => clearTimeout(resting));
 	/** The sheets of a level that lie in the view. */
 	const lying = (images: OldImg[]) => {
-		const west = LON0 + view.x / (COS * K),
-			east = LON0 + (view.x + view.w) / (COS * K),
-			north = LAT0 - view.y / K,
-			south = LAT0 - (view.y + vh) / K;
+		const west = LON0 + (view.x - ox * upp) / (COS * K),
+			east = LON0 + (view.x + view.w + ox * upp) / (COS * K),
+			north = LAT0 - (view.y - oy * upp) / K,
+			south = LAT0 - (view.y + vh + oy * upp) / K;
 		return images.filter((i) => i.east > west && i.west < east && i.north > south && i.south < north);
 	};
 	$effect(() => {
 		void sheetsIn;
 		if (!old || !oldOn || !oldCanvas || !paper || width <= 0 || pxHeight <= 0) return;
 		const dpr = Math.min(2, devicePixelRatio || 1);
-		const [w, h] = [Math.round(width * dpr), Math.round(pxHeight * dpr)];
+		const [w, h] = [Math.round((width + 2 * ox) * dpr), Math.round((pxHeight + 2 * oy) * dpr)];
 		if (oldCanvas.width !== w || oldCanvas.height !== h) [oldCanvas.width, oldCanvas.height] = [w, h];
 		const c = oldCanvas.getContext('2d');
 		if (!c) return;
-		const s = w / view.w; // canvas pixels per map unit
+		const s = dpr / upp; // canvas pixels per map unit
+		const [left, top] = [view.x - ox * upp, view.y - oy * upp];
 		// The first level sharp enough for this zoom. The overview, or what's to hand of other levels, shows until it comes.
 		const levels = [...old.levels].sort((a, b) => a.level - b.level);
 		const pick = (levels.find((l) => l.pxPerDeg >= COS * K * s) ?? levels[levels.length - 1]).level;
@@ -394,8 +398,8 @@
 			if (!el) continue;
 			// Edges on whole pixels, so that no seam shows between two sheets; and only the part in view is copied.
 			const edge = (at: number, from: number) => Math.round((at - from) * s);
-			const [x0, x1] = [edge(px(i.west), view.x), edge(px(i.east), view.x)];
-			const [y0, y1] = [edge(py(i.north), view.y), edge(py(i.south), view.y)];
+			const [x0, x1] = [edge(px(i.west), left), edge(px(i.east), left)];
+			const [y0, y1] = [edge(py(i.north), top), edge(py(i.south), top)];
 			const [cx0, cx1] = [Math.max(0, x0), Math.min(w, x1)];
 			const [cy0, cy1] = [Math.max(0, y0), Math.min(h, y1)];
 			if (cx1 <= cx0 || cy1 <= cy0) continue;
@@ -407,6 +411,39 @@
 	});
 
 	// ---- moving the view ----
+	// Painting the map takes a browser several frames (Safari most of all: the lines and the survey are painted anew
+	// for every change of view), but moving or stretching what is painted takes none. So a map on the move is the
+	// last picture of it, shifted and scaled, and drawn again when it rests, grows blurred or would show its edge.
+	let layer: HTMLDivElement;
+	/** Where the view has got to, while that isn't yet what is drawn. */
+	let cam: { x: number; y: number; w: number } | null = null;
+	const REST_MS = 140;
+	let rest: ReturnType<typeof setTimeout> | undefined;
+	const camera = () => cam ?? view;
+	/** Map units per screen pixel, as it is seen now. */
+	const per = () => camera().w / Math.max(1, width);
+	function look(to: { x: number; y: number; w: number }) {
+		cam = to;
+		const k = view.w / to.w;
+		const tx = (view.x - to.x) / per(),
+			ty = (view.y - to.y) / per();
+		const covered = tx - k * ox <= 0 && tx + k * (width + ox) >= width && ty - k * oy <= 0 && ty + k * (pxHeight + oy) >= pxHeight;
+		if (!covered || k > 2 || !layer) return draw();
+		layer.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+		clearTimeout(rest);
+		rest = setTimeout(draw, REST_MS);
+	}
+	function draw() {
+		clearTimeout(rest);
+		if (cam) view = cam;
+		cam = null;
+	}
+	// The new drawing and the end of the old one's shift come in the same frame.
+	$effect(() => {
+		void view;
+		if (layer) layer.style.transform = '';
+	});
+	$effect(() => () => clearTimeout(rest));
 	const FLY_MS = 700;
 	let flying = 0;
 	function stopFlying() {
@@ -417,10 +454,10 @@
 	function fly(to: { x: number; y: number; w: number }) {
 		stopFlying();
 		if (still()) {
-			view = to;
-			return;
+			cam = to;
+			return draw();
 		}
-		const a = { ...view };
+		const a = { ...camera() };
 		const ratio = pxHeight / Math.max(1, width);
 		const zoom = Math.log(to.w / a.w);
 		const c0 = { x: a.x + a.w / 2, y: a.y + (a.w * ratio) / 2 },
@@ -430,13 +467,13 @@
 			const f = Math.min(1, Math.max(0, (t - t0) / FLY_MS));
 			if (f === 1) {
 				flying = 0;
-				view = to;
-				return;
+				cam = to;
+				return draw();
 			}
 			const k = f < 0.5 ? 4 * f ** 3 : 1 - (2 - 2 * f) ** 3 / 2;
 			const w = a.w * Math.exp(zoom * k);
 			const m = Math.abs(zoom) > 0.05 ? (w - a.w) / (to.w - a.w) : k;
-			view = { x: c0.x + (c1.x - c0.x) * m - w / 2, y: c0.y + (c1.y - c0.y) * m - (w * ratio) / 2, w };
+			look({ x: c0.x + (c1.x - c0.x) * m - w / 2, y: c0.y + (c1.y - c0.y) * m - (w * ratio) / 2, w });
 			flying = requestAnimationFrame(step);
 		});
 	}
@@ -467,8 +504,9 @@
 			dy = maxY - minY;
 		const scale = Math.max(dx / uw, dy / uh, 12 / Math.max(1, width)); // map units per pixel
 		const to = { x: minX - padL * scale - (uw * scale - dx) / 2, y: minY - padT * scale - (uh * scale - dy) / 2, w: scale * width };
-		if (glide) fly(to);
-		else view = to;
+		if (glide) return fly(to);
+		cam = to;
+		draw();
 	}
 	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it. Moving the map
 	// by hand lets go of it.
@@ -486,10 +524,10 @@
 		followed = follow;
 		untrack(() => {
 			if (flying && !fresh) return;
-			const w = fresh ? Math.min(view.w, 26) : view.w;
+			const w = fresh ? Math.min(camera().w, 26) : camera().w;
 			const to = { x: x - w / 2, y: y - (w * pxHeight) / Math.max(1, width) / 2, w };
 			if (fresh) fly(to);
-			else view = to;
+			else look(to);
 		});
 	});
 	/** The player has the map: no glide or train moves it from under them. */
@@ -519,15 +557,22 @@
 	/** Two fingers were down during this gesture: the last finger lifting late is the end of it, not a one-finger drag. */
 	let twoFinger = false;
 	function toMap(cx: number, cy: number) {
-		const r = svg.getBoundingClientRect();
-		return { x: view.x + ((cx - r.left) / r.width) * view.w, y: view.y + ((cy - r.top) / r.height) * vh };
+		const r = wrapEl.getBoundingClientRect();
+		return { x: camera().x + (cx - r.left - wrapEl.clientLeft) * per(), y: camera().y + (cy - r.top - wrapEl.clientTop) * per() };
 	}
 	function zoomAt(cx: number, cy: number, factor: number) {
 		takeHold();
 		const p = toMap(cx, cy);
-		const w = Math.min(MAX_W, Math.max(4, view.w * factor));
-		const k = w / view.w;
-		view = { x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k, w };
+		const c = camera();
+		const w = Math.min(MAX_W, Math.max(4, c.w * factor));
+		const k = w / c.w;
+		look({ x: p.x - (p.x - c.x) * k, y: p.y - (p.y - c.y) * k, w });
+	}
+	/** The + and − buttons: about the middle, and drawn at once. */
+	function zoomBy(factor: number) {
+		const r = wrapEl.getBoundingClientRect();
+		zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+		draw();
 	}
 	// A finger or a wheel reports more often than the screen draws, two fingers twice as often again: the view moves
 	// once a frame, by all of it.
@@ -541,7 +586,8 @@
 		cancelAnimationFrame(due);
 		due = 0;
 		if (dragged.x || dragged.y) {
-			view = { ...view, x: view.x - dragged.x * upp, y: view.y - dragged.y * upp };
+			const c = camera();
+			look({ ...c, x: c.x - dragged.x * per(), y: c.y - dragged.y * per() });
 			dragged = { x: 0, y: 0 };
 		}
 		if (pointers.size === 2 && pinch) {
@@ -550,11 +596,12 @@
 			const mx = (a.x + b.x) / 2,
 				my = (a.y + b.y) / 2;
 			// Two fingers move the map with their midpoint and zoom with their spread.
-			view = { ...view, x: view.x - (mx - pinch.mx) * upp, y: view.y - (my - pinch.my) * upp };
+			const c = camera();
+			cam = { ...c, x: c.x - (mx - pinch.mx) * per(), y: c.y - (my - pinch.my) * per() };
 			pinch.mx = mx;
 			pinch.my = my;
 			const target = Math.min(MAX_W, Math.max(4, (pinch.w * pinch.d) / d));
-			zoomAt(mx, my, target / view.w);
+			zoomAt(mx, my, target / c.w);
 		}
 		if (wheeled) {
 			zoomAt(wheeled.x, wheeled.y, Math.exp(wheeled.by * 0.0015));
@@ -593,7 +640,7 @@
 			twoFinger = true;
 			hint = false;
 			const [a, b] = [...pointers.values()];
-			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: view.w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+			pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: camera().w, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 		}
 	}
 	function move(e: PointerEvent) {
@@ -623,7 +670,7 @@
 	function nearestStation(cx: number, cy: number): string | null {
 		const p = toMap(cx, cy);
 		let best: string | null = null;
-		let d2 = (14 * upp) ** 2;
+		let d2 = (14 * per()) ** 2;
 		for (const st of stations) {
 			const d = (st.x - p.x) ** 2 + (st.y - p.y) ** 2;
 			if (d < d2) [best, d2] = [st.id, d];
@@ -668,8 +715,8 @@
 
 	/** What lies in view, or near enough for its name to reach in: the rest of the city isn't drawn, or named. */
 	const inView = $derived.by(() => {
-		const mx = 180 * upp,
-			my = 40 * upp;
+		const mx = (180 + ox) * upp,
+			my = (40 + oy) * upp;
 		const [x0, x1, y0, y1] = [view.x - mx, view.x + view.w + mx, view.y - my, view.y + vh + my];
 		return (p: { x: number; y: number }) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
 	});
@@ -779,10 +826,11 @@
 
 <div class="wrap" bind:this={wrapEl} class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
 	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
+	<div class="layer" bind:this={layer} style:inset="{-oy}px {-ox}px" style:transform-origin="{ox}px {oy}px">
 	{#if showOld}<canvas class="old" class:faint={quiet} bind:this={oldCanvas} aria-hidden="true"></canvas>{/if}
 	<svg
 		bind:this={svg}
-		viewBox="{view.x} {view.y} {view.w} {vh}"
+		viewBox="{view.x - ox * upp} {view.y - oy * upp} {view.w + 2 * ox * upp} {vh + 2 * oy * upp}"
 		role="application"
 		aria-label="Map of rail lines, stations and live trains. Drag to move, pinch or scroll to zoom, tap a station."
 		onpointerdown={down}
@@ -919,9 +967,10 @@
 			</g>
 		{/each}
 	</svg>
+	</div>
 	<div class="ctl">
-		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 0.6)} aria-label="Zoom in">+</button>
-		<button onclick={() => zoomAt(svg.getBoundingClientRect().left + width / 2, svg.getBoundingClientRect().top + pxHeight / 2, 1.6)} aria-label="Zoom out">−</button>
+		<button onclick={() => zoomBy(0.6)} aria-label="Zoom in">+</button>
+		<button onclick={() => zoomBy(1.6)} aria-label="Zoom out">−</button>
 		<button onclick={() => (takeHold(), fit(focus))} aria-label="Fit the whole area" class="word">Fit</button>
 		<button onclick={() => (layersOpen = !layersOpen)} aria-expanded={layersOpen} aria-controls="map-layers" aria-label="What the map shows">
 			<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 2 7l8 4 8-4z M2 10.5l8 4 8-4 M2 14l8 4 8-4" /></svg>
@@ -990,6 +1039,11 @@
 		fill: color-mix(in srgb, var(--rule) 55%, var(--paper-2));
 		stroke: var(--ink-2);
 		stroke-width: 0.12;
+	}
+	/* Everything drawn, painted as one picture that a gesture moves about (look). */
+	.layer {
+		position: absolute;
+		will-change: transform;
 	}
 	/* The survey sheets, toned to the ledger paper (oldmap.ts) and faint, so the lines stay the loudest thing. */
 	.old {
