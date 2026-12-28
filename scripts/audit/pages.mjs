@@ -42,7 +42,7 @@ for (const id of ids) {
 		const vb = svg?.getAttribute('viewBox')?.split(' ').map(Number);
 		// The page's own line is drawn at full strength; every other line is faded.
 		const own = [...document.querySelectorAll('.wrap svg path.line')].filter((x) => {
-			const o = x.getAttribute('opacity');
+			const o = x.getAttribute('stroke-opacity');
 			return o === null || o === '1';
 		});
 		const inView = own.some((p) => {

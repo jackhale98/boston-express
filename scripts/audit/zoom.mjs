@@ -1,6 +1,6 @@
 // How smoothly the maps zoom at an iPad's size, in Chrome and in WebKit (Safari's engine, which paints on the main
 // thread, so a slow picture shows in the frame times): one step of zoom a frame, in and back out, on the map beside
-// the job board with a job open, and on the Network page. Painting either map anew takes WebKit 50 to 300 ms on GitHub's
+// the job board with a job open, on the way with a shipment open, and on the Network page. Painting either map anew takes WebKit 50 to 300 ms on GitHub's
 // machines, so a typical frame within the limit means the map is moved, not painted (look() in RailMap.svelte).
 //
 //   BASE=http://localhost:4173 [ONLY=chromium] node scripts/audit/zoom.mjs
@@ -24,13 +24,13 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
 		// WebKit calls it an error that a page was left while its service worker was still loading.
 		p.on('pageerror', (e) => !/service-worker/.test(e.message) && ((failed = true), console.log(`FAILED ${name} ${city}: ${e.message}`)));
 		await playLocally(p, BASE, stageStates(Date.now(), city)[3]);
-		for (const at of ['jobs', 'board']) {
+		for (const at of ['jobs', 'on-the-way', 'board']) {
 			await p.goto('about:blank');
 			await p.goto(`${BASE}/#/${at}`);
 			const map = p.locator('svg[role=application]').first();
 			await map.waitFor({ timeout: 60_000 });
 			await p.waitForTimeout(2500);
-			if (at === 'jobs') {
+			if (at !== 'board') {
 				await p.locator('main button[aria-haspopup="dialog"]').first().click();
 				await p.locator('dialog.sheet[open]').waitFor();
 				await p.waitForTimeout(2000);
@@ -50,7 +50,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
 									const sorted = times.slice(1).sort((a, b) => a - b);
 									return done({ typical: Math.round(sorted[Math.floor(steps / 2)]), slow: Math.round(sorted[Math.floor(steps * 0.95)]), worst: Math.round(sorted.at(-1)) });
 								}
-								svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, deltaY: factor }));
+								svg.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, deltaY: factor }));
 								requestAnimationFrame(step);
 							});
 						}),

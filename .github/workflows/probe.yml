@@ -22,13 +22,6 @@ jobs:
       - run: npm ci
       - run: npm i --no-save playwright && npx playwright install --with-deps webkit
       - run: |
-          cp scripts/audit/zoom.mjs scripts/audit/stages.mjs /tmp/
-          npm run build && mv build /tmp/simple
-          git checkout -q HEAD~1 -- src && git status --short | head
-          npm run build && mv build /tmp/canvas
-          for v in canvas simple canvas simple; do
-            rm -rf build; cp -r /tmp/$v build
-            npx vite preview --port 4173 & sleep 4
-            ONLY=webkit node scripts/audit/zoom.mjs | sed "s/^/PROBE $v /" || true
-            pkill -f "vite preview" || true; sleep 1
-          done
+          npm run build
+          npx vite preview --port 4173 & sleep 4
+          for v in one two; do ONLY=webkit node scripts/audit/zoom.mjs | sed "s/^/PROBE $v /" || true; done

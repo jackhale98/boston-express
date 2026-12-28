@@ -109,6 +109,8 @@
 	let width = $state(400);
 	let pxHeight = $state(400);
 	let view = $state({ x: -50, y: -45, w: 100 });
+	/** The map is being moved: trains and goods hold still, since each step of theirs paints it anew. */
+	let moving = $state(false);
 	const vh = $derived((view.w * pxHeight) / Math.max(1, width));
 	const upp = $derived(view.w / Math.max(1, width)); // map units per screen pixel
 	// Drawn this much past each edge, in pixels, for a moving map to have something to show there.
@@ -239,11 +241,11 @@
 		let raf = requestAnimationFrame(function step(t) {
 			const f = Math.min(1, Math.max(0, (t - t0) / GLIDE_MS));
 			// A slow glide: fifteen steps a second look smooth and spare the battery.
-			if (f === 1 || t - last > 60) {
+			if (!moving && (f === 1 || t - last > 60)) {
 				last = t;
 				shown = new Map([...to].map(([k, a]) => [k, from.get(k)! + (a - from.get(k)!) * f]));
 			}
-			if (f < 1) raf = requestAnimationFrame(step);
+			if (f < 1 || moving) raf = requestAnimationFrame(step);
 		});
 		return () => cancelAnimationFrame(raf);
 	});
@@ -381,24 +383,39 @@
 	let cam: { x: number; y: number; w: number } | null = null;
 	const REST_MS = 140;
 	let rest: ReturnType<typeof setTimeout> | undefined;
+	/** Counts the moves, to tell a map at rest from one whose last picture took long to paint. */
+	let moves = 0;
 	const camera = () => cam ?? view;
 	/** Map units per screen pixel, as it is seen now. */
 	const per = () => camera().w / Math.max(1, width);
-	function look(to: { x: number; y: number; w: number }) {
+	/** Turn the view to this. By `hand` (or in a glide), whatever moves on the map itself waits until it is done. */
+	function look(to: { x: number; y: number; w: number }, hand = true) {
 		cam = to;
+		moves++;
+		if (hand) moving = true;
+		clearTimeout(rest);
+		rest = setTimeout(rested, REST_MS);
 		const k = view.w / to.w;
 		const tx = (view.x - to.x) / per(),
 			ty = (view.y - to.y) / per();
 		const covered = tx - k * ox <= 0 && tx + k * (width + ox) >= width && ty - k * oy <= 0 && ty + k * (pxHeight + oy) >= pxHeight;
-		if (!covered || k > 2 || !layer) return draw();
+		if (!covered || k > 3 || !layer) return draw();
 		layer.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
-		clearTimeout(rest);
-		rest = setTimeout(draw, REST_MS);
+	}
+	/** The time is up; but it runs on while a picture is painted, so only two frames with no move in them are rest. */
+	function rested() {
+		const n = moves;
+		requestAnimationFrame(() => requestAnimationFrame(() => n === moves && stop()));
 	}
 	function draw() {
-		clearTimeout(rest);
 		if (cam) view = cam;
 		cam = null;
+	}
+	function stop() {
+		clearTimeout(rest);
+		moves++;
+		draw();
+		moving = false;
 	}
 	// The new drawing and the end of the old one's shift come in the same frame.
 	$effect(() => {
@@ -417,7 +434,7 @@
 		stopFlying();
 		if (still()) {
 			cam = to;
-			return draw();
+			return stop();
 		}
 		const a = { ...camera() };
 		const ratio = pxHeight / Math.max(1, width);
@@ -430,7 +447,7 @@
 			if (f === 1) {
 				flying = 0;
 				cam = to;
-				return draw();
+				return stop();
 			}
 			const k = f < 0.5 ? 4 * f ** 3 : 1 - (2 - 2 * f) ** 3 / 2;
 			const w = a.w * Math.exp(zoom * k);
@@ -468,7 +485,7 @@
 		const to = { x: minX - padL * scale - (uw * scale - dx) / 2, y: minY - padT * scale - (uh * scale - dy) / 2, w: scale * width };
 		if (glide) return fly(to);
 		cam = to;
-		draw();
+		stop();
 	}
 	// Follow a train (or a station) as it moves; zoom in close enough to read the stations around it. Moving the map
 	// by hand lets go of it.
@@ -489,7 +506,7 @@
 			const w = fresh ? Math.min(camera().w, 26) : camera().w;
 			const to = { x: x - w / 2, y: y - (w * pxHeight) / Math.max(1, width) / 2, w };
 			if (fresh) fly(to);
-			else look(to);
+			else look(to, false);
 		});
 	});
 	/** The player has the map: no glide or train moves it from under them. */
@@ -534,7 +551,7 @@
 	function zoomBy(factor: number) {
 		const r = wrapEl.getBoundingClientRect();
 		zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
-		draw();
+		stop();
 	}
 	// A finger or a wheel reports more often than the screen draws, two fingers twice as often again: the view moves
 	// once a frame, by all of it.
@@ -746,7 +763,7 @@
 
 <div class="wrap" bind:this={wrapEl} class:cooperative style:height bind:clientWidth={width} bind:clientHeight={pxHeight}>
 	{#if hint}<p class="hint" aria-hidden="true">Use two fingers to move the map</p>{/if}
-	<div class="layer" bind:this={layer} style:inset="{-oy}px {-ox}px" style:transform-origin="{ox}px {oy}px">
+	<div class="layer" class:moving bind:this={layer} style:inset="{-oy}px {-ox}px" style:transform-origin="{ox}px {oy}px">
 	<svg
 		bind:this={svg}
 		viewBox="{view.x - ox * upp} {view.y - oy * upp} {view.w + 2 * ox * upp} {vh + 2 * oy * upp}"
@@ -787,15 +804,15 @@
 			<!-- Behind a planned route, or behind the line a line page is about, the rest of the network fades back. -->
 			{@const back = route.length > 0 || (!!line && !l.own)}
 			<g transition:fade={{ duration: still() ? 0 : 350 }}>
-			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} opacity="0.85" />{/if}
+			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} stroke-opacity="0.85" />{/if}
 			{#if l.silver}
-				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
+				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
 			{:else if l.mode === 'bus'}
 				<!-- Other buses only when zoomed in, unless the player asked for them, and never in the quiet game view unless on the planned route. -->
 				{#if l.own}
 					<path d={l.d} class="line" stroke={l.color} stroke-width={2.2 * upp} />
 				{:else if (near || (busesOn && !withBuses)) && !quiet}
-					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} opacity={back ? 0.22 : 0.7} />
+					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} stroke-opacity={back ? 0.22 : 0.7} />
 				{/if}
 			{:else if l.mode === 'ferry'}
 				<path
@@ -804,7 +821,7 @@
 					stroke={l.color}
 					stroke-width={(l.own ? 2.4 : quiet ? 1.4 : 1.8) * upp}
 					stroke-dasharray={`${7 * upp} ${5 * upp}`}
-					opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.3 : 0.85}
+					stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.3 : 0.85}
 				/>
 			{:else}
 				<path
@@ -813,7 +830,7 @@
 					stroke={l.color}
 					stroke-width={(l.commuter ? (l.own ? 2.4 : 1.4) : quiet ? 2.2 : 3) * upp}
 					stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
-					opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
+					stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
 				/>
 			{/if}
 			</g>
@@ -824,7 +841,7 @@
 				class="line"
 				stroke={r.color}
 				stroke-width={(r.walk ? 2.4 : r.mode === 'bus' ? 3.6 : 5) * (r.faded ? 0.5 : 1) * upp}
-				opacity={r.faded ? 0.45 : 1}
+				stroke-opacity={r.faded ? 0.45 : 1}
 				stroke-dasharray={r.walk ? `${3 * upp} ${4 * upp}` : r.mode === 'ferry' ? `${8 * upp} ${4 * upp}` : undefined}
 			/>
 		{/each}
@@ -1046,6 +1063,9 @@
 	.train {
 		transition: transform 8s linear;
 		cursor: pointer;
+	}
+	.moving .train {
+		transition: none;
 	}
 	.tap {
 		cursor: pointer;
