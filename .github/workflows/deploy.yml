@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The old address (jackhale98.github.io/boston-express) is retired: it serves only a page that sends
-  # visitors on to standclear.org and a service worker that uninstalls the old app (retired/).
+  # GitHub Pages (jackhale98.github.io/standclear) serves only a page that sends visitors on to standclear.org
+  # (retired/). The app's first address, .../boston-express, ended when the repository was renamed.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -36,7 +36,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   # The same app at standclear.org: served by the stand-clear Worker (wrangler.jsonc at the top of the
-  # repo), built at the site root rather than under /boston-express/. Only once every test has passed.
+  # repo), built at the site root. Only once every test has passed.
   tests:
     uses: ./.github/workflows/tests.yml
 

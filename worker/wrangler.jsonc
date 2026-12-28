@@ -1,5 +1,6 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
+	// The repository is "standclear", but this name stays: another would deploy a new, empty server without the companies.
 	"name": "boston-express",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-01",
@@ -34,7 +35,7 @@
 		// Production only: local builds and the CI audit use the staging Dispatcher (env.staging below).
 		"ALLOWED_ORIGINS": "https://standclear.org,https://www.standclear.org,https://stand-clear.fonur.workers.dev",
 		"TICK_SECONDS": "15",
-		"VAPID_SUBJECT": "https://github.com/jackhale98/boston-express"
+		"VAPID_SUBJECT": "https://github.com/jackhale98/standclear"
 	},
 	// Secrets (set by .github/workflows/worker.yml): MBTA_API_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
 
@@ -66,7 +67,7 @@
 			"vars": {
 				"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:4173",
 				"TICK_SECONDS": "60",
-				"VAPID_SUBJECT": "https://github.com/jackhale98/boston-express"
+				"VAPID_SUBJECT": "https://github.com/jackhale98/standclear"
 			}
 		}
 	}

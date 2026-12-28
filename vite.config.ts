@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
-// GitHub Pages serves the site from /<repo>/. BASE_PATH is set by the deploy workflow.
+// The site is served from the root of standclear.org. BASE_PATH is for serving it from a folder.
 const base = (process.env.BASE_PATH ?? '') as '' | `/${string}`;
 
 export default defineConfig({
