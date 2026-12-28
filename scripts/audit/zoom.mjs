@@ -21,7 +21,8 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
 	const b = await engine.launch();
 	for (const city of ['boston', 'nyc']) {
 		const p = await (await b.newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2 })).newPage();
-		p.on('pageerror', (e) => ((failed = true), console.log(`FAILED ${name} ${city}: ${e.message}`)));
+		// WebKit calls it an error that a page was left while its service worker was still loading.
+		p.on('pageerror', (e) => !/service-worker/.test(e.message) && ((failed = true), console.log(`FAILED ${name} ${city}: ${e.message}`)));
 		await playLocally(p, BASE, stageStates(Date.now(), city)[3]);
 		for (const at of ['jobs', 'board']) {
 			await p.goto('about:blank');
