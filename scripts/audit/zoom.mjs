@@ -1,7 +1,8 @@
 // How smoothly the maps zoom at an iPad's size, in Chrome and in WebKit (Safari's engine, which paints on the main
 // thread, so a slow picture shows in the frame times): one step of zoom a frame, in and back out, on the map beside
-// the job board with a job open, on the way with a shipment open, and on the Network page. Painting either map anew takes WebKit 50 to 300 ms on GitHub's
-// machines, so a typical frame within the limit means the map is moved, not painted (look() in RailMap.svelte).
+// the job board with a job open, on the way with a shipment open, and on the Network page. Painting a map anew takes
+// WebKit 50 to 300 ms on GitHub's machines, so a typical frame within the limit means the map is moved, not painted
+// (look() in RailMap.svelte).
 //
 //   BASE=http://localhost:4173 [ONLY=chromium] node scripts/audit/zoom.mjs
 import { chromium, webkit } from 'playwright';
