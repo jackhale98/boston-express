@@ -368,7 +368,7 @@ The 1903 Boston sheets show the Tremont Street subway (1897) and the Main Line E
 }
 ```
 
-Every `images[].href` is relative to `data/oldmap/`. Each image's bounds are plain longitude and latitude, so a client places it with the same projection it uses for stations: an SVG `<image>` from (west, north) to (east, south) with `preserveAspectRatio="none"`. Tiles of one level share edges exactly.
+Every `images[].href` is relative to `data/oldmap/`. Each image's bounds are plain longitude and latitude, so a client places it with the same projection it uses for stations: from (west, north) to (east, south), whatever its proportions. Tiles of one level share edges exactly. The app tones each sheet to the paper once (`src/lib/oldmap.ts`) and copies it to two canvases under the lines: the whole survey, small, and the part in view, sharp. While the map moves, both are only shifted and stretched, and the lines are drawn anew over them, so they keep their width (`look()` in `RailMap.svelte`).
 
 The client should always draw level 0. On top of it, it should draw the lowest level whose `pxPerDeg` is at least the screen's pixels per degree of longitude times `devicePixelRatio`, and fetch only the tiles that overlap the view.
 

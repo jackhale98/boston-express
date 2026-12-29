@@ -1,7 +1,7 @@
 // Checks in and stamps the ticket book at a few stations in each city, in Chrome and in Safari's engine (WebKit),
 // and reports anything that throws: the stamp is where an iPhone has shown the error page.
 //
-//   BASE=http://localhost:4173 node scripts/audit/stamp.mjs
+//   BASE=http://localhost:4173 [ONLY=chromium] node scripts/audit/stamp.mjs
 import { chromium, webkit } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
@@ -24,11 +24,12 @@ const NAMES = { boston: 'Boston', nyc: 'New York' };
 
 let failed = false;
 for (const [label, engine, city] of [
-	['chrome', chromium, 'boston'],
+	['chromium', chromium, 'boston'],
 	['webkit', webkit, 'boston'],
-	['chrome', chromium, 'nyc'],
+	['chromium', chromium, 'nyc'],
 	['webkit', webkit, 'nyc']
 ]) {
+	if (process.env.ONLY && process.env.ONLY !== label) continue;
 	const browser = await engine.launch();
 	const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, permissions: ['geolocation'], geolocation: { latitude: 42.363, longitude: -71.0583, accuracy: 30 } });
 	const page = await ctx.newPage();
