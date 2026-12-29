@@ -277,6 +277,20 @@
 			];
 		});
 	});
+	// A job closed: its route stays on the map while that draws back from it, and goes once it is there.
+	let leaving = $state.raw<typeof routePath>([]);
+	let had: typeof routePath = [];
+	$effect.pre(() => {
+		if (routePath.length) leaving = [];
+		else if (had.length) leaving = had;
+		had = routePath;
+	});
+	$effect(() => {
+		if (!leaving.length || moving) return;
+		const t = setTimeout(() => (leaving = []), 120);
+		return () => clearTimeout(t);
+	});
+	const drawnRoute = $derived(routePath.length ? routePath : leaving);
 
 	// Water and shoreline: Boston's built nightly from OpenStreetMap, New York's from the Census's county waters
 	// (scripts/etl/nyc_water.py). The map works without it.
@@ -464,6 +478,8 @@
 	/** Where the map has got to, while that isn't yet what is drawn. */
 	let cam: { x: number; y: number; w: number } | null = null;
 	const REST_MS = 140;
+	/** However slow the device, the lines are drawn anew before they show this much thicker or smaller than they are. */
+	const STRETCH = 1.5;
 	let rest: ReturnType<typeof setTimeout> | undefined;
 	/** When the lines may be drawn again: a slow device spends less than half of a gesture on it. */
 	let ready = 0;
@@ -491,7 +507,8 @@
 		if (hand) moving = true;
 		clearTimeout(rest);
 		rest = setTimeout(rested, REST_MS);
-		if (performance.now() >= ready) draw();
+		const k = view.w / to.w;
+		if (performance.now() >= ready || k < 1 / STRETCH || k > STRETCH) draw();
 		else place();
 	}
 	/** The time is up; but it runs on while a picture is painted, so only two frames with no move in them are rest. */
@@ -512,7 +529,7 @@
 			requestAnimationFrame(() => {
 				const now = performance.now(),
 					took = now - from;
-				if (took > 70) ready = now + 1.5 * took;
+				if (took > 70) ready = now + Math.min(1.5 * took, 150);
 				else if (ready === Infinity) ready = 0;
 			});
 		});
@@ -548,9 +565,13 @@
 		const zoom = Math.log(to.w / a.w);
 		const c0 = { x: a.x + a.w / 2, y: a.y + (a.w * ratio) / 2 },
 			c1 = { x: to.x + to.w / 2, y: to.y + (to.w * ratio) / 2 };
-		const t0 = performance.now();
+		// What the glide was for (a job opened, a job closed) can hold up its first frames: it waits for them, not skips.
+		let [last, gone] = [0, 0];
+		moving = true;
 		flying = requestAnimationFrame(function step(t) {
-			const f = Math.min(1, Math.max(0, (t - t0) / FLY_MS));
+			if (last) gone += Math.min(t - last, 34);
+			last = t;
+			const f = Math.min(1, gone / FLY_MS);
 			if (f === 1) {
 				flying = 0;
 				cam = to;
@@ -618,7 +639,11 @@
 	});
 	/** The player has the map: no glide or train moves it from under them. */
 	function takeHold() {
-		stopFlying();
+		if (flying) {
+			stopFlying();
+			clearTimeout(rest);
+			rest = setTimeout(rested, REST_MS);
+		}
 		letGo = follow;
 	}
 	let fitted = false;
@@ -934,25 +959,25 @@
 
 		{#each lines as l (l.key)}
 			<!-- Behind a planned route, or behind the line a line page is about, the rest of the network fades back. -->
-			{@const back = route.length > 0 || (!!line && !l.own)}
-			<g transition:fade={{ duration: still() ? 0 : 350 }}>
-			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={(l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5) * upp} stroke-opacity="0.85" />{/if}
+			{@const back = drawnRoute.length > 0 || (!!line && !l.own)}
+			<g class="way" out:fade={{ duration: still() ? 0 : 350 }}>
+			{#if l.own}<path d={l.d} class="line" stroke="var(--paper)" stroke-width={l.mode === 'subway' || l.mode === 'light' ? 7 : 5.5} stroke-opacity="0.85" />{/if}
 			{#if l.silver}
-				<path d={l.d} class="line" stroke={l.color} stroke-width={(quiet ? 1.6 : 2.2) * upp} stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
+				<path d={l.d} class="line" stroke={l.color} stroke-width={quiet ? 1.6 : 2.2} stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.38 : 0.9} />
 			{:else if l.mode === 'bus'}
 				<!-- Other buses only when zoomed in, unless the player asked for them, and never in the quiet game view unless on the planned route. -->
 				{#if l.own}
-					<path d={l.d} class="line" stroke={l.color} stroke-width={2.2 * upp} />
+					<path d={l.d} class="line" stroke={l.color} stroke-width="2.2" />
 				{:else if (near || (busesOn && !withBuses)) && !quiet}
-					<path d={l.d} class="line" stroke={l.color} stroke-width={1.2 * upp} stroke-opacity={back ? 0.22 : 0.7} />
+					<path d={l.d} class="line" stroke={l.color} stroke-width="1.2" stroke-opacity={back ? 0.22 : 0.7} />
 				{/if}
 			{:else if l.mode === 'ferry'}
 				<path
 					d={l.d}
 					class="line"
 					stroke={l.color}
-					stroke-width={(l.own ? 2.4 : quiet ? 1.4 : 1.8) * upp}
-					stroke-dasharray={`${7 * upp} ${5 * upp}`}
+					stroke-width={l.own ? 2.4 : quiet ? 1.4 : 1.8}
+					stroke-dasharray="7 5"
 					stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? 0.3 : 0.85}
 				/>
 			{:else}
@@ -960,15 +985,16 @@
 					d={l.d}
 					class="line"
 					stroke={l.color}
-					stroke-width={(l.commuter ? (l.own ? 2.4 : 1.4) : quiet ? 2.2 : 3) * upp}
-					stroke-dasharray={l.commuter ? `${5 * upp} ${4 * upp}` : undefined}
+					stroke-width={l.commuter ? (l.own ? 2.4 : 1.4) : quiet ? 2.2 : 3}
+					stroke-dasharray={l.commuter ? '5 4' : undefined}
 					stroke-opacity={back ? 0.22 : l.own ? 1 : quiet ? (l.commuter ? 0.3 : 0.38) : l.commuter ? 0.75 : 1}
 				/>
 			{/if}
 			</g>
 		{/each}
-		{#each routePath as r, i (i)}
+		{#each drawnRoute as r, i (i)}
 			<path
+				out:fade={{ duration: still() ? 0 : 350 }}
 				d={r.d}
 				class="line"
 				stroke={r.color}
@@ -1147,6 +1173,11 @@
 		fill: none;
 		stroke-linecap: round;
 		stroke-linejoin: round;
+	}
+	/* In screen pixels, whatever the zoom. */
+	.way .line {
+		vector-effect: non-scaling-stroke;
+		transition: stroke-opacity 0.35s;
 	}
 	.stn {
 		cursor: pointer;
