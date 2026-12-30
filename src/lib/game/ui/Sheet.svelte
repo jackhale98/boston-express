@@ -149,6 +149,8 @@
 			if (e.key !== 'Escape' || e.defaultPrevented || !dlg?.open) return;
 			// A menu or a nested dialog open inside it closes first.
 			if ((e.target as HTMLElement | null)?.closest?.('select, dialog:not(.sheet)')) return;
+			// So does a certificate over the page, wherever the focus is.
+			if (document.querySelector('dialog:modal')) return;
 			e.preventDefault();
 			dlg.close();
 		};

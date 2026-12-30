@@ -34,11 +34,13 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
 			const map = p.locator('svg[role=application]').first();
 			await map.waitFor({ timeout: 60_000 });
 			await p.waitForTimeout(2500);
-			if (at !== 'board') {
-				await p.locator('main button[aria-haspopup="dialog"]').first().click();
+			// Not the first job: it goes, and its panel with it, as soon as this company's cargo on the way is delivered.
+			const openOne = async () => {
+				await p.locator('main button[aria-haspopup="dialog"]').filter({ hasNotText: 'First job' }).first().click();
 				await p.locator('dialog.sheet[open]').waitFor();
 				await p.waitForTimeout(2000);
-			}
+			};
+			if (at !== 'board') await openOne();
 			const zoom = (way) =>
 				map.evaluate(
 					(svg, { way, ms }) =>
@@ -76,6 +78,8 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
 			const say = (x) => `${x.typical} ms a frame (slow ${x.slow}, worst ${x.worst}), lines stretched ${x.stretch} at most`;
 			console.log(`${ok ? 'ok' : 'FAILED'} ${name} ${city} ${at}: in ${say(into)}, out ${say(out)}`);
 			if (at !== 'jobs') continue;
+			// A job whose time ran out meanwhile has closed its own panel.
+			if (!(await p.locator('dialog.sheet[open]').count())) await openOne();
 			await p.getByRole('button', { name: 'Fit the whole area' }).first().click();
 			await p.waitForTimeout(1500);
 			const back = await map.evaluate(

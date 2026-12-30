@@ -239,6 +239,14 @@
 	}
 </script>
 
+<!-- Escape is taken here: the browser keeps it from a certificate that a docked sheet was opened under. -->
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key !== 'Escape' || !shown || !dlg?.open) return;
+		e.preventDefault();
+		next();
+	}}
+/>
 <dialog bind:this={dlg} class="fanfare" aria-labelledby="fanfare-head" onclose={() => {
 		if (shown) next();
 		resync();
@@ -288,7 +296,7 @@
 				{/if}
 				{#if shown.body}<p class="body">{shown.body}</p>{/if}
 				<form method="dialog">
-					<button class="go">{queue.length > 1 ? 'Next' : 'Carry on'}</button>
+					<button class="go" {@attach (b) => b.focus({ preventScroll: true })}>{queue.length > 1 ? 'Next' : 'Carry on'}</button>
 				</form>
 			</div>
 		{/key}
