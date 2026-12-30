@@ -138,6 +138,18 @@
 	.back .opened { font: 700 1rem/1.2 var(--display); color: color-mix(in srgb, var(--brass) 60%, var(--ink)); margin: 4px 0 6px; }
 	.back p { font-size: 0.92rem; line-height: 1.45; }
 
+	/* The sister game, in its own colours and pixels: --px is how wide one of them is drawn. */
+	.sister { --px: 3px; display: block; background: #0c2830; color: #fff6d6; border-top: 2px solid var(--ink); text-decoration: none; }
+	.sister .wrap { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 44px; align-items: center; }
+	.sister img { display: block; image-rendering: pixelated; }
+	.sister h2 { font-size: 1.15rem; font-weight: 700; color: #b4c6c8; margin-bottom: 14px; }
+	.sister .sign { width: calc(var(--px) * 141); max-width: 100%; height: auto; }
+	.sister p { font-size: 1.15rem; margin: 16px 0 20px; }
+	.sister .go { display: inline-block; font: 800 1.4rem/1 var(--display); background: #ffd23f; color: #10181c; padding: 16px 30px 15px; box-shadow: inset 0 calc(var(--px) * -2) 0 #c98f1b, 0 0 0 var(--px) #10181c; }
+	.sister .car-in { position: relative; overflow: hidden; height: calc(var(--px) * 118); }
+	.sister .car-in img { position: absolute; left: calc(50% - var(--px) * 186); top: calc(var(--px) * -58); width: calc(var(--px) * 448); height: auto; max-width: none; }
+	.sister:focus-visible { outline: 3px solid var(--brass); outline-offset: -6px; }
+
 	footer { background: var(--slate); color: #d9dcc9; padding: 44px 0 40px; border-top: 2px solid var(--ink); }
 	.last { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 30px; }
 	.last .btn { background: var(--lamp); color: var(--slate); }
@@ -168,6 +180,10 @@
 		.book { padding: 40px 0; }
 		.book .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 		.stamps { justify-content: space-between; }
+		.sister { --px: 2px; }
+		.sister .wrap { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
+		.sister .car-in { order: -1; }
+		.sister .say { padding: 24px 22px 34px; }
 		.stamps svg { width: 31%; height: auto; aspect-ratio: 1; }
 	}
 	@media (max-width: 420px) {
@@ -281,6 +297,18 @@
 			</div>
 		</div>
 	</section>
+
+	<a class="sister" href="https://delays.standclear.org/">
+		<div class="wrap">
+			<div class="say">
+				<h2>Our sister game</h2>
+				<img class="sign" src="minor-delays-sign.png" width="141" height="32" alt="Minor Delays" />
+				<p>Something is eating the subway.</p>
+				<span class="go">Play</span>
+			</div>
+			<div class="car-in"><img src="minor-delays.webp" width="448" height="238" loading="lazy" alt="Inside a dark Blue Line car, a woman in a hard hat and a yellow coat turns her rivet gun on pink creatures" /></div>
+		</div>
+	</a>
 </main>
 
 <footer>
