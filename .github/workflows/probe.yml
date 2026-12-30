@@ -38,6 +38,7 @@ jobs:
       - name: Film them
         run: |
           xcrun simctl bootstatus $UDID -b
+          xcrun simctl openurl $UDID https://standclear.org/robots.txt || true; sleep 20
           safaridriver -p 5555 & sleep 2
           for v in live new; do
             rm -rf .svelte-kit/output; cp -r /tmp/$v .svelte-kit/output
