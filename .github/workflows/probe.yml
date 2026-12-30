@@ -8,7 +8,7 @@ permissions:
 jobs:
   ipad:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       VITE_SERVER_URL: https://boston-express-staging.fonur.workers.dev
     steps:
@@ -40,12 +40,12 @@ jobs:
           xcrun simctl bootstatus $UDID -b
           xcrun simctl openurl $UDID https://standclear.org/robots.txt || true; sleep 20
           safaridriver -p 5555 & sleep 2
-          for v in live new; do
+          for c in boston nyc; do for v in live new; do
             rm -rf .svelte-kit/output; cp -r /tmp/$v .svelte-kit/output
             node node_modules/vite/bin/vite.js preview --port 4173 --strictPort > /dev/null & pid=$!; sleep 4
-            V=$v node scripts/audit/ipad.mjs || true
+            V=$v CITY=$c node scripts/audit/ipad.mjs || true
             kill $pid || true; sleep 1
-          done
+          done; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
