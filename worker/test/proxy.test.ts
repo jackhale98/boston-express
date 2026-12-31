@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanMbtaQuery, mbtaProxy, PAGE_LIMIT_MAX } from '../src/proxy';
 import type { Env } from '../src/env';
@@ -41,6 +42,21 @@ describe('pass-through query allowlist', () => {
 		ok('/schedules', { 'filter[stop]': 'place-sstat', 'filter[date]': '2026-12-19', 'filter[direction_id]': '0', 'fields[schedule]': 'departure_time' });
 	});
 
+	it('takes the stops and lines of every station on Boston’s map', () => {
+		// As the station page asks (stopsOf): the station and the stops folded into it. Some platforms' ids have a space.
+		const net = JSON.parse(readFileSync('../static/data/cities/boston/network.json').toString()) as {
+			stations: Record<string, { routes: string[] }>;
+			childToParent: Record<string, string>;
+		};
+		const kerb = new Map<string, string[]>();
+		for (const [c, p] of Object.entries(net.childToParent)) if (c !== p && !c.startsWith('place-')) kerb.set(p, [...(kerb.get(p) ?? []), c]);
+		const refused = Object.entries(net.stations).filter(
+			([id, st]) => 'error' in cleanMbtaQuery('/predictions', qs({ 'filter[stop]': [id, ...(kerb.get(id) ?? []).slice(0, 40)].join(','), 'filter[route]': st.routes.join(',') }))
+		);
+		expect(Object.keys(net.stations).length).toBeGreaterThan(200);
+		expect(refused.map(([id]) => id)).toEqual([]);
+	});
+
 	it('refuses parameters the app never sends, and repeats', () => {
 		expect(refused('/predictions', 'filter[stop]=a&junk=1')).toMatch(/Unsupported query parameter: junk/);
 		expect(refused('/predictions', 'page[offset]=100')).toMatch(/Unsupported/);
@@ -48,7 +64,8 @@ describe('pass-through query allowlist', () => {
 		expect(refused('/schedules', 'sort=-arrival_time')).toMatch(/Bad value/);
 		expect(refused('/schedules', 'filter[date]=tomorrow')).toMatch(/Bad value/);
 		expect(refused('/predictions', 'filter[stop]=a&filter[stop]=b')).toMatch(/Repeated/);
-		expect(refused('/predictions', `filter[stop]=${encodeURIComponent('a b')}`)).toMatch(/Bad value/);
+		expect(refused('/predictions', `filter[stop]=${encodeURIComponent('a&b')}`)).toMatch(/Bad value/);
+		expect(refused('/predictions', `filter[stop]=${encodeURIComponent('a, b')}`)).toMatch(/Bad value/);
 		expect(refused('/predictions', 'page[limit]=lots')).toMatch(/Bad value/);
 		// Paths the app doesn't ask with parameters take none.
 		expect(refused('/vehicles', 'filter[route]=Red')).toMatch(/Unsupported/);

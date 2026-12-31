@@ -15,10 +15,13 @@ export const PAGE_LIMIT_MAX = 200;
 /** Checks one parameter's value; returns it in canonical form, or null when it isn't acceptable. */
 type Check = (v: string) => string | null;
 
-/** A comma-separated list of ids (stops, routes, trips): sorted and de-duplicated, so order never splits the cache. */
+/**
+ * A comma-separated list of ids (stops, routes, trips): sorted and de-duplicated, so order never splits the cache.
+ * Some of the MBTA's platforms have a space in theirs ("Forest Hills-01").
+ */
 const ids: Check = (v) => {
 	const list = [...new Set(v.split(','))].sort();
-	return list.length <= 100 && list.every((x) => /^[\w.:+-]{1,64}$/.test(x)) ? list.join(',') : null;
+	return list.length <= 100 && list.every((x) => /^(?! )[\w.:+ -]{1,64}(?<! )$/.test(x)) ? list.join(',') : null;
 };
 /** A comma-separated list drawn from `allowed`, in canonical order. */
 const oneOf =
