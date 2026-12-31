@@ -118,6 +118,13 @@ jobs:
           npx vite preview --port 4173 &
           sleep 4
           node scripts/audit/first-steps.mjs
+      - name: Certificates over an open job, by keyboard
+        if: always()
+        run: |
+          pkill -f "vite preview" || true
+          npx vite preview --port 4173 &
+          sleep 4
+          node scripts/audit/escape.mjs
       - name: Accessibility (axe), both cities and themes
         if: always()
         run: |
