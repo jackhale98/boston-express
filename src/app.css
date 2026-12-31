@@ -24,7 +24,7 @@
 	--body: 'Source Serif 4', Georgia, serif;
 	/* What stands along the bottom: the tabs, with a new company's first steps over them (Guide.svelte). */
 	--tabs-h: 64px;
-	--nav-h: calc(var(--tabs-h) + var(--guide-h, 0px));
+	--nav-h: calc(var(--tabs-h) + var(--guide-h, 0px) + var(--hand-h, 0px));
 	color-scheme: light;
 }
 /* Wide screens (src/lib/wide.ts): the tabs are in the masthead, so nothing stands along the bottom. */

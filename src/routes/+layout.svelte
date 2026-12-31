@@ -3,6 +3,7 @@
 	import Refusal from '#lib/game/ui/Refusal.svelte';
 	import Fanfare from '#lib/components/Fanfare.svelte';
 	import Guide from '#lib/components/Guide.svelte';
+	import InHand from '#lib/hq/InHand.svelte';
 	import { guide } from '#lib/guide.svelte.ts';
 	import '../app.css';
 	import { onMount } from 'svelte';
@@ -206,7 +207,7 @@
 </main>
 </div>
 
-{#if game.state && !game.founding}<Guide />{/if}
+{#if game.state && !game.founding}<InHand /><Guide />{/if}
 {#if !wide.current}{@render main_tabs()}{/if}
 </div>
 
