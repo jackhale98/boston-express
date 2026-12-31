@@ -24,7 +24,7 @@
 	import { scrollPageTo } from '#lib/scroller.ts';
 	import { WIDE } from '#lib/wide.ts';
 	import { desk } from './desk.svelte.ts';
-	import { toGo } from './togo.ts';
+	import { carryLeft, toGo } from './togo.ts';
 	import { guide } from '#lib/guide.svelte.ts';
 	import { jobOf, JOBS, ON_THE_WAY, TELEGRAPH } from './nav.ts';
 	import ScreenHead from './ScreenHead.svelte';
@@ -65,7 +65,7 @@
 					const key = `${sh.id}|${l.routeId}|${l.stops[0]}|${l.stops.at(-1)}|${faded}|${v === 'cart' ? lot.id : v}`;
 					if (seen.has(key)) return;
 					seen.add(key);
-					const label = `${lot.crates} ${sh.contract.goods}`;
+					const label = sh.carry ? cargoTitle(sh.contract) : `${lot.crates} ${sh.contract.goods}`;
 					out.push({
 						...l,
 						faded,
@@ -102,8 +102,8 @@
 	/** How long until it is delivered, in a few words. */
 	function toGoWords(sh: (typeof active)[number]) {
 		if (sh.carry && !projections.get(sh.id)) {
-			if (sh.carry.stage === 'pickup') return `${Math.max(0, Math.round((sh.carry.deadline - now) / 60_000))} min to pick up`;
-			const left = Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
+			const left = carryLeft(sh, now);
+			if (sh.carry.stage === 'pickup') return `${left} min to pick up`;
 			return left >= 0 ? `${left} min left` : `${-left} min over`;
 		}
 		return toGo(projections.get(sh.id));
@@ -144,8 +144,12 @@
 	const openedFocus = $derived(cardSh ? [...new Set([cardSh.contract.from, cardSh.contract.to, ...openedRoute.flatMap((l) => l.stops)])] : []);
 	$effect(() => {
 		guide.waybill = !!opened;
+		jump.shown = opened?.id ?? null;
 		if (opened) guide.saw();
-		return () => (guide.waybill = false);
+		return () => {
+			guide.waybill = false;
+			jump.shown = null;
+		};
 	});
 	/** On a wide screen the shipment opens over the list and the map beside it turns to it alone. */
 	const alone = $derived(wide.current && !!opened);
@@ -256,10 +260,11 @@
 					{#each active as sh, i (sh.id)}
 						{@const p = projections.get(sh.id)}
 						<li>
-							<button class="transit-row {p?.status ?? 'ontrack'}" data-point={i ? undefined : guide.at('waybill')} onclick={() => (openId = sh.id)} aria-haspopup="dialog">
+							<button class="transit-row {p?.status ?? 'ontrack'}" class:hand={!!sh.carry} data-point={i ? undefined : guide.at('waybill')} onclick={() => (openId = sh.id)} aria-haspopup="dialog">
 								<span class="flag" aria-hidden="true"></span>
 								<CargoIcon kind={sh.contract.kind} size={26} />
 								<span class="what">
+									{#if sh.carry}<span class="yours">In your hands</span>{/if}
 									<b>{cargoTitle(sh.contract)}</b>
 									<span class="small">To {name(sh.contract.to)}</span>
 									<span class="small muted">{whereWords(sh)}</span>
@@ -615,6 +620,17 @@
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
+	}
+	/* The job the player carries: the one that needs them. */
+	.transit-row.hand {
+		padding: 12px 8px;
+		border: 2px solid var(--brass);
+		background: color-mix(in srgb, var(--lamp) 30%, var(--paper));
+	}
+	.yours {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 0.85rem;
 	}
 	.transit-row .flag {
 		width: 10px;

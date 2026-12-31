@@ -3,12 +3,11 @@
 	import { live } from '../../live.svelte';
 	import { network } from '../../network.svelte';
 	import { passport } from '../../passport.svelte';
-	import { WALK } from '../routing';
-	import { haversineKm } from '../../geo';
-	import { placeWords } from '../../trainplace.ts';
 	import { game } from '../store.svelte';
-	import { activeMinutes, beatClock, projection, storyLines, trackWords, trainOn, carries, whereIs, type Shipment } from '../engine';
+	import { activeMinutes, beatClock, projection, storyLines, trackWords, whereIs, type Shipment } from '../engine';
 	import { cityPack, clientById } from '../meta';
+	import { carryLeft as minutesLeft } from '#lib/hq/togo.ts';
+	import Aboard from './Aboard.svelte';
 	import MarginChart from './MarginChart.svelte';
 	import { TONE_INK } from './storyInk';
 	import StoryStrip, { placeLines } from './StoryStrip.svelte';
@@ -63,67 +62,7 @@
 	const reroutePrice = $derived(rerouteOffer?.price ?? null);
 	// A messenger job: the player's own check-ins move it (engine/messenger.ts).
 	const carryAt = $derived(sh.carry ? (sh.carry.stage === 'pickup' ? sh.contract.from : sh.contract.to) : null);
-	const carryLeft = $derived.by(() => {
-		void now;
-		if (!sh.carry) return 0;
-		return sh.carry.stage === 'pickup'
-			? Math.max(0, Math.round((sh.carry.deadline - now) / 60_000))
-			: Math.round(sh.window - (now - (sh.carry.startedAt ?? sh.acceptedAt)) / 60_000);
-	});
-	// Which train the player is on: trains on the job's remaining lines, at or past where that line is boarded
-	// and short of where it's left, nearest the boarding first. Saying so lets the job be followed like any other.
-	const riding = $derived(sh.lots.find((l) => l.vehicleId && l.vehicleId !== 'messenger'));
-	const trainsHere = $derived.by(() => {
-		void live.updatedAt;
-		if (sh.carry?.stage !== 'riding') return [];
-		const lot = sh.lots[0];
-		const out: { id: string; label: string; routeId: string; text: string; rank: number; at?: string }[] = [];
-		const seen = new Set<string>();
-		// Where a train is, as a rider sees it: at a platform, or between two stations.
-		// A train held just past a platform still reports itself on its way to the next one, so one within a
-		// platform's length of a station is said to be at it. A report that has gone quiet says how old it is.
-		const nearestStation = (v: (typeof live.vehicles)[string]) => {
-			for (const [id, st] of Object.entries(net.stations)) if (st.routes.includes(v.routeId) && haversineKm(st.lat, st.lon, v.lat, v.lon) < 0.3) return id;
-			return null;
-		};
-		const where = (v: (typeof live.vehicles)[string]) => {
-			const age = Math.round((Date.now() - v.updatedAt) / 60_000);
-			// Reported stopped or arriving, or by when it left its last station (trainplace.ts): the report runs about
-			// half a minute behind. Only a train with no stop to go by is placed by its reported position.
-			const place = v.stop ? placeWords(net, v, now) : nearestStation(v) ? `at ${name(nearestStation(v)!)}` : 'on the line';
-			return age >= 3 ? `${place}, heard ${age} min ago` : place;
-		};
-		const text = (v: (typeof live.vehicles)[string]) => `${net.routes.find((r) => r.id === v.routeId)?.name ?? v.routeId}${v.headsign ? ` to ${v.headsign}` : ''}, ${where(v)}`;
-		const vehicles = Object.values(live.vehicles);
-		// Trains on the planned way, going the right way, from where the job is now on.
-		lot.legs.forEach((leg, j) => {
-			if (j < lot.leg || leg.routeId === WALK) return;
-			for (const v of vehicles) {
-				if (!v.stop || seen.has(v.id) || !carries(v, leg)) continue;
-				const i = leg.stops.indexOf(v.stop);
-				if (i < 0 || (i === leg.stops.length - 1 && v.status === 'STOPPED_AT')) continue;
-				seen.add(v.id);
-				out.push({ id: v.id, label: v.label, routeId: v.routeId, text: text(v), rank: j * 1000 + i });
-			}
-		});
-		// Any other train at the station the job is at, or just leaving it: the rider may take their own way.
-		for (const v of vehicles) {
-			if (seen.has(v.id) || !v.stop) continue;
-			const here = v.status === 'STOPPED_AT' ? v.stop === lot.at : v.prevStop === lot.at || v.stop === lot.at;
-			if (here) out.push({ id: v.id, label: v.label, routeId: v.routeId, text: text(v), rank: 500, at: lot.at });
-		}
-		return out.sort((a, b) => a.rank - b.rank).slice(0, 10);
-	});
-	let pickTrain = $state('');
-	let changing = $state(false);
-	function board() {
-		const t = trainsHere.find((x) => x.id === pickTrain);
-		if (!t) return;
-		if (game.dispatch({ type: 'board', shipmentId: sh.id, vehicleId: t.id, label: t.label, routeId: t.routeId, ...(t.at ? { at: t.at } : {}) })) {
-			changing = false;
-			pickTrain = '';
-		} else checkNote = game.message;
-	}
+	const carryLeft = $derived((void now, minutesLeft(sh, now)));
 	let checking = $state(false);
 	let quitting = $state(false);
 	let checkNote = $state('');
@@ -160,9 +99,9 @@
 	{#if p}
 		<p class="pays">
 			{#if p.pay >= p.fullPay}Pays <b class="num">${p.pay}</b> on time.{:else}Pays about <b class="num">${p.pay}</b> the way it’s going, <span class="num">${p.fullPay}</span> on time.{/if}
-			<span class="small muted"><span class="num">${sh.tariff}</span> tariff already paid.</span>
+			{#if !sh.carry}<span class="small muted"><span class="num">${sh.tariff}</span> tariff already paid.</span>{/if}
 		</p>
-	{:else}
+	{:else if !sh.carry}
 		<p class="pays small muted"><span class="num">${sh.tariff}</span> tariff already paid.</p>
 	{/if}
 	{#if sh.cracked}
@@ -180,20 +119,7 @@
 				</p>
 			{/if}
 			{#if sh.carry.stage === 'riding'}
-				{#if riding && !changing}
-					<p class="small">
-						On {trainOn(net.routes.find((r) => r.id === riding.legs[riding.leg]?.routeId)?.name ?? 'the train', riding.vehicleLabel)}.
-						<button class="linkish small" onclick={() => (changing = true)}>Changed trains?</button>
-					</p>
-				{:else}
-					<p class="pick-train">
-						<label class="small" for="train-{sh.id}">Which train are you on?</label>
-						<select id="train-{sh.id}" bind:value={pickTrain} onchange={board}>
-							<option value="">{trainsHere.length ? 'Pick your train' : 'No trains on this route nearby yet'}</option>
-							{#each trainsHere as t (t.id)}<option value={t.id}>{t.text}</option>{/each}
-						</select>
-					</p>
-				{/if}
+				<Aboard {sh} {now} />
 			{/if}
 			<button class="btn primary" onclick={checkInHere} disabled={checking}>{checking ? 'Finding you…' : `Check in at ${name(carryAt)}`}</button>
 			{#if checkNote}<p class="small note" role="status">{checkNote}</p>{/if}
@@ -273,17 +199,6 @@
 	}
 	.carry-box p {
 		margin: 0 0 8px;
-	}
-	.pick-train {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 4px;
-	}
-	.pick-train select {
-		width: 100%;
-		min-width: 0;
-		max-width: 100%;
-		text-overflow: ellipsis;
 	}
 	.quit {
 		display: flex;

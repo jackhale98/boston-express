@@ -2,6 +2,9 @@
 	// Messenger work: the player names the trip they are about to ride, takes something to carry on it,
 	// and checks in at both ends (engine/messenger.ts). Kept small on the board: one line until opened.
 	import StationPicker, { type PickerLine } from '#lib/components/StationPicker.svelte';
+	import { goto } from '$app/navigation';
+	import { ON_THE_WAY } from '#lib/hq/nav.ts';
+	import { jump } from '#lib/jump.svelte.ts';
 	import { network } from '#lib/network.svelte.ts';
 	import { passport } from '#lib/passport.svelte.ts';
 	import { stampStations } from '#lib/netbuild.ts';
@@ -119,8 +122,14 @@
 	}
 </script>
 
-<!-- Gone while a messenger job is under way: there is only one messenger. -->
-{#if !busy}
+<!-- One messenger, one job at a time: while it is under way, the way back to it stands here instead. -->
+{#if busy}
+	<button class="desk under-way" onclick={() => ((jump.job = busy.id), goto(ON_THE_WAY))}>
+		<CargoIcon kind={busy.contract.kind} size={30} />
+		<span class="what"><span class="lead">{cargoTitle(busy.contract)}</span><span class="small">In your hands</span></span>
+		<span class="open">Open it</span>
+	</button>
+{:else}
 <details class="desk">
 	<summary>
 		<span class="lead">Riding the trains yourself?</span>
@@ -165,6 +174,27 @@
 		border: 2px solid var(--ink);
 		/* A touch of lamp: more, and the small grey line in its summary is too faint at night. */
 		background: color-mix(in srgb, var(--lamp) 12%, var(--paper));
+	}
+	.under-way {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		color: var(--ink);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.under-way .what {
+		display: grid;
+		min-width: 0;
+	}
+	.under-way .open {
+		margin-left: auto;
+		font-family: var(--display);
+		font-weight: 700;
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 	summary {
 		cursor: pointer;

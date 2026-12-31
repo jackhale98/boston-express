@@ -18,7 +18,8 @@ class Desk {
 	city = $derived(view.pack);
 	/** Shipments ride in their own city: the office shows the city on screen's. */
 	activeAll = $derived(this.s?.shipments.filter((x) => x.status === 'active') ?? []);
-	active = $derived(this.activeAll.filter((x) => this.cityOf(x) === view.id));
+	/** What the player carries themselves comes first: the rest finds its own way. */
+	active = $derived(this.activeAll.filter((x) => this.cityOf(x) === view.id).sort((a, b) => Number(!!b.carry) - Number(!!a.carry)));
 	/** Work riding in the company's other cities, by city. */
 	elsewhere = $derived(
 		Object.entries(
