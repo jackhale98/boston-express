@@ -31,7 +31,7 @@ import {
 	tariffFor
 } from '../routing.ts';
 import { quantile, tripSamples } from '../delays.ts';
-import { activeMinutes, afterNight, dayOf, hash } from './clock.ts';
+import { activeMinutes, afterNight, dayOf, hash, localAt } from './clock.ts';
 import { loadDelivered } from './bookings.ts';
 import { hasBranch, jobValue, payAt, payMulFor, priorityBack } from './pay.ts';
 import { kmBetween } from './planning.ts';
@@ -41,6 +41,7 @@ import {
 	BASE_HANDLING,
 	CARGO,
 	CLASS_RATE,
+	CLOCK,
 	capacity,
 	classRates,
 	crackChance,
@@ -791,6 +792,11 @@ const bestCache = new WeakMap<Graph, Map<string, number | null>>();
  */
 export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 	if (c.kind === 'mail' || c.carry) return c;
+	if (c.clock) return againstClock(s, ctx, c);
+	return quickerWay(s, ctx, c);
+}
+
+function quickerWay(s: GameState, ctx: Ctx, c: Contract): Contract {
 	const g = graphFor(s, ctx);
 	let m = bestCache.get(g);
 	if (!m) bestCache.set(g, (m = new Map()));
@@ -812,6 +818,45 @@ export function forCompany(s: GameState, ctx: Ctx, c: Contract): Contract {
 	const saved = c.bestMin - best;
 	// Under the second balance the deadline stays as posted: a quicker way is the company's own edge.
 	return { ...c, bestMin: best, windowMin: classRates() ? c.windowMin : Math.max(best + 3, Math.round(c.windowMin - saved * CARGO[c.kind].window)) };
+}
+
+const clockCache = new WeakMap<Graph, Map<string, number | null>>();
+/**
+ * A job against the clock as this company sees it: the deadline is a quantile (CLOCK) of its own trips, on its own
+ * quickest way with its own porters, for cargo turning up at any moment from 7 am to 9 pm. It goes by the timetable
+ * and the published records alone and is seeded by the job, so the app and the server work out the same one. The
+ * deadline holds all day: what changes is how good a moment it is to take it. Nothing widens it (no spare: refMin).
+ */
+function againstClock(s: GameState, ctx: Ctx, job: Contract): Contract {
+	const c = quickerWay(s, ctx, job);
+	const g = graphFor(s, ctx);
+	const mine = atCity(s, ctx.city);
+	let m = clockCache.get(g);
+	if (!m) clockCache.set(g, (m = new Map()));
+	const k = `${c.id}|${mine.upgrades.porters}|${mine.charterLine ?? ''}|${mine.upgrades.charters}`;
+	let window = m.get(k);
+	if (window === undefined) {
+		const legs = plan(ctx.net, g, c.from, c.to, {});
+		const at = localAt(c.day, 7, ctx.city.timezone);
+		const crowd = combine(conditions(at, [], ctx.city.timezone)).capacityMul;
+		window = legs
+			? Math.round(
+					quantile(
+						tripSamples(
+							{ legs },
+							{ at, handling: handlingMinutes(mine.upgrades.porters), service: 'standard', crates: c.crates, space: (l) => trainSpace(mine, l, 'standard', crowd), measured: false, spread: 14 * 60, samples: 240 },
+							hash(`clock|${c.id}`)
+						),
+						CLOCK.quantile
+					)
+				)
+			: null;
+		if (m.size > 200) m.clear();
+		m.set(k, window);
+	}
+	// A way shut for the day would set a deadline days off: the posted one stands.
+	if (window === null || window > 3 * c.windowMin) return { ...c, refMin: c.windowMin };
+	return { ...c, windowMin: window, refMin: window };
 }
 
 export function startShipment(s: GameState, ctx: Ctx, job: Contract, option: RouteOption, tariff: number, conds: Condition[], alerts: AlertView[] = []) {

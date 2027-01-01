@@ -67,15 +67,15 @@ export const BOSTON: CityPack = {
 	{
 		id: 'mainline',
 		name: 'Mainline',
-		blurb: 'Long hauls by Commuter Rail, and headquarters downtown',
-		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high. And the company may move its headquarters downtown.',
+		blurb: 'Long hauls by Commuter Rail, headquarters downtown, and jobs against the clock',
+		rule: 'Long hauls by Commuter Rail: fast once moving, but trains are hours apart and the tariff is high. The company may move its headquarters downtown. And jobs against the clock come in: half as much again on time, a quarter of that if late.',
 		need: { deliveries: 90, repTotal: 50 },
 		days: 7,
 		logbook: ['rush'],
 		kinds: ['mainline'],
 		upgrades: ['charters'],
 		modes: ['commuter'],
-		features: ['headquarters']
+		features: ['headquarters', 'clock']
 	},
 	{
 		id: 'harbor',

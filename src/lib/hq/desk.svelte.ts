@@ -36,9 +36,11 @@ class Desk {
 		new Set(live.alerts.filter((a) => !a.trains && (a.effect === 'STATION_CLOSURE' || a.effect === 'STOP_CLOSURE') && a.lifecycle !== 'UPCOMING').flatMap((a) => a.stops))
 	);
 	loads = $derived(this.s && game.day ? bookingJobs(this.s, view.id, game.day) : []);
+	/** Jobs against the clock come with a charter; until it's held here they aren't shown. */
+	clockOpen = $derived(!!this.s && unlocked(this.city, tierIn(this.s, this.city), 'clock'));
 	available = $derived(
 		[...(game.starter && !this.s?.ledger.length ? [game.starter] : []), ...this.loads, ...game.rescues, ...game.rush, ...game.live, ...game.branchJobs, ...game.board].filter(
-			(c) => !(this.s && wasTaken(this.s, c.id, view.id)) && !this.closed.has(c.from) && !this.closed.has(c.to)
+			(c) => (!c.clock || this.clockOpen) && !(this.s && wasTaken(this.s, c.id, view.id)) && !this.closed.has(c.from) && !this.closed.has(c.to)
 		)
 	);
 	/** Whether the company has an office here (its home city always counts), and the charter it holds here. */

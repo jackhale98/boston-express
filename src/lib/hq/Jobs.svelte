@@ -44,7 +44,7 @@
 	import { chanceWords, quantile } from '#lib/game/delays.ts';
 	import { clockWords as clockIn } from '#lib/game/engine/clock.ts';
 	import { serverNow } from '#lib/dispatcher.svelte.ts';
-	import { CLASS_RATE } from '#lib/game/engine/tuning.ts';
+	import { CLASS_RATE, CLOCK } from '#lib/game/engine/tuning.ts';
 	import { bostonClock, clientById, featureTier, kindTier, modesFor, trustBonus, unlocked } from '#lib/game/meta.ts';
 	import { nextSeason, seasonsOn } from '#lib/game/seasons.ts';
 	import { bookingUsed } from '#lib/game/contracts.ts';
@@ -139,7 +139,9 @@
 		}
 		return pay;
 	}
-	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch || c.consignment);
+	/** What's left of a job against the clock once it's late. */
+	const latePay = (pay: number) => Math.round(pay * CLOCK.late);
+	const special = (c: Contract) => !!(c.rescue || c.open || c.booking || c.event || c.branch || c.consignment || c.clock);
 	// The lines each job would most likely ride, for the row's coloured dashes: planned once per job.
 	const linesMemo = new Map<string, string[]>();
 	/** A stretch several branches share reads as all of them, D/E, since any of their trains will do. */
@@ -258,11 +260,12 @@
 		if (c.event?.type === 'season') return c.event.reason;
 		if (c.event) return 'Live job';
 		if (c.branch) return 'Your branch';
+		if (c.clock) return 'Against the clock';
 		if (c.consignment) return 'Big consignment';
 		return null;
 	}
 	const frameOf = (c: Contract) =>
-		c.rescue ? 'rescue' : c.open ? 'rush' : c.booking ? 'booking' : c.event?.type === 'season' ? 'season' : c.event ? 'live' : c.branch ? 'branch' : '';
+		c.rescue ? 'rescue' : c.open ? 'rush' : c.booking ? 'booking' : c.event?.type === 'season' ? 'season' : c.event ? 'live' : c.branch ? 'branch' : c.clock ? 'clock' : '';
 
 	let open = $state<string | null>(null);
 	let opts = $state<RouteOption[]>([]);
@@ -661,8 +664,14 @@
 					<p>
 						<a class="stn" href="#/station/{c.from}">{name(c.from)}</a> to <b><a class="stn" href="#/station/{c.to}">{name(c.to)}</a></b>{#if c.via}, first drop at
 							<a class="stn" href="#/station/{c.via}">{name(c.via)}</a>{/if}.
-						<span class="muted">{CARGO[c.kind].label}, full pay within {win} min.</span>
+						<span class="muted">{CARGO[c.kind].label}{c.clock ? '' : `, full pay within ${win} min`}.</span>
 					</p>
+					{#if c.clock}
+						<dl class="stakes">
+							<div><dt>In {win} min</dt><dd class="num">${payOf(c)}</dd></div>
+							<div class="late"><dt>After</dt><dd class="num">${latePay(payOf(c))}</dd></div>
+						</dl>
+					{/if}
 					{#if allowed}<p class="small">Includes {allowed.minutes} extra minutes for {allowanceWhy({ net: network.net! }, allowed, Date.now())}.</p>{/if}
 					{#if opts[choice]}
 						{@const spare = Math.round(win - opts[choice].minutes)}
@@ -811,6 +820,8 @@
 		{#if c.booking}
 			{@const b = s?.bookings?.find((x) => x.offer.id === c.booking)}
 			{#if b}<span class="small muted">+${b.offer.bonus} at the end</span>{/if}
+		{:else if c.clock}
+			<span class="small late num">${latePay(pay)} if late</span>
 		{:else}
 			{@const rate = rateOf(c)}
 			{#if rate !== null}<span class="small muted num">{rate < 0 ? '−' : ''}${Math.abs(rate).toFixed(2)} a min</span>{/if}
@@ -1157,6 +1168,43 @@
 	.job.rush .stamp {
 		/* Deepened toward the ink so the small stamp reads on the tinted ticket, in either theme. */
 		color: color-mix(in srgb, var(--caution) 70%, var(--ink));
+	}
+	/* Against the clock: a dial's ticks down the edge. */
+	.job.clock {
+		border-color: var(--ink);
+		padding-left: 10px;
+		background:
+			repeating-linear-gradient(to bottom, var(--ink) 0 2px, transparent 2px 8px) left / 6px 100% no-repeat,
+			var(--paper);
+	}
+	.job.clock .stamp {
+		color: var(--oxblood);
+	}
+	.late {
+		color: var(--oxblood);
+	}
+	.stakes {
+		display: grid;
+		grid-template-columns: 3fr 1fr;
+		margin: 8px 0;
+		border: 2px solid var(--ink);
+	}
+	.stakes div {
+		padding: 4px 10px;
+	}
+	.stakes .late {
+		border-left: 2px solid var(--ink);
+		background: color-mix(in srgb, var(--oxblood) 12%, transparent);
+	}
+	.stakes dt {
+		font-size: 0.85rem;
+	}
+	.stakes dd {
+		margin: 0;
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 1.35rem;
+		line-height: 1.1;
 	}
 	.job.booking {
 		border-color: var(--signal);

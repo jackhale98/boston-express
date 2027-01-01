@@ -4,7 +4,7 @@ import { perks } from './career.ts';
 import { type CityPack, type Condition, cityPack, combine, conditions, tierIn, trustBonus, unlocked } from '../meta.ts';
 import { type Leg, plan, WALK } from '../routing.ts';
 import { forCompany, graphFor } from './movement.ts';
-import { CARGO, crackShare, EARLY, LATE, NO_UPGRADES, onTimeBonus, payFloor, refundShare } from './tuning.ts';
+import { CARGO, CLOCK, crackShare, EARLY, LATE, NO_UPGRADES, onTimeBonus, payFloor, refundShare } from './tuning.ts';
 import { levelsIn } from './levels.ts';
 import type { AlertView, Contract, Ctx, GameState, Shipment } from './types.ts';
 
@@ -57,7 +57,11 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const routes = [...new Set(sh.lots.flatMap((l) => l.legs.map((g) => g.routeId)))];
 	const spec = CARGO[sh.contract.kind];
 	const floor = payFloor(s.upgrades.insurance);
-	const tf = timeFactor(minutes, sh.window, onTimeBonus(s.upgrades.telegraph), floor, spec.decay);
+	const { clock } = sh.contract;
+	// Against the clock: more on time, and a flat share of it once late.
+	const tf = clock
+		? timeFactor(Math.min(minutes, sh.window), sh.window, onTimeBonus(s.upgrades.telegraph)) * CLOCK.pay * (minutes <= sh.window ? 1 : CLOCK.late)
+		: timeFactor(minutes, sh.window, onTimeBonus(s.upgrades.telegraph), floor, spec.decay);
 	const local = stamps && (stamps.has(sh.contract.from) || stamps.has(sh.contract.to)) ? 0.1 : 0;
 	const trust = sh.contract.client ? trustBonus(s.clients[sh.contract.client]?.trust ?? 0) : 0;
 	const cracks = (1 - crackShare(levelsIn(s, sh.city ?? s.city).porters)) ** (sh.cracks ?? 0) * Math.max(0, 1 - (sh.cracked ?? 0) / Math.max(1, sh.contract.crates));
@@ -68,7 +72,7 @@ export function payAt(s: GameState, sh: Shipment, minutes: number, stamps?: Set<
 	const city = cityPack(sh.city ?? s.city);
 	let pay = basePay(sh.contract, city, tierIn(s, city)) * tf * (1 + repBonus(s, routes) + local + trust + branch + medals + rush) * sh.payMul * cracks;
 	// Insurance covers the tariff priority's guarantee doesn't already pay back.
-	if (!onTime && s.upgrades.insurance) pay += (sh.tariff - priorityBack(sh, onTime)) * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
+	if (!onTime && !clock && s.upgrades.insurance) pay += (sh.tariff - priorityBack(sh, onTime)) * refundShare(s.upgrades.insurance) * (minutes > 2 * sh.window ? 1 : 0);
 	return { pay: Math.round(pay), minutes, routes, onTime };
 }
 
