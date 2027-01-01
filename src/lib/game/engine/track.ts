@@ -24,6 +24,8 @@ export interface Projection {
 	spareMin: number; // window minus projected total; negative means over
 	pay: number; // projected payout at the central estimate
 	fullPay: number; // what it would pay on time
+	/** A job against the clock: what it pays the minute it's late. */
+	latePay?: number;
 	live: boolean; // live train predictions were used
 	/** Set while the trains are stopped for the night: the projection is from the morning restart. */
 	resumesAt?: number;
@@ -193,7 +195,9 @@ export function projection(
 		highMin: Math.round(eta * (1 + spread) + 0.5),
 		spareMin: Math.round(spare),
 		pay,
-		fullPay: payAt(s, sh, Math.min(elapsed, sh.window)).pay,
+		// Against the clock the two outcomes are named, so on time is plain on time, without the early bonus.
+		fullPay: payAt(s, sh, sh.contract.clock ? sh.window : Math.min(elapsed, sh.window)).pay,
+		...(sh.contract.clock ? { latePay: payAt(s, sh, sh.window + 1).pay } : {}),
 		live,
 		...(resumesAt ? { resumesAt } : {}),
 		...(endSpareMin !== undefined ? { endSpareMin, endWords: endAt ? clockWords(endAt, city.timezone) : endOfServiceWords(now, city.timezone) } : {}),

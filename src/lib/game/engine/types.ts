@@ -41,6 +41,8 @@ export interface Contract {
 	open?: [number, number];
 	/** A big consignment: several trainloads, on a window with room for them, at a little less a crate. */
 	consignment?: boolean;
+	/** A job against the clock: more pay on a deadline set from the company's own way, and little of it if late (CLOCK). */
+	clock?: true;
 	/** One load of a long contract: the booking's id. */
 	booking?: string;
 	/** A messenger job: the player carries it on their own trip, checking in at both ends (messenger.ts). */

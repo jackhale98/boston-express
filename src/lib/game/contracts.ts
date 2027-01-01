@@ -2,7 +2,8 @@
 // that is the hook for a shared leaderboard (same contracts, comparable results).
 import type { Network } from '../network.svelte';
 import { isCityRail, isRail, RAIL_MODES, type Mode } from '../netbuild.ts';
-import { CARGO, RUSH, WINDOW, kmBetween, postedWindow, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { CARGO, CLOCK, RUSH, WINDOW, kmBetween, postedWindow, type AlertView, type BookingOffer, type Contract, type MailRoute, type VehicleView } from './engine.ts';
+import { localAt } from './engine/clock.ts';
 import { classRates, CONSIGNMENT } from './engine/tuning.ts';
 import { bostonClock, cityPack, kindTier, tierIn, type CargoKind, type HoldsCharters } from './meta.ts';
 import { DEFAULT_ZONE, localHour, zoneOfCity } from '../schedule.ts';
@@ -145,13 +146,6 @@ function make(
 	return c;
 }
 
-/** A moment of a service day by the city's clock: `hour` (11.5 is 11:30 am) local time on `day`. */
-function localAt(day: string, hour: number, zone: string): number {
-	const t = Date.parse(`${day}T16:00:00Z`);
-	const k = bostonClock(t, zone);
-	return t + Math.round((hour - (k.hour + k.minute / 60)) * 60) * 60_000;
-}
-
 /**
  * Second balance: a job's deadline as posted (postedWindow), for cargo turning up at any moment while it can be
  * taken: a rush job's hour, a job's own hours, or the service day from 7 am to 9 pm for the rest of the board,
@@ -237,6 +231,7 @@ export function dailyBoard(net: Network, g: Graph, day: string, o: { ferriesIdle
 	}
 	for (const season of seasons) out.push(...seasonJobs(net, g, day, season, city));
 	out.push(...consignments(net, g, day, city));
+	out.push(...clockJobs(net, g, day, city));
 	return out;
 }
 
@@ -265,6 +260,29 @@ function consignments(net: Network, g: Graph, day: string, city: Network['statio
 			const legs = classRates() ? plan(net, g, a, b) : null;
 			if (legs) Object.assign(c, deadline(net, legs, c));
 			c.rate = Math.round(spec.rate * CONSIGNMENT.rate * 100) / 100;
+			out.push(c);
+			break;
+		}
+	}
+	return out;
+}
+
+/**
+ * The day's jobs against the clock, from their own seed. Nobody's regular client: late, they cost only money. Their
+ * deadline as posted is only the city's guess: each company's own comes from its own way (forCompany).
+ */
+function clockJobs(net: Network, g: Graph, day: string, city: Network['stations'][string][]): Contract[] {
+	const r = rng(hash(`${day}|clock`));
+	const out: Contract[] = [];
+	for (let k = 1; k <= CLOCK.perDay && city.length > 1; k++) {
+		for (let tries = 0; tries < 60; tries++) {
+			const a = pick(r, city).id,
+				b = pick(r, city).id;
+			const km = a === b ? 0 : kmBetween(net, a, b);
+			if (km < CLOCK.km[0] || km > CLOCK.km[1]) continue;
+			const c = make(net, g, r, `${jobDay(net, day)}#clock${k}`, day, pick(r, [...CLOCK.kinds]), a, b, { clock: true });
+			if (!c || out.some((x) => x.from === a && x.to === b)) continue;
+			delete c.client;
 			out.push(c);
 			break;
 		}

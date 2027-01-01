@@ -311,6 +311,14 @@ export const TARIFF_CRATES = 10;
  */
 export const CONSIGNMENT = { perDay: 2, size: [2, 3] as [number, number], cap: 48, load: 8, perLoad: 9, rate: 0.55, kinds: ['parcels', 'heavy', 'bulk'] as const };
 
+/**
+ * Jobs against the clock, from the charter that brings them (the feature 'clock'): how many a day, what they pay
+ * on time as a multiple of the same job's ordinary pay, the share of that left the minute they're late (Insurance
+ * doesn't cover them), and the quantile of the company's own trips, on its own quickest way, their deadline is
+ * set at. So a grown company's porters and wagons never make them safe.
+ */
+export const CLOCK = { perDay: 4, pay: 1.5, late: 0.25, quantile: 0.55, km: [3, 11] as [number, number], kinds: ['parcels', 'fragile', 'heavy', 'perishables', 'vip'] as const };
+
 // ---------- the charter ladder's slow gates (standing.ts) ----------
 
 /** A new kind of cargo is on probation (one job of it at a time) until it has run on time on this many different days. */

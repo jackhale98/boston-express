@@ -308,6 +308,7 @@ export const depotPlaces = (s: GameState, city: CityPack, extra = 0) => slots(le
 export const FEATURES: { feature: string; where: RoomId | 'network' | 'passport' | 'settings'; marks: string[] }[] = [
 	{ feature: 'Today’s jobs', where: 'counter', marks: ['planFor(', 'game.accept('] },
 	{ feature: 'Rush jobs', where: 'counter', marks: ['c.open'] },
+	{ feature: 'Jobs against the clock', where: 'counter', marks: ['c.clock'] },
 	{ feature: 'Long contracts', where: 'counter', marks: ['sign-booking'] },
 	{ feature: 'Carry it yourself', where: 'counter', marks: ['MessengerDesk'] },
 	{ feature: 'Today’s objectives', where: 'counter', marks: ['objectiveMet'] },

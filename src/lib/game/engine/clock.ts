@@ -17,6 +17,13 @@ export const LAST_TRAINS = 15; // 12:15 am
 /** When the last trains may already be gone tonight: 12:15 am, or 1:15 am after a Friday or Saturday. */
 export const lastTrainsMinute = (t: number, zone?: string) => endOfServiceMinute(t, zone) - 15;
 
+/** A moment of a service day by the city's clock: `hour` (11.5 is 11:30 am) local time on `day`. */
+export function localAt(day: string, hour: number, zone: string): number {
+	const t = Date.parse(`${day}T16:00:00Z`);
+	const k = bostonClock(t, zone);
+	return t + Math.round((hour - (k.hour + k.minute / 60)) * 60) * 60_000;
+}
+
 /** Minutes after local midnight (with the fraction), by a city's clock. */
 export const bostonMinute = (t: number, zone?: string) => {
 	const c = bostonClock(t, zone);

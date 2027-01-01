@@ -98,7 +98,7 @@
 	</p>
 	{#if p}
 		<p class="pays">
-			{#if p.pay >= p.fullPay}Pays <b class="num">${p.pay}</b> on time.{:else}Pays about <b class="num">${p.pay}</b> the way it’s going, <span class="num">${p.fullPay}</span> on time.{/if}
+			{#if p.pay >= p.fullPay}Pays <b class="num">${p.pay}</b> on time{#if p.latePay !== undefined}, <span class="num">${p.latePay}</span> if late{/if}.{:else}Pays about <b class="num">${p.pay}</b> the way it’s going, <span class="num">${p.fullPay}</span> on time.{/if}
 			{#if !sh.carry}<span class="small muted"><span class="num">${sh.tariff}</span> tariff already paid.</span>{/if}
 		</p>
 	{:else if !sh.carry}

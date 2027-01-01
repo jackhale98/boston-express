@@ -58,6 +58,7 @@ export function settle(prev: GameState, ev: GameEvent, ctx: Ctx): GameState {
 			const prob = probationOf(s, city.id, c.kind);
 			if (prob && s.shipments.some((x) => x.status === 'active' && !x.carry && x.contract.kind === c.kind && (x.city ?? s.city) === city.id))
 				throw new GameError(`${probationWords(c.kind, prob)} Deliver the one on its way first.`);
+			if (c.clock && !unlocked(city, tier, 'clock')) throw new GameError(needsFeature(city, 'clock', 'Jobs against the clock'));
 			const locked = option.legs.find((l) => !modeAllowed(s, ctx, l.mode));
 			if (locked) {
 				const at = modeTier(city, locked.mode as PackMode);
